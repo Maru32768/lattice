@@ -35,7 +35,7 @@ export function useScreen(layout: Workspace) {
     focused: savedOf(cur),
     // Another pane may show the same article: the selection is its tab's.
     passage: sel && sel.tab === cur?.id ? sel.passage : null,
-    open: [...new Set(allTabs(layout).flatMap((t) => savedOf(t) ?? []))],
+    open: allTabs(layout).flatMap((t) => savedOf(t) ?? []),
   });
   useEffect(() => {
     if (HOST.kind !== "chat") {
