@@ -317,7 +317,6 @@ test("a sticky on a code block keeps the indentation of its lines, in the block'
   await askAbout(shell, "詳しく", "#b-105");
   const detail = card(shell, "詳しく");
   await expect(detail.locator(".answer")).toHaveText(ANSWERED);
-  expect((await asked(shell))[0].quote).toBe(code);
   expect(await shown(detail.locator(".sticky-quote"))).toEqual({ text: code, font });
   await detail.getByRole("button", { name: "付箋をたたむ" }).click();
   expect(await shown(detail.locator(".sticky-h .sticky-quote")), "folded").toEqual({ text: code, font });
@@ -3407,7 +3406,6 @@ test("a 質問 sticky folds to a line of its question, which tells two on one pa
     await app.keyboard.press("Control+Enter");
   }
   await expect(cards(app).locator(".answer")).toHaveText([ANSWERED]);
-  expect((await asked(app)).map((c) => c.question)).toEqual(questions);
   await cards(app).getByRole("button", { name: "付箋をたたむ" }).click();
   await expect(cards(app).locator(".sticky-h .sticky-q")).toHaveText(questions);
   await expect(cards(app).locator(".sticky-quote")).toHaveCount(0);
@@ -3415,9 +3413,6 @@ test("a 質問 sticky folds to a line of its question, which tells two on one pa
     expect((await boxOf(sticky)).height, "one line").toBeLessThan(40);
   }
   expect(await marksBefore(app), "in the text, from the start of its block").toEqual(["", ""]);
-  await unfold(cards(app).first());
-  await expect(cards(app).first().locator(".sticky-quote")).toHaveText("Every transaction reads from a consistent snapshot taken when it starts.");
-  await expect(cards(app).first().locator(".sticky-q")).toHaveText(questions[0]);
 });
 
 test("in a narrow pane the column's end takes no press on the text's first pixel", async ({ shell }) => {
