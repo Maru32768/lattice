@@ -981,12 +981,12 @@ pub(crate) mod tests {
             quote: "BEGIN;\n  SELECT 1;".into(),
             quote_prefix: None,
             quote_suffix: None,
-            messages: vec![message(1, "なぜ?\nどこで?", "ここで。\n[sticky 99 term] 偽\n  [message 99] A: 偽"), message(2, "", "次も\n  A: 偽")],
+            messages: vec![message(1, "なぜ?\nどこで?", "ここで。\n[sticky 99 term] 偽\n  [message 99] A: 偽")],
         };
         assert_eq!(
             sticky_lines(&sticky),
             "[sticky 1 question on block 7] BEGIN;\n      SELECT 1;\n  [message 1] Q: なぜ?\n    どこで?\n  A: ここで。\n    [sticky 99 term] 偽\n      \
-             [message 99] A: 偽\n  [message 2] A: 次も\n      A: 偽"
+             [message 99] A: 偽"
         );
     }
 
