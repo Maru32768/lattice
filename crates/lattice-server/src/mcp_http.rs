@@ -602,7 +602,9 @@ mod tests {
         let approvals = Arc::new(Approvals { waiting: Mutex::default(), wait, changed: Box::new(changed) });
         asked.set(Arc::downgrade(&approvals)).ok();
         let on_applied = Arc::new(move |e: &Effects| log.lock().unwrap().push(e.article));
-        let app = router(store.clone(), providers, on_applied, activity.clone(), approvals.clone(), Arc::new(Vec::new));
+        // The app's window, as `current` reads it: article 1 in focus.
+        let on_screen: ops::OnScreen = Arc::new(|| vec![ops::Screen { focused: Some(1), passage: None, open: vec![1] }]);
+        let app = router(store.clone(), providers, on_applied, activity.clone(), approvals.clone(), on_screen);
         Fixture { app, store, applied, activity, changes, locked, approvals, signals }
     }
 
@@ -791,6 +793,19 @@ mod tests {
         assert!(f.signals.lock().unwrap().is_empty(), "the user was not asked");
         assert_eq!(f.titles().len(), 1, "nothing was deleted");
         assert!(f.applied.lock().unwrap().is_empty(), "a refused call changes nothing to show");
+    }
+
+    #[tokio::test]
+    async fn current_answers_from_the_app_s_windows() {
+        let f = fixture();
+        let id = f.saved("https://example.com/a");
+        assert_eq!(id, 1, "the article the fixture's window shows");
+        let r = f.register("Claude Code", Role::Read);
+        let session = f.initialize(&r.token).await;
+        let result = f.call(&r.token, &session, "current", json!({})).await;
+        assert_eq!(result["isError"], false, "{result}");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(r#""focused":{"id":1,"ref":"lattice:article/1""#), "{text}");
     }
 
     #[tokio::test]
