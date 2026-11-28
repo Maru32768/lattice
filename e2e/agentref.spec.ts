@@ -166,3 +166,14 @@ test("the articles of a pane not in focus are open, and the focused pane's is th
   await app.locator(".dpane").first().locator(".art-title").click();
   await expect.poll(() => sent(app)).toEqual({ focused: article.id, passage: null, open: [article.id, other.id] });
 });
+
+test("a Reader turned into the Page view takes its selection with it", async ({ app }) => {
+  await list(app).locator(".row", { hasText: article.title! }).click();
+  await app.locator(`#b-${first} p`).click({ clickCount: 3 });
+  await expect.poll(async () => (await sent(app))?.passage?.ref).toBe(`${ref}#b${first}`);
+  await app.locator(".docbar").getByRole("button", { name: "Page" }).click();
+  await expect.poll(async () => (await callsOf(app, "browser_open")).length).toBeGreaterThan(0);
+  const { tab, url } = (await callsOf(app, "browser_open")).at(-1) as { tab: string; url: string };
+  await app.evaluate((p) => window.__e2e.emit("browser-page", p), { tab, url, loading: false, can_go_back: false, can_go_forward: false });
+  await expect.poll(() => sent(app)).toEqual({ focused: article.id, passage: null, open: [article.id] });
+});
