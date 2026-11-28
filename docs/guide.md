@@ -1035,7 +1035,7 @@ Agents connect to the MCP server built into Lattice, at `http://127.0.0.1:8788/m
 
 To point an agent at an article, choose **Copy for agent** in the article's menu or the ⋯ menu. Then paste the copied reference, such as `lattice:article/12`, into your message to the agent. **Copy for agent** in the bar that appears for a selected passage copies a reference to the passage's paragraphs: `lattice:article/12#b345` for one paragraph, and `lattice:article/12#b345-b347` for a run of paragraphs. Given such a reference, `get` returns only those paragraphs ([CLI and MCP](#cli-and-mcp)).
 
-An agent can also ask Lattice with `current` for the article in focus in the window you used last, the passage selected in it, and the saved articles open in all windows. Then you can ask about "this article" or "the part I selected" without copying anything.
+An agent can also use `current` to ask Lattice for the article that has focus in the window you used last, the passage selected in that article, and the saved articles open in any window. You can then ask the agent about "this article" or "the part I selected" without copying anything.
 
 If Lattice cannot change the agent's settings, it shows why. After **Register** or **Regenerate token**, the registration stays in Lattice, so try again with **Add to Claude Code** or **Add to Codex**, or add the registration by hand with the text copied from it. After **Delete**, the registration is gone from Lattice, so remove it from the agent's settings with the command on the screen. If the agent's settings already have another registration named `lattice`, Lattice leaves that other registration as it is. To register, remove or rename that one first. Lattice also leaves the rest of the agent's settings as they are.
 
