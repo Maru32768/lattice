@@ -512,7 +512,7 @@ export function StickyColumn({
           const spot: Spot = {
             "data-block": c.blockId ?? undefined,
             "data-quote": passage.quote,
-            "data-child": c.parent ? (("sticky" in c ? c.sticky.parent : c.ask.parent) ?? undefined) : undefined,
+            "data-child": c.parent ? (passage.parent ?? undefined) : undefined,
             "data-of-answer": passage.origin === "answer" || undefined,
             "data-prefix": ("sticky" in c ? c.sticky.quote_prefix : c.ask.quotePrefix) ?? undefined,
             "data-suffix": ("sticky" in c ? c.sticky.quote_suffix : c.ask.quoteSuffix) ?? undefined,
