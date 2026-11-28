@@ -307,6 +307,8 @@ test("用語 asks at once; a word also offers 単語を登録, and code and tabl
 test("a sticky on a code block keeps the indentation of its lines and wraps the long ones, in the block's font, while asked, saved and folded; one on a paragraph or its answer does not", async ({
   shell,
 }) => {
+  // Room below the card's answer, which askOn drags over where it is: at 900 it ends at the view's edge.
+  await shell.setViewportSize({ width: 1440, height: 1100 });
   const code = `BEGIN;\n  SELECT ${Array.from({ length: 12 }, (_, i) => `column_${i}`).join(", ")}\n    FROM t;\nCOMMIT;`;
   await openSnapshotWith(shell, code, "BEGIN ISOLATION LEVEL REPEATABLE READ;");
   const font = await shell.locator("#b-105 pre").evaluate((el) => getComputedStyle(el).fontFamily);
