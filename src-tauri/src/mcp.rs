@@ -293,12 +293,14 @@ mod tests {
         reorder(&mut screens, "doc-1", &WindowEvent::Focused(true));
         told(&mut screens, "doc-1", screen(2));
         assert_eq!(order(&screens), [("doc-1".into(), Some(2)), ("main".into(), Some(1))]);
+        // The user turning to the agent's terminal: Lattice's window loses focus, and none of its windows gains it.
         reorder(&mut screens, "doc-1", &WindowEvent::Focused(false));
+        assert_eq!(order(&screens), [("doc-1".into(), Some(2)), ("main".into(), Some(1))], "losing focus moves nothing");
         reorder(&mut screens, "main", &WindowEvent::Focused(true));
         told(&mut screens, "doc-1", screen(3));
         assert_eq!(order(&screens), [("main".into(), Some(1)), ("doc-1".into(), Some(3))], "a report moves nothing");
-        reorder(&mut screens, "main", &WindowEvent::Destroyed);
-        assert_eq!(order(&screens), [("doc-1".into(), Some(3))]);
+        reorder(&mut screens, "doc-1", &WindowEvent::Destroyed);
+        assert_eq!(order(&screens), [("main".into(), Some(1))], "a window behind closed");
     }
 
     #[test]
