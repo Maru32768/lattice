@@ -661,8 +661,8 @@ function SavedCard({
   const [said, setSaid] = useState<{ status: string } | { error: string } | null>(null);
   const remove = useRef<HTMLButtonElement>(null);
   const label = useLabel(sticky);
-  // What tells the questions on one passage apart. The passage is marked in the text.
-  const question = sticky.kind === "question" ? sticky.messages[0]?.question : undefined;
+  // What tells the questions on one passage apart; another kind's is empty.
+  const question = sticky.messages[0]?.question;
   // At once: the dialog holds the focus while it is there, and leaves it nowhere.
   const close = () => flushSync(() => setDeleting(false));
   const addToNote = async (text: string) => {
