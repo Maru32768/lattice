@@ -40,6 +40,7 @@ import type {
   Quiz,
   R2Settings,
   McpApproval,
+  Screen,
   McpEdit,
   McpEdited,
   McpStatus,
@@ -381,6 +382,8 @@ export const mcp = {
   /** Deletions an agent asks for, waiting for the user's answer, oldest first. */
   approvals: () => invoke<McpApproval[]>("mcp_approvals"),
   answer: (id: number, allow: boolean) => invoke<void>("mcp_answer", { id, allow }),
+  /** What the calling window shows, for an agent's `current`. */
+  screen: (screen: Screen) => invoke<void>("mcp_screen", { screen }),
 };
 
 /** Reading on a phone (G47). */

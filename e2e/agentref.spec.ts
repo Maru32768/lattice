@@ -1,7 +1,8 @@
 // エージェント用にコピー: the reference to an article, or to the passage selected in it, that an agent's `get` reads.
-import { test, expect, list } from "./harness.ts";
+import { test, expect, list, callsOf } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
+import type { Screen } from "../src/api";
 
 const article = ARTICLES.find((a) => a.id !== SNAPSHOT_ID && a.title && a.fetch_status === "ok" && a.language !== "ja")!;
 /** Its two paragraphs, after the heading. */
@@ -106,4 +107,26 @@ test("an open tooltip's text does not make the paragraph it hangs from part of t
   });
   await bar(app).getByRole("button", { name: "エージェント用にコピー" }).click();
   await expect.poll(() => clipboard(app)).toBe(`lattice:article/${SNAPSHOT_ID}#b103`);
+});
+
+test("the window tells the MCP server its articles, the one in focus and the passage selected in it", async ({ app }) => {
+  const sent = async () => ((await callsOf(app, "mcp_screen")).at(-1) as { screen: Screen } | undefined)?.screen;
+  const other = ARTICLES.find((a) => a.id !== article.id && a.title && a.fetch_status === "ok")!;
+  await list(app).locator(".row", { hasText: other.title! }).click();
+  await expect.poll(sent).toEqual({ focused: other.id, passage: null, open: [other.id] });
+  await list(app)
+    .locator(".row", { hasText: article.title! })
+    .click({ modifiers: ["Control"] });
+  await app.locator(".dpane").first().getByRole("tab").nth(1).click();
+  await expect(app.locator(".art-title")).toHaveText(article.title!);
+  await expect.poll(sent).toEqual({ focused: article.id, passage: null, open: [other.id, article.id] });
+
+  await app.locator(`#b-${first} p`).click({ clickCount: 3 });
+  await expect(bar(app)).toBeVisible();
+  const quote = (await app.locator(`#b-${first} p`).textContent())!.trim();
+  await expect.poll(async () => (await sent())?.passage).toEqual({ ref: `${ref}#b${first}`, text: expect.stringContaining(quote.slice(0, 20)) });
+  // Leaving the selection drops it.
+  await app.locator(".art-title").click();
+  await expect(bar(app)).toBeHidden();
+  await expect.poll(async () => (await sent())?.passage).toBeNull();
 });

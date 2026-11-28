@@ -1144,6 +1144,7 @@ export const handlers = {
   },
   mcp_status: (): McpStatus => store.mcp,
   mcp_approvals: (): McpApproval[] => store.mcpApprovals,
+  mcp_screen: () => {},
   mcp_answer: ({ id }: { id: number; allow: boolean }) => {
     store.mcpApprovals = store.mcpApprovals.filter((a) => a.id !== id);
   },

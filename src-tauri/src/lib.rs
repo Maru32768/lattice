@@ -1703,7 +1703,10 @@ pub fn run() {
             let (handle, label) = (ctx.app_handle().clone(), ctx.webview_label().to_string());
             tauri::async_runtime::spawn_blocking(move || responder.respond(saved_pdf(&handle, &label, request.uri().path())));
         })
-        .on_window_event(popout::on_window_event)
+        .on_window_event(|w, e| {
+            mcp::on_window_event(w, e);
+            popout::on_window_event(w, e);
+        })
         .on_menu_event(tray::on_menu_event)
         .setup(|app| {
             if let Err(e) = start(app) {
@@ -1872,6 +1875,7 @@ pub fn run() {
             mcp::mcp_status,
             mcp::mcp_edit,
             mcp::mcp_approvals,
+            mcp::mcp_screen,
             mcp::mcp_answer,
             job_overview,
             retry_job,

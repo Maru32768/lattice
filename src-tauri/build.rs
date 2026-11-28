@@ -160,6 +160,7 @@ const COMMANDS: &[&str] = &[
     "mcp_edit",
     "mcp_approvals",
     "mcp_answer",
+    "mcp_screen",
     "job_overview",
     "retry_job",
     "retry_failed_jobs",

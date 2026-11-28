@@ -134,6 +134,7 @@ import { useActivity, useTranslations, useUnreadBadge } from "./useActivity";
 import { useVocab } from "./useVocab";
 import { useSearch } from "./useSearch";
 import { useDocuments } from "./useDocuments";
+import { useScreen } from "./useScreen";
 import { usePageLang } from "./usePageLang";
 import { useChatBridge } from "./useChatBridge";
 import { dockChat, useWindows } from "./useWindows";
@@ -176,6 +177,7 @@ export default function App() {
   const translations = useTranslations(IS_MAIN);
   const { vocab, marksOn, setMarks, marks, loadVocab, saveWordSeq, saveWord } = useVocab(() => void loadReview());
   const { layout, setLayout, layoutRef, views, setViews, viewsRef, loadView, refreshSaved, forgetPage } = useDocuments(fail);
+  useScreen(layout);
   const [pageLang, setPageLang] = usePageLang(t, fail);
 
   /** The palette asked this Reader tab to open its group picker; `seq` grows with each ask. */

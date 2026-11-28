@@ -29,6 +29,7 @@ import { openAsk } from "./useStickies";
 import { useReadingPlace } from "./useReadingPlace";
 import { GroupChips } from "../library/GroupPicker";
 import { articleRef } from "../lib/articleRef";
+import { selectPassage } from "../app/useScreen";
 import { useLatest } from "../lib/useLatest";
 import { captureIn, isWord, wordIn } from "../vocab/vocab";
 import { locale, useT } from "../i18n";
@@ -1210,6 +1211,11 @@ export function Reader({
   const passage = cap?.passage;
   const capture = cap?.capture;
   const agentRef = cap?.agentRef;
+  const quote = passage?.quote;
+  useEffect(() => {
+    selectPassage(blocksEl, agentRef && quote !== undefined ? { ref: agentRef, text: quote } : null);
+    return () => selectPassage(blocksEl, null);
+  }, [agentRef, quote]);
   // Characters as the backend counts them, not UTF-16 units.
   const passageTooLong = !!passage && Array.from(passage.quote).length > MAX_QUOTE;
 

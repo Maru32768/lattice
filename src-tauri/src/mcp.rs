@@ -9,8 +9,9 @@ use lattice_core::mcp_agents::{self, Agents};
 use lattice_core::msg;
 use lattice_server::Server;
 use lattice_server::mcp_http::{self, Activity, Approval, Approvals, CallInfo, SessionInfo};
+use lattice_server::ops::Screen;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Window, WindowEvent};
 use tokio::sync::Mutex;
 use ts_rs::TS;
 
@@ -21,6 +22,8 @@ use crate::popout::MAIN;
 #[derive(Default)]
 pub struct McpServer {
     running: Mutex<Running>,
+    /// What each window shows, by label, the one focused last first: `current` answers from it.
+    screens: Arc<std::sync::Mutex<Vec<(String, Screen)>>>,
 }
 
 #[derive(Default)]
@@ -117,7 +120,9 @@ pub async fn apply(handle: &AppHandle) -> Result<(), String> {
         }
     });
     me.set(Arc::downgrade(&approvals)).ok();
-    let router = mcp_http::router(app.store.clone(), app.providers.clone(), on_applied, activity.clone(), approvals.clone());
+    let screens = mcp_server.screens.clone();
+    let on_screen = Arc::new(move || lock(&screens).iter().map(|(_, s)| s.clone()).collect());
+    let router = mcp_http::router(app.store.clone(), app.providers.clone(), on_applied, activity.clone(), approvals.clone(), on_screen);
     match lattice_server::start(ADDR, router).await {
         Ok(server) => {
             log::info!("MCP server listening on {}", server.addr);
@@ -222,6 +227,40 @@ fn raise(w: &WebviewWindow) -> tauri::Result<()> {
 }
 
 /// Deletions waiting for the user's answer, oldest first.
+/// What the calling window shows now. A window not heard from yet comes first: it opens focused.
+#[tauri::command]
+pub async fn mcp_screen(screen: Screen, window: WebviewWindow, mcp_server: State<'_, McpServer>) -> Result<(), String> {
+    let mut screens = lock(&mcp_server.screens);
+    match screens.iter_mut().find(|(label, _)| label == window.label()) {
+        Some((_, s)) => *s = screen,
+        None => screens.insert(0, (window.label().to_string(), screen)),
+    }
+    Ok(())
+}
+
+/// Keeps `screens` in the order the windows were focused, and drops a closed one.
+pub fn on_window_event(w: &Window, e: &WindowEvent) {
+    let mcp_server = w.state::<McpServer>();
+    let mut screens = lock(&mcp_server.screens);
+    let Some(i) = screens.iter().position(|(label, _)| label == w.label()) else {
+        return;
+    };
+    match e {
+        WindowEvent::Focused(true) => {
+            let s = screens.remove(i);
+            screens.insert(0, s);
+        }
+        WindowEvent::Destroyed => {
+            screens.remove(i);
+        }
+        _ => {}
+    }
+}
+
+fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[tauri::command]
 pub async fn mcp_approvals(mcp_server: State<'_, McpServer>) -> Result<Vec<Approval>, String> {
     Ok(mcp_server.running.lock().await.server.as_ref().map(|live| live.approvals.waiting()).unwrap_or_default())
