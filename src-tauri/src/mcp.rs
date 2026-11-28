@@ -11,7 +11,7 @@ use lattice_server::Server;
 use lattice_server::mcp_http::{self, Activity, Approval, Approvals, CallInfo, SessionInfo};
 use lattice_server::ops::Screen;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, Webview, WebviewWindow, Window, WindowEvent};
 use tokio::sync::Mutex;
 use ts_rs::TS;
 
@@ -228,12 +228,14 @@ fn raise(w: &WebviewWindow) -> tauri::Result<()> {
 
 /// Deletions waiting for the user's answer, oldest first.
 /// What the calling window shows now. A window not heard from yet comes first: it opens focused.
+// A `Webview`, not a `WebviewWindow`: Tauri refuses that for a window with a page's webview in it. The app's own
+// webview has its window's label.
 #[tauri::command]
-pub async fn mcp_screen(screen: Screen, window: WebviewWindow, mcp_server: State<'_, McpServer>) -> Result<(), String> {
+pub async fn mcp_screen(screen: Screen, webview: Webview, mcp_server: State<'_, McpServer>) -> Result<(), String> {
     let mut screens = lock(&mcp_server.screens);
-    match screens.iter_mut().find(|(label, _)| label == window.label()) {
+    match screens.iter_mut().find(|(label, _)| label == webview.label()) {
         Some((_, s)) => *s = screen,
-        None => screens.insert(0, (window.label().to_string(), screen)),
+        None => screens.insert(0, (webview.label().to_string(), screen)),
     }
     Ok(())
 }
