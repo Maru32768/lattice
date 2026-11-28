@@ -304,7 +304,7 @@ test("用語 asks at once; a word also offers 単語を登録, and code and tabl
   expect((await asked(app))[1].quote).toBe("BEGIN ISOLATION LEVEL REPEATABLE READ;");
 });
 
-test("a sticky on a code block keeps the indentation of its lines, in the block's font, while asked, saved and folded; one on its answer does not", async ({
+test("a sticky on a code block keeps the indentation of its lines, in the block's font, while asked, saved and folded; one on a paragraph or its answer does not", async ({
   shell,
 }) => {
   const code = "BEGIN;\n  SELECT *\n    FROM t;\nCOMMIT;";
@@ -324,6 +324,8 @@ test("a sticky on a code block keeps the indentation of its lines, in the block'
   await askOn(shell, "詳しく", detail);
   await expect(child(shell, "詳しく").locator(".answer")).toHaveText(ANSWERED);
   expect((await shown(child(shell, "詳しく").locator(".sticky-quote"))).font, "of the answer's text").not.toBe(font);
+  await askAbout(shell, "質問", "#b-102");
+  expect((await shown(card(shell, "質問").locator(".sticky-quote"))).font, "of a paragraph").not.toBe(font);
 });
 
 test("質問: the card takes the keyboard, sends with the send key and not while composing, and Esc closes it", async ({ app }) => {
