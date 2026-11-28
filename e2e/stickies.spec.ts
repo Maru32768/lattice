@@ -3410,7 +3410,13 @@ test("a 質問 sticky folds to the first line of its question, which tells two o
   }
   await expect(cards(app).locator(".answer")).toHaveText([ANSWERED]);
   await cards(app).getByRole("button", { name: "付箋をたたむ" }).click();
-  await expect(cards(app).locator(".sticky-h .sticky-q")).toHaveText(questions);
+  await expect(cards(app).locator(".sticky-h .sticky-q")).toHaveCount(2);
+  // As shown, with the line break the folded line ends at: toHaveText would take the two lines for one.
+  expect(
+    await cards(app)
+      .locator(".sticky-h .sticky-q")
+      .evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText)),
+  ).toEqual(questions);
   await expect(cards(app).locator(".sticky-quote")).toHaveCount(0);
   for (const sticky of await cards(app).all()) {
     expect((await boxOf(sticky)).height, "one line").toBeLessThan(40);
