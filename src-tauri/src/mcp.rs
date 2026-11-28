@@ -232,19 +232,25 @@ fn raise(w: &WebviewWindow) -> tauri::Result<()> {
 // webview has its window's label.
 #[tauri::command]
 pub async fn mcp_screen(screen: Screen, webview: Webview, mcp_server: State<'_, McpServer>) -> Result<(), String> {
-    let mut screens = lock(&mcp_server.screens);
-    match screens.iter_mut().find(|(label, _)| label == webview.label()) {
-        Some((_, s)) => *s = screen,
-        None => screens.insert(0, (webview.label().to_string(), screen)),
-    }
+    told(&mut lock(&mcp_server.screens), webview.label(), screen);
     Ok(())
+}
+
+fn told(screens: &mut Vec<(String, Screen)>, label: &str, screen: Screen) {
+    match screens.iter_mut().find(|(l, _)| l == label) {
+        Some((_, s)) => *s = screen,
+        None => screens.insert(0, (label.to_string(), screen)),
+    }
 }
 
 /// Keeps `screens` in the order the windows were focused, and drops a closed one.
 pub fn on_window_event(w: &Window, e: &WindowEvent) {
     let mcp_server = w.state::<McpServer>();
-    let mut screens = lock(&mcp_server.screens);
-    let Some(i) = screens.iter().position(|(label, _)| label == w.label()) else {
+    reorder(&mut lock(&mcp_server.screens), w.label(), e);
+}
+
+fn reorder(screens: &mut Vec<(String, Screen)>, label: &str, e: &WindowEvent) {
+    let Some(i) = screens.iter().position(|(l, _)| l == label) else {
         return;
     };
     match e {
@@ -276,6 +282,24 @@ pub async fn mcp_answer(id: u64, allow: bool, mcp_server: State<'_, McpServer>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_focused_last_comes_first_and_a_closed_one_goes() {
+        let screen = |id| Screen { focused: Some(id), passage: None, open: vec![id] };
+        let order = |s: &Vec<(String, Screen)>| s.iter().map(|(l, s)| (l.clone(), s.focused)).collect::<Vec<_>>();
+        let mut screens = Vec::new();
+        told(&mut screens, "main", screen(1));
+        // A new window is focused before it first reports, when it has no place to move to yet.
+        reorder(&mut screens, "doc-1", &WindowEvent::Focused(true));
+        told(&mut screens, "doc-1", screen(2));
+        assert_eq!(order(&screens), [("doc-1".into(), Some(2)), ("main".into(), Some(1))]);
+        reorder(&mut screens, "doc-1", &WindowEvent::Focused(false));
+        reorder(&mut screens, "main", &WindowEvent::Focused(true));
+        told(&mut screens, "doc-1", screen(3));
+        assert_eq!(order(&screens), [("main".into(), Some(1)), ("doc-1".into(), Some(3))], "a report moves nothing");
+        reorder(&mut screens, "main", &WindowEvent::Destroyed);
+        assert_eq!(order(&screens), [("doc-1".into(), Some(3))]);
+    }
 
     #[test]
     fn a_registration_is_added_and_removed_at_its_own_target() {
