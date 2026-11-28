@@ -304,22 +304,23 @@ test("用語 asks at once; a word also offers 単語を登録, and code and tabl
   expect((await asked(app))[1].quote).toBe("BEGIN ISOLATION LEVEL REPEATABLE READ;");
 });
 
-test("a sticky on a code block keeps the indentation of its lines, in the block's font, while asked, saved and folded; one on a paragraph or its answer does not", async ({
+test("a sticky on a code block keeps the indentation of its lines and wraps the long ones, in the block's font, while asked, saved and folded; one on a paragraph or its answer does not", async ({
   shell,
 }) => {
-  const code = "BEGIN;\n  SELECT *\n    FROM t;\nCOMMIT;";
+  const code = `BEGIN;\n  SELECT ${Array.from({ length: 12 }, (_, i) => `column_${i}`).join(", ")}\n    FROM t;\nCOMMIT;`;
   await openSnapshotWith(shell, code, "BEGIN ISOLATION LEVEL REPEATABLE READ;");
   const font = await shell.locator("#b-105 pre").evaluate((el) => getComputedStyle(el).fontFamily);
-  const shown = (quote: Locator) => quote.evaluate((el: HTMLElement) => ({ text: el.innerText, font: getComputedStyle(el).fontFamily }));
+  const shown = (quote: Locator) =>
+    quote.evaluate((el: HTMLElement) => ({ text: el.innerText, font: getComputedStyle(el).fontFamily, cut: el.scrollWidth > el.clientWidth }));
   await askAbout(shell, "質問", "#b-105");
-  expect(await shown(card(shell, "質問").locator(".sticky-quote")), "while it waits for the question").toEqual({ text: code, font });
+  expect(await shown(card(shell, "質問").locator(".sticky-quote")), "while it waits for the question").toEqual({ text: code, font, cut: false });
   await shell.keyboard.press("Escape");
   await askAbout(shell, "詳しく", "#b-105");
   const detail = card(shell, "詳しく");
   await expect(detail.locator(".answer")).toHaveText(ANSWERED);
-  expect(await shown(detail.locator(".sticky-quote"))).toEqual({ text: code, font });
+  expect(await shown(detail.locator(".sticky-quote"))).toEqual({ text: code, font, cut: false });
   await detail.getByRole("button", { name: "付箋をたたむ" }).click();
-  expect(await shown(detail.locator(".sticky-h .sticky-quote")), "folded").toEqual({ text: code, font });
+  expect(await shown(detail.locator(".sticky-h .sticky-quote")), "folded").toEqual({ text: code, font, cut: false });
   await unfold(detail);
   await askOn(shell, "詳しく", detail);
   await expect(child(shell, "詳しく").locator(".answer")).toHaveText(ANSWERED);
