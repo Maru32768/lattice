@@ -194,6 +194,7 @@ test("the chat window syncs article scopes, sends citations to main and docks ba
   const q = shell.getByLabel("質問", { exact: true });
   await expect(q).toBeVisible();
   await expect(shell.locator(".dpane, .nav, [data-pane='list']")).toHaveCount(0);
+  expect(await callsOf(shell, "mcp_screen"), "it shows no articles, so an agent's current never comes from it").toEqual([]);
   await shell.evaluate(() => window.__e2e.emit("doc-current", { id: 1, title: "From main" }));
   await expect(chatScope(shell), "the chat window asks over the main window's article").toHaveText("この記事(From main)");
   await shell.evaluate(() =>
