@@ -341,7 +341,7 @@ pub type OnScreen = Arc<dyn Fn() -> Vec<Screen> + Send + Sync>;
 pub struct Screen {
     /// The saved article in its focused pane's active tab.
     pub focused: Option<i64>,
-    /// What its Reader has selected, which counts only while it is in `focused`: a tab left behind keeps its selection.
+    /// What its Reader has selected, which counts only while it is of `focused`: a tab given another article can hold the old one's for a moment.
     pub passage: Option<Passage>,
     /// The saved articles in all its tabs.
     pub open: Vec<i64>,
