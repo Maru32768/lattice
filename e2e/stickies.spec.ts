@@ -3400,9 +3400,9 @@ test("a sticky folds to a line by its label and unfolds, and folded for one aske
   expect(await foldedOnes(shell)).toEqual([true, false]);
 });
 
-test("a 質問 sticky folds to a line of its question, which tells two on one passage apart, and its passage stays marked", async ({ app }) => {
+test("a 質問 sticky folds to the first line of its question, which tells two on one passage apart, and its passage stays marked", async ({ app }) => {
   await openSnapshot(app);
-  const questions = ["なぜ開始時点なのか？", "いつ取るのか？"];
+  const questions = ["なぜ開始時点なのか？", "いつ取るのか？\nどこで取るのか？"];
   for (const question of questions) {
     await askAbout(app, "質問", "#b-102");
     await field(app).fill(question);
