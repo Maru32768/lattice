@@ -508,10 +508,10 @@ export function StickyColumn({
         )}
         {cards.map((c) => {
           const passage = "sticky" in c ? c.sticky : c.ask;
-          const code = passage.origin === "text" && blocks.some((b) => b.id === c.blockId && b.kind === "code");
           const spot: Spot = {
             "data-block": c.blockId ?? undefined,
             "data-quote": passage.quote,
+            "data-code": (passage.origin === "text" && blocks.some((b) => b.id === c.blockId && b.kind === "code")) || undefined,
             "data-child": c.parent ? (passage.parent ?? undefined) : undefined,
             "data-of-answer": passage.origin === "answer" || undefined,
             "data-prefix": ("sticky" in c ? c.sticky.quote_prefix : c.ask.quotePrefix) ?? undefined,
@@ -533,7 +533,6 @@ export function StickyColumn({
               word={wordOf(c.sticky)}
               opened={opened}
               blocks={blocks}
-              code={code}
               onOpen={onOpen}
               onCancel={cancel}
               onFold={fold}
@@ -542,7 +541,7 @@ export function StickyColumn({
               onWord={onWord}
             />
           ) : (
-            <AskCard key={c.key} spot={spot} article={article} ask={c.ask} code={code} opened={c.ask.key === opened} onCancel={cancel} />
+            <AskCard key={c.key} spot={spot} article={article} ask={c.ask} opened={c.ask.key === opened} onCancel={cancel} />
           );
         })}
       </aside>
@@ -558,6 +557,8 @@ interface Spot {
   "data-block": number | undefined;
   /** Its passage, which a folded 質問 card does not show. */
   "data-quote": string;
+  /** Its passage is of a code block. */
+  "data-code": true | undefined;
   /** The message whose answer its passage is of. */
   "data-child": number | undefined;
   /** Its passage is of an answer, which may be gone by now. */
@@ -579,9 +580,9 @@ function useLabel({ kind, origin }: { kind: Sticky["kind"]; origin: Sticky["orig
   return origin === "text" ? label : t("stickies.ofAnswer", { kind: label });
 }
 
-function Quote({ text, code }: { text: string; code: boolean }) {
+function Quote({ text }: { text: string }) {
   return (
-    <blockquote className="sticky-quote" data-code={code || undefined} title={text}>
+    <blockquote className="sticky-quote" title={text}>
       {text}
     </blockquote>
   );
@@ -628,7 +629,6 @@ function SavedCard({
   word,
   opened,
   blocks,
-  code,
   onOpen,
   onCancel,
   onFold,
@@ -647,8 +647,6 @@ function SavedCard({
   word: VocabCapture | null;
   opened: number | null;
   blocks: Block[];
-  /** Its passage is of a code block. */
-  code: boolean;
   onOpen: (ask: number) => void;
   onCancel: (ask: number) => void;
   onFold: (sticky: Sticky, folds: boolean, card: HTMLElement) => void;
@@ -686,7 +684,7 @@ function SavedCard({
               {question}
             </p>
           ) : (
-            <Quote text={sticky.quote} code={code} />
+            <Quote text={sticky.quote} />
           ))}
         <button
           className="ib fold"
@@ -703,7 +701,7 @@ function SavedCard({
       </div>
       {!folded && (
         <>
-          <Quote text={sticky.quote} code={code} />
+          <Quote text={sticky.quote} />
           {sticky.messages.map((m) => (
             <div key={m.id}>
               {m.question && <p className="sticky-q">{m.question}</p>}
@@ -846,7 +844,7 @@ interface AskProps<A extends Ask> {
 }
 
 /** A card without an answer. */
-function AskCard({ spot, code, opened, ...props }: AskProps<PassageAsk> & { spot: Spot; code: boolean; opened: boolean }) {
+function AskCard({ spot, opened, ...props }: AskProps<PassageAsk> & { spot: Spot; opened: boolean }) {
   const { ask } = props;
   const label = useLabel(ask);
   return (
@@ -854,7 +852,7 @@ function AskCard({ spot, code, opened, ...props }: AskProps<PassageAsk> & { spot
       <div className="sticky-h">
         <span className="sticky-kind">{label}</span>
       </div>
-      <Quote text={ask.quote} code={code} />
+      <Quote text={ask.quote} />
       <AskBody {...props} />
     </section>
   );

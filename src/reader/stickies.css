@@ -40,7 +40,7 @@
 .sticky-kind { font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--acc-ink); }
 .sticky-quote { margin: 0; padding-left: 8px; border-left: 2px solid var(--line2); font-size: 12px; line-height: 1.6; color: var(--ink3); white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 /* Wrapped, not cut as in its block: the column is too narrow for most lines of code. */
-.sticky-quote[data-code] { font-family: var(--mono); white-space: pre-wrap; }
+.sticky[data-code] .sticky-quote { font-family: var(--mono); white-space: pre-wrap; }
 .sticky-q { margin: 0 0 4px; font-weight: 600; color: var(--ink); white-space: pre-wrap; }
 .sticky .answer { font-size: 13px; line-height: 1.7; }
 .sticky textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line2); border-radius: 6px; background: var(--doc); font-size: 13px; line-height: 1.6; resize: vertical; }
