@@ -10,7 +10,7 @@ export type Screen = {
  */
 focused: number | null, 
 /**
- * What its Reader has selected, which counts only while it is in `focused`: a tab left behind keeps its selection.
+ * What its Reader has selected, which counts only while it is of `focused`: a tab given another article can hold the old one's for a moment.
  */
 passage: ScreenPassage | null, 
 /**
