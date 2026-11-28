@@ -308,7 +308,7 @@ function mark(column: HTMLElement, cards: { el: HTMLElement; block: HTMLElement 
   const paths: string[] = [];
   const edge = article.getBoundingClientRect().right - origin.left;
   for (const { el, block } of cards) {
-    const quote = el.querySelector(".sticky-quote")?.textContent ?? "";
+    const quote = el.dataset.quote ?? "";
     const message = el.dataset.child;
     const ofAnswer = el.hasAttribute("data-of-answer");
     const context = { prefix: el.dataset.prefix ?? null, suffix: el.dataset.suffix ?? null };
@@ -511,6 +511,7 @@ export function StickyColumn({
           const code = passage.origin === "text" && blocks.some((b) => b.id === c.blockId && b.kind === "code");
           const spot: Spot = {
             "data-block": c.blockId ?? undefined,
+            "data-quote": passage.quote,
             "data-child": c.parent ? (("sticky" in c ? c.sticky.parent : c.ask.parent) ?? undefined) : undefined,
             "data-of-answer": passage.origin === "answer" || undefined,
             "data-prefix": ("sticky" in c ? c.sticky.quote_prefix : c.ask.quotePrefix) ?? undefined,
@@ -555,6 +556,8 @@ export function StickyColumn({
 /** Where a card is to be, for `place`. */
 interface Spot {
   "data-block": number | undefined;
+  /** Its passage, which a folded 質問 card does not show. */
+  "data-quote": string;
   /** The message whose answer its passage is of. */
   "data-child": number | undefined;
   /** Its passage is of an answer, which may be gone by now. */
@@ -637,7 +640,7 @@ function SavedCard({
   article: number;
   sticky: Sticky;
   hasChildren: boolean;
-  /** To its quote's first line, beside its label. */
+  /** To the first line of its quote, or of its question, beside its label. */
   folded: boolean;
   followUp: FollowUp | undefined;
   draft: Draft | undefined;
@@ -658,6 +661,8 @@ function SavedCard({
   const [said, setSaid] = useState<{ status: string } | { error: string } | null>(null);
   const remove = useRef<HTMLButtonElement>(null);
   const label = useLabel(sticky);
+  // What tells the questions on one passage apart. The passage is marked in the text.
+  const question = sticky.kind === "question" ? sticky.messages[0]?.question : undefined;
   // At once: the dialog holds the focus while it is there, and leaves it nowhere.
   const close = () => flushSync(() => setDeleting(false));
   const addToNote = async (text: string) => {
@@ -675,7 +680,14 @@ function SavedCard({
     <section className="sticky" aria-label={label} data-folded={folded || undefined} {...spot}>
       <div className="sticky-h">
         <span className="sticky-kind">{label}</span>
-        {folded && <Quote text={sticky.quote} code={code} />}
+        {folded &&
+          (question ? (
+            <p className="sticky-q" title={question}>
+              {question}
+            </p>
+          ) : (
+            <Quote text={sticky.quote} code={code} />
+          ))}
         <button
           className="ib fold"
           onClick={(e) => onFold(sticky, !folded, e.currentTarget.closest<HTMLElement>(".sticky")!)}

@@ -3398,6 +3398,28 @@ test("a sticky folds to a line by its label and unfolds, and folded for one aske
   expect(await foldedOnes(shell)).toEqual([true, false]);
 });
 
+test("a 質問 sticky folds to a line of its question, which tells two on one passage apart, and its passage stays marked", async ({ app }) => {
+  await openSnapshot(app);
+  const questions = ["なぜ開始時点なのか？", "いつ取るのか？"];
+  for (const question of questions) {
+    await askAbout(app, "質問", "#b-102");
+    await field(app).fill(question);
+    await app.keyboard.press("Control+Enter");
+  }
+  await expect(cards(app).locator(".answer")).toHaveText([ANSWERED]);
+  expect((await asked(app)).map((c) => c.question)).toEqual(questions);
+  await cards(app).getByRole("button", { name: "付箋をたたむ" }).click();
+  await expect(cards(app).locator(".sticky-h .sticky-q")).toHaveText(questions);
+  await expect(cards(app).locator(".sticky-quote")).toHaveCount(0);
+  for (const sticky of await cards(app).all()) {
+    expect((await boxOf(sticky)).height, "one line").toBeLessThan(40);
+  }
+  expect(await marksBefore(app), "in the text, from the start of its block").toEqual(["", ""]);
+  await unfold(cards(app).first());
+  await expect(cards(app).first().locator(".sticky-quote")).toHaveText("Every transaction reads from a consistent snapshot taken when it starts.");
+  await expect(cards(app).first().locator(".sticky-q")).toHaveText(questions[0]);
+});
+
 test("in a narrow pane the column's end takes no press on the text's first pixel", async ({ shell }) => {
   await startNarrow(shell);
   await askMany(shell, LONG_ID, paraId(30), 1);
