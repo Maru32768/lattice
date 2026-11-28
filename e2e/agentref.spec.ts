@@ -1,5 +1,5 @@
 // エージェント用にコピー: the reference to an article, or to the passage selected in it, that an agent's `get` reads.
-import { test, expect, list, callsOf } from "./harness.ts";
+import { test, expect, list, callsOf, openPage } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 import type { Screen } from "../src/api";
@@ -143,4 +143,15 @@ test("a passage selected in one pane is not the other pane's, though it shows th
   await app.keyboard.press("Control+L");
   await expect(app.locator(".dpane").nth(1)).toHaveClass(/focused/);
   await expect.poll(() => sent(app)).toMatchObject({ focused: article.id, passage: null });
+});
+
+test("a page leaving a saved article is no saved article while the next page loads", async ({ app }) => {
+  await openPage(app, article.title!);
+  await expect.poll(() => sent(app)).toMatchObject({ focused: article.id, open: [article.id] });
+  const { tab } = (await callsOf(app, "browser_open")).at(-1) as { tab: string };
+  await app.evaluate(
+    (t) => window.__e2e.emit("browser-page", { tab: t, url: "https://unsaved.example/", loading: true, can_go_back: true, can_go_forward: false }),
+    tab,
+  );
+  await expect.poll(() => sent(app)).toEqual({ focused: null, passage: null, open: [] });
 });
