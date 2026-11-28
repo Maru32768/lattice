@@ -321,6 +321,7 @@ test("a sticky on a code block keeps the indentation of its lines and wraps the 
   expect(await shown(detail.locator(".sticky-quote"))).toEqual({ text: code, font, cut: false });
   await detail.getByRole("button", { name: "付箋をたたむ" }).click();
   expect(await shown(detail.locator(".sticky-h .sticky-quote")), "folded").toEqual({ text: code, font, cut: false });
+  expect((await boxOf(detail)).height, "folded to one line").toBeLessThan(40);
   await unfold(detail);
   await askOn(shell, "詳しく", detail);
   await expect(child(shell, "詳しく").locator(".answer")).toHaveText(ANSWERED);
