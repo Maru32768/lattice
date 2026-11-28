@@ -336,7 +336,7 @@ pub struct Ctx {
 pub type OnScreen = Arc<dyn Fn() -> Vec<Screen> + Send + Sync>;
 
 /// What one window shows, as its frontend tells it.
-#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[ts(export)]
 pub struct Screen {
     /// The saved article in its focused pane's active tab.
@@ -684,18 +684,17 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             };
             let first = screens.first();
             let focused = first.and_then(|s| s.focused).and_then(doc);
-            let passage = first
-                .and_then(|s| s.passage.as_ref().filter(|p| focused.is_some() && Some(p.reference.id) == s.focused))
-                .map(|p| json!({ "ref": p.reference.to_string(), "text": p.text }));
+            let passage = first.and_then(|s| s.passage.as_ref().filter(|p| focused.is_some() && Some(p.reference.id) == s.focused));
             let mut seen = std::collections::HashSet::new();
             let open: Vec<Value> = screens.iter().flat_map(|s| &s.open).filter(|id| seen.insert(**id)).filter_map(|id| doc(*id)).collect();
             let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
             let line = |d: &Value| format!("{}\t{}", s(&d["ref"]), d["title"].as_str().map_or_else(|| s(&d["url"]), str::to_string));
             let mut text = focused.as_ref().map_or("(no saved article in focus)".into(), |d| format!("focused: {}", line(d)));
-            if let Some(p) = &passage {
-                text += &format!("\nselected: {}\n  {}", s(&p["ref"]), s(&p["text"]));
+            if let Some(p) = passage {
+                text += &format!("\nselected: {}\n  {}", p.reference, p.text);
             }
             text += &format!("\nopen:\n{}", lines(&open, line));
+            let passage = passage.map(|p| json!({ "ref": p.reference.to_string(), "text": p.text }));
             Ok(Out { json: json!({ "focused": focused, "passage": passage, "open": open }), text })
         }
         Op::Ask { question, scope } => {
