@@ -12,6 +12,8 @@ const ref = `lattice:article/${article.id}`;
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 const menu = (page: Page) => page.getByRole("menu");
 const bar = (page: Page) => page.locator(".vw-cap");
+/** What the window last told the MCP server it shows. */
+const sent = async (page: Page) => ((await callsOf(page, "mcp_screen")).at(-1) as { screen: Screen } | undefined)?.screen;
 
 test.beforeEach(async ({ app }) => {
   await app.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -110,37 +112,35 @@ test("an open tooltip's text does not make the paragraph it hangs from part of t
 });
 
 test("the window tells the MCP server its articles, the one in focus and the passage selected in it", async ({ app }) => {
-  const sent = async () => ((await callsOf(app, "mcp_screen")).at(-1) as { screen: Screen } | undefined)?.screen;
   const other = ARTICLES.find((a) => a.id !== article.id && a.title && a.fetch_status === "ok")!;
   await list(app).locator(".row", { hasText: other.title! }).click();
-  await expect.poll(sent).toEqual({ focused: other.id, passage: null, open: [other.id] });
+  await expect.poll(() => sent(app)).toEqual({ focused: other.id, passage: null, open: [other.id] });
   await list(app)
     .locator(".row", { hasText: article.title! })
     .click({ modifiers: ["Control"] });
   await app.locator(".dpane").first().getByRole("tab").nth(1).click();
   await expect(app.locator(".art-title")).toHaveText(article.title!);
-  await expect.poll(sent).toEqual({ focused: article.id, passage: null, open: [other.id, article.id] });
+  await expect.poll(() => sent(app)).toEqual({ focused: article.id, passage: null, open: [other.id, article.id] });
 
   await app.locator(`#b-${first} p`).click({ clickCount: 3 });
   await expect(bar(app)).toBeVisible();
   const quote = (await app.locator(`#b-${first} p`).textContent())!.trim();
-  await expect.poll(async () => (await sent())?.passage).toEqual({ ref: `${ref}#b${first}`, text: expect.stringContaining(quote.slice(0, 20)) });
+  await expect.poll(async () => (await sent(app))?.passage).toEqual({ ref: `${ref}#b${first}`, text: expect.stringContaining(quote.slice(0, 20)) });
   // Leaving the selection drops it.
   await app.locator(".art-title").click();
   await expect(bar(app)).toBeHidden();
-  await expect.poll(async () => (await sent())?.passage).toBeNull();
+  await expect.poll(async () => (await sent(app))?.passage).toBeNull();
 });
 
 test("a passage selected in one pane is not the other pane's, though it shows the same article", async ({ app }) => {
-  const sent = async () => ((await callsOf(app, "mcp_screen")).at(-1) as { screen: Screen } | undefined)?.screen;
   await list(app).locator(".row", { hasText: article.title! }).click();
   await app.locator(".dpane .tabs").getByRole("button", { name: "右に分割" }).click();
   await list(app).locator(".row", { hasText: article.title! }).click();
   await expect(app.locator(".dpane .art-title")).toHaveText([article.title!, article.title!]);
   await app.locator(".dpane").first().locator(`#b-${first} p`).click({ clickCount: 3 });
-  await expect.poll(async () => (await sent())?.passage?.ref).toBe(`${ref}#b${first}`);
+  await expect.poll(async () => (await sent(app))?.passage?.ref).toBe(`${ref}#b${first}`);
   // A key, not a click, so that the selection stays.
   await app.keyboard.press("Control+L");
   await expect(app.locator(".dpane").nth(1)).toHaveClass(/focused/);
-  await expect.poll(sent).toMatchObject({ focused: article.id, passage: null });
+  await expect.poll(() => sent(app)).toMatchObject({ focused: article.id, passage: null });
 });
