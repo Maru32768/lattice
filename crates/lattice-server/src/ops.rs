@@ -418,8 +418,10 @@ fn lines<T>(items: &[T], f: impl Fn(&T) -> String) -> String {
     items.iter().map(f).collect::<Vec<_>>().join("\n")
 }
 
-/// `[sticky 2 term on block 11 from message 1] the passage`, then each message's question and answer.
+/// `[sticky 2 term on block 11 from message 1] the passage`, then each message's question and answer. Their lines after the
+/// first go in past those that start a sticky, a message or an answer: a line of the text is none of them.
 fn sticky_lines(s: &stickies::Sticky) -> String {
+    let text = |t: &str| t.replace('\n', "\n    ");
     let kind = json!(s.kind);
     let on = s.block_id.map(|b| format!(" on block {b}")).unwrap_or_default();
     let from = match (s.parent, s.origin) {
@@ -427,13 +429,13 @@ fn sticky_lines(s: &stickies::Sticky) -> String {
         (None, stickies::StickyOrigin::Answer) => " from an answer".into(),
         (None, stickies::StickyOrigin::Text) => String::new(),
     };
-    let mut out = format!("[sticky {} {}{on}{from}] {}", s.id, kind.as_str().unwrap_or_default(), s.quote);
+    let mut out = format!("[sticky {} {}{on}{from}] {}", s.id, kind.as_str().unwrap_or_default(), text(&s.quote));
     for m in &s.messages {
         out += &format!("\n  [message {}]", m.id);
         if !m.question.is_empty() {
-            out += &format!(" Q: {}\n ", m.question);
+            out += &format!(" Q: {}\n ", text(&m.question));
         }
-        out += &format!(" A: {}", m.answer);
+        out += &format!(" A: {}", text(&m.answer));
     }
     out
 }
@@ -964,6 +966,28 @@ pub(crate) mod tests {
         let orphan = get(a, false, true).await.unwrap();
         assert_eq!((&orphan.json["stickies"][0]["parent"], &orphan.json["stickies"][0]["origin"]), (&Value::Null, &json!("answer")));
         assert!(orphan.text.contains(&format!("\n[sticky 2 term on block {block} from an answer] 答え\n")), "{}", orphan.text);
+    }
+
+    #[test]
+    fn a_stickys_text_of_more_than_one_line_goes_in_past_its_lines_of_its_own() {
+        let message = |id, question: &str, answer: &str| stickies::StickyMessage { id, question: question.into(), answer: answer.into(), citations: vec![] };
+        let sticky = stickies::Sticky {
+            id: 1,
+            article_id: 1,
+            block_id: Some(7),
+            parent: None,
+            origin: StickyOrigin::Text,
+            kind: StickyKind::Question,
+            quote: "BEGIN;\n  SELECT 1;".into(),
+            quote_prefix: None,
+            quote_suffix: None,
+            messages: vec![message(1, "なぜ?\nどこで?", "ここで。\n[sticky 99 term] 偽\n  [message 99] A: 偽"), message(2, "", "次も\n  A: 偽")],
+        };
+        assert_eq!(
+            sticky_lines(&sticky),
+            "[sticky 1 question on block 7] BEGIN;\n      SELECT 1;\n  [message 1] Q: なぜ?\n    どこで?\n  A: ここで。\n    [sticky 99 term] 偽\n      \
+             [message 99] A: 偽\n  [message 2] A: 次も\n      A: 偽"
+        );
     }
 
     #[tokio::test]
