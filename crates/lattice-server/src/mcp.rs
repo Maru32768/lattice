@@ -80,6 +80,15 @@ fn all_tools() -> Vec<(Role, Value)> {
         tool(Read, "jobs", "Background jobs (fetching, indexing, translation...) that are queued, running or failed.", json!({}), &[]),
         tool(
             Read,
+            "current",
+            "What the user has open in Lattice now, for \"this article\" or \"what I selected\": the saved article in the focused pane of \
+             the window they used last, the passage selected in it (its reference and text), and the saved articles open in all windows, \
+             each with its reference for get.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            Read,
             "ask",
             "Ask a question answered only from the saved articles in the scope, with numbered citations. Uses the LLM providers configured in the app.",
             json!({ "question": text("The question"), "scope": text(SCOPE) }),
@@ -312,6 +321,9 @@ mod tests {
     use crate::ops::Op;
     use clap::{FromArgMatches, Subcommand};
 
+    /// Tools of the app's server with no command in `lattice-cli`.
+    const APP_ONLY: [&str; 1] = ["current"];
+
     #[test]
     fn every_op_is_one_tool_with_its_arguments_and_role() {
         let cli = Op::augment_subcommands(clap::Command::new("lattice-cli"));
@@ -320,6 +332,12 @@ mod tests {
             let name = t["name"].as_str().unwrap();
             names.push(name.to_string());
             assert!(!t.to_string().contains("  "), "{name}: a string literal broken without \\ keeps its indent in what agents read");
+            if APP_ONLY.contains(&name) {
+                assert!(cli.find_subcommand(name).is_none(), "{name}: only the app knows what it shows");
+                let op: Op = serde_json::from_value(json!({ "name": name, "arguments": {} })).unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert_eq!(op.role(), role, "{name}");
+                continue;
+            }
             let cmd = cli.find_subcommand(name.replace('_', "-")).unwrap_or_else(|| panic!("no command for {name}"));
             let mut args: Vec<&str> = cmd.get_arguments().map(|a| a.get_id().as_str()).collect();
             let mut props: Vec<&str> = t["inputSchema"]["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -346,8 +364,8 @@ mod tests {
         }
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), cli.get_subcommands().count(), "one tool per op");
-        assert_eq!((tools(Role::Read).len(), tools(Role::Edit).len(), tools(Role::Delete).len()), (10, 30, 35));
+        assert_eq!(names.len(), cli.get_subcommands().count() + APP_ONLY.len(), "one tool per op");
+        assert_eq!((tools(Role::Read).len(), tools(Role::Edit).len(), tools(Role::Delete).len()), (11, 31, 36));
     }
 
     #[test]
@@ -443,7 +461,7 @@ mod tests {
     #[test]
     fn the_tool_list_is_the_roles() {
         let list = |role| reply(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, role).unwrap()["result"]["tools"].as_array().unwrap().len();
-        assert_eq!((list(Role::Read), list(Role::Edit), list(Role::Delete)), (10, 30, 35));
+        assert_eq!((list(Role::Read), list(Role::Edit), list(Role::Delete)), (11, 31, 36));
     }
 
     #[test]

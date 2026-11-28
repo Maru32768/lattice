@@ -83,6 +83,8 @@ export type * from "./ReviewArticle";
 export type * from "./ReviewItem";
 export type * from "./ReviewOverview";
 export type * from "./ReviewSettings";
+export type * from "./Screen";
+export type * from "./ScreenPassage";
 export type * from "./SearchHit";
 export type * from "./SearchResult";
 export type * from "./Settings";

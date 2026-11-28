@@ -89,7 +89,7 @@ fn open(cli: &Cli) -> Result<(Ctx, Option<PathBuf>), String> {
     } else {
         Role::Read
     };
-    Ok((Ctx { store: Arc::new(store), providers: Arc::new(providers), role }, detected_dir))
+    Ok((Ctx { store: Arc::new(store), providers: Arc::new(providers), role, on_screen: None }, detected_dir))
 }
 
 /// A `warning` or `error` line. Backend messages are coded JSON (`msg!`, `{"code","params"}`):

@@ -88,6 +88,9 @@ pub enum Op {
     Collections {},
     /// Queued, running and failed background jobs
     Jobs {},
+    /// What the user has open in the app: not a command, since only the app knows
+    #[command(skip)]
+    Current {},
     /// Ask a question answered from saved articles, with citations (uses the app's LLM chain)
     Ask {
         question: String,
@@ -181,6 +184,7 @@ impl Op {
             | Op::Feeds {}
             | Op::Collections {}
             | Op::Jobs {}
+            | Op::Current {}
             | Op::Ask { .. } => Role::Read,
             Op::Save { .. }
             | Op::Tag { .. }
@@ -250,6 +254,7 @@ impl Op {
             | Op::Feeds {}
             | Op::Collections {}
             | Op::Jobs {}
+            | Op::Current {}
             | Op::Ask { .. } => Effects::default(),
             Op::Tag { id, .. }
             | Op::Untag { id, .. }
@@ -324,6 +329,31 @@ pub struct Ctx {
     pub store: Arc<Store>,
     pub providers: Arc<Providers<LlmChain, LocalE5>>,
     pub role: Role,
+    /// The app's windows, the one focused last first. `None` outside the app.
+    pub on_screen: Option<OnScreen>,
+}
+
+pub type OnScreen = Arc<dyn Fn() -> Vec<Screen> + Send + Sync>;
+
+/// What one window shows, as its frontend tells it.
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[ts(export)]
+pub struct Screen {
+    /// The saved article in its focused pane's active tab.
+    pub focused: Option<i64>,
+    /// What its Reader has selected, which counts only while it is in `focused`: a tab left behind keeps its selection.
+    pub passage: Option<Passage>,
+    /// The saved articles in all its tabs.
+    pub open: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export, rename = "ScreenPassage")]
+pub struct Passage {
+    #[serde(rename = "ref")]
+    #[ts(rename = "ref", type = "string")]
+    pub reference: ArticleRef,
+    pub text: String,
 }
 
 /// One result in both output formats.
@@ -646,6 +676,28 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             text += &lines(&o.issues, |i| format!("\n{} #{} ({}): {}", i.job_type, i.id, i.status, i.last_error.as_deref().unwrap_or("")));
             Ok(Out { json: json!(o), text })
         }
+        Op::Current {} => {
+            let screens = ctx.on_screen.as_ref().ok_or("only the Lattice app knows what is open: use its MCP server")?();
+            let doc = |id: i64| {
+                let a = store.article_row(id).ok().flatten()?;
+                Some(json!({ "ref": ArticleRef::from(id).to_string(), "id": id, "title": a.title, "url": a.original_url }))
+            };
+            let first = screens.first();
+            let focused = first.and_then(|s| s.focused).and_then(doc);
+            let passage = first
+                .and_then(|s| s.passage.as_ref().filter(|p| focused.is_some() && Some(p.reference.id) == s.focused))
+                .map(|p| json!({ "ref": p.reference.to_string(), "text": p.text }));
+            let mut seen = std::collections::HashSet::new();
+            let open: Vec<Value> = screens.iter().flat_map(|s| &s.open).filter(|id| seen.insert(**id)).filter_map(|id| doc(*id)).collect();
+            let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            let line = |d: &Value| format!("{}\t{}", s(&d["ref"]), d["title"].as_str().map_or_else(|| s(&d["url"]), str::to_string));
+            let mut text = focused.as_ref().map_or("(no saved article in focus)".into(), |d| format!("focused: {}", line(d)));
+            if let Some(p) = &passage {
+                text += &format!("\nselected: {}\n  {}", s(&p["ref"]), s(&p["text"]));
+            }
+            text += &format!("\nopen:\n{}", lines(&open, line));
+            Ok(Out { json: json!({ "focused": focused, "passage": passage, "open": open }), text })
+        }
         Op::Ask { question, scope } => {
             let mut m = chat::ask(store, &ctx.providers.llm, None, &ctx.providers.embedder, None, &question, parse_scope(store, scope.as_deref())?).await?;
             if m.mode == "none" {
@@ -805,7 +857,7 @@ pub(crate) mod tests {
         let store = Store::open_in_memory().unwrap();
         let llm = LlmChain::new(lattice_core::chain::load(&store).unwrap());
         let embedder = LocalE5::offline(std::env::temp_dir().join("lattice-cli-test-models"));
-        Ctx { store: Arc::new(store), providers: Arc::new(Providers { llm, embedder, http: lattice_core::fetch::client() }), role: Role::Edit }
+        Ctx { store: Arc::new(store), providers: Arc::new(Providers { llm, embedder, http: lattice_core::fetch::client() }), role: Role::Edit, on_screen: None }
     }
 
     #[test]
@@ -988,6 +1040,38 @@ pub(crate) mod tests {
         fetched(s, a, "A", &[SSI, mvcc, wal]);
         assert_eq!(blocks()[1..], [(cited, mvcc.to_string()), (cited + 1, wal.to_string())]);
         assert_eq!(citations().await, json!([]));
+    }
+
+    #[tokio::test]
+    async fn current_is_the_last_focused_window_s_article_and_selection_with_every_window_s_articles() {
+        let mut ctx = ctx();
+        let s = ctx.store.clone();
+        let [a, b, c, gone] = ["a", "b", "c", "d"].map(|n| saved(&s, &format!("https://example.com/{n}"), n));
+        s.delete_article(gone).unwrap();
+        let passage = |r: &str| Some(Passage { reference: r.parse().unwrap(), text: "the selected text".into() });
+        let screens = vec![
+            Screen { focused: Some(b), passage: passage(&format!("lattice:article/{b}#b3-b4")), open: vec![a, b, gone] },
+            Screen { focused: Some(c), passage: passage(&format!("lattice:article/{c}#b9")), open: vec![c, a] },
+        ];
+        ctx.on_screen = Some(Arc::new(move || screens.clone()));
+        let out = run(&ctx, Op::Current {}).await.unwrap().json;
+        let doc = |id: i64, n: &str| json!({ "ref": format!("lattice:article/{id}"), "id": id, "title": n, "url": format!("https://example.com/{n}") });
+        assert_eq!(out["focused"], doc(b, "b"));
+        assert_eq!(out["passage"], json!({ "ref": format!("lattice:article/{b}#b3-b4"), "text": "the selected text" }), "the focused window's alone");
+        assert_eq!(out["open"], json!([doc(a, "a"), doc(b, "b"), doc(c, "c")]), "each once, and not a deleted one");
+
+        let left_behind = vec![Screen { focused: Some(a), passage: passage(&format!("lattice:article/{b}#b3")), open: vec![a, b] }];
+        ctx.on_screen = Some(Arc::new(move || left_behind.clone()));
+        assert_eq!(run(&ctx, Op::Current {}).await.unwrap().json["passage"], Value::Null, "a selection in a tab not in focus");
+
+        let deleted = vec![Screen { focused: Some(gone), passage: passage(&format!("lattice:article/{gone}#b1")), open: vec![gone] }];
+        ctx.on_screen = Some(Arc::new(move || deleted.clone()));
+        assert_eq!(run(&ctx, Op::Current {}).await.unwrap().json, json!({ "focused": null, "passage": null, "open": [] }));
+
+        ctx.on_screen = Some(Arc::new(Vec::new));
+        assert_eq!(run(&ctx, Op::Current {}).await.unwrap().json, json!({ "focused": null, "passage": null, "open": [] }), "no window yet");
+        ctx.on_screen = None;
+        assert!(run(&ctx, Op::Current {}).await.is_err_and(|e| e.contains("only the Lattice app")));
     }
 
     #[tokio::test]

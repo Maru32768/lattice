@@ -29,7 +29,7 @@ use tokio::sync::oneshot;
 use ts_rs::TS;
 
 use crate::mcp::{Message, PROTOCOL_VERSIONS, Step, step, tool_reply};
-use crate::ops::{self, Ctx, Deletion, Op, Out};
+use crate::ops::{self, Ctx, Deletion, OnScreen, Op, Out};
 use crate::{OnApplied, bearer, error, internal_error, json};
 
 const SESSION: &str = "mcp-session-id";
@@ -65,6 +65,7 @@ struct McpState {
     on_applied: OnApplied,
     activity: Arc<Activity>,
     approvals: Arc<Approvals>,
+    on_screen: OnScreen,
 }
 
 /// What the settings screen shows of the server's use. Memory only: the app makes a new one each time it starts the
@@ -124,13 +125,14 @@ struct Session {
 }
 
 /// `/mcp` for the registrations in `store`. Writes report what they changed through `on_applied`, as the phone's do;
-/// sessions and calls go to `activity`, and deletions wait in `approvals` for the user.
+/// sessions and calls go to `activity`, and deletions wait in `approvals` for the user. `current` reads `on_screen`.
 pub fn router(
     store: Arc<Store>,
     providers: Arc<Providers<LlmChain, LocalE5>>,
     on_applied: OnApplied,
     activity: Arc<Activity>,
     approvals: Arc<Approvals>,
+    on_screen: OnScreen,
 ) -> Router {
     // GET (a stream from the server) and every other method get 405 from the method router.
     Router::new().route(ENDPOINT, post(post_message).delete(end_session)).layer(middleware::from_fn(refuse_browsers)).with_state(McpState {
@@ -139,6 +141,7 @@ pub fn router(
         on_applied,
         activity,
         approvals,
+        on_screen,
     })
 }
 
@@ -530,7 +533,9 @@ impl McpState {
             return Err(CHANGED.into());
         }
         let effects = op.effects();
-        let outcome = ops::run(&Ctx { store: self.store.clone(), providers: self.providers.clone(), role: permit.role }, op).await;
+        let outcome =
+            ops::run(&Ctx { store: self.store.clone(), providers: self.providers.clone(), role: permit.role, on_screen: Some(self.on_screen.clone()) }, op)
+                .await;
         if effects != Effects::default() {
             (self.on_applied)(&effects);
         }
@@ -597,7 +602,7 @@ mod tests {
         let approvals = Arc::new(Approvals { waiting: Mutex::default(), wait, changed: Box::new(changed) });
         asked.set(Arc::downgrade(&approvals)).ok();
         let on_applied = Arc::new(move |e: &Effects| log.lock().unwrap().push(e.article));
-        let app = router(store.clone(), providers, on_applied, activity.clone(), approvals.clone());
+        let app = router(store.clone(), providers, on_applied, activity.clone(), approvals.clone(), Arc::new(Vec::new));
         Fixture { app, store, applied, activity, changes, locked, approvals, signals }
     }
 
@@ -782,7 +787,7 @@ mod tests {
                 assert_eq!(f.activity.of(&r).1[0].outcome, Outcome::Refused);
             }
         }
-        assert_eq!(counts, [10, 30, 35]);
+        assert_eq!(counts, [11, 31, 36]);
         assert!(f.signals.lock().unwrap().is_empty(), "the user was not asked");
         assert_eq!(f.titles().len(), 1, "nothing was deleted");
         assert!(f.applied.lock().unwrap().is_empty(), "a refused call changes nothing to show");
