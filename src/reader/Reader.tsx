@@ -1213,9 +1213,9 @@ export function Reader({
   const agentRef = cap?.agentRef;
   const quote = passage?.quote;
   useEffect(() => {
-    selectPassage(blocksEl, agentRef && quote !== undefined ? { ref: agentRef, text: quote } : null);
-    return () => selectPassage(blocksEl, null);
-  }, [agentRef, quote]);
+    selectPassage(tabId, agentRef && quote !== undefined ? { ref: agentRef, text: quote } : null);
+    return () => selectPassage(tabId, null);
+  }, [tabId, agentRef, quote]);
   // Characters as the backend counts them, not UTF-16 units.
   const passageTooLong = !!passage && Array.from(passage.quote).length > MAX_QUOTE;
 

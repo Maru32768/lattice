@@ -1,17 +1,17 @@
 // What this window shows, for an MCP agent's `current` (design-review §23): the backend keeps each window's last word.
 import { useEffect, useSyncExternalStore } from "react";
 import { mcp, type Screen, type ScreenPassage } from "../api";
-import { activeTab, allTabs, focusedPane, type Tab, type Workspace } from "../layout/layout";
+import { activeTab, allTabs, focusedPane, type Id, type Tab, type Workspace } from "../layout/layout";
 import { HOST } from "./host";
 
-let selected: { owner: object; passage: ScreenPassage } | null = null;
+let selected: { tab: Id; passage: ScreenPassage } | null = null;
 const listeners = new Set<() => void>();
 
-/** The Reader `owner` has `passage` selected, or (null) no longer has what it had: another's selection stays. */
-export function selectPassage(owner: object, passage: ScreenPassage | null) {
+/** The Reader of `tab` has `passage` selected, or (null) no longer has what it had: another's selection stays. */
+export function selectPassage(tab: Id, passage: ScreenPassage | null) {
   if (passage) {
-    selected = { owner, passage };
-  } else if (selected?.owner === owner) {
+    selected = { tab, passage };
+  } else if (selected?.tab === tab) {
     selected = null;
   } else {
     return;
@@ -28,11 +28,13 @@ const subscribe = (l: () => void) => {
 const savedOf = (t: Tab | undefined) => (t?.kind === "reader" ? t.articleId : (t?.saved ?? null));
 
 export function useScreen(layout: Workspace) {
-  const passage = useSyncExternalStore(subscribe, () => selected?.passage ?? null);
+  const sel = useSyncExternalStore(subscribe, () => selected);
+  const cur = activeTab(focusedPane(layout));
   // A string, so that a resize or a scroll, which make a new layout, sends nothing.
   const screen = JSON.stringify({
-    focused: savedOf(activeTab(focusedPane(layout))),
-    passage,
+    focused: savedOf(cur),
+    // Another pane may show the same article: the selection is its tab's.
+    passage: sel && sel.tab === cur?.id ? sel.passage : null,
     open: [...new Set(allTabs(layout).flatMap((t) => savedOf(t) ?? []))],
   });
   useEffect(() => {

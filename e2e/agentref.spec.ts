@@ -130,3 +130,17 @@ test("the window tells the MCP server its articles, the one in focus and the pas
   await expect(bar(app)).toBeHidden();
   await expect.poll(async () => (await sent())?.passage).toBeNull();
 });
+
+test("a passage selected in one pane is not the other pane's, though it shows the same article", async ({ app }) => {
+  const sent = async () => ((await callsOf(app, "mcp_screen")).at(-1) as { screen: Screen } | undefined)?.screen;
+  await list(app).locator(".row", { hasText: article.title! }).click();
+  await app.locator(".dpane .tabs").getByRole("button", { name: "右に分割" }).click();
+  await list(app).locator(".row", { hasText: article.title! }).click();
+  await expect(app.locator(".dpane .art-title")).toHaveText([article.title!, article.title!]);
+  await app.locator(".dpane").first().locator(`#b-${first} p`).click({ clickCount: 3 });
+  await expect.poll(async () => (await sent())?.passage?.ref).toBe(`${ref}#b${first}`);
+  // A key, not a click, so that the selection stays.
+  await app.keyboard.press("Control+L");
+  await expect(app.locator(".dpane").nth(1)).toHaveClass(/focused/);
+  await expect.poll(sent).toMatchObject({ focused: article.id, passage: null });
+});
