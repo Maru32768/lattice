@@ -24,8 +24,7 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
-/** The saved article a tab shows: an unsaved page has none, nor one still loading, whose `saved` is the page it left. */
-const savedOf = (t: Tab | undefined) => (t?.kind === "reader" ? t.articleId : t?.loading ? null : (t?.saved ?? null));
+const savedOf = (t: Tab | undefined) => (t?.kind === "reader" ? t.articleId : (t?.saved ?? null));
 
 export function useScreen(layout: Workspace) {
   const sel = useSyncExternalStore(subscribe, () => selected);

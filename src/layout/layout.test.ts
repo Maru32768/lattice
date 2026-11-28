@@ -87,6 +87,22 @@ test("open: a page in its own tab keeps the webview (same id) and bumps seq; the
   assert.notEqual(open(l, { ...page("https://b.example/"), focus: "jump" }), l, "a jump inside the page navigates again");
 });
 
+test("navigated: a page that had loaded leaves its saved article behind; one on its first load keeps it through a redirect", () => {
+  let l = open(single(), { ...page("https://a.example/"), saved: 7 });
+  const id = activeTab(focusedPane(l))!.id;
+  const nav = (l: Workspace, url: string, loading: boolean) => navigated(l, id, { url, loading, canGoBack: false, canGoForward: false });
+  const saved = (l: Workspace) => {
+    const t = tabById(l, id)!.tab;
+    return t.kind === "page" ? t.saved : undefined;
+  };
+  l = nav(l, "https://a.example/landing", true);
+  assert.equal(saved(l), 7, "redirected while it first loads");
+  l = nav(l, "https://a.example/landing", false);
+  assert.equal(saved(l), 7, "loaded where it was");
+  l = nav(l, "https://elsewhere.example/", true);
+  assert.equal(saved(l), null, "left for another page");
+});
+
 test("open: a Reader in place of a page keeps its webview, and the tab's next page opens in it", () => {
   let l = open(single(), page("https://a.example/"));
   const p = activeTab(focusedPane(l))!;

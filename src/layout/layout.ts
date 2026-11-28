@@ -451,13 +451,22 @@ export function update(l: Workspace, tab: Id, patch: Partial<Omit<PageTab, "kind
   return replacePane(l, { ...hit.pane, tabs: hit.pane.tabs.map((t) => (t.id === tab && t.kind === "page" ? { ...t, ...patch } : t)) });
 }
 
-/** The page reported where it is: a new URL drops the old title until the page sets its own. */
+/**
+ * The page reported where it is: a new URL drops the old title until the page sets its own, and the saved article of a page
+ * that had loaded until the lookup answers. A page still on its first load keeps the one it was opened as, through redirects.
+ */
 export function navigated(l: Workspace, tab: Id, e: { url: string; loading: boolean; canGoBack: boolean; canGoForward: boolean }): Workspace {
   const t = tabById(l, tab)?.tab;
   if (t?.kind !== "page") {
     return l;
   }
-  return update(l, tab, { ...e, title: t.url === e.url ? t.title : "", translating: t.url === e.url ? t.translating : undefined });
+  const moved = t.url !== e.url;
+  return update(l, tab, {
+    ...e,
+    title: moved ? "" : t.title,
+    translating: moved ? undefined : t.translating,
+    saved: moved && !t.loading ? null : t.saved,
+  });
 }
 
 // ---- persistence --------------------------------------------------------------------------------

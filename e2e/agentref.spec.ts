@@ -156,6 +156,17 @@ test("a page leaving a saved article is no saved article while the next page loa
   await expect.poll(() => sent(app)).toEqual({ focused: null, passage: null, open: [] });
 });
 
+test("a saved article's page opened behind is open before it is shown, and while it first loads", async ({ app }) => {
+  const other = ARTICLES.find((a) => a.id !== article.id && a.title && a.fetch_status === "ok")!;
+  await openPage(app, article.title!);
+  await list(app)
+    .locator(".row", { hasText: other.title! })
+    .click({ modifiers: ["Control"] });
+  await expect.poll(() => sent(app)).toEqual({ focused: article.id, passage: null, open: [article.id, other.id] });
+  await app.locator(".dpane").first().getByRole("tab").nth(1).click();
+  await expect.poll(() => sent(app)).toEqual({ focused: other.id, passage: null, open: [article.id, other.id] });
+});
+
 test("the articles of a pane not in focus are open, and the focused pane's is the one in focus", async ({ app }) => {
   const other = ARTICLES.find((a) => a.id !== article.id && a.title && a.fetch_status === "ok")!;
   await list(app).locator(".row", { hasText: article.title! }).click();
