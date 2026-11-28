@@ -3926,6 +3926,7 @@ test("at the column's end a fold of the card taller than the others moves no tex
   await tall.getByRole("button", { name: "付箋をたたむ" }).click();
   await frames(shell);
   expect(await scrollTop(shell)).toBe(top);
+  await expect(tall.locator(".sticky-h .sticky-quote"), "its passage, though its follow-ups ask").toHaveText("card 3");
 });
 
 test("a follow-up, and a child, fold no other sticky", async ({ shell }) => {
