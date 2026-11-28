@@ -507,10 +507,12 @@ export function StickyColumn({
           </p>
         )}
         {cards.map((c) => {
+          const passage = "sticky" in c ? c.sticky : c.ask;
+          const code = passage.origin === "text" && blocks.some((b) => b.id === c.blockId && b.kind === "code");
           const spot: Spot = {
             "data-block": c.blockId ?? undefined,
             "data-child": c.parent ? (("sticky" in c ? c.sticky.parent : c.ask.parent) ?? undefined) : undefined,
-            "data-of-answer": ("sticky" in c ? c.sticky : c.ask).origin === "answer" || undefined,
+            "data-of-answer": passage.origin === "answer" || undefined,
             "data-prefix": ("sticky" in c ? c.sticky.quote_prefix : c.ask.quotePrefix) ?? undefined,
             "data-suffix": ("sticky" in c ? c.sticky.quote_suffix : c.ask.quoteSuffix) ?? undefined,
             "data-pinned": c.key === pinnedCard || undefined,
@@ -530,6 +532,7 @@ export function StickyColumn({
               word={wordOf(c.sticky)}
               opened={opened}
               blocks={blocks}
+              code={code}
               onOpen={onOpen}
               onCancel={cancel}
               onFold={fold}
@@ -538,7 +541,7 @@ export function StickyColumn({
               onWord={onWord}
             />
           ) : (
-            <AskCard key={c.key} spot={spot} article={article} ask={c.ask} opened={c.ask.key === opened} onCancel={cancel} />
+            <AskCard key={c.key} spot={spot} article={article} ask={c.ask} code={code} opened={c.ask.key === opened} onCancel={cancel} />
           );
         })}
       </aside>
@@ -573,9 +576,9 @@ function useLabel({ kind, origin }: { kind: Sticky["kind"]; origin: Sticky["orig
   return origin === "text" ? label : t("stickies.ofAnswer", { kind: label });
 }
 
-function Quote({ text }: { text: string }) {
+function Quote({ text, code }: { text: string; code: boolean }) {
   return (
-    <blockquote className="sticky-quote" title={text}>
+    <blockquote className="sticky-quote" data-code={code || undefined} title={text}>
       {text}
     </blockquote>
   );
@@ -622,6 +625,7 @@ function SavedCard({
   word,
   opened,
   blocks,
+  code,
   onOpen,
   onCancel,
   onFold,
@@ -640,6 +644,8 @@ function SavedCard({
   word: VocabCapture | null;
   opened: number | null;
   blocks: Block[];
+  /** Its passage is of a code block. */
+  code: boolean;
   onOpen: (ask: number) => void;
   onCancel: (ask: number) => void;
   onFold: (sticky: Sticky, folds: boolean, card: HTMLElement) => void;
@@ -669,7 +675,7 @@ function SavedCard({
     <section className="sticky" aria-label={label} data-folded={folded || undefined} {...spot}>
       <div className="sticky-h">
         <span className="sticky-kind">{label}</span>
-        {folded && <Quote text={sticky.quote} />}
+        {folded && <Quote text={sticky.quote} code={code} />}
         <button
           className="ib fold"
           onClick={(e) => onFold(sticky, !folded, e.currentTarget.closest<HTMLElement>(".sticky")!)}
@@ -685,7 +691,7 @@ function SavedCard({
       </div>
       {!folded && (
         <>
-          <Quote text={sticky.quote} />
+          <Quote text={sticky.quote} code={code} />
           {sticky.messages.map((m) => (
             <div key={m.id}>
               {m.question && <p className="sticky-q">{m.question}</p>}
@@ -828,7 +834,7 @@ interface AskProps<A extends Ask> {
 }
 
 /** A card without an answer. */
-function AskCard({ spot, opened, ...props }: AskProps<PassageAsk> & { spot: Spot; opened: boolean }) {
+function AskCard({ spot, code, opened, ...props }: AskProps<PassageAsk> & { spot: Spot; code: boolean; opened: boolean }) {
   const { ask } = props;
   const label = useLabel(ask);
   return (
@@ -836,7 +842,7 @@ function AskCard({ spot, opened, ...props }: AskProps<PassageAsk> & { spot: Spot
       <div className="sticky-h">
         <span className="sticky-kind">{label}</span>
       </div>
-      <Quote text={ask.quote} />
+      <Quote text={ask.quote} code={code} />
       <AskBody {...props} />
     </section>
   );

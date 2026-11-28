@@ -304,6 +304,29 @@ test("用語 asks at once; a word also offers 単語を登録, and code and tabl
   expect((await asked(app))[1].quote).toBe("BEGIN ISOLATION LEVEL REPEATABLE READ;");
 });
 
+test("a sticky on a code block keeps the indentation of its lines, in the block's font, while asked, saved and folded; one on its answer does not", async ({
+  shell,
+}) => {
+  const code = "BEGIN;\n  SELECT *\n    FROM t;\nCOMMIT;";
+  await openSnapshotWith(shell, code, "BEGIN ISOLATION LEVEL REPEATABLE READ;");
+  const font = await shell.locator("#b-105 pre").evaluate((el) => getComputedStyle(el).fontFamily);
+  const shown = (quote: Locator) => quote.evaluate((el: HTMLElement) => ({ text: el.innerText, font: getComputedStyle(el).fontFamily }));
+  await askAbout(shell, "質問", "#b-105");
+  expect(await shown(card(shell, "質問").locator(".sticky-quote")), "while it waits for the question").toEqual({ text: code, font });
+  await shell.keyboard.press("Escape");
+  await askAbout(shell, "詳しく", "#b-105");
+  const detail = card(shell, "詳しく");
+  await expect(detail.locator(".answer")).toHaveText(ANSWERED);
+  expect((await asked(shell))[0].quote).toBe(code);
+  expect(await shown(detail.locator(".sticky-quote"))).toEqual({ text: code, font });
+  await detail.getByRole("button", { name: "付箋をたたむ" }).click();
+  expect(await shown(detail.locator(".sticky-h .sticky-quote")), "folded").toEqual({ text: code, font });
+  await unfold(detail);
+  await askOn(shell, "詳しく", detail);
+  await expect(child(shell, "詳しく").locator(".answer")).toHaveText(ANSWERED);
+  expect((await shown(child(shell, "詳しく").locator(".sticky-quote"))).font, "of the answer's text").not.toBe(font);
+});
+
 test("質問: the card takes the keyboard, sends with the send key and not while composing, and Esc closes it", async ({ app }) => {
   await openSnapshot(app);
   await askAbout(app, "質問", "#b-102");
