@@ -16,6 +16,7 @@ use tokio::sync::Mutex;
 use ts_rs::TS;
 
 use crate::App;
+use crate::browser::lock;
 use crate::location::Location;
 use crate::popout::MAIN;
 
@@ -226,7 +227,6 @@ fn raise(w: &WebviewWindow) -> tauri::Result<()> {
     })
 }
 
-/// Deletions waiting for the user's answer, oldest first.
 /// What the calling window shows now. A window not heard from yet comes first: it opens focused.
 // A `Webview`, not a `WebviewWindow`: Tauri refuses that for a window with a page's webview in it. The app's own
 // webview has its window's label.
@@ -259,10 +259,7 @@ pub fn on_window_event(w: &Window, e: &WindowEvent) {
     }
 }
 
-fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
+/// Deletions waiting for the user's answer, oldest first.
 #[tauri::command]
 pub async fn mcp_approvals(mcp_server: State<'_, McpServer>) -> Result<Vec<Approval>, String> {
     Ok(mcp_server.running.lock().await.server.as_ref().map(|live| live.approvals.waiting()).unwrap_or_default())
