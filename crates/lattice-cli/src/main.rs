@@ -81,7 +81,9 @@ fn open(cli: &Cli) -> Result<(Ctx, Option<PathBuf>), String> {
     let store = Store::open(&db).map_err(|e| format!("opening {}: {e}", db.display()))?;
     let llm = LlmChain::new(chain::load(&store)?);
     let http = HttpClient::configured(&network::settings(&store)?)?;
-    let providers = Providers { llm, embedder: LocalE5::offline(dir.join("models")), http };
+    let models_dir = dir.join("models");
+    lattice_core::pdf::configure_models(models_dir.clone(), false);
+    let providers = Providers { llm, embedder: LocalE5::offline(models_dir), http };
     let role = if cli.allow_delete {
         Role::Delete
     } else if cli.allow_write || std::env::var("LATTICE_ALLOW_WRITE").is_ok_and(|v| v == "1") {

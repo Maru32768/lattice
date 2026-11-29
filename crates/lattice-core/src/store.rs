@@ -71,6 +71,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../db/migrations/00050_note_revision.sql"),
     include_str!("../db/migrations/00051_article_ids.sql"),
     include_str!("../db/migrations/00052_sticky_context.sql"),
+    include_str!("../db/migrations/00053_pdf_regions.sql"),
 ];
 /// After this migration every article's `content_hash` is recomputed (`rehash_content`). Not after 38 or 39, whose
 /// definitions 43 replaced: a library before 43 recomputes once. The files of 38 and 39 still say they recompute;
@@ -1034,6 +1035,30 @@ impl Store {
             Ok(Snapshot { final_url, content_type, body })
         })
         .transpose()
+    }
+
+    /// Saves the Page view layout regions for a PDF snapshot, keyed by the snapshot bytes' SHA-256 hex.
+    pub fn save_pdf_regions(&self, article_id: i64, snapshot_hash: &str, regions: &[crate::pdf::Region]) -> Result<()> {
+        let regions_json = serde_json::to_string(regions).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        self.conn().execute(
+            "INSERT INTO pdf_regions (article_id, snapshot_hash, regions_json, updated_at)
+             VALUES (?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+             ON CONFLICT(article_id) DO UPDATE SET
+                 snapshot_hash = excluded.snapshot_hash,
+                 regions_json = excluded.regions_json,
+                 updated_at = excluded.updated_at",
+            params![article_id, snapshot_hash, regions_json],
+        )?;
+        Ok(())
+    }
+
+    /// Loads cached Page view regions when they match `snapshot_hash`. Returns `Ok(None)` on miss or corrupt JSON.
+    pub fn load_pdf_regions(&self, article_id: i64, snapshot_hash: &str) -> Result<Option<Vec<crate::pdf::Region>>> {
+        let raw: Option<String> = self
+            .conn()
+            .query_row("SELECT regions_json FROM pdf_regions WHERE article_id = ?1 AND snapshot_hash = ?2", params![article_id, snapshot_hash], |r| r.get(0))
+            .optional()?;
+        Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
     }
 
     pub fn list_articles(&self, filter: &ArticleFilter) -> Result<Vec<ArticleRow>> {

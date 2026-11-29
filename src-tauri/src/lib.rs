@@ -1514,7 +1514,7 @@ fn saved_pdf(handle: &tauri::AppHandle, label: &str, path: &str) -> tauri::http:
     };
     match part {
         "/file" => ok(pdf::CONTENT_TYPE, bytes),
-        "/layout" => match pdf::regions(&bytes).map(|r| serde_json::to_vec(&r)) {
+        "/layout" => match pdf::cached_regions(&handle.state::<App>().store, id, &bytes).map(|r| serde_json::to_vec(&r)) {
             Ok(Ok(json)) => ok("application/json", json),
             // The article may hold a PDF with no readable text: the viewer draws it all the same.
             _ => status(404),
@@ -1566,7 +1566,9 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let store = Arc::new(store);
     let llm = LlmChain::new(chain::load(&store)?);
     let http = HttpClient::configured(&network::settings(&store)?)?;
-    let providers = Arc::new(Providers { llm, embedder: LocalE5::new(dir.join("models")), http });
+    let models_dir = dir.join("models");
+    pdf::configure_models(models_dir.clone(), true);
+    let providers = Arc::new(Providers { llm, embedder: LocalE5::new(models_dir), http });
 
     app.state::<Browser>().set_skip_sites(app.handle(), translate::page_skip_sites(&store)?)?;
     store.enqueue_missing_embeddings(embed::JOB_TYPE, providers.embedder.model_id(), PROSE_KINDS)?;

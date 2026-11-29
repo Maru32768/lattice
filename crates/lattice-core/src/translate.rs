@@ -429,7 +429,7 @@ pub fn retranslate(store: &Store, article_id: i64, target: &Target) -> Result<us
 /// retranslation, which only leaves those few rows. Empty for an article that is no PDF.
 pub(crate) fn pdf_piece_hashes(store: &Store, article_id: i64) -> Vec<String> {
     let hashes = match store.latest_snapshot(article_id) {
-        Ok(Some(s)) if s.content_type.as_deref() == Some(pdf::CONTENT_TYPE) => region_hashes(&s.body),
+        Ok(Some(s)) if s.content_type.as_deref() == Some(pdf::CONTENT_TYPE) => pdf::cached_regions(store, article_id, &s.body).map(hashes_of),
         Ok(_) => return Vec::new(),
         Err(e) => Err(e.to_string()),
     };
@@ -440,8 +440,13 @@ pub(crate) fn pdf_piece_hashes(store: &Store, article_id: i64) -> Vec<String> {
 }
 
 /// What the Page view saves the regions of the PDF `bytes` under.
+#[cfg(test)]
 pub(crate) fn region_hashes(bytes: &[u8]) -> Result<Vec<String>, String> {
-    Ok(pdf::regions(bytes)?.iter().map(|r| segments::source_hash(&snippet_from_inlines(&r.translated_text(), &[]))).collect())
+    Ok(hashes_of(pdf::regions(bytes)?))
+}
+
+fn hashes_of(regions: Vec<pdf::Region>) -> Vec<String> {
+    regions.iter().map(|r| segments::source_hash(&snippet_from_inlines(&r.translated_text(), &[]))).collect()
 }
 
 /// An article with a translate job queued or running, for the article list's label. Finished

@@ -1,9 +1,6 @@
-//! PDFs are read in a worker: this program started again, under a memory and a time limit. lopdf and pdf-extract do
-//! whatever a PDF asks: a flate stream inflates without bound, pdf-extract copies its colour state, profile and all, on
-//! every `q`, and reads a content, and each font a page uses, again for every page that draws it. In the app that ends
-//! it or stalls it, and an ingest job brings the same PDF back after every start. In a worker a limit costs only the
-//! PDF: it fails with an error or, when lopdf meets the memory limit as it inflates an object stream, reads without the
-//! rest of that stream. A crash that the guards in `pdf` miss fails the PDF the same way.
+//! PDFs are read in an isolated worker: this program started again, under a memory and a time limit.
+//! PDFium rendering and `PP-DocLayoutV3` inference run inside the worker so malformed PDFs, native
+//! crashes, or excessive memory/time fail only that PDF rather than taking down the app.
 //!
 //! A binary calls `init` before anything else: the app, and `lattice-cli` for its commands and `serve`.
 //! A process that does not (a test run) reads PDFs itself, and so does the worker.
@@ -20,6 +17,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::msg;
+use crate::pdf::ModelConfig;
 
 /// Set in a worker's environment.
 const WORKER: &str = "LATTICE_PDF_WORKER";
@@ -28,21 +26,18 @@ const WORKER: &str = "LATTICE_PDF_WORKER";
 /// or two of its own.
 const MARKER: &[u8] = b"\0lattice pdf worker\0";
 
-/// How much a worker may commit. A 6.7 MB book from a real library peaked at 300 MiB, and 1,500 pages of dense text (8
-/// million characters) at 1 GiB.
+/// How much committed memory a worker may use. Covers PDFium rendering plus `PP-DocLayoutV3` ONNX
+/// inference on multi-hundred-page books while capping runaway allocations from malformed PDFs.
 const MEMORY: usize = 2 << 30;
 
-/// How long a worker may take over one reply. A debug build took 3 minutes over that book, and 2 over the 1,500 pages; a
-/// release build is faster.
+/// How long a worker may take over one reply.
 const TIME: Duration = Duration::from_secs(if cfg!(debug_assertions) {
     20 * 60
 } else {
     5 * 60
 });
 
-/// The largest reply this process takes in. A figure has at most 64 MiB of rows (`MAX_ROWS_BYTES`), and a worker reads a
-/// character of text for about 130 bytes of memory, so it has room for some 16 million: an article of 100 MiB or so in
-/// JSON.
+/// The largest reply this process takes in.
 const REPLY: usize = 256 << 20;
 
 /// A program that reads PDFs when started with `WORKER` set.
@@ -71,11 +66,11 @@ pub fn init() {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Request {
-    /// `pdf::to_ir`.
-    Ir { fallback: Option<String> },
-    /// `pdf::regions`.
-    Regions,
-    /// `pdf::Figures`: after the PDF, each `src` the worker is sent gets the figure's bytes, or nothing.
+    /// Single-pass `pdf::extract` returning `(ArticleIr, Vec<Region>)`.
+    Extract { fallback: Option<String>, model: Option<ModelConfig> },
+    /// `pdf::regions` returning `Vec<Region>` (cache miss on previously stored PDFs).
+    Regions { model: Option<ModelConfig> },
+    /// `pdf::Figures`: after the PDF, each `src` the worker is sent gets the figure's PNG bytes, or empty.
     Figures,
 }
 
@@ -164,12 +159,6 @@ impl Session {
     pub(crate) fn reply<T: DeserializeOwned>(&mut self) -> Result<T, String> {
         serde_json::from_slice(&self.frame()?).map_err(|_| msg!("pdf.parseFailed"))
     }
-
-    /// The most memory the worker has committed. Fails when it has no limit.
-    #[cfg(all(test, windows))]
-    fn peak(&self) -> usize {
-        self._job.as_ref().expect("a job object").peak()
-    }
 }
 
 impl Drop for Session {
@@ -243,12 +232,15 @@ fn serve() -> io::Result<()> {
     let request: Request = serde_json::from_slice(&read_frame(&mut input, usize::MAX)?)?;
     let pdf = read_frame(&mut input, usize::MAX)?;
     match request {
-        Request::Ir { fallback } => write_reply(&mut output, &crate::pdf::to_ir(&pdf, fallback.as_deref())),
-        Request::Regions => write_reply(&mut output, &crate::pdf::regions(&pdf)),
+        Request::Extract { fallback, model } => write_reply(&mut output, &crate::pdf::extract_here(&pdf, fallback.as_deref(), model.as_ref())),
+        Request::Regions { model } => write_reply(&mut output, &crate::pdf::regions_here(&pdf, model.as_ref())),
         Request::Figures => {
-            let figures = crate::pdf::Figures::parse(&pdf).map_err(io::Error::other)?;
+            let engine = crate::pdf_engine::PdfEngine::open(&pdf).map_err(io::Error::other)?;
+            let hash_prefix = crate::store::sha256_hex(&pdf)[..16].to_string();
+            let mut cache: Option<crate::pdf::PageRenderCache> = None;
             while let Ok(src) = read_frame(&mut input, usize::MAX) {
-                let (_, bytes) = figures.image(&String::from_utf8_lossy(&src)).ok().flatten().unwrap_or_default();
+                let src_str = String::from_utf8_lossy(&src);
+                let bytes = crate::pdf::crop_figure_with_engine(&engine, &hash_prefix, &src_str, &mut cache).unwrap_or_default();
                 write_frame(&mut output, &bytes)?;
             }
             Ok(())
@@ -301,29 +293,15 @@ mod job {
             limits.BasicLimitInformation.LimitFlags =
                 JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
             limits.ProcessMemoryLimit = memory;
-            let size = size_of_val(&limits) as u32;
-            if SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size) == 0
-                || AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) == 0
-            {
-                log::warn!("limiting a PDF worker: {}", std::io::Error::last_os_error());
+            if SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const limits).cast(), std::mem::size_of_val(&limits) as u32) == 0 {
+                log::warn!("setting a PDF worker's limits: {}", std::io::Error::last_os_error());
+                return None;
+            }
+            if AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) == 0 {
+                log::warn!("assigning a PDF worker to its job: {}", std::io::Error::last_os_error());
                 return None;
             }
             Some(job)
-        }
-    }
-
-    #[cfg(test)]
-    impl Job {
-        /// The most memory its process has committed.
-        pub(super) fn peak(&self) -> usize {
-            use windows_sys::Win32::System::JobObjects::QueryInformationJobObject;
-            // SAFETY: a zeroed limit struct is valid, and it outlives the call that writes it; the handle is open.
-            unsafe {
-                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-                let size = size_of_val(&info) as u32;
-                assert_ne!(QueryInformationJobObject(self.0, JobObjectExtendedLimitInformation, (&raw mut info).cast(), size, std::ptr::null_mut()), 0);
-                info.PeakProcessMemoryUsed
-            }
         }
     }
 }
@@ -332,12 +310,11 @@ mod job {
 mod tests {
     use super::*;
     use crate::ir::ArticleIr;
-    use crate::pdf::tests::{name, pdf, quorum};
+    use crate::pdf::tests::{pdf, quorum};
     use crate::pdf::{Figures, Region};
-    use pdf_extract::{Dictionary, Document, Object, Stream};
 
-    /// Room for the test run and a small PDF, but not for what the PDFs below ask.
-    const SMALL: usize = 128 << 20;
+    /// Room for the test binary, PDFium, and a small PDF.
+    const SMALL: usize = 512 << 20;
     const AMPLE: Duration = Duration::from_secs(120);
 
     /// This test run, started on `serves`.
@@ -369,7 +346,7 @@ mod tests {
     }
 
     fn ir(worker: &Worker, bytes: &[u8]) -> Result<ArticleIr, String> {
-        worker.ask(&Request::Ir { fallback: Some("Quorum".into()) }, bytes)
+        worker.ask::<(ArticleIr, Vec<Region>)>(&Request::Extract { fallback: Some("Quorum".into()), model: None }, bytes).map(|(ir, _)| ir)
     }
 
     #[test]
@@ -385,7 +362,6 @@ mod tests {
     #[test]
     fn a_pdf_reads_in_a_worker_as_it_does_here() {
         let (worker, bytes) = (worker(SMALL, AMPLE), quorum());
-        // Raised and lowered runs, and a heading: what quorum's regions leave empty. The viewer reads the script by name.
         let scripts = pdf(
             &[vec![
                 (72., 100., 10., "Each replica grants a lease at lease e"),
@@ -411,19 +387,30 @@ mod tests {
             assert_eq!(ir(&worker, file), crate::pdf::to_ir(file, Some("Quorum")));
             let here = json(crate::pdf::regions(file).unwrap());
             assert!(here.to_string().contains(holds), "{here}");
-            let there: Result<Vec<Region>, String> = worker.ask(&Request::Regions, file);
+            let there: Result<Vec<Region>, String> = worker.ask(&Request::Regions { model: None }, file);
             assert_eq!(json(there.unwrap()), here);
         }
         let here = crate::pdf::to_ir(&bytes, Some("Quorum"));
         assert_eq!(ir(&worker, b"not a pdf"), crate::pdf::to_ir(b"not a pdf", Some("Quorum")), "an error comes back as it is");
         let mut srcs: Vec<String> = here.unwrap().blocks.into_iter().filter_map(|b| b.attrs.src).collect();
-        // Not figures of it: an object this PDF does not have, which only the worker can tell, and a src of no PDF.
-        srcs.extend([format!("{}/9999.0", srcs[0].rsplit_once('/').unwrap().0), "pdf-figure:12.0".to_owned()]);
+        // Out-of-range page and non-v2 src both return None cleanly.
+        let prefix = srcs[0].split('/').next().unwrap().to_owned();
+        srcs.extend([format!("{prefix}/p9999/0-0-10-10"), "pdf-figure:12.0".to_owned()]);
         let (there, here) = (Figures::read_by(Some(&worker), &bytes).unwrap(), Figures::read_by(None, &bytes).unwrap());
         assert!(there.image(&srcs[0]).unwrap().is_some());
         for src in &srcs {
             assert_eq!(there.image(src), here.image(src), "{src}");
         }
+    }
+
+    #[test]
+    fn offline_model_config_is_forwarded_to_worker() {
+        let dir = std::env::temp_dir().join(format!("lattice-pdf-worker-missing-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let req = Request::Extract { fallback: None, model: Some(ModelConfig { models_dir: dir.clone(), allow_download: false }) };
+        let res = worker(SMALL, AMPLE).ask::<(ArticleIr, Vec<Region>)>(&req, &quorum());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(res.err(), Some(msg!("pdf.modelNotDownloaded")));
     }
 
     /// Set in a test run started to stand for a binary that has called `init`.
@@ -493,7 +480,7 @@ mod tests {
             Worker { program: std::env::current_exe().unwrap(), args: ["--exact", "no such test"].map(OsString::from).to_vec(), memory: SMALL, time: AMPLE };
         // One that fits in the pipe, so is sent whole, and one that does not, so cannot be.
         for pdf in [quorum(), vec![b' '; 1 << 20]] {
-            let read = ending.ask::<serde_json::Value>(&Request::Ir { fallback: None }, &pdf);
+            let read = ending.ask::<serde_json::Value>(&Request::Extract { fallback: None, model: None }, &pdf);
             assert_eq!(read, Err(msg!("pdf.workerFailed")), "a PDF of {} bytes", pdf.len());
         }
     }
@@ -526,131 +513,6 @@ mod tests {
         assert_eq!(figures.image(&src), Err(msg!("pdf.parseFailed")), "nor once it has gone");
     }
 
-    /// A zlib stream of `n` spaces and then `tail`, compressed as they are read so the spaces are never held.
-    fn spaces(n: usize, tail: &[u8]) -> Vec<u8> {
-        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
-        io::copy(&mut io::repeat(b' ').take(n as u64).chain(tail), &mut z).unwrap();
-        z.finish().unwrap()
-    }
-
-    fn flate(content: Vec<u8>) -> Stream {
-        let mut dict = Dictionary::new();
-        dict.set("Filter", name("FlateDecode"));
-        Stream::new(dict, content)
-    }
-
-    fn edited(bytes: &[u8], edit: impl FnOnce(&mut Document)) -> Vec<u8> {
-        let mut doc = Document::load_mem(bytes).unwrap();
-        edit(&mut doc);
-        let mut out = Vec::new();
-        doc.save_to(&mut out).unwrap();
-        out
-    }
-
-    /// `bytes` with `body` as one more object, in an update at the end as an editor writes one.
-    fn appended(bytes: &[u8], body: &[u8]) -> Vec<u8> {
-        let doc = Document::load_mem(bytes).unwrap();
-        let (id, root) = (doc.max_id + 1, doc.trailer.get(b"Root").and_then(Object::as_reference).unwrap());
-        let mut out = bytes.to_vec();
-        let at = out.len();
-        out.extend([format!("{id} 0 obj\n").as_bytes(), body, b"\nendobj\n"].concat());
-        let xref = out.len();
-        out.extend(format!("xref\n{id} 1\n{at:010} 00000 n \ntrailer\n<</Size {} /Root {} 0 R /Prev {}>>\n", id + 1, root.0, doc.xref_start).as_bytes());
-        out.extend(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
-        out
-    }
-
-    /// Each page draws what `before` gives in place of its own content, which it is passed.
-    fn drawn_after(bytes: &[u8], before: impl Fn(&mut Document, Object) -> Object) -> Vec<u8> {
-        edited(bytes, |doc| {
-            for page in doc.get_pages().into_values().collect::<Vec<_>>() {
-                let own = doc.get_dictionary(page).unwrap().get(b"Contents").unwrap().clone();
-                let contents = before(doc, own);
-                doc.get_dictionary_mut(page).unwrap().set("Contents", contents);
-            }
-        })
-    }
-
-    /// The PDFs below are sized so that a worker without its limits would get through them, and read the PDF: a few
-    /// hundred megabytes of memory, a minute or two.
-    const QUARTER_GIGABYTE: usize = 256 << 20;
-    const MEGABYTE: usize = 1 << 20;
-
-    /// `bytes` end `worker` by its memory limit: not a reply that the PDF failed (a guard, a panic), but none, from a worker
-    /// that had committed close to the limit.
-    fn exhausts(worker: &Worker, bytes: &[u8]) {
-        let mut session = worker.start(&Request::Ir { fallback: None }, bytes).unwrap();
-        assert_eq!(session.reply::<Result<ArticleIr, String>>(), Err(msg!("pdf.parseFailed")));
-        #[cfg(windows)]
-        assert!(session.peak() > SMALL / 2, "{} MiB", session.peak() >> 20);
-    }
-
-    #[test]
-    fn a_flate_bomb_is_stopped_by_the_worker_s_memory_limit() {
-        let worker = worker(SMALL, AMPLE);
-        let bomb = spaces(QUARTER_GIGABYTE, b"");
-        // In a page's content, which lopdf inflates for pdf-extract.
-        let content = drawn_after(&quorum(), |doc, own| Object::Array(vec![Object::Reference(doc.add_object(flate(bomb.clone()))), own]));
-        exhausts(&worker, &content);
-        // In an object stream, which lopdf inflates as it loads the PDF, for the text and for the figures. lopdf leaves object
-        // streams out of what it saves, so this one is added after. std reports the memory the limit refuses as a failed
-        // read, and lopdf goes on without the rest of the stream: the worker reads the PDF, in what this process would have
-        // grown past.
-        let header = format!("<</Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /Length {}>>\nstream\n", bomb.len());
-        let loaded = appended(&quorum(), &[header.as_bytes(), &bomb, b"\nendstream"].concat());
-        let mut session = worker.start(&Request::Ir { fallback: Some("Quorum".into()) }, &loaded).unwrap();
-        let read: ArticleIr = session.reply::<Result<_, String>>().unwrap().unwrap();
-        #[cfg(windows)]
-        assert!(session.peak() < SMALL);
-        let text = |ir: &ArticleIr| ir.blocks.iter().map(|b| (b.kind.clone(), b.text.clone())).collect::<Vec<_>>();
-        assert_eq!(text(&read), text(&crate::pdf::to_ir(&quorum(), None).unwrap()));
-        let src = read.blocks[1].attrs.src.clone().unwrap();
-        assert!(Figures::read_by(Some(&worker), &loaded).unwrap().image(&src).unwrap().is_some());
-    }
-
-    #[test]
-    fn a_colour_profile_copied_on_every_q_fails_in_the_worker() {
-        // pdf-extract copies the colour state, and this megabyte profile with it, on each of 300 `q`s.
-        let bytes = drawn_after(&quorum(), |doc, own| {
-            let mut profile = flate(spaces(MEGABYTE, b""));
-            profile.dict.set("N", Object::Integer(3));
-            let profile = doc.add_object(profile);
-            let mut spaces = Dictionary::new();
-            spaces.set("C", Object::Array(vec![name("ICCBased"), Object::Reference(profile)]));
-            let page = *doc.get_pages().values().next().unwrap();
-            let resources = doc.get_dictionary_mut(page).unwrap().get_mut(b"Resources").and_then(Object::as_dict_mut).unwrap();
-            resources.set("ColorSpace", Object::Dictionary(spaces));
-            let qs = doc.add_object(Stream::new(Dictionary::new(), format!("/C cs {}", "q ".repeat(300)).into_bytes()));
-            Object::Array(vec![Object::Reference(qs), own])
-        });
-        exhausts(&worker(SMALL, AMPLE), &bytes);
-    }
-
-    #[test]
-    fn a_content_listed_over_and_over_fails_in_the_worker() {
-        // A megabyte, 300 times, which lopdf joins into one content.
-        let bytes = drawn_after(&quorum(), |doc, own| {
-            let content = Object::Reference(doc.add_object(flate(spaces(MEGABYTE, b""))));
-            Object::Array(std::iter::repeat_n(content, 300).chain([own]).collect())
-        });
-        exhausts(&worker(SMALL, AMPLE), &bytes);
-    }
-
-    /// A megabyte of content that 1,000 pages draw: a gigabyte to read, for each pass over the pages.
-    fn many_pages() -> Vec<u8> {
-        edited(&pdf(&vec![vec![]; 1000], None), |doc| {
-            let content = Object::Reference(doc.add_object(flate(spaces(MEGABYTE, b"BT /F1 10 Tf 72 100 Td (Over and over) Tj ET"))));
-            for page in doc.get_pages().into_values().collect::<Vec<_>>() {
-                doc.get_dictionary_mut(page).unwrap().set("Contents", content.clone());
-            }
-        })
-    }
-
-    #[test]
-    fn many_pages_drawing_one_content_take_too_long_in_the_worker() {
-        assert_eq!(ir(&worker(SMALL, Duration::from_secs(5)), &many_pages()), Err(msg!("pdf.tooSlow", minutes = 1)));
-    }
-
     /// Set, to a file for the worker's id, in a test run started to stand for an app that ends while its worker reads.
     const PARENT: &str = "LATTICE_PDF_WORKER_TEST_PARENT";
 
@@ -658,7 +520,8 @@ mod tests {
     #[test]
     fn a_worker_ends_with_the_process_that_started_it() {
         if let Some(file) = std::env::var_os(PARENT) {
-            let session = worker(SMALL, AMPLE).start(&Request::Ir { fallback: None }, &many_pages()).unwrap();
+            // `Request::Figures` keeps the worker alive waiting on stdin until the parent exits.
+            let session = worker(SMALL, AMPLE).start(&Request::Figures, &quorum()).unwrap();
             std::fs::write(file, session.child.id().to_string()).unwrap();
             // Without dropping the session, as an app that crashes.
             std::process::exit(0);

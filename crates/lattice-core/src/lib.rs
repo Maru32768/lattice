@@ -37,8 +37,6 @@ pub mod openai;
 pub mod pdf;
 pub mod pdf_assemble;
 pub mod pdf_engine;
-mod pdf_image;
-mod pdf_japan1;
 pub mod pdf_layout;
 pub mod pdf_worker;
 pub mod quiz;

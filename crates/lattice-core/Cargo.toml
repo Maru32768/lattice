@@ -25,7 +25,6 @@ ipnet = "2"
 log = "0.4.34"
 native-tls = "0.2.18" # reqwest's TLS backend: only to recognize its errors
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "api-24", "download-binaries", "tls-native"] }
-pdf-extract = "0.12.1"
 pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_latest", "thread_safe"] }
 png = "0.18.1"
 pulldown-cmark = { version = "0.13", default-features = false }
