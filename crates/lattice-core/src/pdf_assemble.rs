@@ -1564,6 +1564,7 @@ fn join_line(buf: &mut String, next: &str, vocab: &HashSet<String>) {
     if let Some(lc) = last_char
         && (lc == '-' || lc == '\u{00ad}')
     {
+        let prev_is_alnum = || buf.chars().rev().filter(|&c| !is_marker(c)).nth(1).is_some_and(char::is_alphanumeric);
         if first_char.is_some_and(char::is_lowercase) {
             let prev_word = last_plain_word(buf);
             if !prev_word.is_empty() {
@@ -1580,12 +1581,12 @@ fn join_line(buf: &mut String, next: &str, vocab: &HashSet<String>) {
                 buf.push_str(next);
                 return;
             }
-            if lc == '\u{00ad}' && buf.chars().rev().filter(|&c| !is_marker(c)).nth(1).is_some_and(char::is_alphanumeric) {
+            if lc == '\u{00ad}' && prev_is_alnum() {
                 replace_last_non_marker(buf, Some('-'));
                 buf.push_str(next);
                 return;
             }
-        } else if lc == '\u{00ad}' && first_char.is_some_and(char::is_alphanumeric) {
+        } else if lc == '\u{00ad}' && first_char.is_some_and(char::is_alphanumeric) && prev_is_alnum() {
             replace_last_non_marker(buf, Some('-'));
             buf.push_str(next);
             return;
@@ -2874,8 +2875,11 @@ mod tests {
     #[test]
     fn advance_cell_spacing_ignores_generated_and_negative_kerned_spaces_and_rejoins_soft_hyphens() {
         let mut page = mk_page(0, 540.0, 720.0);
-        // 1. Bogus `is_generated` zero-width space falling left of last 's' in "Process A".
-        push_text(&mut page, "Process", 100.0, 100.0, 10.0, "Times", false);
+        // 1. Bogus `is_generated` zero-width space falling left of last 's' in "Process A",
+        // with a 0.09em tracking gap (`0.06em < gap < 0.14em`) so keeping the generated space would split the word.
+        push_text(&mut page, "Proces", 100.0, 100.0, 10.0, "Times", false);
+        let prev_s_x1 = page.glyphs.last().expect("s").cell_x1;
+        push_text(&mut page, "s", prev_s_x1 + 0.9, 100.0, 10.0, "Times", false);
         let last_s_x0 = page.glyphs.last().expect("s").x0;
         let last_s_x1 = page.glyphs.last().expect("s").cell_x1;
         page.glyphs.push(PageGlyph {
@@ -2975,22 +2979,23 @@ mod tests {
         push_text(&mut page, "only 64\u{00ad}", 100.0, 188.0, 10.0, "Times", false);
         push_text(&mut page, "bit CD\u{00ad}", 100.0, 202.0, 10.0, "Times", false);
         push_text(&mut page, "ROMs on FAT\u{00ad}", 100.0, 216.0, 10.0, "Times", false);
-        push_text(&mut page, "32.", 100.0, 230.0, 10.0, "Times", false);
-        push_text(&mut page, "let x = a \u{00ad}", 100.0, 260.0, 9.0, "Courier", false);
-        push_text(&mut page, "let y = b;", 100.0, 274.0, 9.0, "Courier", false);
-        push_text(&mut page, "Col\u{00ad}A", 100.0, 310.0, 9.0, "Times", false);
-        push_text(&mut page, "Val\u{00ad}1", 220.0, 310.0, 9.0, "Times", false);
-        push_text(&mut page, "Row\u{00ad}2", 100.0, 326.0, 9.0, "Times", false);
-        push_text(&mut page, "Val\u{00ad}2", 220.0, 326.0, 9.0, "Times", false);
+        push_text(&mut page, "32, option \u{00ad}", 100.0, 230.0, 10.0, "Times", false);
+        push_text(&mut page, "Bar.", 100.0, 244.0, 10.0, "Times", false);
+        push_text(&mut page, "let x = a \u{00ad}", 100.0, 274.0, 9.0, "Courier", false);
+        push_text(&mut page, "let y = b;", 100.0, 288.0, 9.0, "Courier", false);
+        push_text(&mut page, "Col\u{00ad}A", 100.0, 324.0, 9.0, "Times", false);
+        push_text(&mut page, "Val\u{00ad}1", 220.0, 324.0, 9.0, "Times", false);
+        push_text(&mut page, "Row\u{00ad}2", 100.0, 340.0, 9.0, "Times", false);
+        push_text(&mut page, "Val\u{00ad}2", 220.0, 340.0, 9.0, "Times", false);
 
         let layouts = vec![vec![
             lr(LayoutClass::DocTitle, [95.0, 44.0, 300.0, 66.0], 0),
             lr(LayoutClass::Text, [95.0, 88.0, 300.0, 106.0], 1),
             lr(LayoutClass::Text, [95.0, 108.0, 300.0, 126.0], 2),
             lr(LayoutClass::Text, [95.0, 128.0, 300.0, 146.0], 3),
-            lr(LayoutClass::Text, [95.0, 148.0, 350.0, 238.0], 4),
-            lr(LayoutClass::Algorithm, [95.0, 248.0, 300.0, 282.0], 5),
-            lr(LayoutClass::Table, [95.0, 298.0, 300.0, 336.0], 6),
+            lr(LayoutClass::Text, [95.0, 148.0, 350.0, 252.0], 4),
+            lr(LayoutClass::Algorithm, [95.0, 262.0, 300.0, 296.0], 5),
+            lr(LayoutClass::Table, [95.0, 312.0, 300.0, 350.0], 6),
         ]];
         let res = assemble(&[page], &layouts, &PdfMetadata::default(), None, "3333444455556666").expect("assemble");
         assert_eq!(res.ir.meta.title.as_deref(), Some("64-bit Kernel"));
@@ -2998,7 +3003,7 @@ mod tests {
         assert!(joined.contains("Process A"), "generated space must not split word: {joined}");
         assert!(joined.contains("8 ZiB,"), "tight-bounds ink gap must not insert space before comma: {joined}");
         assert!(joined.contains("every file"), "negative-kerned space dropped, tight real space kept: {joined}");
-        assert!(joined.contains("read-only partition and read-only 64-bit CD-ROMs on FAT-32."), "soft-hyphen handling: {joined}");
+        assert!(joined.contains("read-only partition and read-only 64-bit CD-ROMs on FAT-32, option - Bar."), "soft-hyphen handling: {joined}");
         assert!(res.ir.blocks.iter().any(|b| b.kind == BlockKind::Code && b.text.contains("let x = a -")), "code block must restore -: {:?}", res.ir.blocks);
         assert!(
             res.ir.blocks
@@ -3007,6 +3012,12 @@ mod tests {
             "table cell must restore -: {:?}",
             res.ir.blocks
         );
-        assert!(!joined.contains('\u{00ad}'), "no stray U+00AD must leak into output: {joined}");
+        assert!(!joined.contains('\u{00ad}'), "no stray U+00AD must leak into IR blocks: {joined}");
+        assert!(res.regions.iter().any(|r| r.text == "64-bit Kernel"), "Page view regions must normalize soft hyphen: {:?}", res.regions);
+        assert!(
+            res.regions.iter().all(|r| !r.text.contains('\u{00ad}') && r.runs.iter().all(|run| !run.text.contains('\u{00ad}'))),
+            "no stray U+00AD must leak into Page view regions or runs: {:?}",
+            res.regions
+        );
     }
 }
