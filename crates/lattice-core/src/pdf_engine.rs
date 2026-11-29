@@ -832,6 +832,33 @@ mod tests {
     }
 
     #[test]
+    fn pdfium_extracts_loose_advance_cells_and_maps_line_end_hyphens() {
+        let extra = b"BT /F1 12 Tf 72 420 Td (8 ZiB, par-) Tj 0 -14 Td (tition) Tj ET\n";
+        let bytes = sample_vector_pdf_opts(0, None, extra);
+        let engine = PdfEngine::open(&bytes).expect("open hyphen PDF");
+        let page = engine.extract_page(0).expect("extract page");
+
+        // `loose_bounds` advance cells must be strictly wider than `tight_bounds` ink boxes on narrow glyphs/punctuation.
+        let comma = page.glyphs.iter().find(|g| g.ch == ',').expect("comma glyph");
+        assert!(
+            (comma.cell_x1 - comma.cell_x0) > (comma.x1 - comma.x0) + 0.2,
+            "comma advance cell [{}, {}] should exceed tight box [{}, {}]",
+            comma.cell_x0,
+            comma.cell_x1,
+            comma.x0,
+            comma.x1
+        );
+
+        // PDFium encodes a line-break hyphen (`par-\ntition`) as U+0002; `extract_page` must map it to U+00AD.
+        assert!(!page.glyphs.iter().any(|g| g.ch == '\u{0002}'), "raw PDFium U+0002 sentinel must not leak");
+        assert!(
+            page.glyphs.iter().any(|g| g.ch == '\u{00ad}'),
+            "line-end hyphen from PDFium must be mapped to U+00AD: {:?}",
+            page.glyphs.iter().map(|g| g.ch).collect::<String>()
+        );
+    }
+
+    #[test]
     fn parse_pdf_date_handles_valid_and_invalid_dates() {
         assert_eq!(parse_pdf_date("D:20261129120000+09'00'").as_deref(), Some("2026-11-29"));
         assert_eq!(parse_pdf_date("20240105").as_deref(), Some("2024-01-05"));
