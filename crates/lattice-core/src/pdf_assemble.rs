@@ -737,9 +737,22 @@ fn box_hits_obstacle(b: [f64; 4], ob: [f64; 4]) -> bool {
     ox > 2.0 && oy > 2.0
 }
 
+fn box_intersection_area(a: [f64; 4], b: [f64; 4]) -> f64 {
+    let ox = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0);
+    let oy = (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
+    ox * oy
+}
+
 fn union_introduces_obstacle(a: [f64; 4], b: [f64; 4], obstacles: &[[f64; 4]]) -> bool {
     let u = union_box(a, b);
-    obstacles.iter().any(|&ob| box_hits_obstacle(u, ob) && !box_hits_obstacle(a, ob) && !box_hits_obstacle(b, ob))
+    obstacles.iter().any(|&ob| {
+        if !box_hits_obstacle(u, ob) {
+            return false;
+        }
+        // Reject merges that substantially expand overlap into an obstacle even if one box already grazed its edge.
+        let existing = box_intersection_area(a, ob) + box_intersection_area(b, ob);
+        box_intersection_area(u, ob) > existing + 4.0
+    })
 }
 
 fn caption_near_figure(fig: [f64; 4], cap: [f64; 4]) -> bool {
@@ -762,11 +775,11 @@ fn should_merge_figures(a: [f64; 4], b: [f64; 4], structural_boxes: &[[f64; 4]],
     if boxes_intersect(expand_box(a, 4.0, page_w, page_h), b) {
         return true;
     }
-    if vertical_overlap_ratio(a, b) < 0.35 {
+    if vertical_overlap_ratio(a, b) < 0.35 || has_exclusive_caption(a, b, real_captions) {
         return false;
     }
     let h_gap = (a[0].max(b[0]) - a[2].min(b[2])).max(0.0);
-    if h_gap <= 24.0 && !has_exclusive_caption(a, b, real_captions) {
+    if h_gap <= 24.0 {
         return true;
     }
     if h_gap > 0.30 * page_w {
@@ -2857,6 +2870,40 @@ mod tests {
         assert_eq!(res7.ir.blocks.len(), 2, "(a) absorbed into figure, (b) kept as prose: {:?}", res7.ir.blocks);
         assert_eq!(res7.ir.blocks[0].kind, BlockKind::Image);
         assert_eq!(res7.ir.blocks[1].text, "(b)");
+
+        // Boundary 6: A paragraph that slightly grazes the bottom edge (3pt) of a shorter figure panel
+        // must still block merging with a taller neighboring panel, and an upper spanning caption must not
+        // override independent column captions on two 2-column figures below it.
+        let mut p8 = mk_page(0, 612.0, 792.0);
+        p8.non_text_boxes.push([50.0, 100.0, 297.0, 300.0]);
+        p8.non_text_boxes.push([315.0, 100.0, 562.0, 200.0]);
+        push_text(&mut p8, "Grazing paragraph under shorter panel.", 320.0, 230.0, 10.0, "Times", false);
+        let layouts8 = vec![
+            lr(LayoutClass::Image, [50.0, 100.0, 297.0, 300.0], 1),
+            lr(LayoutClass::Image, [315.0, 100.0, 562.0, 200.0], 2),
+            lr(LayoutClass::Text, [317.0, 197.0, 560.0, 250.0], 3),
+        ];
+        let res8 = assemble(&[p8], &[layouts8], &PdfMetadata::default(), None, "1111222233334444").expect("p8");
+        assert_eq!(res8.figures.len(), 2, "grazed paragraph must block merge expanding overlap");
+        assert!(res8.ir.blocks.iter().any(|b| b.text.contains("Grazing paragraph")));
+
+        let mut p9 = mk_page(0, 612.0, 792.0);
+        p9.non_text_boxes.push([50.0, 80.0, 562.0, 240.0]);
+        p9.non_text_boxes.push([50.0, 290.0, 292.0, 410.0]);
+        p9.non_text_boxes.push([320.0, 290.0, 562.0, 410.0]);
+        push_text(&mut p9, "Figure 1. Upper spanning figure.", 55.0, 260.0, 9.0, "Times", false);
+        push_text(&mut p9, "Figure 2. Left lower figure.", 55.0, 430.0, 9.0, "Times", false);
+        push_text(&mut p9, "Figure 3. Right lower figure.", 325.0, 430.0, 9.0, "Times", false);
+        let layouts9 = vec![
+            lr(LayoutClass::Image, [50.0, 80.0, 562.0, 240.0], 1),
+            lr(LayoutClass::FigureTitle, [50.0, 250.0, 562.0, 266.0], 2),
+            lr(LayoutClass::Image, [50.0, 290.0, 292.0, 410.0], 3),
+            lr(LayoutClass::FigureTitle, [50.0, 420.0, 292.0, 435.0], 4),
+            lr(LayoutClass::Image, [320.0, 290.0, 562.0, 410.0], 5),
+            lr(LayoutClass::FigureTitle, [320.0, 420.0, 562.0, 435.0], 6),
+        ];
+        let res9 = assemble(&[p9], &[layouts9], &PdfMetadata::default(), None, "1111222233334444").expect("p9");
+        assert_eq!(res9.figures.len(), 3, "upper spanning caption must not merge two independent figures below it");
     }
 
     #[test]
