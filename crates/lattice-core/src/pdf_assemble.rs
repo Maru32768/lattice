@@ -539,11 +539,17 @@ fn resolve_page_figures<'a>(
         })
         .collect();
 
-    let structural_boxes: Vec<[f64; 4]> = non_figure_regions
+    let mut structural_boxes: Vec<[f64; 4]> = non_figure_regions
         .iter()
         .enumerate()
         .filter_map(|(i, r)| (!marker_candidates[i]).then_some(clamp_box(r.bbox, page.width, page.height)))
         .collect();
+    // Standalone `InlineFormula` boxes (promoted to `DisplayFormula` in `assemble_page`) are also obstacles.
+    for r in regions.iter().filter(|r| r.class == LayoutClass::InlineFormula) {
+        if !non_figure_regions.iter().any(|outer| containment_ratio(r.bbox, outer.bbox) > 0.5) {
+            structural_boxes.push(clamp_box(r.bbox, page.width, page.height));
+        }
+    }
     let real_captions: Vec<[f64; 4]> = non_figure_regions
         .iter()
         .enumerate()
@@ -554,8 +560,9 @@ fn resolve_page_figures<'a>(
     let mut merged: Vec<(usize, [f64; 4])> = raw_figs;
     merge_figure_boxes(&mut merged, |a, b| should_merge_figures(a, b, &structural_boxes, &real_captions, page.width, page.height));
 
-    // Absorb bare sub-figure panel markers (e.g. `(a)`..`(f)`) sitting directly next to a figure box
-    // without engulfing unrelated prose/formulas inside the expanded 2D union box.
+    // Absorb bare sub-figure panel markers (e.g. `(a)`..`(f)`) sitting directly next to an original
+    // figure box without engulfing unrelated prose/formulas or chaining outward across markers.
+    let base_merged: Vec<[f64; 4]> = merged.iter().map(|&(_, fb)| fb).collect();
     let mut absorbed = vec![false; non_figure_regions.len()];
     for (idx, r) in non_figure_regions.iter().enumerate() {
         if !marker_candidates[idx] {
@@ -563,11 +570,11 @@ fn resolve_page_figures<'a>(
         }
         let mb = clamp_box(r.bbox, page.width, page.height);
         let mut best_fig: Option<(usize, f64)> = None;
-        for (fig_idx, &(_, fb)) in merged.iter().enumerate() {
+        for (fig_idx, &fb) in base_merged.iter().enumerate() {
             if mb[0] < fb[0] - 12.0 || mb[2] > fb[2] + 12.0 || mb[1] > fb[3] + 24.0 || mb[3] < fb[1] - 20.0 {
                 continue;
             }
-            if union_introduces_obstacle(fb, mb, &structural_boxes) {
+            if union_introduces_obstacle(merged[fig_idx].1, mb, &structural_boxes) {
                 continue;
             }
             let v_gap = (mb[1] - fb[3]).max(fb[1] - mb[3]).max(0.0);
@@ -653,8 +660,11 @@ fn resolve_page_figures<'a>(
         }
     }
 
-    // Edge-label snapping can grow adjacent figures into overlap; merge any overlapping final boxes.
-    merge_figure_boxes(&mut padded_figs, boxes_intersect);
+    // Edge-label snapping can grow adjacent figures into overlap; merge overlapping final boxes
+    // only when doing so neither introduces a new structural obstacle nor crosses distinct captions.
+    merge_figure_boxes(&mut padded_figs, |a, b| {
+        boxes_intersect(a, b) && !union_introduces_obstacle(a, b, &structural_boxes) && !has_exclusive_caption(a, b, &real_captions)
+    });
 
     let out = padded_figs.into_iter().map(|(read_index, bbox)| PageItem { kind: PageItemKind::Figure, bbox, read_index }).collect();
     (out, remaining_non_figure)
@@ -744,10 +754,13 @@ fn has_exclusive_caption(a: [f64; 4], b: [f64; 4], real_captions: &[[f64; 4]]) -
 }
 
 fn should_merge_figures(a: [f64; 4], b: [f64; 4], structural_boxes: &[[f64; 4]], real_captions: &[[f64; 4]], page_w: f64, page_h: f64) -> bool {
+    if union_introduces_obstacle(a, b, structural_boxes) {
+        return false;
+    }
     if boxes_intersect(expand_box(a, 4.0, page_w, page_h), b) {
         return true;
     }
-    if vertical_overlap_ratio(a, b) < 0.35 || union_introduces_obstacle(a, b, structural_boxes) {
+    if vertical_overlap_ratio(a, b) < 0.35 {
         return false;
     }
     let h_gap = (a[0].max(b[0]) - a[2].min(b[2])).max(0.0);
@@ -2700,28 +2713,45 @@ mod tests {
         let res3 = assemble(&[p3], &[layouts3], &PdfMetadata::default(), None, "1111222233334444").expect("p3");
         assert_eq!(res3.figures.len(), 2, "independent 2-column figures across 18pt gutter must not merge");
 
-        // Boundary 2: Uneven-height panels must NOT merge if their 2D union would engulf prose under the shorter panel,
-        // and a corner equation number `(1)` must NOT be absorbed if the union would engulf the adjacent formula.
+        // Boundary 2: Uneven-height panels must NOT merge (even across a 7pt gap where +4pt padding overlaps!)
+        // if their 2D union would engulf prose under the shorter panel, and a corner equation number `(1)`
+        // must NOT be absorbed if the union would engulf the adjacent formula.
         let mut p5 = mk_page(0, 612.0, 792.0);
         p5.non_text_boxes.push([50.0, 100.0, 297.0, 300.0]);
-        p5.non_text_boxes.push([315.0, 100.0, 562.0, 200.0]);
-        push_text(&mut p5, "Right column paragraph under shorter figure.", 320.0, 240.0, 10.0, "Times", false);
+        p5.non_text_boxes.push([304.0, 100.0, 562.0, 200.0]);
+        push_text(&mut p5, "Right column paragraph under shorter figure.", 310.0, 240.0, 10.0, "Times", false);
         push_text(&mut p5, "E = mc2", 120.0, 318.0, 10.0, "Times", false);
         push_text(&mut p5, "(1)", 278.0, 318.0, 10.0, "Times", false);
         let layouts5 = vec![
             lr(LayoutClass::Image, [50.0, 100.0, 297.0, 300.0], 1),
-            lr(LayoutClass::Image, [315.0, 100.0, 562.0, 200.0], 2),
-            lr(LayoutClass::Text, [315.0, 225.0, 560.0, 250.0], 3),
+            lr(LayoutClass::Image, [304.0, 100.0, 562.0, 200.0], 2),
+            lr(LayoutClass::Text, [306.0, 225.0, 560.0, 250.0], 3),
             lr(LayoutClass::DisplayFormula, [115.0, 308.0, 260.0, 324.0], 4),
             lr(LayoutClass::Text, [275.0, 308.0, 295.0, 324.0], 5),
         ];
         let res5 = assemble(&[p5], &[layouts5], &PdfMetadata::default(), None, "1111222233334444").expect("p5");
-        assert_eq!(res5.figures.len(), 2, "uneven panels must not merge across prose below shorter panel");
+        assert_eq!(res5.figures.len(), 2, "uneven panels must not merge across prose below shorter panel even after padding");
         let texts5: String = res5.ir.blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" | ");
         assert!(texts5.contains("Right column paragraph"), "prose under shorter panel must survive: {texts5}");
         assert!(texts5.contains("E = mc2"), "formula next to equation number (1) must survive: {texts5}");
+        assert!(texts5.contains("(1)"), "equation number (1) itself must stay unabsorbed: {texts5}");
 
-        // Boundary 3: Descriptive sub-caption `(a) Before mounting` and far-away `(a)` are NOT swallowed.
+        // Boundary 3: Wide-gap panels with prose between them and a spanning caption below must NOT merge.
+        let mut p6 = mk_page(0, 612.0, 792.0);
+        p6.non_text_boxes.push([60.0, 200.0, 220.0, 300.0]);
+        p6.non_text_boxes.push([280.0, 200.0, 440.0, 300.0]);
+        push_text(&mut p6, "Intervening note above caption.", 120.0, 322.0, 10.0, "Times", false);
+        push_text(&mut p6, "Figure 9. Spanning caption below note.", 100.0, 344.0, 9.0, "Times", false);
+        let layouts6 = vec![
+            lr(LayoutClass::Image, [60.0, 200.0, 220.0, 300.0], 1),
+            lr(LayoutClass::Image, [280.0, 200.0, 440.0, 300.0], 2),
+            lr(LayoutClass::Text, [115.0, 310.0, 380.0, 328.0], 3),
+            lr(LayoutClass::FigureTitle, [95.0, 334.0, 400.0, 350.0], 4),
+        ];
+        let res6 = assemble(&[p6], &[layouts6], &PdfMetadata::default(), None, "1111222233334444").expect("p6");
+        assert_eq!(res6.figures.len(), 2, "intervening prose between panels and caption blocks shared-caption merge");
+
+        // Boundary 4: Descriptive sub-caption `(a) Before mounting` and far-away `(a)` are NOT swallowed.
         let mut p4 = mk_page(0, 540.0, 720.0);
         p4.non_text_boxes.push([100.0, 200.0, 300.0, 300.0]);
         push_text(&mut p4, "(a) Before mounting", 120.0, 315.0, 9.0, "Times", false);
