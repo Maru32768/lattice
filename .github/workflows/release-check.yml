@@ -87,10 +87,13 @@ jobs:
 
           $setup = Start-Process "release\Lattice_${version}_x64-setup.exe" -ArgumentList '/S' -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "The installer exited with $($setup.ExitCode)" }
+          foreach ($bundled in 'pdfium.dll', 'PDFIUM_LICENSES.txt') {
+            if (-not (Test-Path "$installed\$bundled")) { throw "The installer did not install $bundled" }
+          }
           Test-App "$installed\lattice.exe" $db
 
           Start-Process "$installed\uninstall.exe" -ArgumentList '/S' -Wait
-          foreach ($exe in 'lattice.exe', 'lattice-cli.exe') {
+          foreach ($exe in 'lattice.exe', 'lattice-cli.exe', 'pdfium.dll', 'PDFIUM_LICENSES.txt') {
             if (Test-Path "$installed\$exe") { throw "Uninstalling left $exe" }
           }
           if (-not (Test-Path $db)) { throw "Uninstalling removed the library" }

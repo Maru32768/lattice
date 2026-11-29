@@ -12,7 +12,16 @@ const good: ReleaseFacts = {
   publicKey: "key",
   previousPublicKey: "key",
   licenses: "Rust crates:\n  lattice 1.2.3\n",
-  portableFiles: ["Lattice.exe", "lattice-cli.exe", "portable", "LICENSE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES"],
+  portableFiles: [
+    "Lattice.exe",
+    "lattice-cli.exe",
+    "pdfium.dll",
+    "PDFIUM_LICENSES.txt",
+    "portable",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "THIRD_PARTY_LICENSES",
+  ],
 };
 
 test("a complete release has no problems", () => {
@@ -28,6 +37,8 @@ test("each way a release can be wrong is named", () => {
     [{ previousPublicKey: "old key" }, /public key changed/],
     [{ licenses: "  lattice 1.2.2\n" }, /does not list lattice 1\.2\.3/],
     [{ portableFiles: good.portableFiles.filter((file) => file !== "portable") }, /portable zip has no portable/],
+    [{ portableFiles: good.portableFiles.filter((file) => file !== "pdfium.dll") }, /portable zip has no pdfium\.dll/],
+    [{ portableFiles: good.portableFiles.filter((file) => file !== "PDFIUM_LICENSES.txt") }, /portable zip has no PDFIUM_LICENSES\.txt/],
   ];
   for (const [change, expected] of cases) {
     const problems = releaseProblems({ ...good, ...change });

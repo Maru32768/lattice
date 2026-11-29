@@ -1208,6 +1208,8 @@ export const en = {
   "be.instructions.summary": "Extra instructions for summaries",
   "be.instructions.chat": "Extra instructions for chat",
   "be.markdown.empty": "There is no text to import",
+  "be.pdf.modelDownloadFailed": "Could not download the PDF layout model: {error}",
+  "be.pdf.modelNotDownloaded": "The PDF layout model is not downloaded yet (import a PDF in the app once to fetch it)",
   "be.pdf.noText": "No text could be extracted from the PDF (PDFs that are only images are not supported)",
   "be.pdf.parseFailed": "Could not parse the PDF",
   "be.pdf.tooSlow": "Reading the PDF took over {minutes} minutes, so it was stopped",

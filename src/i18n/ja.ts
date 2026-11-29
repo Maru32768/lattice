@@ -1193,6 +1193,8 @@ export const ja = {
   "be.instructions.summary": "要約の追加の指示",
   "be.instructions.chat": "対話の追加の指示",
   "be.markdown.empty": "取り込める本文がありません",
+  "be.pdf.modelDownloadFailed": "PDF解析モデルのダウンロードに失敗しました: {error}",
+  "be.pdf.modelNotDownloaded": "PDF解析モデルがまだダウンロードされていません(アプリで一度PDFを取り込むと自動で取得されます)",
   "be.pdf.noText": "PDFから本文を取り出せませんでした(文字のない画像だけのPDFには対応していません)",
   "be.pdf.parseFailed": "PDFの解析に失敗しました",
   "be.pdf.tooSlow": "PDFの読み込みが{minutes}分を超えたので中止しました",

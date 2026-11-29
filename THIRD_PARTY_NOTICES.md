@@ -273,9 +273,14 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## PDFium
+
+Windows distributions bundle `pdfium.dll` from [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) (built from Google PDFium). The packaging MIT license and all bundled third-party licenses (PDFium BSD-3-Clause/Apache-2.0, FreeType, ICU, libjpeg-turbo, libpng, OpenJPEG, zlib, and others) are shipped next to the executable in `PDFIUM_LICENSES.txt`.
+
 ## Downloaded at run time
 
 - **multilingual-e5-small** (semantic search model, MIT License, Copyright (c) intfloat) is downloaded on first use and is not part of the distribution.
+- **PP-DocLayoutV3** (PDF document layout analysis model, `PaddlePaddle/PP-DocLayoutV3_onnx`, Apache License 2.0, Copyright PaddlePaddle Authors) is downloaded on first use and is not part of the distribution.
 
 ## Libraries
 

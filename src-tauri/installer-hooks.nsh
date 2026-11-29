@@ -1,5 +1,6 @@
 !define LATTICE_INSTALLER_HOOK_DIR "${__FILEDIR__}"
 !include "${LATTICE_INSTALLER_HOOK_DIR}\..\target\windows-runtime\runtime.nsh"
+!include "${LATTICE_INSTALLER_HOOK_DIR}\..\target\pdfium\pdfium.nsh"
 !include "WordFunc.nsh"
 !include "LogicLib.nsh"
 
@@ -84,6 +85,8 @@ lattice_runtime_ready:
 !macro NSIS_HOOK_POSTINSTALL
   SetOutPath "$INSTDIR"
   File /oname=lattice-cli.exe "${LATTICE_INSTALLER_HOOK_DIR}\..\target\release\lattice-cli.exe"
+  File /oname=pdfium.dll "${LATTICE_PDFIUM_DLL}"
+  File /oname=PDFIUM_LICENSES.txt "${LATTICE_PDFIUM_LICENSES}"
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -92,6 +95,8 @@ lattice_runtime_ready:
 
 !macro NSIS_HOOK_POSTUNINSTALL
   Delete "$INSTDIR\lattice-cli.exe"
+  Delete "$INSTDIR\pdfium.dll"
+  Delete "$INSTDIR\PDFIUM_LICENSES.txt"
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
     SetShellVarContext current
