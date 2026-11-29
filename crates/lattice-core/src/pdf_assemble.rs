@@ -545,11 +545,12 @@ fn resolve_page_figures<'a>(
         .filter_map(|(i, r)| (!marker_candidates[i]).then_some(clamp_box(r.bbox, page.width, page.height)))
         .collect();
     // Standalone `InlineFormula` boxes (promoted to `DisplayFormula` in `assemble_page`) are also obstacles.
-    for r in regions.iter().filter(|r| r.class == LayoutClass::InlineFormula) {
-        if !non_figure_regions.iter().any(|outer| containment_ratio(r.bbox, outer.bbox) > 0.5) {
-            structural_boxes.push(clamp_box(r.bbox, page.width, page.height));
-        }
-    }
+    let standalone_formulas: Vec<[f64; 4]> = regions
+        .iter()
+        .filter(|r| r.class == LayoutClass::InlineFormula && !non_figure_regions.iter().any(|outer| containment_ratio(r.bbox, outer.bbox) > 0.5))
+        .map(|r| clamp_box(r.bbox, page.width, page.height))
+        .collect();
+    structural_boxes.extend_from_slice(&standalone_formulas);
     let real_captions: Vec<[f64; 4]> = non_figure_regions
         .iter()
         .enumerate()
@@ -613,6 +614,7 @@ fn resolve_page_figures<'a>(
                 let cy = 0.5 * (g.y0 + g.y1);
                 point_in_box(cx, cy, max_snap_bounds)
                     && !remaining_non_figure.iter().any(|nr| point_in_box(cx, cy, nr.bbox))
+                    && !standalone_formulas.iter().any(|fb| point_in_box(cx, cy, *fb))
                     && !chrome_boxes.iter().any(|cb| point_in_box(cx, cy, *cb))
             })
             .collect();
@@ -638,8 +640,8 @@ fn resolve_page_figures<'a>(
             }
         }
 
-        // Trim padding back where it would cross into a non-figure or chrome region (never trim inside `base`).
-        for obstacle in remaining_non_figure.iter().map(|nr| nr.bbox).chain(chrome_boxes.iter().copied()) {
+        // Trim padding back where it would cross into a non-figure, standalone formula, or chrome region (never trim inside `base`).
+        for obstacle in remaining_non_figure.iter().map(|nr| nr.bbox).chain(standalone_formulas.iter().copied()).chain(chrome_boxes.iter().copied()) {
             if !boxes_intersect(padded, obstacle) {
                 continue;
             }
@@ -2767,43 +2769,48 @@ mod tests {
         assert_eq!(res2.figures.len(), 1, "shared-caption panels must merge into 1 figure");
         assert_eq!(res2.ir.blocks.len(), 2, "must absorb both (a) and (b) markers");
 
-        // Boundary 1: Two separate 2-column figures with an 18pt ACM/IEEE gutter and independent captions MUST stay 2 figures.
-        let mut p3 = mk_page(0, 612.0, 792.0);
-        p3.non_text_boxes.push([50.0, 200.0, 297.0, 320.0]);
-        p3.non_text_boxes.push([315.0, 200.0, 562.0, 320.0]);
-        push_text(&mut p3, "Figure 1. Left column chart.", 55.0, 340.0, 9.0, "Times", false);
-        push_text(&mut p3, "Figure 2. Right column chart.", 320.0, 340.0, 9.0, "Times", false);
-        let layouts3 = vec![
-            lr(LayoutClass::Image, [50.0, 200.0, 297.0, 320.0], 1),
-            lr(LayoutClass::FigureTitle, [52.0, 330.0, 292.0, 345.0], 2),
-            lr(LayoutClass::Image, [315.0, 200.0, 562.0, 320.0], 3),
-            lr(LayoutClass::FigureTitle, [317.0, 330.0, 558.0, 345.0], 4),
-        ];
-        let res3 = assemble(&[p3], &[layouts3], &PdfMetadata::default(), None, "1111222233334444").expect("p3");
-        assert_eq!(res3.figures.len(), 2, "independent 2-column figures across 18pt gutter must not merge");
+        // Boundary 1: Two separate 2-column figures with independent captions MUST stay 2 figures
+        // across both an 18pt ACM/IEEE gutter and a 7pt gutter where +4pt padding causes box overlap.
+        for right_x0 in [315.0, 304.0] {
+            let mut p3 = mk_page(0, 612.0, 792.0);
+            p3.non_text_boxes.push([50.0, 200.0, 297.0, 320.0]);
+            p3.non_text_boxes.push([right_x0, 200.0, 562.0, 320.0]);
+            push_text(&mut p3, "Figure 1. Left column chart.", 55.0, 340.0, 9.0, "Times", false);
+            push_text(&mut p3, "Figure 2. Right column chart.", right_x0 + 5.0, 340.0, 9.0, "Times", false);
+            let layouts3 = vec![
+                lr(LayoutClass::Image, [50.0, 200.0, 297.0, 320.0], 1),
+                lr(LayoutClass::FigureTitle, [52.0, 330.0, 292.0, 345.0], 2),
+                lr(LayoutClass::Image, [right_x0, 200.0, 562.0, 320.0], 3),
+                lr(LayoutClass::FigureTitle, [right_x0 + 2.0, 330.0, 558.0, 345.0], 4),
+            ];
+            let res3 = assemble(&[p3], &[layouts3], &PdfMetadata::default(), None, "1111222233334444").expect("p3");
+            assert_eq!(res3.figures.len(), 2, "independent 2-column figures (right_x0={right_x0}) must not merge");
+        }
 
-        // Boundary 2: Uneven-height panels must NOT merge (even across a 7pt gap where +4pt padding overlaps!)
+        // Boundary 2: Uneven-height panels must NOT merge (across both a 3pt close gap and a 7pt post-padding gap)
         // if their 2D union would engulf prose under the shorter panel, and a corner equation number `(1)`
-        // must NOT be absorbed if the union would engulf the adjacent formula.
-        let mut p5 = mk_page(0, 612.0, 792.0);
-        p5.non_text_boxes.push([50.0, 100.0, 297.0, 300.0]);
-        p5.non_text_boxes.push([304.0, 100.0, 562.0, 200.0]);
-        push_text(&mut p5, "Right column paragraph under shorter figure.", 310.0, 240.0, 10.0, "Times", false);
-        push_text(&mut p5, "E = mc2", 120.0, 318.0, 10.0, "Times", false);
-        push_text(&mut p5, "(1)", 278.0, 318.0, 10.0, "Times", false);
-        let layouts5 = vec![
-            lr(LayoutClass::Image, [50.0, 100.0, 297.0, 300.0], 1),
-            lr(LayoutClass::Image, [304.0, 100.0, 562.0, 200.0], 2),
-            lr(LayoutClass::Text, [306.0, 225.0, 560.0, 250.0], 3),
-            lr(LayoutClass::DisplayFormula, [115.0, 308.0, 260.0, 324.0], 4),
-            lr(LayoutClass::Text, [275.0, 308.0, 295.0, 324.0], 5),
-        ];
-        let res5 = assemble(&[p5], &[layouts5], &PdfMetadata::default(), None, "1111222233334444").expect("p5");
-        assert_eq!(res5.figures.len(), 2, "uneven panels must not merge across prose below shorter panel even after padding");
-        let texts5: String = res5.ir.blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" | ");
-        assert!(texts5.contains("Right column paragraph"), "prose under shorter panel must survive: {texts5}");
-        assert!(texts5.contains("E = mc2"), "formula next to equation number (1) must survive: {texts5}");
-        assert!(texts5.contains("(1)"), "equation number (1) itself must stay unabsorbed: {texts5}");
+        // must NOT be absorbed if the union would engulf an adjacent standalone `InlineFormula`.
+        for right_x0 in [300.0, 304.0] {
+            let mut p5 = mk_page(0, 612.0, 792.0);
+            p5.non_text_boxes.push([50.0, 100.0, 297.0, 300.0]);
+            p5.non_text_boxes.push([right_x0, 100.0, 562.0, 200.0]);
+            push_text(&mut p5, "Right column paragraph under shorter figure.", right_x0 + 6.0, 240.0, 10.0, "Times", false);
+            push_text(&mut p5, "E = mc2", 120.0, 318.0, 10.0, "Times", false);
+            push_text(&mut p5, "(1)", 278.0, 318.0, 10.0, "Times", false);
+            let layouts5 = vec![
+                lr(LayoutClass::Image, [50.0, 100.0, 297.0, 300.0], 1),
+                lr(LayoutClass::Image, [right_x0, 100.0, 562.0, 200.0], 2),
+                lr(LayoutClass::Text, [right_x0 + 2.0, 225.0, 560.0, 250.0], 3),
+                lr(LayoutClass::InlineFormula, [115.0, 308.0, 260.0, 324.0], 4),
+                lr(LayoutClass::Text, [275.0, 308.0, 295.0, 324.0], 5),
+            ];
+            let res5 = assemble(&[p5], &[layouts5], &PdfMetadata::default(), None, "1111222233334444").expect("p5");
+            assert_eq!(res5.figures.len(), 2, "uneven panels (right_x0={right_x0}) must not merge across prose below shorter panel");
+            let texts5: String = res5.ir.blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" | ");
+            assert!(texts5.contains("Right column paragraph"), "prose under shorter panel must survive: {texts5}");
+            assert!(texts5.contains("E = mc2"), "standalone InlineFormula next to equation number (1) must survive: {texts5}");
+            assert!(texts5.contains("(1)"), "equation number (1) itself must stay unabsorbed: {texts5}");
+        }
 
         // Boundary 3: Wide-gap panels with prose between them and a spanning caption below must NOT merge.
         let mut p6 = mk_page(0, 612.0, 792.0);
@@ -2820,11 +2827,11 @@ mod tests {
         let res6 = assemble(&[p6], &[layouts6], &PdfMetadata::default(), None, "1111222233334444").expect("p6");
         assert_eq!(res6.figures.len(), 2, "intervening prose between panels and caption blocks shared-caption merge");
 
-        // Boundary 4: Descriptive sub-caption `(a) Before mounting` and far-away `(a)` are NOT swallowed.
+        // Boundary 4: Descriptive sub-caption `(a) Before mounting` and far-away `(c)` are NOT swallowed.
         let mut p4 = mk_page(0, 540.0, 720.0);
         p4.non_text_boxes.push([100.0, 200.0, 300.0, 300.0]);
         push_text(&mut p4, "(a) Before mounting", 120.0, 315.0, 9.0, "Times", false);
-        push_text(&mut p4, "(a)", 120.0, 520.0, 9.0, "Times", false);
+        push_text(&mut p4, "(c)", 120.0, 520.0, 9.0, "Times", false);
         let layouts4 = vec![
             lr(LayoutClass::Image, [100.0, 200.0, 300.0, 300.0], 1),
             lr(LayoutClass::FigureTitle, [118.0, 306.0, 240.0, 320.0], 2),
@@ -2833,7 +2840,23 @@ mod tests {
         let res4 = assemble(&[p4], &[layouts4], &PdfMetadata::default(), None, "1111222233334444").expect("p4");
         assert_eq!(res4.ir.blocks.len(), 3, "descriptive sub-caption and distant marker must be preserved");
         assert_eq!(res4.ir.blocks[1].text, "(a) Before mounting");
-        assert_eq!(res4.ir.blocks[2].text, "(a)");
+        assert_eq!(res4.ir.blocks[2].text, "(c)");
+
+        // Boundary 5: Marker `(a)` within 24pt of original figure is absorbed, while `(b)` >24pt below
+        // original figure (though <=24pt below `(a)`) must NOT chain-absorb via `(a)`.
+        let mut p7 = mk_page(0, 540.0, 720.0);
+        p7.non_text_boxes.push([100.0, 200.0, 300.0, 300.0]);
+        push_text(&mut p7, "(a)", 120.0, 320.0, 9.0, "Times", false);
+        push_text(&mut p7, "(b)", 120.0, 338.0, 9.0, "Times", false);
+        let layouts7 = vec![
+            lr(LayoutClass::Image, [100.0, 200.0, 300.0, 300.0], 1),
+            lr(LayoutClass::FigureTitle, [118.0, 311.0, 134.0, 323.0], 2),
+            lr(LayoutClass::Text, [118.0, 329.0, 134.0, 341.0], 3),
+        ];
+        let res7 = assemble(&[p7], &[layouts7], &PdfMetadata::default(), None, "1111222233334444").expect("p7");
+        assert_eq!(res7.ir.blocks.len(), 2, "(a) absorbed into figure, (b) kept as prose: {:?}", res7.ir.blocks);
+        assert_eq!(res7.ir.blocks[0].kind, BlockKind::Image);
+        assert_eq!(res7.ir.blocks[1].text, "(b)");
     }
 
     #[test]
