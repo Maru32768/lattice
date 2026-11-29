@@ -321,15 +321,14 @@ impl PdfEngine {
                 } else {
                     ch
                 };
-                let rect = ch_obj.tight_bounds().or_else(|_| ch_obj.loose_bounds());
-                let Ok(rect) = rect else {
+                let loose_rect = ch_obj.loose_bounds().ok();
+                let rect = ch_obj.tight_bounds().ok().or(loose_rect);
+                let Some(rect) = rect else {
                     continue;
                 };
                 let [x0, y0, x1, y1] = user_rect_to_display(rect, view_box, rotation_deg);
-                let [cell_x0, cell_x1] = ch_obj
-                    .loose_bounds()
+                let [cell_x0, cell_x1] = loose_rect
                     .map(|r| user_rect_to_display(r, view_box, rotation_deg))
-                    .ok()
                     .filter(|b| b[0].is_finite() && b[2].is_finite() && b[2] > b[0])
                     .map(|b| [b[0], b[2]])
                     .unwrap_or([x0, x1]);
@@ -740,6 +739,11 @@ mod tests {
             let page = engine.extract_page(0).expect("extract page");
             assert_eq!(page.rotation_deg, rot);
             assert_eq!(page.view_box, expected_view);
+            let non_ws: Vec<&PageGlyph> = page.glyphs.iter().filter(|g| !g.ch.is_whitespace()).collect();
+            assert!(!non_ws.is_empty(), "rot={rot} expected extracted glyphs");
+            for g in &non_ws {
+                assert!(g.cell_x0.is_finite() && g.cell_x1.is_finite() && g.cell_x1 > g.cell_x0, "rot={rot} bad advance cell on {:?}: [{}, {}]", g.ch, g.cell_x0, g.cell_x1);
+            }
             let rect = page.non_text_boxes[0];
             assert!((rect[0] - expected_rect[0]).abs() < 4.0 && (rect[2] - expected_rect[2]).abs() < 4.0, "rot={rot} rect={rect:?}");
             assert!((rect[1] - expected_rect[1]).abs() < 4.0 && (rect[3] - expected_rect[3]).abs() < 4.0, "rot={rot} rect={rect:?}");

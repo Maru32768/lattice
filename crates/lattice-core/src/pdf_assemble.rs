@@ -298,13 +298,8 @@ fn assemble_page(page_idx: usize, page: &PageData, raw_regions: &[LayoutRegion],
         regions.iter().filter(|r| !r.class.is_running_chrome() && !r.class.is_figure() && r.class != LayoutClass::InlineFormula).collect();
 
     // Step 1: Collect, merge, verify, and pad figure regions (also absorbing adjacent bare sub-figure markers like `(a)`..`(f)`).
-    let (figure_items, absorbed_non_figure) = resolve_page_figures(page, regions, &visible_glyphs, &non_figure_regions, &chrome_boxes);
+    let (figure_items, active_non_figure_regions) = resolve_page_figures(page, regions, &visible_glyphs, &non_figure_regions, &chrome_boxes);
     let figure_boxes: Vec<[f64; 4]> = figure_items.iter().map(|f| f.bbox).collect();
-    let active_non_figure_regions: Vec<&LayoutRegion> = non_figure_regions
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &r)| (!absorbed_non_figure[i]).then_some(r))
-        .collect();
 
     // Step 2: Keep any `InlineFormula` that is NOT contained in another non-figure text region as standalone.
     let mut active_items: Vec<PageItem> = Vec::new();
@@ -445,7 +440,7 @@ fn assemble_page(page_idx: usize, page: &PageData, raw_regions: &[LayoutRegion],
 
                 if cls == LayoutClass::DocTitle && doc_title.is_none() {
                     let t = join_lines_plain(&piece.lines, &HashSet::new());
-                    let t = collapse(&t).trim().to_string();
+                    let t = collapse(&t).replace('\u{00ad}', "-").trim().to_string();
                     if !t.is_empty() {
                         doc_title = Some(t);
                     }
@@ -470,7 +465,7 @@ fn assemble_page(page_idx: usize, page: &PageData, raw_regions: &[LayoutRegion],
                             } else {
                                 0
                             };
-                            format!("{}{}", " ".repeat(indent), l.text.trim_end())
+                            format!("{}{}", " ".repeat(indent), l.text.trim_end().replace('\u{00ad}', "-"))
                         })
                         .collect::<Vec<_>>()
                         .join("\n");
@@ -507,13 +502,13 @@ fn assemble_page(page_idx: usize, page: &PageData, raw_regions: &[LayoutRegion],
 /// 3. Absorbs bare sub-figure markers (e.g. `(a)`..`(f)`) adjacent to a figure so they stay inside
 ///    the cropped figure instead of becoming standalone translated captions.
 /// 4. Adds safety padding and snaps stray edge labels without encroaching on prose or captions.
-fn resolve_page_figures(
+fn resolve_page_figures<'a>(
     page: &PageData,
     regions: &[LayoutRegion],
     visible_glyphs: &[&PageGlyph],
-    non_figure_regions: &[&LayoutRegion],
+    non_figure_regions: &[&'a LayoutRegion],
     chrome_boxes: &[[f64; 4]],
-) -> (Vec<PageItem>, Vec<bool>) {
+) -> (Vec<PageItem>, Vec<&'a LayoutRegion>) {
     let mut raw_figs: Vec<(usize, [f64; 4])> = Vec::new();
     for r in regions.iter().filter(|r| r.class.is_figure()) {
         let b = clamp_box(r.bbox, page.width, page.height);
@@ -557,29 +552,10 @@ fn resolve_page_figures(
 
     // Transitively merge overlapping, closely adjacent, or shared-caption side-by-side figure panels.
     let mut merged: Vec<(usize, [f64; 4])> = raw_figs;
-    loop {
-        let mut changed = false;
-        let mut i = 0;
-        while i < merged.len() {
-            let mut j = i + 1;
-            while j < merged.len() {
-                if should_merge_figures(merged[i].1, merged[j].1, &structural_boxes, &real_captions, page.width, page.height) {
-                    merged[i].1 = union_box(merged[i].1, merged[j].1);
-                    merged[i].0 = merged[i].0.min(merged[j].0);
-                    merged.swap_remove(j);
-                    changed = true;
-                } else {
-                    j += 1;
-                }
-            }
-            i += 1;
-        }
-        if !changed {
-            break;
-        }
-    }
+    merge_figure_boxes(&mut merged, |a, b| should_merge_figures(a, b, &structural_boxes, &real_captions, page.width, page.height));
 
-    // Absorb bare sub-figure panel markers (e.g. `(a)`..`(f)`) sitting directly next to a figure box.
+    // Absorb bare sub-figure panel markers (e.g. `(a)`..`(f)`) sitting directly next to a figure box
+    // without engulfing unrelated prose/formulas inside the expanded 2D union box.
     let mut absorbed = vec![false; non_figure_regions.len()];
     for (idx, r) in non_figure_regions.iter().enumerate() {
         if !marker_candidates[idx] {
@@ -591,16 +567,10 @@ fn resolve_page_figures(
             if mb[0] < fb[0] - 12.0 || mb[2] > fb[2] + 12.0 || mb[1] > fb[3] + 24.0 || mb[3] < fb[1] - 20.0 {
                 continue;
             }
-            if has_intervening_vertical_obstacle(fb, mb, &structural_boxes) {
+            if union_introduces_obstacle(fb, mb, &structural_boxes) {
                 continue;
             }
-            let v_gap = if mb[1] >= fb[3] {
-                mb[1] - fb[3]
-            } else if mb[3] <= fb[1] {
-                fb[1] - mb[3]
-            } else {
-                0.0
-            };
+            let v_gap = (mb[1] - fb[3]).max(fb[1] - mb[3]).max(0.0);
             if best_fig.is_none_or(|(_, d)| v_gap < d) {
                 best_fig = Some((fig_idx, v_gap));
             }
@@ -611,14 +581,14 @@ fn resolve_page_figures(
         }
     }
 
-    let remaining_non_figure: Vec<&LayoutRegion> = non_figure_regions
+    let remaining_non_figure: Vec<&'a LayoutRegion> = non_figure_regions
         .iter()
         .enumerate()
         .filter_map(|(i, &r)| (!absorbed[i]).then_some(r))
         .collect();
 
     // Apply safety padding and edge-label snapping while staying clear of remaining non-figure and chrome regions.
-    let mut out: Vec<PageItem> = Vec::with_capacity(merged.len());
+    let mut padded_figs: Vec<(usize, [f64; 4])> = Vec::with_capacity(merged.len());
     for (order, base) in merged {
         let mut padded = expand_box(base, FIGURE_PAD_PT, page.width, page.height);
 
@@ -679,21 +649,28 @@ fn resolve_page_figures(
 
         let final_box = clamp_box(padded, page.width, page.height);
         if final_box[2] - final_box[0] >= 1.0 && final_box[3] - final_box[1] >= 1.0 {
-            out.push(PageItem { kind: PageItemKind::Figure, bbox: final_box, read_index: order });
+            padded_figs.push((order, final_box));
         }
     }
 
     // Edge-label snapping can grow adjacent figures into overlap; merge any overlapping final boxes.
+    merge_figure_boxes(&mut padded_figs, boxes_intersect);
+
+    let out = padded_figs.into_iter().map(|(read_index, bbox)| PageItem { kind: PageItemKind::Figure, bbox, read_index }).collect();
+    (out, remaining_non_figure)
+}
+
+fn merge_figure_boxes(items: &mut Vec<(usize, [f64; 4])>, mut pred: impl FnMut([f64; 4], [f64; 4]) -> bool) {
     loop {
         let mut changed = false;
         let mut i = 0;
-        while i < out.len() {
+        while i < items.len() {
             let mut j = i + 1;
-            while j < out.len() {
-                if boxes_intersect(out[i].bbox, out[j].bbox) {
-                    out[i].bbox = union_box(out[i].bbox, out[j].bbox);
-                    out[i].read_index = out[i].read_index.min(out[j].read_index);
-                    out.swap_remove(j);
+            while j < items.len() {
+                if pred(items[i].1, items[j].1) {
+                    items[i].1 = union_box(items[i].1, items[j].1);
+                    items[i].0 = items[i].0.min(items[j].0);
+                    items.swap_remove(j);
                     changed = true;
                 } else {
                     j += 1;
@@ -705,8 +682,6 @@ fn resolve_page_figures(
             break;
         }
     }
-
-    (out, absorbed)
 }
 
 fn region_plain_text(glyphs: &[&PageGlyph], bbox: [f64; 4]) -> String {
@@ -744,52 +719,39 @@ fn vertical_overlap_ratio(a: [f64; 4], b: [f64; 4]) -> f64 {
     ov / min_h
 }
 
-fn has_intervening_horizontal_obstacle(a: [f64; 4], b: [f64; 4], obstacles: &[[f64; 4]]) -> bool {
-    let (left, right) = if a[0] <= b[0] {
-        (a, b)
-    } else {
-        (b, a)
-    };
-    if right[0] <= left[2] {
-        return false;
-    }
-    let gap = [left[2], a[1].min(b[1]), right[0], a[3].max(b[3])];
-    obstacles.iter().any(|ob| {
-        let ox = (ob[2].min(gap[2]) - ob[0].max(gap[0])).max(0.0);
-        let oy = (ob[3].min(gap[3]) - ob[1].max(gap[1])).max(0.0);
-        ox > 2.0 && oy > 2.0
-    })
+fn box_hits_obstacle(b: [f64; 4], ob: [f64; 4]) -> bool {
+    let ox = (ob[2].min(b[2]) - ob[0].max(b[0])).max(0.0);
+    let oy = (ob[3].min(b[3]) - ob[1].max(b[1])).max(0.0);
+    ox > 2.0 && oy > 2.0
 }
 
-fn has_intervening_vertical_obstacle(a: [f64; 4], b: [f64; 4], obstacles: &[[f64; 4]]) -> bool {
-    let (top, bot) = if a[1] <= b[1] {
-        (a, b)
-    } else {
-        (b, a)
-    };
-    if bot[1] <= top[3] {
-        return false;
-    }
-    let gap = [a[0].max(b[0]), top[3], a[2].min(b[2]), bot[1]];
-    if gap[2] <= gap[0] {
-        return false;
-    }
-    obstacles.iter().any(|ob| {
-        let ox = (ob[2].min(gap[2]) - ob[0].max(gap[0])).max(0.0);
-        let oy = (ob[3].min(gap[3]) - ob[1].max(gap[1])).max(0.0);
-        ox > 2.0 && oy > 2.0
-    })
+fn union_introduces_obstacle(a: [f64; 4], b: [f64; 4], obstacles: &[[f64; 4]]) -> bool {
+    let u = union_box(a, b);
+    obstacles.iter().any(|&ob| box_hits_obstacle(u, ob) && !box_hits_obstacle(a, ob) && !box_hits_obstacle(b, ob))
+}
+
+fn caption_near_figure(fig: [f64; 4], cap: [f64; 4]) -> bool {
+    let below = cap[1] >= fig[3] - 4.0 && cap[1] <= fig[3] + 55.0;
+    let above = cap[3] <= fig[1] + 4.0 && cap[3] >= fig[1] - 40.0;
+    below || above
+}
+
+fn has_exclusive_caption(a: [f64; 4], b: [f64; 4], real_captions: &[[f64; 4]]) -> bool {
+    let spans = |cap: [f64; 4], f: [f64; 4]| cap[0] < f[2] && cap[2] > f[0];
+    real_captions
+        .iter()
+        .any(|&cap| (spans(cap, a) && !spans(cap, b) && caption_near_figure(a, cap)) || (spans(cap, b) && !spans(cap, a) && caption_near_figure(b, cap)))
 }
 
 fn should_merge_figures(a: [f64; 4], b: [f64; 4], structural_boxes: &[[f64; 4]], real_captions: &[[f64; 4]], page_w: f64, page_h: f64) -> bool {
     if boxes_intersect(expand_box(a, 4.0, page_w, page_h), b) {
         return true;
     }
-    if vertical_overlap_ratio(a, b) < 0.35 || has_intervening_horizontal_obstacle(a, b, structural_boxes) {
+    if vertical_overlap_ratio(a, b) < 0.35 || union_introduces_obstacle(a, b, structural_boxes) {
         return false;
     }
     let h_gap = (a[0].max(b[0]) - a[2].min(b[2])).max(0.0);
-    if h_gap <= 24.0 {
+    if h_gap <= 24.0 && !has_exclusive_caption(a, b, real_captions) {
         return true;
     }
     if h_gap > 0.30 * page_w {
@@ -798,9 +760,7 @@ fn should_merge_figures(a: [f64; 4], b: [f64; 4], structural_boxes: &[[f64; 4]],
     let u = union_box(a, b);
     real_captions.iter().any(|&cap| {
         let spans_both = cap[0] < a[2] && cap[2] > a[0] && cap[0] < b[2] && cap[2] > b[0];
-        let below = cap[1] >= u[3] - 4.0 && cap[1] <= u[3] + 55.0;
-        let above = cap[3] <= u[1] + 4.0 && cap[3] >= u[1] - 40.0;
-        spans_both && (below || above) && !has_intervening_vertical_obstacle(u, cap, structural_boxes)
+        spans_both && caption_near_figure(u, cap) && !union_introduces_obstacle(u, cap, structural_boxes)
     })
 }
 
@@ -931,18 +891,7 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
                 if collides && base_dist > 0.55 * h_size {
                     continue;
                 }
-                let horiz_dist = host_spans[h_idx]
-                    .iter()
-                    .map(|&(hx0, hx1)| {
-                        if run_x1 < hx0 {
-                            hx0 - run_x1
-                        } else if hx1 < run_x0 {
-                            run_x0 - hx1
-                        } else {
-                            0.0
-                        }
-                    })
-                    .fold(f64::INFINITY, f64::min);
+                let horiz_dist = host_spans[h_idx].iter().map(|&(hx0, hx1)| (hx0 - run_x1).max(run_x0 - hx1).max(0.0)).fold(f64::INFINITY, f64::min);
                 if horiz_dist > 3.0 * h_size {
                     continue;
                 }
@@ -982,12 +931,11 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
     }
 
     let mut lines: Vec<TextLine> = Vec::with_capacity(buckets.len());
-    for (mut row, (line_base, line_size)) in buckets.into_iter().zip(bucket_meta) {
+    for (mut row, (dom_base, dom_size)) in buckets.into_iter().zip(bucket_meta) {
         if row.is_empty() {
             continue;
         }
         row.sort_by(|a, b| a.cell_x0.total_cmp(&b.cell_x0).then_with(|| a.x0.total_cmp(&b.x0)).then_with(|| a.y0.total_cmp(&b.y0)));
-        let (dom_base, dom_size) = dominant_baseline_and_size(&row, line_base, line_size);
 
         let mut plain = String::new();
         let mut marked = String::new();
@@ -1312,7 +1260,7 @@ fn assemble_table(glyphs: &[&PageGlyph], page_rules: &[PageRule], table_box: [f6
             .into_iter()
             .map(|cg| {
                 let lines = build_horizontal_lines(&cg, &[], false);
-                collapse(&join_lines_plain(&lines, &HashSet::new())).trim().to_string()
+                collapse(&join_lines_plain(&lines, &HashSet::new())).replace('\u{00ad}', "-").trim().to_string()
             })
             .collect();
         if row_strs.iter().any(|c| !c.is_empty()) {
@@ -1580,8 +1528,8 @@ fn join_line(buf: &mut String, next: &str, vocab: &HashSet<String>) {
     let first_char = next.chars().find(|&c| !is_marker(c));
 
     // Soft hyphen or trailing ASCII hyphen followed by lowercase letter -> rejoin word (keeping
-    // `-` for known hyphenated compounds). A soft hyphen before uppercase/digit (e.g. `MS-\nDOS`,
-    // `FAT-\n32` where PDFium mapped `-` to U+0002) restores the visible ASCII hyphen.
+    // `-` for known hyphenated compounds). A soft hyphen after digits (`64-\nbit`) or before
+    // uppercase/digit (`CD-\nROMs`, `FAT-\n32` where PDFium mapped `-` to U+0002) restores `-`.
     if let Some(lc) = last_char
         && (lc == '-' || lc == '\u{00ad}')
     {
@@ -1598,6 +1546,11 @@ fn join_line(buf: &mut String, next: &str, vocab: &HashSet<String>) {
                     return;
                 }
                 replace_last_non_marker(buf, None);
+                buf.push_str(next);
+                return;
+            }
+            if lc == '\u{00ad}' && buf.chars().rev().filter(|&c| !is_marker(c)).nth(1).is_some_and(char::is_alphanumeric) {
+                replace_last_non_marker(buf, Some('-'));
                 buf.push_str(next);
                 return;
             }
@@ -2732,22 +2685,43 @@ mod tests {
         assert_eq!(res2.figures.len(), 1, "shared-caption panels must merge into 1 figure");
         assert_eq!(res2.ir.blocks.len(), 2, "must absorb both (a) and (b) markers");
 
-        // Boundary 1: Two separate 2-column figures with independent column captions MUST stay 2 separate figures.
+        // Boundary 1: Two separate 2-column figures with an 18pt ACM/IEEE gutter and independent captions MUST stay 2 figures.
         let mut p3 = mk_page(0, 612.0, 792.0);
-        p3.non_text_boxes.push([50.0, 200.0, 270.0, 320.0]);
-        p3.non_text_boxes.push([330.0, 200.0, 550.0, 320.0]);
+        p3.non_text_boxes.push([50.0, 200.0, 297.0, 320.0]);
+        p3.non_text_boxes.push([315.0, 200.0, 562.0, 320.0]);
         push_text(&mut p3, "Figure 1. Left column chart.", 55.0, 340.0, 9.0, "Times", false);
-        push_text(&mut p3, "Figure 2. Right column chart.", 335.0, 340.0, 9.0, "Times", false);
+        push_text(&mut p3, "Figure 2. Right column chart.", 320.0, 340.0, 9.0, "Times", false);
         let layouts3 = vec![
-            lr(LayoutClass::Image, [50.0, 200.0, 270.0, 320.0], 1),
-            lr(LayoutClass::FigureTitle, [52.0, 330.0, 265.0, 345.0], 2),
-            lr(LayoutClass::Image, [330.0, 200.0, 550.0, 320.0], 3),
-            lr(LayoutClass::FigureTitle, [332.0, 330.0, 545.0, 345.0], 4),
+            lr(LayoutClass::Image, [50.0, 200.0, 297.0, 320.0], 1),
+            lr(LayoutClass::FigureTitle, [52.0, 330.0, 292.0, 345.0], 2),
+            lr(LayoutClass::Image, [315.0, 200.0, 562.0, 320.0], 3),
+            lr(LayoutClass::FigureTitle, [317.0, 330.0, 558.0, 345.0], 4),
         ];
         let res3 = assemble(&[p3], &[layouts3], &PdfMetadata::default(), None, "1111222233334444").expect("p3");
-        assert_eq!(res3.figures.len(), 2, "independent 2-column figures must not merge");
+        assert_eq!(res3.figures.len(), 2, "independent 2-column figures across 18pt gutter must not merge");
 
-        // Boundary 2: Descriptive sub-caption `(a) Before mounting` and far-away `(a)` are NOT swallowed.
+        // Boundary 2: Uneven-height panels must NOT merge if their 2D union would engulf prose under the shorter panel,
+        // and a corner equation number `(1)` must NOT be absorbed if the union would engulf the adjacent formula.
+        let mut p5 = mk_page(0, 612.0, 792.0);
+        p5.non_text_boxes.push([50.0, 100.0, 297.0, 300.0]);
+        p5.non_text_boxes.push([315.0, 100.0, 562.0, 200.0]);
+        push_text(&mut p5, "Right column paragraph under shorter figure.", 320.0, 240.0, 10.0, "Times", false);
+        push_text(&mut p5, "E = mc2", 120.0, 318.0, 10.0, "Times", false);
+        push_text(&mut p5, "(1)", 278.0, 318.0, 10.0, "Times", false);
+        let layouts5 = vec![
+            lr(LayoutClass::Image, [50.0, 100.0, 297.0, 300.0], 1),
+            lr(LayoutClass::Image, [315.0, 100.0, 562.0, 200.0], 2),
+            lr(LayoutClass::Text, [315.0, 225.0, 560.0, 250.0], 3),
+            lr(LayoutClass::DisplayFormula, [115.0, 308.0, 260.0, 324.0], 4),
+            lr(LayoutClass::Text, [275.0, 308.0, 295.0, 324.0], 5),
+        ];
+        let res5 = assemble(&[p5], &[layouts5], &PdfMetadata::default(), None, "1111222233334444").expect("p5");
+        assert_eq!(res5.figures.len(), 2, "uneven panels must not merge across prose below shorter panel");
+        let texts5: String = res5.ir.blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" | ");
+        assert!(texts5.contains("Right column paragraph"), "prose under shorter panel must survive: {texts5}");
+        assert!(texts5.contains("E = mc2"), "formula next to equation number (1) must survive: {texts5}");
+
+        // Boundary 3: Descriptive sub-caption `(a) Before mounting` and far-away `(a)` are NOT swallowed.
         let mut p4 = mk_page(0, 540.0, 720.0);
         p4.non_text_boxes.push([100.0, 200.0, 300.0, 300.0]);
         push_text(&mut p4, "(a) Before mounting", 120.0, 315.0, 9.0, "Times", false);
@@ -2801,6 +2775,15 @@ mod tests {
         assert_eq!(lines.len(), 2, "x_i^2 is 1 line, separate footnote line below is line 2: {lines:?}");
         assert!(lines[0].text.contains('x') && lines[0].text.contains('2') && lines[0].text.contains('i'));
         assert_eq!(lines[1].text, "footnote text here");
+
+        // Short math expression where script glyphs outnumber base glyphs (`2^{1024}`):
+        // reusing Pass-1 host size keeps `1024` classified as `Script::Sup`.
+        let mut p3 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p3, "2", 100.0, 100.0, 10.0, "Times", false);
+        push_text(&mut p3, "1024", 106.0, 95.5, 6.5, "Times", false);
+        let res3 = assemble(&[p3], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 160.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p3");
+        assert_eq!(res3.ir.blocks[0].text, "21024");
+        assert!(res3.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "1024"), "1024 must stay Script::Sup: {:?}", res3.regions[0].runs);
     }
 
     #[test]
@@ -2899,25 +2882,46 @@ mod tests {
         });
         push_text(&mut page, "file", y_x1 + 0.85, 140.0, 10.0, "Times", false);
 
-        // 4. Soft hyphens (`U+00AD`, mapped from PDFium `U+0002`): lowercase rejoins, compound keeps `-`, uppercase/digit restores `-`.
+        // 4. Soft hyphens (`U+00AD`, mapped from PDFium `U+0002`): lowercase rejoins, compound keeps `-`,
+        // alphanumeric/uppercase/digit (`64-\nbit`, `CD-\nROMs`, `FAT-\n32`) restores `-`, and Code/Table/DocTitle never leak `\u{00ad}`.
+        push_text(&mut page, "64\u{00ad}bit Kernel", 100.0, 60.0, 14.0, "Helvetica", false);
         push_text(&mut page, "read-only par\u{00ad}", 100.0, 160.0, 10.0, "Times", false);
         push_text(&mut page, "tition and read\u{00ad}", 100.0, 174.0, 10.0, "Times", false);
-        push_text(&mut page, "only CD\u{00ad}", 100.0, 188.0, 10.0, "Times", false);
-        push_text(&mut page, "ROMs on FAT\u{00ad}", 100.0, 202.0, 10.0, "Times", false);
-        push_text(&mut page, "32.", 100.0, 216.0, 10.0, "Times", false);
+        push_text(&mut page, "only 64\u{00ad}", 100.0, 188.0, 10.0, "Times", false);
+        push_text(&mut page, "bit CD\u{00ad}", 100.0, 202.0, 10.0, "Times", false);
+        push_text(&mut page, "ROMs on FAT\u{00ad}", 100.0, 216.0, 10.0, "Times", false);
+        push_text(&mut page, "32.", 100.0, 230.0, 10.0, "Times", false);
+        push_text(&mut page, "let x = a \u{00ad}", 100.0, 260.0, 9.0, "Courier", false);
+        push_text(&mut page, "let y = b;", 100.0, 274.0, 9.0, "Courier", false);
+        push_text(&mut page, "Col\u{00ad}A", 100.0, 310.0, 9.0, "Times", false);
+        push_text(&mut page, "Val\u{00ad}1", 220.0, 310.0, 9.0, "Times", false);
+        push_text(&mut page, "Row\u{00ad}2", 100.0, 326.0, 9.0, "Times", false);
+        push_text(&mut page, "Val\u{00ad}2", 220.0, 326.0, 9.0, "Times", false);
 
         let layouts = vec![vec![
+            lr(LayoutClass::DocTitle, [95.0, 44.0, 300.0, 66.0], 0),
             lr(LayoutClass::Text, [95.0, 88.0, 300.0, 106.0], 1),
             lr(LayoutClass::Text, [95.0, 108.0, 300.0, 126.0], 2),
             lr(LayoutClass::Text, [95.0, 128.0, 300.0, 146.0], 3),
-            lr(LayoutClass::Text, [95.0, 148.0, 350.0, 224.0], 4),
+            lr(LayoutClass::Text, [95.0, 148.0, 350.0, 238.0], 4),
+            lr(LayoutClass::Algorithm, [95.0, 248.0, 300.0, 282.0], 5),
+            lr(LayoutClass::Table, [95.0, 298.0, 300.0, 336.0], 6),
         ]];
         let res = assemble(&[page], &layouts, &PdfMetadata::default(), None, "3333444455556666").expect("assemble");
+        assert_eq!(res.ir.meta.title.as_deref(), Some("64-bit Kernel"));
         let joined: String = res.ir.blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" | ");
         assert!(joined.contains("Process A"), "generated space must not split word: {joined}");
         assert!(joined.contains("8 ZiB,"), "tight-bounds ink gap must not insert space before comma: {joined}");
         assert!(joined.contains("every file"), "negative-kerned space dropped, tight real space kept: {joined}");
-        assert!(joined.contains("read-only partition and read-only CD-ROMs on FAT-32."), "soft-hyphen handling: {joined}");
+        assert!(joined.contains("read-only partition and read-only 64-bit CD-ROMs on FAT-32."), "soft-hyphen handling: {joined}");
+        assert!(res.ir.blocks.iter().any(|b| b.kind == BlockKind::Code && b.text.contains("let x = a -")), "code block must restore -: {:?}", res.ir.blocks);
+        assert!(
+            res.ir.blocks
+                .iter()
+                .any(|b| b.kind == BlockKind::Table && b.attrs.rows.as_ref().is_some_and(|r| r == &[vec!["Col-A", "Val-1"], vec!["Row-2", "Val-2"]])),
+            "table cell must restore -: {:?}",
+            res.ir.blocks
+        );
         assert!(!joined.contains('\u{00ad}'), "no stray U+00AD must leak into output: {joined}");
     }
 }
