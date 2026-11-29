@@ -852,9 +852,11 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
     let bucket_meta: Vec<(f64, f64)> = buckets.iter().zip(&bucket_y).map(|(b, &(fb, fs))| dominant_baseline_and_size(b, fb, fs)).collect();
     let host_spans: Vec<Vec<(f64, f64)>> =
         buckets.iter().map(|b| b.iter().filter(|g| !g.ch.is_whitespace()).map(|g| (g.x0, g.x1)).collect()).collect();
+    let host_min_x: Vec<f64> = host_spans.iter().map(|s| s.iter().map(|&(x0, _)| x0).fold(f64::INFINITY, f64::min)).collect();
     let max_line_size = bucket_meta.iter().map(|&(_, s)| s).fold(0.0_f64, f64::max);
     let mut pending_adds: Vec<Vec<&PageGlyph>> = vec![Vec::new(); buckets.len()];
     let mut absorbed_spans: Vec<Vec<(f64, f64, f64)>> = vec![Vec::new(); buckets.len()];
+    let mut absorbed_into: Vec<Option<usize>> = vec![None; buckets.len()];
 
     for s_idx in 0..buckets.len() {
         let (_, s_size) = bucket_meta[s_idx];
@@ -878,16 +880,17 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
         }
 
         let mut absorbed_any = false;
+        let mut single_target: Option<usize> = None;
+        let mut multiple_targets = false;
         let mut retained: Vec<&PageGlyph> = Vec::new();
         for run in runs {
             let mut bases: Vec<f64> = run.iter().map(|g| g.baseline_y).collect();
             bases.sort_by(f64::total_cmp);
             let run_base = bases[bases.len() / 2];
             let run_size = run.iter().map(|g| g.font_size.max(4.0)).fold(4.0_f64, f64::max);
-            // Multi-word prose runs (e.g. a small kicker above a large title or body lines beside a drop cap)
-            // are independent lines, not superscripts/subscripts.
-            let is_prose_run = run.len() >= 6 && run.windows(2).any(|w| w[1].cell_x0 - w[0].cell_x1 >= 0.14 * run_size);
-            if is_prose_run {
+            // Multi-word prose phrases (at least two 3+ letter alphabetic words) are independent lines,
+            // while spaced numeric/math scripts like `^{1, 2, 10}` or `A_{i + 1, j + 1}` remain eligible.
+            if looks_like_prose_run(&run, run_size) {
                 retained.extend(run);
                 continue;
             }
@@ -899,7 +902,9 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
 
             let mut best_host: Option<(usize, bool, f64, f64)> = None;
             for (h_idx, &(h_base, h_size)) in bucket_meta.iter().enumerate() {
-                if h_idx == s_idx || host_spans[h_idx].is_empty() || run_size >= 0.85 * h_size {
+                // Real typographic scripts scale to ~45%-84% of their host line; smaller ratios
+                // indicate body text or kickers next to a large display title or drop-cap number.
+                if h_idx == s_idx || host_spans[h_idx].is_empty() || run_size >= 0.85 * h_size || run_size < 0.45 * h_size {
                     continue;
                 }
                 let shift = run_base - h_base;
@@ -922,7 +927,12 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
                     continue;
                 }
                 let horiz_dist = host_spans[h_idx].iter().map(|&(hx0, hx1)| (hx0 - run_x1).max(run_x0 - hx1).max(0.0)).fold(f64::INFINITY, f64::min);
-                if horiz_dist > 3.0 * h_size {
+                let max_h_dist = if run_x1 <= host_min_x[h_idx] {
+                    0.35 * h_size
+                } else {
+                    1.2 * h_size
+                };
+                if horiz_dist > max_h_dist {
                     continue;
                 }
                 let better = best_host.is_none_or(|(_, bc, bd, hd)| {
@@ -938,6 +948,11 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
                 pending_adds[h_idx].extend(run);
                 absorbed_spans[h_idx].push((run_x0, run_x1, run_base));
                 absorbed_any = true;
+                match single_target {
+                    None => single_target = Some(h_idx),
+                    Some(prev) if prev != h_idx => multiple_targets = true,
+                    _ => {}
+                }
             } else {
                 retained.extend(run);
             }
@@ -946,6 +961,9 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
         if absorbed_any {
             if retained.is_empty() {
                 buckets[s_idx].clear();
+                if !multiple_targets {
+                    absorbed_into[s_idx] = single_target;
+                }
             } else {
                 let min_x = retained.iter().map(|g| g.cell_x0).fold(f64::INFINITY, f64::min);
                 let max_x = retained.iter().map(|g| g.cell_x1).fold(f64::NEG_INFINITY, f64::max);
@@ -957,8 +975,20 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
         }
     }
 
-    for (bucket, adds) in buckets.iter_mut().zip(pending_adds) {
-        bucket.extend(adds);
+    // Resolve multi-hop chains (e.g. `e^{x^2}` or `a_{b_k}`) so nested scripts follow their
+    // intermediate script bucket into the final surviving host line instead of resurrecting an emptied bucket.
+    for (src_idx, adds) in pending_adds.into_iter().enumerate() {
+        if adds.is_empty() {
+            continue;
+        }
+        let mut dst = src_idx;
+        for _ in 0..absorbed_into.len() {
+            match absorbed_into[dst] {
+                Some(next) if next != dst => dst = next,
+                _ => break,
+            }
+        }
+        buckets[dst].extend(adds);
     }
 
     let mut lines: Vec<TextLine> = Vec::with_capacity(buckets.len());
@@ -1105,6 +1135,26 @@ fn run_collides_host(run: &[&PageGlyph], host_spans: &[(f64, f64)]) -> bool {
             ov > 0.35 * min_w
         })
     })
+}
+
+fn looks_like_prose_run(run: &[&PageGlyph], run_size: f64) -> bool {
+    let mut multi_letter_words = 0usize;
+    let mut cur_alpha = 0usize;
+    for (idx, g) in run.iter().enumerate() {
+        if idx > 0 && g.cell_x0 - run[idx - 1].cell_x1 >= 0.14 * run_size {
+            if cur_alpha >= 3 {
+                multi_letter_words += 1;
+            }
+            cur_alpha = 0;
+        }
+        if g.ch.is_alphabetic() {
+            cur_alpha += 1;
+        }
+    }
+    if cur_alpha >= 3 {
+        multi_letter_words += 1;
+    }
+    multi_letter_words >= 2
 }
 
 /// Clusters vertical Japanese glyphs into right-to-left columns, sorts top-to-bottom within each
@@ -2870,6 +2920,55 @@ mod tests {
         push_text(&mut p7, "Introduction notes", 92.0, 116.0, 10.0, "Times", false);
         let lines7 = build_horizontal_lines(&p7.glyphs.iter().collect::<Vec<_>>(), &[], false);
         assert_eq!(lines7.len(), 3, "drop-cap side lines must not interleave into one host line: {lines7:?}");
+
+        // CJK and single-word lines beside a large drop cap (scale < 0.45x) and single-word kicker above large title stay separate.
+        let mut p8 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p8, "01", 50.0, 110.0, 28.0, "Helvetica", false);
+        push_text(&mut p8, "分散システムの設計", 92.0, 100.0, 10.0, "YuMincho", false);
+        push_text(&mut p8, "基本的な考え方", 92.0, 116.0, 10.0, "YuMincho", false);
+        let lines8 = build_horizontal_lines(&p8.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(lines8.len(), 3, "CJK lines beside drop cap must stay separate: {lines8:?}");
+
+        // Nested 3-level scripts (`e^{x^2}` and `a_{b_k}`) follow multi-hop absorption into the main host line.
+        let mut p9 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p9, "e", 100.0, 100.0, 10.0, "Times", true);
+        push_text(&mut p9, "x", 106.0, 95.5, 7.0, "Times", true);
+        push_text(&mut p9, "2", 110.5, 92.5, 5.0, "Times", false);
+        let lines9 = build_horizontal_lines(&p9.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(lines9.len(), 1, "nested superscript e^(x^2) must stay 1 line: {lines9:?}");
+        assert_eq!(lines9[0].text, "ex2");
+
+        let mut p10 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p10, "a", 100.0, 100.0, 10.0, "Times", true);
+        push_text(&mut p10, "b", 106.0, 103.0, 7.0, "Times", true);
+        push_text(&mut p10, "k", 110.5, 105.2, 5.0, "Times", true);
+        let lines10 = build_horizontal_lines(&p10.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(lines10.len(), 1, "nested subscript a_(b_k) must stay 1 line: {lines10:?}");
+        assert_eq!(lines10[0].text, "abk");
+
+        // Spaced citation/math scripts (`^{1, 2, 10}` and `A_{i + 1, j + 1}`) must still attach to their host line.
+        let mut p11 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p11, "work", 100.0, 100.0, 10.0, "Times", false);
+        let w_end = p11.glyphs.last().expect("k").cell_x1;
+        push_text(&mut p11, "1, 2, 10", w_end + 0.5, 95.5, 6.5, "Times", false);
+        let lines11 = build_horizontal_lines(&p11.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(lines11.len(), 1, "spaced citation superscript must stay on host line: {lines11:?}");
+        assert_eq!(lines11[0].text, "work1, 2, 10");
+
+        // Asymmetric downward bound (`shift = +0.60em > +0.48em`, zero collision) keeps a separate small label below a line from being stolen,
+        // and `stacks_same_side` prevents two single-word lines stacked on the same side of a moderately larger host (`16pt`) from interleaving.
+        let mut p12 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p12, "alpha", 100.0, 100.0, 10.0, "Times", false);
+        push_text(&mut p12, "note", 132.0, 106.0, 7.0, "Times", false);
+        let lines12 = build_horizontal_lines(&p12.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(lines12.len(), 2, "small token at shift=+0.60em must not be absorbed as subscript: {lines12:?}");
+
+        let mut p13 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p13, "01", 50.0, 110.0, 16.0, "Helvetica", false);
+        push_text(&mut p13, "Alpha", 72.0, 99.0, 10.0, "Times", false);
+        push_text(&mut p13, "Beta", 72.0, 104.5, 10.0, "Times", false);
+        let lines13 = build_horizontal_lines(&p13.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert!(lines13.len() >= 2 && lines13.iter().any(|l| l.text == "Beta"), "second same-side stacked line must not interleave into host: {lines13:?}");
     }
 
     #[test]
