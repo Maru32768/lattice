@@ -44,6 +44,10 @@ pub struct PageGlyph {
     pub y0: f64,
     pub x1: f64,
     pub y1: f64,
+    /// Typographic advance cell horizontal span in display space (`loose_bounds`), avoiding
+    /// ink-sidebearing gaps on narrow glyphs and punctuation during word-space detection.
+    pub cell_x0: f64,
+    pub cell_x1: f64,
     pub baseline_y: f64,
     pub font_size: f64,
     pub font_name: String,
@@ -310,11 +314,25 @@ impl PdfEngine {
                 if ch == '\0' {
                     continue;
                 }
+                // PDFium encodes generated/detected line-end hyphens as U+0002 (`FPDFText_IsHyphen`).
+                // Map to standard soft hyphen so `pdf_assemble::join_line` rejoins split words instead of dropping it as control.
+                let ch = if ch == '\u{0002}' {
+                    '\u{00ad}'
+                } else {
+                    ch
+                };
                 let rect = ch_obj.tight_bounds().or_else(|_| ch_obj.loose_bounds());
                 let Ok(rect) = rect else {
                     continue;
                 };
                 let [x0, y0, x1, y1] = user_rect_to_display(rect, view_box, rotation_deg);
+                let [cell_x0, cell_x1] = ch_obj
+                    .loose_bounds()
+                    .map(|r| user_rect_to_display(r, view_box, rotation_deg))
+                    .ok()
+                    .filter(|b| b[0].is_finite() && b[2].is_finite() && b[2] > b[0])
+                    .map(|b| [b[0], b[2]])
+                    .unwrap_or([x0, x1]);
                 let baseline_y =
                     ch_obj.origin().map(|(ox, oy)| user_to_display_point(f64::from(ox.value), f64::from(oy.value), view_box, rotation_deg).1).unwrap_or(y1);
                 let font_name = ch_obj.font_name();
@@ -337,6 +355,8 @@ impl PdfEngine {
                     y0,
                     x1,
                     y1,
+                    cell_x0,
+                    cell_x1,
                     baseline_y,
                     font_size,
                     font_name,

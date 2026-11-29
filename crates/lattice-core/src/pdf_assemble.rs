@@ -168,7 +168,7 @@ pub fn assemble(
             }
             DraftBlock::Prose { kind, level, pieces, is_display_formula } => {
                 let text = join_pieces_plain(&pieces, &vocab);
-                let text = collapse(&text).trim().to_string();
+                let text = collapse(&text).replace('\u{00ad}', "-").trim().to_string();
                 if text.is_empty() {
                     continue;
                 }
@@ -271,6 +271,8 @@ fn assemble_page(page_idx: usize, page: &PageData, raw_regions: &[LayoutRegion],
             && g.y0.is_finite()
             && g.x1.is_finite()
             && g.y1.is_finite()
+            && g.cell_x0.is_finite()
+            && g.cell_x1.is_finite()
             && g.baseline_y.is_finite()
             && g.font_size.is_finite()
     };
@@ -295,20 +297,25 @@ fn assemble_page(page_idx: usize, page: &PageData, raw_regions: &[LayoutRegion],
     let non_figure_regions: Vec<&LayoutRegion> =
         regions.iter().filter(|r| !r.class.is_running_chrome() && !r.class.is_figure() && r.class != LayoutClass::InlineFormula).collect();
 
-    // Step 1: Collect, merge, verify, and pad figure regions.
-    let figure_items = resolve_page_figures(page, regions, &visible_glyphs, &non_figure_regions, &chrome_boxes);
+    // Step 1: Collect, merge, verify, and pad figure regions (also absorbing adjacent bare sub-figure markers like `(a)`..`(f)`).
+    let (figure_items, absorbed_non_figure) = resolve_page_figures(page, regions, &visible_glyphs, &non_figure_regions, &chrome_boxes);
     let figure_boxes: Vec<[f64; 4]> = figure_items.iter().map(|f| f.bbox).collect();
+    let active_non_figure_regions: Vec<&LayoutRegion> = non_figure_regions
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &r)| (!absorbed_non_figure[i]).then_some(r))
+        .collect();
 
     // Step 2: Keep any `InlineFormula` that is NOT contained in another non-figure text region as standalone.
     let mut active_items: Vec<PageItem> = Vec::new();
     for fig in &figure_items {
         active_items.push(fig.clone());
     }
-    for r in &non_figure_regions {
+    for r in &active_non_figure_regions {
         active_items.push(PageItem { kind: PageItemKind::Layout(r.class), bbox: clamp_box(r.bbox, page.width, page.height), read_index: r.read_index });
     }
     for r in regions.iter().filter(|r| r.class == LayoutClass::InlineFormula) {
-        let enclosed = non_figure_regions.iter().any(|outer| containment_ratio(r.bbox, outer.bbox) > 0.5);
+        let enclosed = active_non_figure_regions.iter().any(|outer| containment_ratio(r.bbox, outer.bbox) > 0.5);
         if !enclosed {
             active_items.push(PageItem {
                 kind: PageItemKind::Layout(LayoutClass::DisplayFormula),
@@ -321,7 +328,7 @@ fn assemble_page(page_idx: usize, page: &PageData, raw_regions: &[LayoutRegion],
     // Downgraded figure candidates (text-only decorative headers like "第1章") are preserved as text unless already covered.
     for r in regions.iter().filter(|r| r.class.is_figure()) {
         let covered_by_fig = figure_boxes.iter().any(|fb| box_iou_f64(r.bbox, *fb) > 0.2 || containment_ratio(r.bbox, *fb) > 0.5);
-        let covered_by_text = non_figure_regions.iter().any(|nr| containment_ratio(r.bbox, nr.bbox) > 0.5);
+        let covered_by_text = active_non_figure_regions.iter().any(|nr| containment_ratio(r.bbox, nr.bbox) > 0.5);
         if !covered_by_fig && !covered_by_text && has_glyphs_inside(&visible_glyphs, r.bbox) {
             active_items.push(PageItem {
                 kind: PageItemKind::Layout(LayoutClass::Text),
@@ -496,15 +503,17 @@ fn assemble_page(page_idx: usize, page: &PageData, raw_regions: &[LayoutRegion],
 /// Resolves candidate `Image`/`Chart` boxes on a page:
 /// 1. Drops tiny specks and text-only false positives (boxes lacking any PDFium non-text object
 ///    when glyphs are present, e.g. stylized chapter numbers like `第1章`).
-/// 2. Merges overlapping/adjacent figure boxes into their union box.
-/// 3. Adds safety padding and snaps stray edge labels without encroaching on prose or captions.
+/// 2. Merges overlapping, horizontally adjacent, or shared-caption multi-panel figure boxes.
+/// 3. Absorbs bare sub-figure markers (e.g. `(a)`..`(f)`) adjacent to a figure so they stay inside
+///    the cropped figure instead of becoming standalone translated captions.
+/// 4. Adds safety padding and snaps stray edge labels without encroaching on prose or captions.
 fn resolve_page_figures(
     page: &PageData,
     regions: &[LayoutRegion],
     visible_glyphs: &[&PageGlyph],
     non_figure_regions: &[&LayoutRegion],
     chrome_boxes: &[[f64; 4]],
-) -> Vec<PageItem> {
+) -> (Vec<PageItem>, Vec<bool>) {
     let mut raw_figs: Vec<(usize, [f64; 4])> = Vec::new();
     for r in regions.iter().filter(|r| r.class.is_figure()) {
         let b = clamp_box(r.bbox, page.width, page.height);
@@ -520,7 +529,33 @@ fn resolve_page_figures(
         raw_figs.push((r.read_index, b));
     }
 
-    // Transitively merge overlapping or closely adjacent figure boxes into union boxes.
+    let marker_candidates: Vec<bool> = non_figure_regions
+        .iter()
+        .map(|r| {
+            if !matches!(r.class, LayoutClass::FigureTitle | LayoutClass::Text) {
+                return false;
+            }
+            let b = clamp_box(r.bbox, page.width, page.height);
+            if b[2] - b[0] > 40.0 || b[3] - b[1] > 25.0 {
+                return false;
+            }
+            let text = region_plain_text(visible_glyphs, expand_box(b, 1.5, page.width, page.height));
+            is_subfigure_marker(&text)
+        })
+        .collect();
+
+    let structural_boxes: Vec<[f64; 4]> = non_figure_regions
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| (!marker_candidates[i]).then_some(clamp_box(r.bbox, page.width, page.height)))
+        .collect();
+    let real_captions: Vec<[f64; 4]> = non_figure_regions
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| (!marker_candidates[i] && r.class == LayoutClass::FigureTitle).then_some(clamp_box(r.bbox, page.width, page.height)))
+        .collect();
+
+    // Transitively merge overlapping, closely adjacent, or shared-caption side-by-side figure panels.
     let mut merged: Vec<(usize, [f64; 4])> = raw_figs;
     loop {
         let mut changed = false;
@@ -528,8 +563,7 @@ fn resolve_page_figures(
         while i < merged.len() {
             let mut j = i + 1;
             while j < merged.len() {
-                let expanded = expand_box(merged[i].1, 4.0, page.width, page.height);
-                if boxes_intersect(expanded, merged[j].1) {
+                if should_merge_figures(merged[i].1, merged[j].1, &structural_boxes, &real_captions, page.width, page.height) {
                     merged[i].1 = union_box(merged[i].1, merged[j].1);
                     merged[i].0 = merged[i].0.min(merged[j].0);
                     merged.swap_remove(j);
@@ -545,8 +579,46 @@ fn resolve_page_figures(
         }
     }
 
-    // Apply safety padding and edge-label snapping while staying clear of non-figure and chrome regions.
-    let mut out = Vec::with_capacity(merged.len());
+    // Absorb bare sub-figure panel markers (e.g. `(a)`..`(f)`) sitting directly next to a figure box.
+    let mut absorbed = vec![false; non_figure_regions.len()];
+    for (idx, r) in non_figure_regions.iter().enumerate() {
+        if !marker_candidates[idx] {
+            continue;
+        }
+        let mb = clamp_box(r.bbox, page.width, page.height);
+        let mut best_fig: Option<(usize, f64)> = None;
+        for (fig_idx, &(_, fb)) in merged.iter().enumerate() {
+            if mb[0] < fb[0] - 12.0 || mb[2] > fb[2] + 12.0 || mb[1] > fb[3] + 24.0 || mb[3] < fb[1] - 20.0 {
+                continue;
+            }
+            if has_intervening_vertical_obstacle(fb, mb, &structural_boxes) {
+                continue;
+            }
+            let v_gap = if mb[1] >= fb[3] {
+                mb[1] - fb[3]
+            } else if mb[3] <= fb[1] {
+                fb[1] - mb[3]
+            } else {
+                0.0
+            };
+            if best_fig.is_none_or(|(_, d)| v_gap < d) {
+                best_fig = Some((fig_idx, v_gap));
+            }
+        }
+        if let Some((fig_idx, _)) = best_fig {
+            merged[fig_idx].1 = union_box(merged[fig_idx].1, mb);
+            absorbed[idx] = true;
+        }
+    }
+
+    let remaining_non_figure: Vec<&LayoutRegion> = non_figure_regions
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &r)| (!absorbed[i]).then_some(r))
+        .collect();
+
+    // Apply safety padding and edge-label snapping while staying clear of remaining non-figure and chrome regions.
+    let mut out: Vec<PageItem> = Vec::with_capacity(merged.len());
     for (order, base) in merged {
         let mut padded = expand_box(base, FIGURE_PAD_PT, page.width, page.height);
 
@@ -563,7 +635,7 @@ fn resolve_page_figures(
                 let cx = 0.5 * (g.x0 + g.x1);
                 let cy = 0.5 * (g.y0 + g.y1);
                 point_in_box(cx, cy, max_snap_bounds)
-                    && !non_figure_regions.iter().any(|nr| point_in_box(cx, cy, nr.bbox))
+                    && !remaining_non_figure.iter().any(|nr| point_in_box(cx, cy, nr.bbox))
                     && !chrome_boxes.iter().any(|cb| point_in_box(cx, cy, *cb))
             })
             .collect();
@@ -590,7 +662,7 @@ fn resolve_page_figures(
         }
 
         // Trim padding back where it would cross into a non-figure or chrome region (never trim inside `base`).
-        for obstacle in non_figure_regions.iter().map(|nr| nr.bbox).chain(chrome_boxes.iter().copied()) {
+        for obstacle in remaining_non_figure.iter().map(|nr| nr.bbox).chain(chrome_boxes.iter().copied()) {
             if !boxes_intersect(padded, obstacle) {
                 continue;
             }
@@ -610,7 +682,126 @@ fn resolve_page_figures(
             out.push(PageItem { kind: PageItemKind::Figure, bbox: final_box, read_index: order });
         }
     }
-    out
+
+    // Edge-label snapping can grow adjacent figures into overlap; merge any overlapping final boxes.
+    loop {
+        let mut changed = false;
+        let mut i = 0;
+        while i < out.len() {
+            let mut j = i + 1;
+            while j < out.len() {
+                if boxes_intersect(out[i].bbox, out[j].bbox) {
+                    out[i].bbox = union_box(out[i].bbox, out[j].bbox);
+                    out[i].read_index = out[i].read_index.min(out[j].read_index);
+                    out.swap_remove(j);
+                    changed = true;
+                } else {
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    (out, absorbed)
+}
+
+fn region_plain_text(glyphs: &[&PageGlyph], bbox: [f64; 4]) -> String {
+    let mut inside: Vec<&PageGlyph> = glyphs
+        .iter()
+        .copied()
+        .filter(|g| !g.ch.is_whitespace() && point_in_box(0.5 * (g.x0 + g.x1), 0.5 * (g.y0 + g.y1), bbox))
+        .collect();
+    inside.sort_by(|a, b| a.cell_x0.total_cmp(&b.cell_x0).then_with(|| a.x0.total_cmp(&b.x0)));
+    inside.into_iter().map(|g| g.ch).collect()
+}
+
+fn is_subfigure_marker(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() || t.len() > 6 {
+        return false;
+    }
+    if let Some(inner) = t.strip_prefix('(').and_then(|r| r.strip_suffix(')')).or_else(|| t.strip_prefix('[').and_then(|r| r.strip_suffix(']'))) {
+        let inner = inner.trim();
+        if inner.len() == 1 && (inner.as_bytes()[0].is_ascii_alphabetic() || matches!(inner.as_bytes()[0], b'1'..=b'9')) {
+            return true;
+        }
+        return matches!(inner, "ii" | "iii" | "iv" | "vi" | "vii" | "viii" | "ix");
+    }
+    if let Some(inner) = t.strip_suffix(')') {
+        let inner = inner.trim();
+        return inner.len() == 1 && inner.as_bytes()[0].is_ascii_alphabetic();
+    }
+    false
+}
+
+fn vertical_overlap_ratio(a: [f64; 4], b: [f64; 4]) -> f64 {
+    let ov = (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
+    let min_h = (a[3] - a[1]).min(b[3] - b[1]).max(1.0);
+    ov / min_h
+}
+
+fn has_intervening_horizontal_obstacle(a: [f64; 4], b: [f64; 4], obstacles: &[[f64; 4]]) -> bool {
+    let (left, right) = if a[0] <= b[0] {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    if right[0] <= left[2] {
+        return false;
+    }
+    let gap = [left[2], a[1].min(b[1]), right[0], a[3].max(b[3])];
+    obstacles.iter().any(|ob| {
+        let ox = (ob[2].min(gap[2]) - ob[0].max(gap[0])).max(0.0);
+        let oy = (ob[3].min(gap[3]) - ob[1].max(gap[1])).max(0.0);
+        ox > 2.0 && oy > 2.0
+    })
+}
+
+fn has_intervening_vertical_obstacle(a: [f64; 4], b: [f64; 4], obstacles: &[[f64; 4]]) -> bool {
+    let (top, bot) = if a[1] <= b[1] {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    if bot[1] <= top[3] {
+        return false;
+    }
+    let gap = [a[0].max(b[0]), top[3], a[2].min(b[2]), bot[1]];
+    if gap[2] <= gap[0] {
+        return false;
+    }
+    obstacles.iter().any(|ob| {
+        let ox = (ob[2].min(gap[2]) - ob[0].max(gap[0])).max(0.0);
+        let oy = (ob[3].min(gap[3]) - ob[1].max(gap[1])).max(0.0);
+        ox > 2.0 && oy > 2.0
+    })
+}
+
+fn should_merge_figures(a: [f64; 4], b: [f64; 4], structural_boxes: &[[f64; 4]], real_captions: &[[f64; 4]], page_w: f64, page_h: f64) -> bool {
+    if boxes_intersect(expand_box(a, 4.0, page_w, page_h), b) {
+        return true;
+    }
+    if vertical_overlap_ratio(a, b) < 0.35 || has_intervening_horizontal_obstacle(a, b, structural_boxes) {
+        return false;
+    }
+    let h_gap = (a[0].max(b[0]) - a[2].min(b[2])).max(0.0);
+    if h_gap <= 24.0 {
+        return true;
+    }
+    if h_gap > 0.30 * page_w {
+        return false;
+    }
+    let u = union_box(a, b);
+    real_captions.iter().any(|&cap| {
+        let spans_both = cap[0] < a[2] && cap[2] > a[0] && cap[0] < b[2] && cap[2] > b[0];
+        let below = cap[1] >= u[3] - 4.0 && cap[1] <= u[3] + 55.0;
+        let above = cap[3] <= u[1] + 4.0 && cap[3] >= u[1] - 40.0;
+        spans_both && (below || above) && !has_intervening_vertical_obstacle(u, cap, structural_boxes)
+    })
 }
 
 /// Rescues coherent lines of unassigned glyphs that are clear of figure and chrome fringes.
@@ -647,39 +838,34 @@ fn rescue_orphan_glyphs<'a>(
 /// Clusters glyphs into horizontal reading lines, inserting spaces on word gaps and marking
 /// superscripts, subscripts, and inline math runs.
 fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4]], all_math: bool) -> Vec<TextLine> {
-    if glyphs.is_empty() {
+    // PDFium synthetic spaces (`is_generated`) carry zero-width boxes that can fall left of the
+    // preceding glyph's `x0`, splitting words when sorted horizontally; rely on real spaces and advance gaps instead.
+    let mut sorted: Vec<&PageGlyph> = glyphs.iter().copied().filter(|g| !(g.ch.is_whitespace() && g.is_generated)).collect();
+    if sorted.is_empty() {
         return Vec::new();
     }
-    // Sort primarily top-to-bottom by vertical center, then left-to-right.
-    let mut sorted: Vec<&PageGlyph> = glyphs.to_vec();
-    sorted.sort_by(|a, b| {
-        let ay = 0.5 * (a.y0 + a.y1);
-        let by = 0.5 * (b.y0 + b.y1);
-        ay.total_cmp(&by).then_with(|| a.x0.total_cmp(&b.x0))
-    });
+
+    // Pass 1: Cluster strictly by baseline proximity so every main text line exists before
+    // superscripts/subscripts are assigned (prevents a superscript on line N+1 from being stolen by line N).
+    sorted.sort_by(|a, b| a.baseline_y.total_cmp(&b.baseline_y).then_with(|| a.cell_x0.total_cmp(&b.cell_x0)).then_with(|| a.x0.total_cmp(&b.x0)));
 
     let mut buckets: Vec<Vec<&PageGlyph>> = Vec::new();
     let mut bucket_y: Vec<(f64, f64)> = Vec::new(); // (dominant_baseline, dominant_size)
 
     for g in sorted {
         let g_size = g.font_size.max(4.0);
-        let g_mid = 0.5 * (g.y0 + g.y1);
         let mut target: Option<usize> = None;
         let mut best_dist = f64::INFINITY;
         for (i, &(line_base, line_size)) in bucket_y.iter().enumerate() {
-            let line_top = line_base - line_size;
-            let line_bot = line_base + 0.35 * line_size;
-            let tol = 0.55 * line_size.max(g_size);
+            let tol = 0.42 * line_size.min(g_size);
             let dist = (g.baseline_y - line_base).abs();
-            // Accept glyphs on the same baseline or small sub/sup glyphs overlapping the line's vertical band.
-            if (dist <= tol || (g_size < 0.85 * line_size && g_mid >= line_top - 0.3 * line_size && g_mid <= line_bot + 0.3 * line_size)) && dist < best_dist {
+            if dist <= tol && dist < best_dist {
                 best_dist = dist;
                 target = Some(i);
             }
         }
         if let Some(i) = target {
             buckets[i].push(g);
-            // Keep dominant (largest non-space) font size & its baseline as the line reference.
             if !g.ch.is_whitespace() && g_size > bucket_y[i].1 {
                 bucket_y[i] = (g.baseline_y, g_size);
             }
@@ -689,10 +875,118 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
         }
     }
 
+    // Pass 2: Attach small-font script runs to the nearest established host line with no horizontal glyph collision.
+    let bucket_meta: Vec<(f64, f64)> = buckets.iter().zip(&bucket_y).map(|(b, &(fb, fs))| dominant_baseline_and_size(b, fb, fs)).collect();
+    let host_spans: Vec<Vec<(f64, f64)>> =
+        buckets.iter().map(|b| b.iter().filter(|g| !g.ch.is_whitespace()).map(|g| (g.x0, g.x1)).collect()).collect();
+    let max_line_size = bucket_meta.iter().map(|&(_, s)| s).fold(0.0_f64, f64::max);
+    let mut pending_adds: Vec<Vec<&PageGlyph>> = vec![Vec::new(); buckets.len()];
+
+    for s_idx in 0..buckets.len() {
+        let (_, s_size) = bucket_meta[s_idx];
+        if s_size >= 0.85 * max_line_size {
+            continue;
+        }
+        let mut non_space: Vec<&PageGlyph> = buckets[s_idx].iter().copied().filter(|g| !g.ch.is_whitespace()).collect();
+        if non_space.is_empty() {
+            continue;
+        }
+        non_space.sort_by(|a, b| a.cell_x0.total_cmp(&b.cell_x0).then_with(|| a.x0.total_cmp(&b.x0)));
+
+        let mut runs: Vec<Vec<&PageGlyph>> = Vec::new();
+        for g in non_space {
+            let start_new = runs.last().and_then(|r| r.last()).is_some_and(|prev| g.cell_x0 - prev.cell_x1 > 0.6 * s_size);
+            if start_new || runs.is_empty() {
+                runs.push(vec![g]);
+            } else if let Some(last) = runs.last_mut() {
+                last.push(g);
+            }
+        }
+
+        let mut absorbed_any = false;
+        let mut retained: Vec<&PageGlyph> = Vec::new();
+        for run in runs {
+            let mut bases: Vec<f64> = run.iter().map(|g| g.baseline_y).collect();
+            bases.sort_by(f64::total_cmp);
+            let run_base = bases[bases.len() / 2];
+            let run_size = run.iter().map(|g| g.font_size.max(4.0)).fold(4.0_f64, f64::max);
+            let run_x0 = run.iter().map(|g| g.x0).fold(f64::INFINITY, f64::min);
+            let run_x1 = run.iter().map(|g| g.x1).fold(f64::NEG_INFINITY, f64::max);
+            let run_y0 = run.iter().map(|g| g.y0).fold(f64::INFINITY, f64::min);
+            let run_y1 = run.iter().map(|g| g.y1).fold(f64::NEG_INFINITY, f64::max);
+            let run_mid = 0.5 * (run_y0 + run_y1);
+
+            let mut best_host: Option<(usize, bool, f64, f64)> = None;
+            for (h_idx, &(h_base, h_size)) in bucket_meta.iter().enumerate() {
+                if h_idx == s_idx || host_spans[h_idx].is_empty() || run_size >= 0.85 * h_size {
+                    continue;
+                }
+                let base_dist = (run_base - h_base).abs();
+                if base_dist > 0.85 * h_size || run_mid < h_base - 1.25 * h_size || run_mid > h_base + 0.60 * h_size {
+                    continue;
+                }
+                let collides = run_collides_host(&run, &host_spans[h_idx]);
+                // Allow slight horizontal overhang (e.g. tight scripts like `e^{grant}_{i,r}`) only on a close baseline;
+                // never steal a distant script that collides horizontally with another line's body glyphs.
+                if collides && base_dist > 0.55 * h_size {
+                    continue;
+                }
+                let horiz_dist = host_spans[h_idx]
+                    .iter()
+                    .map(|&(hx0, hx1)| {
+                        if run_x1 < hx0 {
+                            hx0 - run_x1
+                        } else if hx1 < run_x0 {
+                            run_x0 - hx1
+                        } else {
+                            0.0
+                        }
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                if horiz_dist > 3.0 * h_size {
+                    continue;
+                }
+                let better = best_host.is_none_or(|(_, bc, bd, hd)| {
+                    (!collides && bc)
+                        || (collides == bc && (base_dist + 0.5 < bd || ((base_dist - bd).abs() <= 0.5 && horiz_dist < hd)))
+                });
+                if better {
+                    best_host = Some((h_idx, collides, base_dist, horiz_dist));
+                }
+            }
+
+            if let Some((h_idx, _, _, _)) = best_host {
+                pending_adds[h_idx].extend(run);
+                absorbed_any = true;
+            } else {
+                retained.extend(run);
+            }
+        }
+
+        if absorbed_any {
+            if retained.is_empty() {
+                buckets[s_idx].clear();
+            } else {
+                let min_x = retained.iter().map(|g| g.cell_x0).fold(f64::INFINITY, f64::min);
+                let max_x = retained.iter().map(|g| g.cell_x1).fold(f64::NEG_INFINITY, f64::max);
+                let kept_spaces: Vec<&PageGlyph> =
+                    buckets[s_idx].iter().copied().filter(|g| g.ch.is_whitespace() && g.cell_x0 >= min_x && g.cell_x1 <= max_x).collect();
+                retained.extend(kept_spaces);
+                buckets[s_idx] = retained;
+            }
+        }
+    }
+
+    for (bucket, adds) in buckets.iter_mut().zip(pending_adds) {
+        bucket.extend(adds);
+    }
+
     let mut lines: Vec<TextLine> = Vec::with_capacity(buckets.len());
-    for (mut row, (line_base, line_size)) in buckets.into_iter().zip(bucket_y) {
-        row.sort_by(|a, b| a.x0.total_cmp(&b.x0).then_with(|| a.y0.total_cmp(&b.y0)));
-        // Recompute dominant baseline & font size from the median of normal-sized non-space glyphs.
+    for (mut row, (line_base, line_size)) in buckets.into_iter().zip(bucket_meta) {
+        if row.is_empty() {
+            continue;
+        }
+        row.sort_by(|a, b| a.cell_x0.total_cmp(&b.cell_x0).then_with(|| a.x0.total_cmp(&b.x0)).then_with(|| a.y0.total_cmp(&b.y0)));
         let (dom_base, dom_size) = dominant_baseline_and_size(&row, line_base, line_size);
 
         let mut plain = String::new();
@@ -700,6 +994,7 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
         let mut active_script: Option<Script> = None;
         let mut active_math = false;
         let mut active_italic = false;
+        let mut saw_explicit_space = false;
         let mut pending_space = false;
         let mut prev: Option<&PageGlyph> = None;
         let mut bbox = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
@@ -709,9 +1004,8 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
         for g in &row {
             if g.ch.is_whitespace() {
                 if !plain.is_empty() {
-                    pending_space = true;
+                    saw_explicit_space = true;
                 }
-                prev = Some(g);
                 continue;
             }
 
@@ -724,23 +1018,27 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
                 mono_count += 1;
             }
 
-            // Insert word space on horizontal gaps when PDFium did not emit an explicit space glyph.
-            if !pending_space
-                && let Some(p) = prev
-                && !p.ch.is_whitespace()
-            {
-                let gap = g.x0 - p.x1;
+            if let Some(p) = prev {
+                let gap = g.cell_x0 - p.cell_x1;
                 let ref_size = p.font_size.max(g.font_size).max(4.0);
                 let both_no_space = joins_without_space(p.ch) && joins_without_space(g.ch);
-                let thresh = if both_no_space {
-                    0.55 * ref_size
+                let need_space = if saw_explicit_space {
+                    // Suppress negative-kerned explicit spaces embedded mid-word by typesetters
+                    // (e.g. `ev ery` with `gap < 0`) while preserving real tight justified spaces.
+                    gap >= 0.06 * ref_size
                 } else {
-                    0.16 * ref_size
+                    let thresh = if both_no_space {
+                        0.55 * ref_size
+                    } else {
+                        0.14 * ref_size
+                    };
+                    gap > thresh
                 };
-                if gap > thresh {
+                if need_space {
                     pending_space = true;
                 }
             }
+            saw_explicit_space = false;
 
             let script = classify_script(g, dom_base, dom_size);
             let math = all_math || is_math_glyph(g, inline_formula_boxes);
@@ -817,6 +1115,17 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
 
     lines.sort_by(|a, b| a.y0.total_cmp(&b.y0).then_with(|| a.x0.total_cmp(&b.x0)));
     lines
+}
+
+fn run_collides_host(run: &[&PageGlyph], host_spans: &[(f64, f64)]) -> bool {
+    run.iter().any(|g| {
+        let gw = (g.x1 - g.x0).max(0.0);
+        host_spans.iter().any(|&(hx0, hx1)| {
+            let ov = (g.x1.min(hx1) - g.x0.max(hx0)).max(0.0);
+            let min_w = gw.min((hx1 - hx0).max(0.0)).max(0.5);
+            ov > 0.35 * min_w
+        })
+    })
 }
 
 /// Clusters vertical Japanese glyphs into right-to-left columns, sorts top-to-bottom within each
@@ -1270,21 +1579,30 @@ fn join_line(buf: &mut String, next: &str, vocab: &HashSet<String>) {
     let last_char = buf.chars().rev().find(|&c| !is_marker(c));
     let first_char = next.chars().find(|&c| !is_marker(c));
 
-    // Soft hyphen or trailing ASCII hyphen followed by lowercase letter -> rejoin word.
+    // Soft hyphen or trailing ASCII hyphen followed by lowercase letter -> rejoin word (keeping
+    // `-` for known hyphenated compounds). A soft hyphen before uppercase/digit (e.g. `MS-\nDOS`,
+    // `FAT-\n32` where PDFium mapped `-` to U+0002) restores the visible ASCII hyphen.
     if let Some(lc) = last_char
         && (lc == '-' || lc == '\u{00ad}')
-        && first_char.is_some_and(char::is_lowercase)
     {
-        let prev_word = last_plain_word(buf);
-        if !prev_word.is_empty() {
-            let next_word = first_plain_word(next);
-            let compound = format!("{prev_word}-{next_word}").to_ascii_lowercase();
-            if lc == '-' && vocab.contains(&compound) {
+        if first_char.is_some_and(char::is_lowercase) {
+            let prev_word = last_plain_word(buf);
+            if !prev_word.is_empty() {
+                let next_word = first_plain_word(next);
+                let compound = format!("{prev_word}-{next_word}").to_ascii_lowercase();
+                if vocab.contains(&compound) {
+                    if lc == '\u{00ad}' {
+                        replace_last_non_marker(buf, Some('-'));
+                    }
+                    buf.push_str(next);
+                    return;
+                }
+                replace_last_non_marker(buf, None);
                 buf.push_str(next);
                 return;
             }
-            // Strip the trailing hyphen (preserving any trailing formatting markers).
-            strip_last_non_marker(buf);
+        } else if lc == '\u{00ad}' && first_char.is_some_and(char::is_alphanumeric) {
+            replace_last_non_marker(buf, Some('-'));
             buf.push_str(next);
             return;
         }
@@ -1312,7 +1630,7 @@ fn first_plain_word(s: &str) -> String {
     s.chars().filter(|&c| !is_marker(c)).take_while(|c| c.is_alphabetic()).collect()
 }
 
-fn strip_last_non_marker(buf: &mut String) {
+fn replace_last_non_marker(buf: &mut String, replacement: Option<char>) {
     let mut trail = String::new();
     while let Some(c) = buf.pop() {
         if is_marker(c) {
@@ -1320,6 +1638,9 @@ fn strip_last_non_marker(buf: &mut String) {
         } else {
             break;
         }
+    }
+    if let Some(ch) = replacement {
+        buf.push(ch);
     }
     for c in trail.chars().rev() {
         buf.push(c);
@@ -1568,7 +1889,8 @@ fn parse_text_runs(marked: &str) -> Vec<TextRun> {
 }
 
 fn build_region(page: &PageData, piece: &RegionPiece, marked_text: &str, level: Option<u8>, block: usize) -> Option<Region> {
-    let runs = parse_text_runs(collapse(marked_text).trim());
+    let normalized = collapse(marked_text).replace('\u{00ad}', "-");
+    let runs = parse_text_runs(normalized.trim());
     let text: String = runs.iter().map(|r| r.text.as_str()).collect();
     if text.trim().is_empty() {
         return None;
@@ -1781,6 +2103,8 @@ mod tests {
                 y0: baseline_y - size * 0.8,
                 x1: x + w,
                 y1: baseline_y + size * 0.2,
+                cell_x0: x,
+                cell_x1: x + w,
                 baseline_y,
                 font_size: size,
                 font_name: font.to_string(),
@@ -1805,6 +2129,8 @@ mod tests {
                 y0: y,
                 x1: cx + size * 0.5,
                 y1: y + size,
+                cell_x0: cx - size * 0.5,
+                cell_x1: cx + size * 0.5,
                 baseline_y: y + size * 0.85,
                 font_size: size,
                 font_name: "Ryumin-Light".to_string(),
@@ -2357,5 +2683,241 @@ mod tests {
         // Under 90-deg CW rotation, display up/down maps to MediaBox left/right (`room_left`/`room_right`), and display side room maps to `room_up`/`room_down`!
         assert!(rot_res.regions[0].room_left > 60.0 && rot_res.regions[0].room_right > 400.0, "rot={:?}", rot_res.regions[0]);
         assert!(rot_res.regions[0].room_up > 150.0 && rot_res.regions[0].room_down > 100.0, "rot={:?}", rot_res.regions[0]);
+    }
+
+    #[test]
+    fn multi_panel_figures_merge_and_absorb_bare_subfigure_markers() {
+        // Case 1: 3 side-by-side figure panels (9pt gaps) + bare `(a)`..`(f)` FigureTitle markers + shared caption.
+        let mut p1 = mk_page(0, 540.0, 720.0);
+        p1.non_text_boxes.push([85.0, 345.0, 196.0, 446.0]);
+        p1.non_text_boxes.push([205.0, 344.0, 358.0, 446.0]);
+        p1.non_text_boxes.push([368.0, 362.0, 444.0, 445.0]);
+        let markers = [("(a)", 94.0), ("(b)", 153.0), ("(c)", 214.0), ("(d)", 276.0), ("(e)", 336.0), ("(f)", 402.0)];
+        let mut layouts1 = vec![
+            lr(LayoutClass::Image, [85.0, 345.0, 196.0, 446.0], 1),
+            lr(LayoutClass::Image, [205.0, 344.0, 358.0, 446.0], 4),
+            lr(LayoutClass::Image, [368.0, 362.0, 444.0, 445.0], 8),
+        ];
+        for (idx, (label, x)) in markers.iter().enumerate() {
+            push_text(&mut p1, label, *x, 460.0, 8.5, "Helvetica", false);
+            layouts1.push(lr(LayoutClass::FigureTitle, [*x - 1.0, 452.0, *x + 16.0, 462.0], 2 + idx));
+        }
+        push_text(&mut p1, "Figure 1-3. An early batch system.", 122.0, 484.0, 9.0, "Times", false);
+        layouts1.push(lr(LayoutClass::FigureTitle, [120.0, 475.0, 408.0, 490.0], 20));
+
+        let res1 = assemble(&[p1], &[layouts1], &PdfMetadata::default(), None, "1111222233334444").expect("p1");
+        assert_eq!(res1.figures.len(), 1, "3 horizontal panels must merge into 1 figure: {:?}", res1.figures);
+        assert!(res1.figures[0].bbox[3] >= 462.0, "merged figure bbox must include absorbed (a)..(f): {:?}", res1.figures[0].bbox);
+        assert_eq!(res1.ir.blocks.len(), 2, "must emit only 1 Image + 1 real Caption: {:?}", res1.ir.blocks);
+        assert_eq!(res1.ir.blocks[0].kind, BlockKind::Image);
+        assert_eq!(res1.ir.blocks[1].kind, BlockKind::Caption);
+        assert_eq!(res1.ir.blocks[1].text, "Figure 1-3. An early batch system.");
+        assert_eq!(res1.regions.len(), 1, "no standalone (a)..(f) Page view regions: {:?}", res1.regions);
+
+        // Case 2: 2 wider panels (55pt gap) of uneven height sharing one spanning caption + `(a)`/`(b)` markers.
+        let mut p2 = mk_page(0, 540.0, 720.0);
+        p2.non_text_boxes.push([115.0, 379.0, 233.0, 429.0]);
+        p2.non_text_boxes.push([289.0, 379.0, 415.0, 451.0]);
+        push_text(&mut p2, "(a)", 170.0, 461.0, 8.5, "Helvetica", false);
+        push_text(&mut p2, "(b)", 347.0, 461.0, 8.5, "Helvetica", false);
+        push_text(&mut p2, "Figure 1-22. (a) Before mount. (b) After mount.", 121.0, 484.0, 9.0, "Times", false);
+        let layouts2 = vec![
+            lr(LayoutClass::Image, [115.0, 379.0, 233.0, 429.0], 1),
+            lr(LayoutClass::FigureTitle, [169.0, 453.0, 185.0, 463.0], 2),
+            lr(LayoutClass::Image, [289.0, 379.0, 415.0, 451.0], 3),
+            lr(LayoutClass::FigureTitle, [346.0, 453.0, 362.0, 463.0], 4),
+            lr(LayoutClass::FigureTitle, [120.0, 476.0, 402.0, 488.0], 5),
+        ];
+        let res2 = assemble(&[p2], &[layouts2], &PdfMetadata::default(), None, "1111222233334444").expect("p2");
+        assert_eq!(res2.figures.len(), 1, "shared-caption panels must merge into 1 figure");
+        assert_eq!(res2.ir.blocks.len(), 2, "must absorb both (a) and (b) markers");
+
+        // Boundary 1: Two separate 2-column figures with independent column captions MUST stay 2 separate figures.
+        let mut p3 = mk_page(0, 612.0, 792.0);
+        p3.non_text_boxes.push([50.0, 200.0, 270.0, 320.0]);
+        p3.non_text_boxes.push([330.0, 200.0, 550.0, 320.0]);
+        push_text(&mut p3, "Figure 1. Left column chart.", 55.0, 340.0, 9.0, "Times", false);
+        push_text(&mut p3, "Figure 2. Right column chart.", 335.0, 340.0, 9.0, "Times", false);
+        let layouts3 = vec![
+            lr(LayoutClass::Image, [50.0, 200.0, 270.0, 320.0], 1),
+            lr(LayoutClass::FigureTitle, [52.0, 330.0, 265.0, 345.0], 2),
+            lr(LayoutClass::Image, [330.0, 200.0, 550.0, 320.0], 3),
+            lr(LayoutClass::FigureTitle, [332.0, 330.0, 545.0, 345.0], 4),
+        ];
+        let res3 = assemble(&[p3], &[layouts3], &PdfMetadata::default(), None, "1111222233334444").expect("p3");
+        assert_eq!(res3.figures.len(), 2, "independent 2-column figures must not merge");
+
+        // Boundary 2: Descriptive sub-caption `(a) Before mounting` and far-away `(a)` are NOT swallowed.
+        let mut p4 = mk_page(0, 540.0, 720.0);
+        p4.non_text_boxes.push([100.0, 200.0, 300.0, 300.0]);
+        push_text(&mut p4, "(a) Before mounting", 120.0, 315.0, 9.0, "Times", false);
+        push_text(&mut p4, "(a)", 120.0, 520.0, 9.0, "Times", false);
+        let layouts4 = vec![
+            lr(LayoutClass::Image, [100.0, 200.0, 300.0, 300.0], 1),
+            lr(LayoutClass::FigureTitle, [118.0, 306.0, 240.0, 320.0], 2),
+            lr(LayoutClass::Text, [118.0, 510.0, 134.0, 523.0], 3),
+        ];
+        let res4 = assemble(&[p4], &[layouts4], &PdfMetadata::default(), None, "1111222233334444").expect("p4");
+        assert_eq!(res4.ir.blocks.len(), 3, "descriptive sub-caption and distant marker must be preserved");
+        assert_eq!(res4.ir.blocks[1].text, "(a) Before mounting");
+        assert_eq!(res4.ir.blocks[2].text, "(a)");
+    }
+
+    #[test]
+    fn two_pass_horizontal_lines_keep_superscripts_on_host_line() {
+        let mut page = mk_page(0, 540.0, 720.0);
+        // Exact vertical spacing where superscript `70` on Line 2 (`base=89.13`) has `g_mid=82.18`
+        // inside Line 1's old loose sub/sup band (`base=76.41`, `bot+0.3*size=83.36`) and overlaps `allows`.
+        push_text(&mut page, "UEFI allows for fast booting,", 245.0, 76.41, 10.69, "Times", false);
+        push_text(&mut page, "up to 8 ZiB, or 8 × 2", 180.0, 89.13, 10.69, "Times", false);
+        let after_two = page.glyphs.last().map_or(280.4, |g| g.cell_x1);
+        push_text(&mut page, "70", after_two + 0.1, 84.63, 7.49, "Times", false);
+        let after_exp = page.glyphs.last().map_or(288.0, |g| g.cell_x1);
+        push_text(&mut page, "bytes.", after_exp + 3.7, 89.13, 10.69, "Times", false);
+
+        // Standalone smaller-font footnote line 12pt below Line 2 must NOT be swallowed into Line 2.
+        push_text(&mut page, "Note: binary prefix.", 180.0, 103.0, 8.0, "Times", false);
+
+        let layouts = vec![vec![
+            lr(LayoutClass::Text, [175.0, 62.0, 440.0, 94.0], 1),
+            lr(LayoutClass::Text, [175.0, 95.0, 440.0, 110.0], 2),
+        ]];
+        let res = assemble(&[page], &layouts, &PdfMetadata::default(), None, "2222333344445555").expect("assemble");
+        assert_eq!(res.ir.blocks.len(), 2);
+        let p_text = &res.ir.blocks[0].text;
+        assert!(p_text.contains("UEFI allows for fast booting,"), "Line 1 must stay intact: {p_text}");
+        assert!(p_text.contains("8 × 270 bytes."), "superscript 70 must attach to Line 2: {p_text}");
+        assert!(res.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "70"), "70 must be Script::Sup: {:?}", res.regions[0].runs);
+        assert_eq!(res.ir.blocks[1].text, "Note: binary prefix.");
+
+        // Simultaneous subscript + superscript (`x_i^2`) at the same x both attach to `x`'s host line,
+        // and a standalone small-font line inside the SAME region stays its own line.
+        let mut p2 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p2, "x", 100.0, 100.0, 10.0, "Times", true);
+        push_text(&mut p2, "2", 106.0, 95.5, 6.5, "Times", false);
+        push_text(&mut p2, "i", 106.0, 103.0, 6.5, "Times", false);
+        push_text(&mut p2, "footnote text here", 100.0, 113.0, 7.5, "Times", false);
+        let lines = build_horizontal_lines(&p2.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(lines.len(), 2, "x_i^2 is 1 line, separate footnote line below is line 2: {lines:?}");
+        assert!(lines[0].text.contains('x') && lines[0].text.contains('2') && lines[0].text.contains('i'));
+        assert_eq!(lines[1].text, "footnote text here");
+    }
+
+    #[test]
+    fn advance_cell_spacing_ignores_generated_and_negative_kerned_spaces_and_rejoins_soft_hyphens() {
+        let mut page = mk_page(0, 540.0, 720.0);
+        // 1. Bogus `is_generated` zero-width space falling left of last 's' in "Process A".
+        push_text(&mut page, "Process", 100.0, 100.0, 10.0, "Times", false);
+        let last_s_x0 = page.glyphs.last().expect("s").x0;
+        let last_s_x1 = page.glyphs.last().expect("s").cell_x1;
+        page.glyphs.push(PageGlyph {
+            ch: ' ',
+            x0: last_s_x0 - 0.1,
+            y0: 92.0,
+            x1: last_s_x0 - 0.1,
+            y1: 102.0,
+            cell_x0: last_s_x0 - 0.1,
+            cell_x1: last_s_x0 - 0.1,
+            baseline_y: 100.0,
+            font_size: 10.0,
+            font_name: "Times".into(),
+            is_italic: false,
+            is_bold: false,
+            is_monospace: false,
+            is_symbolic: false,
+            is_invisible: false,
+            is_generated: true,
+            angle_deg: 0.0,
+        });
+        push_text(&mut page, "A", last_s_x1 + 3.4, 100.0, 10.0, "Times", false);
+
+        // 2. Large tight-bounds ink gap (`1.92pt > 0.16em`) with zero loose-bounds advance gap (`8 ZiB,`).
+        push_text(&mut page, "8 ZiB", 100.0, 120.0, 10.69, "Times", false);
+        let b_cell_x1 = page.glyphs.last().expect("B").cell_x1;
+        page.glyphs.push(PageGlyph {
+            ch: ',',
+            x0: b_cell_x1 + 1.92,
+            y0: 118.0,
+            x1: b_cell_x1 + 3.42,
+            y1: 122.0,
+            cell_x0: b_cell_x1,
+            cell_x1: b_cell_x1 + 3.5,
+            baseline_y: 120.0,
+            font_size: 10.69,
+            font_name: "Times".into(),
+            is_italic: false,
+            is_bold: false,
+            is_monospace: false,
+            is_symbolic: false,
+            is_invisible: false,
+            is_generated: false,
+            angle_deg: 0.0,
+        });
+
+        // 3. Negative-kerned explicit space mid-word ("ev ery" -> "every") vs tight real justified space (`0.08em`).
+        push_text(&mut page, "ev", 100.0, 140.0, 10.0, "Times", false);
+        let v_x1 = page.glyphs.last().expect("v").cell_x1;
+        page.glyphs.push(PageGlyph {
+            ch: ' ',
+            x0: v_x1 - 0.2,
+            y0: 132.0,
+            x1: v_x1 + 2.5,
+            y1: 142.0,
+            cell_x0: v_x1 - 0.2,
+            cell_x1: v_x1 + 2.5,
+            baseline_y: 140.0,
+            font_size: 10.0,
+            font_name: "Times".into(),
+            is_italic: false,
+            is_bold: false,
+            is_monospace: false,
+            is_symbolic: false,
+            is_invisible: false,
+            is_generated: false,
+            angle_deg: 0.0,
+        });
+        push_text(&mut page, "ery", v_x1 - 0.15, 140.0, 10.0, "Times", false);
+        let y_x1 = page.glyphs.last().expect("y").cell_x1;
+        page.glyphs.push(PageGlyph {
+            ch: ' ',
+            x0: y_x1,
+            y0: 132.0,
+            x1: y_x1 + 0.85,
+            y1: 142.0,
+            cell_x0: y_x1,
+            cell_x1: y_x1 + 0.85,
+            baseline_y: 140.0,
+            font_size: 10.0,
+            font_name: "Times".into(),
+            is_italic: false,
+            is_bold: false,
+            is_monospace: false,
+            is_symbolic: false,
+            is_invisible: false,
+            is_generated: false,
+            angle_deg: 0.0,
+        });
+        push_text(&mut page, "file", y_x1 + 0.85, 140.0, 10.0, "Times", false);
+
+        // 4. Soft hyphens (`U+00AD`, mapped from PDFium `U+0002`): lowercase rejoins, compound keeps `-`, uppercase/digit restores `-`.
+        push_text(&mut page, "read-only par\u{00ad}", 100.0, 160.0, 10.0, "Times", false);
+        push_text(&mut page, "tition and read\u{00ad}", 100.0, 174.0, 10.0, "Times", false);
+        push_text(&mut page, "only CD\u{00ad}", 100.0, 188.0, 10.0, "Times", false);
+        push_text(&mut page, "ROMs on FAT\u{00ad}", 100.0, 202.0, 10.0, "Times", false);
+        push_text(&mut page, "32.", 100.0, 216.0, 10.0, "Times", false);
+
+        let layouts = vec![vec![
+            lr(LayoutClass::Text, [95.0, 88.0, 300.0, 106.0], 1),
+            lr(LayoutClass::Text, [95.0, 108.0, 300.0, 126.0], 2),
+            lr(LayoutClass::Text, [95.0, 128.0, 300.0, 146.0], 3),
+            lr(LayoutClass::Text, [95.0, 148.0, 350.0, 224.0], 4),
+        ]];
+        let res = assemble(&[page], &layouts, &PdfMetadata::default(), None, "3333444455556666").expect("assemble");
+        let joined: String = res.ir.blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" | ");
+        assert!(joined.contains("Process A"), "generated space must not split word: {joined}");
+        assert!(joined.contains("8 ZiB,"), "tight-bounds ink gap must not insert space before comma: {joined}");
+        assert!(joined.contains("every file"), "negative-kerned space dropped, tight real space kept: {joined}");
+        assert!(joined.contains("read-only partition and read-only CD-ROMs on FAT-32."), "soft-hyphen handling: {joined}");
+        assert!(!joined.contains('\u{00ad}'), "no stray U+00AD must leak into output: {joined}");
     }
 }
