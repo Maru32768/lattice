@@ -854,6 +854,7 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
         buckets.iter().map(|b| b.iter().filter(|g| !g.ch.is_whitespace()).map(|g| (g.x0, g.x1)).collect()).collect();
     let max_line_size = bucket_meta.iter().map(|&(_, s)| s).fold(0.0_f64, f64::max);
     let mut pending_adds: Vec<Vec<&PageGlyph>> = vec![Vec::new(); buckets.len()];
+    let mut absorbed_spans: Vec<Vec<(f64, f64, f64)>> = vec![Vec::new(); buckets.len()];
 
     for s_idx in 0..buckets.len() {
         let (_, s_size) = bucket_meta[s_idx];
@@ -883,6 +884,13 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
             bases.sort_by(f64::total_cmp);
             let run_base = bases[bases.len() / 2];
             let run_size = run.iter().map(|g| g.font_size.max(4.0)).fold(4.0_f64, f64::max);
+            // Multi-word prose runs (e.g. a small kicker above a large title or body lines beside a drop cap)
+            // are independent lines, not superscripts/subscripts.
+            let is_prose_run = run.len() >= 6 && run.windows(2).any(|w| w[1].cell_x0 - w[0].cell_x1 >= 0.14 * run_size);
+            if is_prose_run {
+                retained.extend(run);
+                continue;
+            }
             let run_x0 = run.iter().map(|g| g.x0).fold(f64::INFINITY, f64::min);
             let run_x1 = run.iter().map(|g| g.x1).fold(f64::NEG_INFINITY, f64::max);
             let run_y0 = run.iter().map(|g| g.y0).fold(f64::INFINITY, f64::min);
@@ -894,8 +902,17 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
                 if h_idx == s_idx || host_spans[h_idx].is_empty() || run_size >= 0.85 * h_size {
                     continue;
                 }
-                let base_dist = (run_base - h_base).abs();
-                if base_dist > 0.85 * h_size || run_mid < h_base - 1.25 * h_size || run_mid > h_base + 0.60 * h_size {
+                let shift = run_base - h_base;
+                let base_dist = shift.abs();
+                // Asymmetric script band: superscripts rise up to ~0.80em above baseline, while subscripts sit
+                // within ~0.48em below (keeping the next line's superscripts out of reach even under tight leading).
+                if shift < -0.80 * h_size || shift > 0.48 * h_size || run_mid < h_base - 1.25 * h_size || run_mid > h_base + 0.60 * h_size {
+                    continue;
+                }
+                let stacks_same_side = absorbed_spans[h_idx].iter().any(|&(ax0, ax1, abase)| {
+                    run_x0 < ax1 && run_x1 > ax0 && ((shift < 0.0) == ((abase - h_base) < 0.0)) && (run_base - abase).abs() > 0.35 * run_size
+                });
+                if stacks_same_side {
                     continue;
                 }
                 let collides = run_collides_host(&run, &host_spans[h_idx]);
@@ -919,6 +936,7 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
 
             if let Some((h_idx, _, _, _)) = best_host {
                 pending_adds[h_idx].extend(run);
+                absorbed_spans[h_idx].push((run_x0, run_x1, run_base));
                 absorbed_any = true;
             } else {
                 retained.extend(run);
@@ -2814,6 +2832,43 @@ mod tests {
         let res3 = assemble(&[p3], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 160.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p3");
         assert_eq!(res3.ir.blocks[0].text, "21024");
         assert!(res3.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "1024"), "1024 must stay Script::Sup: {:?}", res3.regions[0].runs);
+
+        // Tight leading where Line 2's superscript is slightly closer in baseline to Line 1 (+4.2pt, colliding)
+        // than to Line 2 (-4.5pt, non-colliding): collision preference must keep it on Line 2.
+        let mut p4 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p4, "alpha beta gamma", 100.0, 100.0, 10.0, "Times", false);
+        push_text(&mut p4, "value 2", 100.0, 108.7, 10.0, "Times", false);
+        let after_2 = p4.glyphs.last().expect("2").cell_x1;
+        push_text(&mut p4, "n", after_2 + 0.1, 104.2, 6.5, "Times", false);
+        let lines4 = build_horizontal_lines(&p4.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(lines4.len(), 2, "must remain 2 lines: {lines4:?}");
+        assert_eq!(lines4[0].text, "alpha beta gamma", "Line 1 must not steal colliding superscript from Line 2");
+        assert_eq!(lines4[1].text, "value 2n");
+
+        // Tight overhanging script (`e^{grant}` where `'g'` overlaps `'e'` horizontally at shift=-3.6pt) still attaches.
+        let mut p5 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p5, "lease e", 100.0, 100.0, 10.0, "Times", false);
+        let e_x0 = p5.glyphs.last().expect("e").x0;
+        push_text(&mut p5, "grant", e_x0 + 2.5, 96.4, 7.0, "Times", false);
+        let res5 = assemble(&[p5], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 220.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p5");
+        assert_eq!(res5.ir.blocks[0].text, "lease egrant");
+        assert!(res5.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "grant"), "tight overhanging script must attach: {:?}", res5.regions[0].runs);
+
+        // Multi-word kicker above large title and 2 body lines beside a large drop-cap number must NOT interleave or turn into Script::Sup.
+        let mut p6 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p6, "CHAPTER 1", 50.0, 82.0, 10.0, "Helvetica", false);
+        push_text(&mut p6, "Overview", 120.0, 100.0, 24.0, "Helvetica", false);
+        let lines6 = build_horizontal_lines(&p6.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(lines6.len(), 2, "kicker must stay separate from large title: {lines6:?}");
+        assert_eq!(lines6[0].text, "CHAPTER 1");
+        assert_eq!(lines6[1].text, "Overview");
+
+        let mut p7 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p7, "01", 50.0, 110.0, 28.0, "Helvetica", false);
+        push_text(&mut p7, "Distributed systems", 92.0, 100.0, 10.0, "Times", false);
+        push_text(&mut p7, "Introduction notes", 92.0, 116.0, 10.0, "Times", false);
+        let lines7 = build_horizontal_lines(&p7.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(lines7.len(), 3, "drop-cap side lines must not interleave into one host line: {lines7:?}");
     }
 
     #[test]
