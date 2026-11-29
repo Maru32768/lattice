@@ -745,12 +745,21 @@ fn box_intersection_area(a: [f64; 4], b: [f64; 4]) -> f64 {
 
 fn union_introduces_obstacle(a: [f64; 4], b: [f64; 4], obstacles: &[[f64; 4]]) -> bool {
     let u = union_box(a, b);
+    let ab = [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])];
     obstacles.iter().any(|&ob| {
         if !box_hits_obstacle(u, ob) {
             return false;
         }
-        // Reject merges that substantially expand overlap into an obstacle even if one box already grazed its edge.
-        let existing = box_intersection_area(a, ob) + box_intersection_area(b, ob);
+        let existing = box_intersection_area(a, ob) + box_intersection_area(b, ob) - box_intersection_area(ab, ob);
+        if existing > 0.0 {
+            let ox_u = (ob[2].min(u[2]) - ob[0].max(u[0])).max(0.0);
+            let oy_u = (ob[3].min(u[3]) - ob[1].max(u[1])).max(0.0);
+            // Allow bridging across a thin <=4pt edge graze (e.g. a spanning caption touching panel bottoms),
+            // while rejecting merges that deepen overlap into an obstacle body.
+            if ox_u <= 4.0 || oy_u <= 4.0 {
+                return false;
+            }
+        }
         box_intersection_area(u, ob) > existing + 4.0
     })
 }
@@ -906,7 +915,7 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
             // Multi-word prose phrases (at least two 3+ letter alphabetic words) are independent lines,
             // while spaced numeric/math scripts like `^{1, 2, 10}` or textual subscripts inside recognized
             // formulas (e.g. `x_{initial value}`) remain eligible.
-            let in_formula = all_math || run.iter().any(|g| is_math_glyph(g, inline_formula_boxes));
+            let in_formula = all_math || run.iter().filter(|g| is_math_glyph(g, inline_formula_boxes)).count() * 2 >= run.len();
             if !in_formula && looks_like_prose_run(&run, run_size) {
                 retained.extend(run);
                 continue;
@@ -2906,6 +2915,19 @@ mod tests {
         ];
         let res9 = assemble(&[p9], &[layouts9], &PdfMetadata::default(), None, "1111222233334444").expect("p9");
         assert_eq!(res9.figures.len(), 3, "upper spanning caption must not merge two independent figures below it");
+
+        // Side-by-side panels whose bottoms graze a spanning caption by 3pt still merge cleanly.
+        let mut p10 = mk_page(0, 612.0, 792.0);
+        p10.non_text_boxes.push([50.0, 100.0, 290.0, 250.0]);
+        p10.non_text_boxes.push([310.0, 100.0, 550.0, 250.0]);
+        push_text(&mut p10, "Figure 4. Shared caption grazing panel bottoms.", 55.0, 260.0, 9.0, "Times", false);
+        let layouts10 = vec![
+            lr(LayoutClass::Image, [50.0, 100.0, 290.0, 250.0], 1),
+            lr(LayoutClass::Image, [310.0, 100.0, 550.0, 250.0], 2),
+            lr(LayoutClass::FigureTitle, [50.0, 247.0, 550.0, 265.0], 3),
+        ];
+        let res10 = assemble(&[p10], &[layouts10], &PdfMetadata::default(), None, "1111222233334444").expect("p10");
+        assert_eq!(res10.figures.len(), 1, "3pt-grazing spanning caption must not block panel merge");
     }
 
     #[test]
@@ -3062,6 +3084,13 @@ mod tests {
             "multi-word formula subscript must stay Script::Sub: {:?}",
             res14.regions[0].runs
         );
+
+        // Multi-word prose containing a lone math symbol (`×`) beside a larger number must NOT bypass `looks_like_prose_run`.
+        let mut p15 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p15, "01", 50.0, 110.0, 16.0, "Helvetica", false);
+        push_text(&mut p15, "Matrix 4 × 4 overview", 72.0, 102.0, 10.0, "Times", false);
+        let lines15 = build_horizontal_lines(&p15.glyphs.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(lines15.len(), 2, "prose line containing lone math symbol must stay separate: {lines15:?}");
     }
 
     #[test]
