@@ -904,8 +904,10 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
             let run_base = bases[bases.len() / 2];
             let run_size = run.iter().map(|g| g.font_size.max(4.0)).fold(4.0_f64, f64::max);
             // Multi-word prose phrases (at least two 3+ letter alphabetic words) are independent lines,
-            // while spaced numeric/math scripts like `^{1, 2, 10}` or `A_{i + 1, j + 1}` remain eligible.
-            if looks_like_prose_run(&run, run_size) {
+            // while spaced numeric/math scripts like `^{1, 2, 10}` or textual subscripts inside recognized
+            // formulas (e.g. `x_{initial value}`) remain eligible.
+            let in_formula = all_math || run.iter().any(|g| is_math_glyph(g, inline_formula_boxes));
+            if !in_formula && looks_like_prose_run(&run, run_size) {
                 retained.extend(run);
                 continue;
             }
@@ -3039,6 +3041,27 @@ mod tests {
         push_text(&mut p13, "Beta", 72.0, 104.5, 10.0, "Times", false);
         let lines13 = build_horizontal_lines(&p13.glyphs.iter().collect::<Vec<_>>(), &[], false);
         assert!(lines13.len() >= 2 && lines13.iter().any(|l| l.text == "Beta"), "second same-side stacked line must not interleave into host: {lines13:?}");
+
+        // Multi-word textual subscript inside a recognized formula (`value = x_{initial value}`) stays attached as Script::Sub.
+        let mut p14 = mk_page(0, 540.0, 720.0);
+        push_text(&mut p14, "value = x", 100.0, 100.0, 10.0, "Times", false);
+        let x_end = p14.glyphs.last().expect("x").cell_x1;
+        push_text(&mut p14, "initial value", x_end + 0.5, 103.0, 7.0, "Times", false);
+        let formula_box = [x_end - 6.0, 90.0, x_end + 65.0, 108.0];
+        let res14 = assemble(
+            &[p14],
+            &[vec![lr(LayoutClass::Text, [95.0, 88.0, 240.0, 110.0], 1), lr(LayoutClass::InlineFormula, formula_box, 2)]],
+            &PdfMetadata::default(),
+            None,
+            "2222333344445555",
+        )
+        .expect("p14");
+        assert_eq!(res14.ir.blocks[0].text, "value = xinitial value");
+        assert!(
+            res14.regions[0].runs.iter().any(|r| r.script == Some(Script::Sub) && r.text == "initial value"),
+            "multi-word formula subscript must stay Script::Sub: {:?}",
+            res14.regions[0].runs
+        );
     }
 
     #[test]
