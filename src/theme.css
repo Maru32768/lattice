@@ -154,7 +154,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 .note.warn { background: var(--tr-soft); color: var(--tr-ink2); }
 .note.info { background: var(--acc-soft); color: var(--acc-ink); }
 .prog { display: block; height: 3px; border-radius: 2px; background: var(--prog); overflow: hidden; }
-.prog > b { display: block; height: 3px; background: var(--acc); }
+.prog > b { display: block; height: 3px; background: var(--acc); transition: width 120ms linear; }
+.prog.ind > b { width: 30%; animation: prog-ind 1.2s ease-in-out infinite; transition: none; }
+@keyframes prog-ind { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
 
 /* Text inputs */

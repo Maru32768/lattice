@@ -30,6 +30,26 @@ const LAYOUT_DPI: f32 = 150.0;
 /// DPI used to render pages when cropping Reader figures (`pdf-figure:v2:`).
 const FIGURE_DPI: f32 = 200.0;
 
+/// Stage of PDF extraction reported from the worker to the caller.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtractPhase {
+    /// Preparing or loading the layout detection model (including first-time download).
+    Model,
+    /// Extracting text and running layout detection page by page (`done` of `total`).
+    Pages,
+    /// Assembling paragraphs, figures, tables, and Page view regions.
+    Assemble,
+}
+
+/// Live progress snapshot emitted during PDF extraction.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExtractProgress {
+    pub phase: ExtractPhase,
+    pub done: usize,
+    pub total: usize,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct ModelConfig {
     pub models_dir: PathBuf,
@@ -62,7 +82,12 @@ pub fn is_pdf(content_type: Option<&str>, body: &[u8]) -> bool {
 /// Imports a PDF the user picked and returns its article id; the same file again returns the
 /// existing one. `name` (the file name without extension) is the title when the PDF has none.
 pub fn import(store: &Store, bytes: &[u8], name: Option<&str>) -> Result<i64, String> {
-    let (ir, regions) = extract(bytes, name)?;
+    import_with_progress(store, bytes, name, |_| {})
+}
+
+/// Like `import`, invoking `on_progress` as model preparation, pages, and assembly advance.
+pub fn import_with_progress(store: &Store, bytes: &[u8], name: Option<&str>, on_progress: impl FnMut(ExtractProgress)) -> Result<i64, String> {
+    let (ir, regions) = extract_with_progress(bytes, name, current_model_config(), on_progress)?;
     let hash = sha256_hex(bytes);
     let url = format!("{URL_PREFIX}{hash}");
     let (id, needs_work) = store.upsert_pending(&url, &url, "").map_err(err)?;
@@ -94,12 +119,17 @@ pub fn store_fetched(store: &Store, id: i64, final_url: &str, bytes: &[u8]) -> R
 /// Extracts the stored bytes again; the title the app found (not the user's name) is the fallback,
 /// as on import. A worker or model availability failure leaves the existing article intact.
 pub fn reextract(store: &Store, id: i64, bytes: &[u8]) -> Result<i64, String> {
-    reextract_with(store, id, bytes, current_model_config())
+    reextract_with(store, id, bytes, current_model_config(), |_| {})
 }
 
-fn reextract_with(store: &Store, id: i64, bytes: &[u8], model: Option<ModelConfig>) -> Result<i64, String> {
+/// Like `reextract`, invoking `on_progress` as model preparation, pages, and assembly advance.
+pub fn reextract_with_progress(store: &Store, id: i64, bytes: &[u8], on_progress: impl FnMut(ExtractProgress)) -> Result<i64, String> {
+    reextract_with(store, id, bytes, current_model_config(), on_progress)
+}
+
+fn reextract_with(store: &Store, id: i64, bytes: &[u8], model: Option<ModelConfig>, on_progress: impl FnMut(ExtractProgress)) -> Result<i64, String> {
     let title = store.article_row(id).map_err(err)?.and_then(|a| a.auto_title.or(a.title));
-    let read = extract_with(bytes, title.as_deref(), model);
+    let read = extract_with_progress(bytes, title.as_deref(), model, on_progress);
     if let Some(e) = transient_error(&read) {
         return Err(e);
     }
@@ -133,11 +163,18 @@ fn snapshot<'a>(url: &'a str, bytes: &'a [u8]) -> NewSnapshot<'a> {
 
 /// Single-pass extraction returning both Reader `ArticleIr` and Page view `Vec<Region>`.
 pub(crate) fn extract(bytes: &[u8], fallback: Option<&str>) -> Result<(ArticleIr, Vec<Region>), String> {
-    extract_with(bytes, fallback, current_model_config())
+    extract_with_progress(bytes, fallback, current_model_config(), |_| {})
 }
 
-fn extract_with(bytes: &[u8], fallback: Option<&str>, model: Option<ModelConfig>) -> Result<(ArticleIr, Vec<Region>), String> {
-    pdf_worker::ask(Request::Extract { fallback: fallback.map(str::to_owned), model: model.clone() }, bytes, || extract_here(bytes, fallback, model.as_ref()))
+fn extract_with_progress(
+    bytes: &[u8],
+    fallback: Option<&str>,
+    model: Option<ModelConfig>,
+    on_progress: impl FnMut(ExtractProgress),
+) -> Result<(ArticleIr, Vec<Region>), String> {
+    pdf_worker::ask_with_progress(Request::Extract { fallback: fallback.map(str::to_owned), model: model.clone() }, bytes, on_progress, |cb| {
+        extract_here_with_progress(bytes, fallback, model.as_ref(), cb)
+    })
 }
 
 /// Title: `DocTitle` on the first page, else the document's metadata title (when it reads like one),
@@ -220,23 +257,42 @@ pub fn cached_regions(store: &Store, article_id: i64, bytes: &[u8]) -> Result<Ve
     Ok(computed)
 }
 
-pub(crate) fn extract_here(bytes: &[u8], fallback: Option<&str>, model: Option<&ModelConfig>) -> Result<(ArticleIr, Vec<Region>), String> {
-    catch_unwind(AssertUnwindSafe(|| extract_in_process(bytes, fallback, model))).unwrap_or_else(|_| Err(msg!("pdf.parseFailed")))
+pub(crate) fn extract_here_with_progress(
+    bytes: &[u8],
+    fallback: Option<&str>,
+    model: Option<&ModelConfig>,
+    mut on_progress: impl FnMut(ExtractProgress),
+) -> Result<(ArticleIr, Vec<Region>), String> {
+    catch_unwind(AssertUnwindSafe(|| extract_in_process(bytes, fallback, model, &mut on_progress))).unwrap_or_else(|_| Err(msg!("pdf.parseFailed")))
 }
 
 pub(crate) fn regions_here(bytes: &[u8], model: Option<&ModelConfig>) -> Result<Vec<Region>, String> {
-    extract_here(bytes, None, model).map(|(_, regions)| regions)
+    regions_here_with_progress(bytes, model, |_| {})
 }
 
-fn extract_in_process(bytes: &[u8], fallback: Option<&str>, model: Option<&ModelConfig>) -> Result<(ArticleIr, Vec<Region>), String> {
+pub(crate) fn regions_here_with_progress(bytes: &[u8], model: Option<&ModelConfig>, on_progress: impl FnMut(ExtractProgress)) -> Result<Vec<Region>, String> {
+    extract_here_with_progress(bytes, None, model, on_progress).map(|(_, regions)| regions)
+}
+
+fn extract_in_process(
+    bytes: &[u8],
+    fallback: Option<&str>,
+    model: Option<&ModelConfig>,
+    on_progress: &mut dyn FnMut(ExtractProgress),
+) -> Result<(ArticleIr, Vec<Region>), String> {
     let engine = PdfEngine::open(bytes)?;
     let page_count = engine.page_count();
     if page_count == 0 {
         return Err(msg!("pdf.noText"));
     }
     let meta = engine.metadata();
+    on_progress(ExtractProgress { phase: ExtractPhase::Model, done: 0, total: page_count });
     let layout_model = resolve_layout_model(model)?;
+    if let Some(lm) = &layout_model {
+        lm.prepare()?;
+    }
 
+    on_progress(ExtractProgress { phase: ExtractPhase::Pages, done: 0, total: page_count });
     let mut pages: Vec<PageData> = Vec::with_capacity(page_count);
     let mut layouts: Vec<Vec<LayoutRegion>> = Vec::with_capacity(page_count);
     for page_idx in 0..page_count {
@@ -259,8 +315,10 @@ fn extract_in_process(bytes: &[u8], fallback: Option<&str>, model: Option<&Model
         };
         pages.push(page_data);
         layouts.push(page_layout);
+        on_progress(ExtractProgress { phase: ExtractPhase::Pages, done: page_idx + 1, total: page_count });
     }
 
+    on_progress(ExtractProgress { phase: ExtractPhase::Assemble, done: page_count, total: page_count });
     let hash = sha256_hex(bytes);
     let assembled = pdf_assemble::assemble(&pages, &layouts, &meta, fallback, &hash[..16])?;
     Ok((assembled.ir, assembled.regions))
@@ -835,15 +893,36 @@ pub(crate) mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let cfg = ModelConfig { models_dir: dir.clone(), allow_download: false };
         let bytes = paper();
-        assert_eq!(extract_here(&bytes, None, Some(&cfg)).err(), Some(msg!("pdf.modelNotDownloaded")));
+        assert_eq!(extract_here_with_progress(&bytes, None, Some(&cfg), |_| {}).err(), Some(msg!("pdf.modelNotDownloaded")));
 
         // `reextract` with missing model weights must fail without clobbering the existing article.
         let store = Store::open_in_memory().unwrap();
         let id = import(&store, &bytes, None).unwrap();
-        assert_eq!(reextract_with(&store, id, &bytes, Some(cfg)), Err(msg!("pdf.modelNotDownloaded")));
+        assert_eq!(reextract_with(&store, id, &bytes, Some(cfg), |_| {}), Err(msg!("pdf.modelNotDownloaded")));
         let row = store.article_row(id).unwrap().unwrap();
         assert_eq!(row.extraction_status, "ok");
         assert!(row.last_error.is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_and_reextract_report_model_pages_and_assemble_progress_in_order() {
+        let bytes = pdf(&[vec![(72., 100., 11., "First page body text.")], vec![(72., 100., 11., "Second page body text.")]], None);
+        let store = Store::open_in_memory().unwrap();
+        let mut import_events = Vec::new();
+        let id = import_with_progress(&store, &bytes, Some("TwoPage"), |p| import_events.push(p)).unwrap();
+        let expected = vec![
+            ExtractProgress { phase: ExtractPhase::Model, done: 0, total: 2 },
+            ExtractProgress { phase: ExtractPhase::Pages, done: 0, total: 2 },
+            ExtractProgress { phase: ExtractPhase::Pages, done: 1, total: 2 },
+            ExtractProgress { phase: ExtractPhase::Pages, done: 2, total: 2 },
+            ExtractProgress { phase: ExtractPhase::Assemble, done: 2, total: 2 },
+        ];
+        assert_eq!(import_events, expected);
+
+        let mut reextract_events = Vec::new();
+        let id2 = reextract_with_progress(&store, id, &bytes, |p| reextract_events.push(p)).unwrap();
+        assert_eq!(id2, id);
+        assert_eq!(reextract_events, expected);
     }
 }

@@ -227,10 +227,34 @@ async fn save_page(app: State<'_, App>, browser: State<'_, Browser>, handle: tau
     indexed(&app, id)
 }
 
+#[derive(Clone, serde::Serialize)]
+struct PdfProgressEvent {
+    op: &'static str,
+    article_id: Option<i64>,
+    phase: pdf::ExtractPhase,
+    done: usize,
+    total: usize,
+}
+
+fn emit_pdf_progress(handle: &tauri::AppHandle, op: &'static str, article_id: Option<i64>, p: pdf::ExtractProgress) {
+    let _ = handle.emit("pdf-progress", PdfProgressEvent { op, article_id, phase: p.phase, done: p.done, total: p.total });
+}
+
 /// Re-runs extraction on the stored snapshot (no network).
-#[tauri::command(async)]
-fn reextract_article(app: State<'_, App>, id: i64) -> Result<i64, String> {
-    let id = ingest::reextract(&app.store, id)?;
+#[tauri::command]
+async fn reextract_article(app: State<'_, App>, handle: tauri::AppHandle, id: i64) -> Result<i64, String> {
+    let store = app.store.clone();
+    let emit_handle = handle.clone();
+    let id = tokio::task::spawn_blocking(move || {
+        let snap = store.latest_snapshot(id).map_err(err)?.ok_or_else(|| "no stored snapshot to re-extract".to_string())?;
+        if snap.content_type.as_deref() == Some(pdf::CONTENT_TYPE) {
+            pdf::reextract_with_progress(&store, id, &snap.body, |p| emit_pdf_progress(&emit_handle, "reextract", Some(id), p))
+        } else {
+            ingest::reextract(&store, id)
+        }
+    })
+    .await
+    .map_err(err)??;
     indexed(&app, id)
 }
 
@@ -283,7 +307,7 @@ async fn import_markdown_file(app: State<'_, App>, handle: tauri::AppHandle, man
 /// A PDF picked, dropped or pasted on the import screen, one call per file. Sent as the raw request body (a JSON array of 50 MB
 /// would be several times that), with its percent-encoded name and `manual` in headers.
 #[tauri::command]
-async fn import_pdf_bytes(app: State<'_, App>, request: tauri::ipc::Request<'_>) -> Result<i64, String> {
+async fn import_pdf_bytes(app: State<'_, App>, handle: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<i64, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(msg!("pdf.parseFailed"));
     };
@@ -292,13 +316,17 @@ async fn import_pdf_bytes(app: State<'_, App>, request: tauri::ipc::Request<'_>)
     }
     let name = request.headers().get("x-file-name").and_then(|v| percent_encoding::percent_decode(v.as_bytes()).decode_utf8().ok()).map(|s| s.into_owned());
     let manual = request.headers().get("x-translate-manual").is_some_and(|v| v == "true");
-    import_pdf(&app, bytes.clone(), name, manual).await
+    import_pdf(&app, &handle, bytes.clone(), name, manual).await
 }
 
-async fn import_pdf(app: &App, bytes: Vec<u8>, name: Option<String>, manual: bool) -> Result<i64, String> {
+async fn import_pdf(app: &App, handle: &tauri::AppHandle, bytes: Vec<u8>, name: Option<String>, manual: bool) -> Result<i64, String> {
     // Parsing a paper takes a moment of CPU; keep it off the async runtime's threads.
     let store = app.store.clone();
-    let id = tokio::task::spawn_blocking(move || pdf::import(&store, &bytes, name.as_deref())).await.map_err(err)??;
+    let emit_handle = handle.clone();
+    let id =
+        tokio::task::spawn_blocking(move || pdf::import_with_progress(&store, &bytes, name.as_deref(), |p| emit_pdf_progress(&emit_handle, "import", None, p)))
+            .await
+            .map_err(err)??;
     imported(app, id, manual)
 }
 

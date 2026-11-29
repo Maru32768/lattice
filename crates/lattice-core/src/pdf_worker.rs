@@ -11,13 +11,13 @@ use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::msg;
-use crate::pdf::ModelConfig;
+use crate::pdf::{ExtractProgress, ModelConfig};
 
 /// Set in a worker's environment.
 const WORKER: &str = "LATTICE_PDF_WORKER";
@@ -74,11 +74,27 @@ pub(crate) enum Request {
     Figures,
 }
 
+#[derive(Serialize, Deserialize)]
+enum Reply<T> {
+    Progress(ExtractProgress),
+    Done(Result<T, String>),
+}
+
 /// `request` about `pdf`, answered in a worker, or by `here` when this process starts none.
 pub(crate) fn ask<T: DeserializeOwned>(request: Request, pdf: &[u8], here: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    ask_with_progress(request, pdf, |_| {}, |_| here())
+}
+
+/// Like `ask`, forwarding worker progress frames (or in-process callbacks) to `on_progress`.
+pub(crate) fn ask_with_progress<T: DeserializeOwned>(
+    request: Request,
+    pdf: &[u8],
+    mut on_progress: impl FnMut(ExtractProgress),
+    here: impl FnOnce(&mut dyn FnMut(ExtractProgress)) -> Result<T, String>,
+) -> Result<T, String> {
     match THIS.get() {
-        Some(worker) => worker.ask(&request, pdf),
-        None => here(),
+        Some(worker) => worker.ask_with_progress(&request, pdf, on_progress),
+        None => here(&mut on_progress),
     }
 }
 
@@ -88,8 +104,13 @@ pub(crate) fn this() -> Option<&'static Worker> {
 }
 
 impl Worker {
+    #[cfg(test)]
     pub(crate) fn ask<T: DeserializeOwned>(&self, request: &Request, pdf: &[u8]) -> Result<T, String> {
-        self.start(request, pdf)?.reply::<Result<T, String>>()?
+        self.ask_with_progress(request, pdf, |_| {})
+    }
+
+    pub(crate) fn ask_with_progress<T: DeserializeOwned>(&self, request: &Request, pdf: &[u8], on_progress: impl FnMut(ExtractProgress)) -> Result<T, String> {
+        self.start(request, pdf)?.reply_with_progress(on_progress)
     }
 
     /// A worker that has been sent `request` and `pdf`. `pdf.workerFailed`, here or as its first reply, when it does not
@@ -142,7 +163,11 @@ impl Session {
 
     /// The worker's next frame. One that comes too late ends the worker.
     pub(crate) fn frame(&mut self) -> Result<Vec<u8>, String> {
-        match self.replies.recv_timeout(self.time) {
+        self.frame_within(self.time)
+    }
+
+    fn frame_within(&mut self, timeout: Duration) -> Result<Vec<u8>, String> {
+        match self.replies.recv_timeout(timeout) {
             Ok(frame) => frame,
             Err(RecvTimeoutError::Timeout) => {
                 let _ = self.child.kill();
@@ -155,9 +180,18 @@ impl Session {
         }
     }
 
-    /// The worker's next frame, read as JSON.
-    pub(crate) fn reply<T: DeserializeOwned>(&mut self) -> Result<T, String> {
-        serde_json::from_slice(&self.frame()?).map_err(|_| msg!("pdf.parseFailed"))
+    /// Reads progress frames followed by the terminal `Done` reply, enforcing `self.time` overall.
+    pub(crate) fn reply_with_progress<T: DeserializeOwned>(&mut self, mut on_progress: impl FnMut(ExtractProgress)) -> Result<T, String> {
+        let deadline = Instant::now() + self.time;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let frame = self.frame_within(remaining)?;
+            let msg: Reply<T> = serde_json::from_slice(&frame).map_err(|_| msg!("pdf.parseFailed"))?;
+            match msg {
+                Reply::Progress(p) => on_progress(p),
+                Reply::Done(res) => return res,
+            }
+        }
     }
 }
 
@@ -232,8 +266,18 @@ fn serve() -> io::Result<()> {
     let request: Request = serde_json::from_slice(&read_frame(&mut input, usize::MAX)?)?;
     let pdf = read_frame(&mut input, usize::MAX)?;
     match request {
-        Request::Extract { fallback, model } => write_reply(&mut output, &crate::pdf::extract_here(&pdf, fallback.as_deref(), model.as_ref())),
-        Request::Regions { model } => write_reply(&mut output, &crate::pdf::regions_here(&pdf, model.as_ref())),
+        Request::Extract { fallback, model } => {
+            let res = crate::pdf::extract_here_with_progress(&pdf, fallback.as_deref(), model.as_ref(), |p| {
+                let _ = write_reply(&mut output, &Reply::<()>::Progress(p));
+            });
+            write_reply(&mut output, &Reply::Done(res))
+        }
+        Request::Regions { model } => {
+            let res = crate::pdf::regions_here_with_progress(&pdf, model.as_ref(), |p| {
+                let _ = write_reply(&mut output, &Reply::<()>::Progress(p));
+            });
+            write_reply(&mut output, &Reply::Done(res))
+        }
         Request::Figures => {
             let engine = crate::pdf_engine::PdfEngine::open(&pdf).map_err(io::Error::other)?;
             let hash_prefix = crate::store::sha256_hex(&pdf)[..16].to_string();
@@ -401,6 +445,26 @@ mod tests {
         for src in &srcs {
             assert_eq!(there.image(src), here.image(src), "{src}");
         }
+    }
+
+    #[test]
+    fn worker_streams_extract_progress_frames_before_done() {
+        let bytes = pdf(&[vec![(72., 100., 11., "Page one text.")], vec![(72., 100., 11., "Page two text.")]], None);
+        let mut events = Vec::new();
+        let (ir, _regions) = worker(SMALL, AMPLE)
+            .ask_with_progress::<(ArticleIr, Vec<Region>)>(&Request::Extract { fallback: Some("Two".into()), model: None }, &bytes, |p| events.push(p))
+            .unwrap();
+        assert!(!ir.blocks.is_empty());
+        assert_eq!(
+            events,
+            vec![
+                ExtractProgress { phase: crate::pdf::ExtractPhase::Model, done: 0, total: 2 },
+                ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done: 0, total: 2 },
+                ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done: 1, total: 2 },
+                ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done: 2, total: 2 },
+                ExtractProgress { phase: crate::pdf::ExtractPhase::Assemble, done: 2, total: 2 },
+            ]
+        );
     }
 
     #[test]

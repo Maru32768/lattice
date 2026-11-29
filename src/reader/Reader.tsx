@@ -30,6 +30,7 @@ import { useReadingPlace } from "./useReadingPlace";
 import { GroupChips } from "../library/GroupPicker";
 import { articleRef } from "../lib/articleRef";
 import { useLatest } from "../lib/useLatest";
+import { formatPdfProgress, pdfProgressPercent, useReextractProgress } from "../lib/pdfProgress";
 import { captureIn, isWord, wordIn } from "../vocab/vocab";
 import { locale, useT } from "../i18n";
 import "../vocab/vocab.css";
@@ -374,8 +375,18 @@ export function ArticleTools({
   const job = (type: string) => busy(view.jobs.find((j) => j.type === type));
   const readLabel = a.read_status === "read" ? t("reader.markUnread") : t("reader.markRead");
   const rendering = job("render");
+  const reextract = useReextractProgress(a.id);
+  const reextractPct = pdfProgressPercent(reextract.progress);
   return (
     <div className="docbar-r">
+      {reextract.active && (
+        <span className="tr-prog" role="status">
+          <span>{formatPdfProgress(reextract.progress, t, "reader.reextracting")}</span>
+          <span className={`prog${reextractPct === null ? " ind" : ""}`}>
+            <b style={reextractPct === null ? undefined : { width: `${reextractPct}%` }} />
+          </span>
+        </span>
+      )}
       <button
         className={`tb${a.favorite ? " on" : ""}`}
         onClick={act.onFavorite}
@@ -432,9 +443,9 @@ export function ArticleTools({
         trigger={<Icon name="more" />}
         items={[
           {
-            label: t("reader.reextractFrom", { x: a.pdf ? "PDF" : local ? "Markdown" : "HTML" }),
+            label: reextract.active ? t("reader.reextracting") : t("reader.reextractFrom", { x: a.pdf ? "PDF" : local ? "Markdown" : "HTML" }),
             onSelect: act.onReextract,
-            disabled: a.fetch_status !== "ok",
+            disabled: a.fetch_status !== "ok" || reextract.active,
           },
           ...(rerender
             ? [rerender]
@@ -943,6 +954,7 @@ export function Reader({
   const classify = view.jobs.find((j) => j.type === "classify");
   const classifying = busy(classify);
   const rendering = busy(view.jobs.find((j) => j.type === "render"));
+  const reextract = useReextractProgress(a.id);
   const chars = blocks.reduce((n, b) => n + b.text.length, 0);
 
   const focusBlock = focus?.block;
@@ -1393,8 +1405,13 @@ export function Reader({
                 <div className="btn-row">
                   {!local && !a.pdf && renderBtn(true)}
                   {fetched && (
-                    <button className="btn" onClick={act.onReextract} title={t("reader.reextractHint", { x: a.pdf ? "PDF" : "HTML" })}>
-                      {t("reader.reextractOffline")}
+                    <button
+                      className="btn"
+                      onClick={act.onReextract}
+                      disabled={reextract.active}
+                      title={t("reader.reextractHint", { x: a.pdf ? "PDF" : "HTML" })}
+                    >
+                      {reextract.active ? formatPdfProgress(reextract.progress, t, "reader.reextracting") : t("reader.reextractOffline")}
                     </button>
                   )}
                   {!local && (

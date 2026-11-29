@@ -162,6 +162,29 @@ impl LayoutModel {
         api.model(MODEL_REPO.to_string()).get(MODEL_FILE).map_err(|e| msg!("pdf.modelDownloadFailed", error = e.to_string()))
     }
 
+    /// Ensures the ONNX model file is cached and the inference session is initialized.
+    pub fn prepare(&self) -> Result<(), String> {
+        let mut guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
+        self.ensure_session(&mut guard).map(|_| ())
+    }
+
+    fn ensure_session<'a>(&self, guard: &'a mut Option<Session>) -> Result<&'a mut Session, String> {
+        if guard.is_none() {
+            // Keep first-use download under the session mutex so concurrent callers do not race hf-hub's lockfile.
+            let model_path = self.ensure_model_path()?;
+            let sess = Session::builder()
+                .map_err(|e| format!("creating ONNX session builder: {e}"))?
+                .with_optimization_level(GraphOptimizationLevel::Level3)
+                .map_err(|e| format!("configuring ONNX optimization: {e}"))?
+                .with_inter_threads(1)
+                .map_err(|e| format!("configuring ONNX threads: {e}"))?
+                .commit_from_file(&model_path)
+                .map_err(|e| format!("loading layout model {}: {e}", model_path.display()))?;
+            *guard = Some(sess);
+        }
+        Ok(guard.as_mut().expect("session initialized above"))
+    }
+
     /// Runs `PP-DocLayoutV3` on a rendered page image and returns detected layout regions in reading
     /// order, scaled into upright display PDF points (`page_w_pt`, `page_h_pt`).
     pub fn detect(&self, img: &RgbImage, page_w_pt: f64, page_h_pt: f64) -> Result<Vec<LayoutRegion>, String> {
@@ -170,22 +193,7 @@ impl LayoutModel {
 
     pub fn detect_with_threshold(&self, img: &RgbImage, page_w_pt: f64, page_h_pt: f64, score_thresh: f32) -> Result<Vec<LayoutRegion>, String> {
         let mut guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
-        let sess = match guard.as_mut() {
-            Some(sess) => sess,
-            None => {
-                // Keep first-use download under the session mutex so concurrent callers do not race hf-hub's lockfile.
-                let model_path = self.ensure_model_path()?;
-                let sess = Session::builder()
-                    .map_err(|e| format!("creating ONNX session builder: {e}"))?
-                    .with_optimization_level(GraphOptimizationLevel::Level3)
-                    .map_err(|e| format!("configuring ONNX optimization: {e}"))?
-                    .with_inter_threads(1)
-                    .map_err(|e| format!("configuring ONNX threads: {e}"))?
-                    .commit_from_file(&model_path)
-                    .map_err(|e| format!("loading layout model {}: {e}", model_path.display()))?;
-                guard.insert(sess)
-            }
-        };
+        let sess = self.ensure_session(&mut guard)?;
 
         let nchw = preprocess_rgb_800(img);
         let im_shape = vec![INPUT_SIZE as f32, INPUT_SIZE as f32];

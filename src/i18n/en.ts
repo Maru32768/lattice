@@ -1032,6 +1032,10 @@ export const en = {
   "reader.more2":
     "More (re-extract, import again, auto-classify, translate again, automatic translation on or off, summary, copy the URL, copy for an agent, remove from library)",
   "reader.reextractFrom": "Re-extract (from the saved {x})",
+  "reader.reextracting": "Re-extracting…",
+  "pdfProgress.model": "Preparing model…",
+  "pdfProgress.pages": "Analyzing {done} / {total} pages",
+  "pdfProgress.assemble": "Assembling text…",
   "reader.classifying": "Classifying…",
   "reader.translatingEllipsis": "Translating…",
   "reader.resummarize": "Regenerate the summary",
