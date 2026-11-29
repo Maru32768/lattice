@@ -35,6 +35,7 @@ pub mod network;
 pub mod numbers;
 pub mod openai;
 pub mod pdf;
+pub mod pdf_assemble;
 pub mod pdf_engine;
 mod pdf_image;
 mod pdf_japan1;

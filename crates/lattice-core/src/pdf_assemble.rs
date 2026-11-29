@@ -1,0 +1,2361 @@
+//! Single-pass PDF document assembly from PDFium page extraction (`PageData`) and
+//! `PP-DocLayoutV3` layout boxes (`LayoutRegion`).
+//!
+//! Produces `ArticleIr` (Reader mode), `Vec<Region>` (Page view overlay), and `Vec<FigureSpec>`
+//! (display-space figure boxes encoded as `pdf-figure:v2:` URLs) together in one pass so figures,
+//! prose, tables, math runs, and Page view coordinates never drift apart.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::extract::collapse;
+use crate::ir::{ArticleIr, ArticleMeta, Block, BlockAttrs, BlockKind};
+use crate::markdown::joins_without_space;
+use crate::msg;
+use crate::pdf::{Region, Script, TextRun};
+use crate::pdf_engine::{PageData, PageGlyph, PageRule, PdfMetadata};
+use crate::pdf_layout::{LayoutClass, LayoutRegion};
+
+/// Prefix shared by v2 region-cropped PDF figure URLs (`pdf-figure:v2:<hash16>/p<page>/<x0>-<y0>-<x1>-<y1>`).
+pub const FIGURE_V2_PREFIX: &str = "pdf-figure:v2:";
+
+/// Padding (in PDF points) added around detected figure boxes before clamping against page bounds
+/// and adjacent non-figure regions, so edge labels and strokes are not clipped.
+const FIGURE_PAD_PT: f64 = 4.0;
+/// Maximum outward expansion (in PDF points) when snapping a stray edge label into a figure box.
+const FIGURE_EDGE_SNAP_PT: f64 = 8.0;
+/// Minimum figure dimensions (in PDF points) to reject tiny specks/icons.
+const MIN_FIGURE_WIDTH_PT: f64 = 20.0;
+const MIN_FIGURE_HEIGHT_PT: f64 = 16.0;
+/// Margin kept clear at page edges when computing Page view `room_up` / `room_down`.
+const PAGE_EDGE_RATIO: f64 = 0.05;
+
+// Internal marker codepoints for `TextRun` spans through cross-piece sentence splitting (Unicode noncharacters).
+const MARK_SUP: char = '\u{fdd0}';
+const MARK_SUB: char = '\u{fdd1}';
+const MARK_SCRIPT_END: char = '\u{fdd2}';
+const MARK_MATH: char = '\u{fdd3}';
+const MARK_MATH_END: char = '\u{fdd4}';
+const MARK_ITALIC: char = '\u{fdd5}';
+const MARK_ITALIC_END: char = '\u{fdd6}';
+
+/// One cropped figure region referenced by a `BlockKind::Image` block's `src`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FigureSpec {
+    pub src: String,
+    pub page: usize,
+    /// `[x0, y0, x1, y1]` in upright display PDF points (top-left origin).
+    pub bbox: [f64; 4],
+}
+
+/// Complete single-pass output from PDFium page extraction + `PP-DocLayoutV3` detections.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AssembledPdf {
+    pub ir: ArticleIr,
+    pub regions: Vec<Region>,
+    pub figures: Vec<FigureSpec>,
+}
+
+/// Encodes a display-space figure rectangle into a deterministic `pdf-figure:v2:` URL.
+/// Coordinates are stored in tenths of a PDF point (`0.1 pt`), avoiding float-formatting drift.
+pub fn encode_figure_src(pdf_hash_prefix: &str, page: usize, bbox: [f64; 4]) -> String {
+    let q = |v: f64| (v.max(0.0) * 10.0).round() as u32;
+    format!("{FIGURE_V2_PREFIX}{pdf_hash_prefix}/p{page}/{}-{}-{}-{}", q(bbox[0]), q(bbox[1]), q(bbox[2]), q(bbox[3]))
+}
+
+/// Parses a `pdf-figure:v2:` URL belonging to `expected_hash_prefix` back into `(page, bbox_tl)`.
+pub fn parse_figure_src(src: &str, expected_hash_prefix: &str) -> Option<(usize, [f64; 4])> {
+    let rest = src.strip_prefix(FIGURE_V2_PREFIX)?;
+    let (hash, tail) = rest.split_once('/')?;
+    if hash.is_empty() || hash != expected_hash_prefix {
+        return None;
+    }
+    let (page_part, box_part) = tail.split_once('/')?;
+    let page: usize = page_part.strip_prefix('p')?.parse().ok()?;
+    let mut nums = box_part.split('-');
+    let x0: u32 = nums.next()?.parse().ok()?;
+    let y0: u32 = nums.next()?.parse().ok()?;
+    let x1: u32 = nums.next()?.parse().ok()?;
+    let y1: u32 = nums.next()?.parse().ok()?;
+    if nums.next().is_some() || x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    Some((page, [f64::from(x0) / 10.0, f64::from(y0) / 10.0, f64::from(x1) / 10.0, f64::from(y1) / 10.0]))
+}
+
+#[derive(Debug, Clone)]
+struct TextLine {
+    text: String,
+    marked: String,
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    size: f64,
+    monospace: bool,
+}
+
+#[derive(Debug, Clone)]
+struct RegionPiece {
+    page_idx: usize,
+    bbox: [f64; 4],
+    lines: Vec<TextLine>,
+    size: f64,
+    vertical: bool,
+}
+
+#[derive(Debug, Clone)]
+enum DraftBlock {
+    Prose { kind: BlockKind, level: Option<u8>, pieces: Vec<RegionPiece>, is_display_formula: bool },
+    Code { text: String },
+    Table { rows: Vec<Vec<String>> },
+    Image { spec: FigureSpec },
+}
+
+/// Assembles `ArticleIr`, Page view `Region`s, and `FigureSpec`s from extracted pages and layout boxes.
+pub fn assemble(
+    pages: &[PageData],
+    layouts: &[Vec<LayoutRegion>],
+    meta: &PdfMetadata,
+    fallback_title: Option<&str>,
+    pdf_hash_prefix: &str,
+) -> Result<AssembledPdf, String> {
+    let mut drafts: Vec<DraftBlock> = Vec::new();
+    let mut doc_title_candidate: Option<String> = None;
+    let mut page_obstacles: Vec<Vec<[f64; 4]>> = vec![Vec::new(); pages.len()];
+
+    for (page_idx, page) in pages.iter().enumerate() {
+        let regions = layouts.get(page_idx).map(Vec::as_slice).unwrap_or(&[]);
+        let page_out = assemble_page(page_idx, page, regions, pdf_hash_prefix);
+        page_obstacles[page_idx] = page_out.obstacles;
+        if page_idx == 0 && doc_title_candidate.is_none() {
+            doc_title_candidate = page_out.doc_title;
+        }
+        drafts.extend(page_out.drafts);
+    }
+
+    let vocab = build_hyphen_vocabulary(&drafts);
+    let merged = merge_split_paragraphs(drafts);
+
+    let mut blocks: Vec<Block> = Vec::with_capacity(merged.len());
+    let mut figures: Vec<FigureSpec> = Vec::new();
+    let mut regions: Vec<Region> = Vec::new();
+    let mut region_display: Vec<(usize, [f64; 4])> = Vec::new();
+
+    for draft in merged {
+        let block_idx = blocks.len();
+        match draft {
+            DraftBlock::Image { spec } => {
+                let src = spec.src.clone();
+                figures.push(spec);
+                blocks.push(Block {
+                    kind: BlockKind::Image,
+                    text: String::new(),
+                    inlines: Vec::new(),
+                    attrs: BlockAttrs { src: Some(src), ..Default::default() },
+                });
+            }
+            DraftBlock::Code { text } => {
+                if !text.trim().is_empty() {
+                    blocks.push(Block { kind: BlockKind::Code, text, inlines: Vec::new(), attrs: BlockAttrs::default() });
+                }
+            }
+            DraftBlock::Table { rows } => {
+                if !rows.is_empty() {
+                    blocks.push(Block::table(rows));
+                }
+            }
+            DraftBlock::Prose { kind, level, pieces, is_display_formula } => {
+                let text = join_pieces_plain(&pieces, &vocab);
+                let text = collapse(&text).trim().to_string();
+                if text.is_empty() {
+                    continue;
+                }
+                let (final_kind, final_text, ordered) = normalize_list_item(kind, text);
+                let stripped_bullet = final_kind == BlockKind::ListItem;
+                let mut attrs = BlockAttrs::default();
+                if final_kind == BlockKind::Heading {
+                    attrs.level = level.or(Some(2));
+                }
+                if final_kind == BlockKind::ListItem {
+                    attrs.ordered = ordered;
+                }
+                blocks.push(Block { kind: final_kind.clone(), text: final_text, inlines: Vec::new(), attrs });
+
+                // Emit Page view regions for upright translatable prose blocks (skip display formulas and vertical pages).
+                let is_translatable =
+                    !is_display_formula && matches!(final_kind, BlockKind::Heading | BlockKind::Paragraph | BlockKind::ListItem | BlockKind::Caption);
+                if is_translatable {
+                    let mut piece_texts = split_piece_texts(&pieces, &vocab);
+                    if stripped_bullet && let Some(first) = piece_texts.first_mut() {
+                        *first = strip_leading_bullet_marked(first);
+                    }
+                    for (piece, ptext) in pieces.iter().zip(piece_texts) {
+                        if piece.vertical {
+                            continue;
+                        }
+                        let Some(page) = pages.get(piece.page_idx) else {
+                            continue;
+                        };
+                        if let Some(region) = build_region(page, piece, &ptext, level.filter(|_| final_kind == BlockKind::Heading), block_idx) {
+                            regions.push(region);
+                            region_display.push((piece.page_idx, piece.bbox));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !blocks.iter().any(|b| b.kind != BlockKind::Image) {
+        return Err(msg!("pdf.noText"));
+    }
+
+    compute_region_room(&mut regions, &region_display, pages, &page_obstacles);
+
+    let first_prose =
+        blocks.iter().find(|b| b.kind != BlockKind::Image && !b.text.trim().is_empty()).map(|b| collapse(&b.text).chars().take(80).collect::<String>());
+    let non_empty = |s: &str| {
+        let t = collapse(s).trim().to_string();
+        (!t.is_empty()).then_some(t)
+    };
+    let title = doc_title_candidate
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| meta.title.as_deref().and_then(non_empty).filter(|t| reads_like_title(t)))
+        .or_else(|| fallback_title.and_then(non_empty))
+        .or(first_prose);
+    let author = meta.author.as_deref().and_then(non_empty).filter(|a| a.contains(' ') || !a.is_ascii());
+
+    Ok(AssembledPdf {
+        ir: ArticleIr { meta: ArticleMeta { title, author, published_at: meta.created.clone(), ..Default::default() }, blocks },
+        regions,
+        figures,
+    })
+}
+
+struct PageAssembly {
+    drafts: Vec<DraftBlock>,
+    doc_title: Option<String>,
+    /// Display-space bounding boxes of non-region obstacles on this page (figures, tables, code, display formulas, chrome).
+    obstacles: Vec<[f64; 4]>,
+}
+
+#[derive(Debug, Clone)]
+enum PageItemKind {
+    Figure,
+    Layout(LayoutClass),
+}
+
+#[derive(Debug, Clone)]
+struct PageItem {
+    kind: PageItemKind,
+    bbox: [f64; 4],
+    read_index: usize,
+}
+
+fn assemble_page(page_idx: usize, page: &PageData, raw_regions: &[LayoutRegion], pdf_hash_prefix: &str) -> PageAssembly {
+    let page_w = if page.width.is_finite() {
+        page.width.max(1.0)
+    } else {
+        1.0
+    };
+    let page_h = if page.height.is_finite() {
+        page.height.max(1.0)
+    } else {
+        1.0
+    };
+    let is_valid_glyph = |g: &&PageGlyph| {
+        !g.ch.is_control()
+            && g.x0.is_finite()
+            && g.y0.is_finite()
+            && g.x1.is_finite()
+            && g.y1.is_finite()
+            && g.baseline_y.is_finite()
+            && g.font_size.is_finite()
+    };
+    let mut visible_glyphs: Vec<&PageGlyph> = page.glyphs.iter().filter(|g| !g.is_invisible && is_valid_glyph(g)).collect();
+    // Searchable OCR scans render their entire text layer invisibly (`3 Tr`) over a scanned page image.
+    // Fall back to invisible glyphs only when the page has no visible non-whitespace text at all.
+    if !visible_glyphs.iter().any(|g| !g.ch.is_whitespace()) {
+        visible_glyphs = page.glyphs.iter().filter(is_valid_glyph).collect();
+    }
+
+    // Fallback: if no layout boxes were supplied (e.g. blank detector or synthetic page), treat whole page as Text.
+    let synthetic;
+    let regions: &[LayoutRegion] = if raw_regions.is_empty() && !visible_glyphs.is_empty() {
+        synthetic = vec![LayoutRegion { class: LayoutClass::Text, score: 1.0, bbox: [0.0, 0.0, page_w, page_h], read_index: 1 }];
+        &synthetic
+    } else {
+        raw_regions
+    };
+
+    let chrome_boxes: Vec<[f64; 4]> = regions.iter().filter(|r| r.class.is_running_chrome()).map(|r| r.bbox).collect();
+    let inline_formula_boxes: Vec<[f64; 4]> = regions.iter().filter(|r| r.class == LayoutClass::InlineFormula).map(|r| r.bbox).collect();
+    let non_figure_regions: Vec<&LayoutRegion> =
+        regions.iter().filter(|r| !r.class.is_running_chrome() && !r.class.is_figure() && r.class != LayoutClass::InlineFormula).collect();
+
+    // Step 1: Collect, merge, verify, and pad figure regions.
+    let figure_items = resolve_page_figures(page, regions, &visible_glyphs, &non_figure_regions, &chrome_boxes);
+    let figure_boxes: Vec<[f64; 4]> = figure_items.iter().map(|f| f.bbox).collect();
+
+    // Step 2: Keep any `InlineFormula` that is NOT contained in another non-figure text region as standalone.
+    let mut active_items: Vec<PageItem> = Vec::new();
+    for fig in &figure_items {
+        active_items.push(fig.clone());
+    }
+    for r in &non_figure_regions {
+        active_items.push(PageItem { kind: PageItemKind::Layout(r.class), bbox: clamp_box(r.bbox, page.width, page.height), read_index: r.read_index });
+    }
+    for r in regions.iter().filter(|r| r.class == LayoutClass::InlineFormula) {
+        let enclosed = non_figure_regions.iter().any(|outer| containment_ratio(r.bbox, outer.bbox) > 0.5);
+        if !enclosed {
+            active_items.push(PageItem {
+                kind: PageItemKind::Layout(LayoutClass::DisplayFormula),
+                bbox: clamp_box(r.bbox, page.width, page.height),
+                read_index: r.read_index,
+            });
+        }
+    }
+
+    // Downgraded figure candidates (text-only decorative headers like "第1章") are preserved as text unless already covered.
+    for r in regions.iter().filter(|r| r.class.is_figure()) {
+        let covered_by_fig = figure_boxes.iter().any(|fb| box_iou_f64(r.bbox, *fb) > 0.2 || containment_ratio(r.bbox, *fb) > 0.5);
+        let covered_by_text = non_figure_regions.iter().any(|nr| containment_ratio(r.bbox, nr.bbox) > 0.5);
+        if !covered_by_fig && !covered_by_text && has_glyphs_inside(&visible_glyphs, r.bbox) {
+            active_items.push(PageItem {
+                kind: PageItemKind::Layout(LayoutClass::Text),
+                bbox: clamp_box(r.bbox, page.width, page.height),
+                read_index: r.read_index,
+            });
+        }
+    }
+
+    // Sort active items in PP-DocLayoutV3's native reading order (tie-break by y0 then x0).
+    active_items.sort_by(|a, b| a.read_index.cmp(&b.read_index).then_with(|| a.bbox[1].total_cmp(&b.bbox[1])).then_with(|| a.bbox[0].total_cmp(&b.bbox[0])));
+
+    // Step 3: Assign each visible glyph to at most one non-figure item, suppressing glyphs inside accepted figures.
+    let mut item_glyphs: Vec<Vec<&PageGlyph>> = vec![Vec::new(); active_items.len()];
+    let mut orphan_glyphs: Vec<&PageGlyph> = Vec::new();
+    for g in &visible_glyphs {
+        let cx = 0.5 * (g.x0 + g.x1);
+        let cy = 0.5 * (g.y0 + g.y1);
+
+        // Captions (`FigureTitle`) slightly overlapping a figure edge must NEVER be swallowed by the figure.
+        let in_caption = active_items
+            .iter()
+            .enumerate()
+            .filter(|(_, it)| matches!(it.kind, PageItemKind::Layout(LayoutClass::FigureTitle)))
+            .find(|(_, it)| point_in_box(cx, cy, expand_box(it.bbox, 2.0, page.width, page.height)));
+        if let Some((idx, _)) = in_caption {
+            item_glyphs[idx].push(g);
+            continue;
+        }
+
+        // Suppress glyphs inside accepted figure boxes (figure labels stay in the cropped figure image).
+        if figure_boxes.iter().any(|fb| point_in_box(cx, cy, *fb)) {
+            continue;
+        }
+
+        // Drop glyphs inside running chrome boxes.
+        if chrome_boxes.iter().any(|cb| point_in_box(cx, cy, expand_box(*cb, 2.0, page.width, page.height))) {
+            continue;
+        }
+
+        // Pick the smallest (most specific) non-figure region containing the glyph center.
+        let mut best: Option<(usize, f64)> = None;
+        for (idx, it) in active_items.iter().enumerate() {
+            if matches!(it.kind, PageItemKind::Figure) {
+                continue;
+            }
+            if point_in_box(cx, cy, expand_box(it.bbox, 2.0, page.width, page.height)) {
+                let area = box_area_f64(it.bbox);
+                if best.is_none_or(|(_, best_area)| area < best_area) {
+                    best = Some((idx, area));
+                }
+            }
+        }
+        match best {
+            Some((idx, _)) => item_glyphs[idx].push(g),
+            None => orphan_glyphs.push(g),
+        }
+    }
+
+    // Rescue coherent orphan prose glyphs that fell outside all detected boxes (avoiding figure/chrome fringes).
+    let mut combined: Vec<(PageItem, Vec<&PageGlyph>)> = active_items.into_iter().zip(item_glyphs).collect();
+    if let Some((bbox, gs)) = rescue_orphan_glyphs(page, &orphan_glyphs, &figure_boxes, &chrome_boxes) {
+        let max_order = combined.iter().map(|(it, _)| it.read_index).max().unwrap_or(0);
+        let insert_order = combined.iter().find(|(it, _)| it.bbox[1] > bbox[1]).map_or(max_order + 1, |(it, _)| it.read_index);
+        combined.push((PageItem { kind: PageItemKind::Layout(LayoutClass::Text), bbox, read_index: insert_order }, gs));
+        combined.sort_by(|a, b| {
+            a.0.read_index.cmp(&b.0.read_index).then_with(|| a.0.bbox[1].total_cmp(&b.0.bbox[1])).then_with(|| a.0.bbox[0].total_cmp(&b.0.bbox[0]))
+        });
+    }
+
+    // Step 4: Build draft blocks for this page.
+    let mut drafts: Vec<DraftBlock> = Vec::new();
+    let mut doc_title: Option<String> = None;
+    let mut obstacles: Vec<[f64; 4]> = Vec::with_capacity(figure_boxes.len() + chrome_boxes.len());
+    obstacles.extend(figure_boxes.iter().copied());
+    obstacles.extend(chrome_boxes.iter().map(|b| clamp_box(*b, page_w, page_h)));
+
+    for (item, glyphs) in combined {
+        match item.kind {
+            PageItemKind::Figure => {
+                let src = encode_figure_src(pdf_hash_prefix, page.index, item.bbox);
+                drafts.push(DraftBlock::Image { spec: FigureSpec { src, page: page.index, bbox: item.bbox } });
+            }
+            PageItemKind::Layout(LayoutClass::Table) => {
+                if glyphs.is_empty() {
+                    continue;
+                }
+                let rows = assemble_table(&glyphs, &page.rules, item.bbox);
+                if rows.len() >= 2 && rows.iter().any(|r| r.len() >= 2) {
+                    obstacles.push(item.bbox);
+                    drafts.push(DraftBlock::Table { rows });
+                } else {
+                    // Single-column or ungriddable table falls back to prose so text is never lost.
+                    let lines = build_horizontal_lines(&glyphs, &inline_formula_boxes, false);
+                    if let Some(piece) = make_piece(page_idx, lines, false) {
+                        drafts.push(DraftBlock::Prose { kind: BlockKind::Paragraph, level: None, pieces: vec![piece], is_display_formula: false });
+                    }
+                }
+            }
+            PageItemKind::Layout(cls) => {
+                if glyphs.is_empty() {
+                    continue;
+                }
+                let is_vertical = cls == LayoutClass::VerticalText || looks_vertical_glyphs(&glyphs);
+                let is_display_formula = matches!(cls, LayoutClass::DisplayFormula | LayoutClass::FormulaNumber);
+                let lines = if is_vertical {
+                    build_vertical_lines(&glyphs)
+                } else {
+                    build_horizontal_lines(&glyphs, &inline_formula_boxes, is_display_formula)
+                };
+                let Some(piece) = make_piece(page_idx, lines, is_vertical) else {
+                    continue;
+                };
+
+                if cls == LayoutClass::DocTitle && doc_title.is_none() {
+                    let t = join_lines_plain(&piece.lines, &HashSet::new());
+                    let t = collapse(&t).trim().to_string();
+                    if !t.is_empty() {
+                        doc_title = Some(t);
+                    }
+                }
+
+                // Pure monospace multi-line blocks or `Algorithm` blocks become `BlockKind::Code`.
+                if cls == LayoutClass::Algorithm || (!is_vertical && cls == LayoutClass::Text && is_code_block(&piece.lines)) {
+                    obstacles.push(piece.bbox);
+                    let min_x = piece.lines.iter().map(|l| l.x0).fold(f64::INFINITY, f64::min);
+                    let code_text = piece
+                        .lines
+                        .iter()
+                        .map(|l| {
+                            let em_factor = if l.monospace {
+                                0.6
+                            } else {
+                                0.35
+                            };
+                            let space_w = (em_factor * l.size.max(4.0)).max(2.0);
+                            let indent = if min_x.is_finite() {
+                                (((l.x0 - min_x).max(0.0) / space_w).round() as usize).min(64)
+                            } else {
+                                0
+                            };
+                            format!("{}{}", " ".repeat(indent), l.text.trim_end())
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    drafts.push(DraftBlock::Code { text: code_text });
+                    continue;
+                }
+
+                if is_display_formula || is_vertical {
+                    obstacles.push(piece.bbox);
+                }
+
+                let (kind, level) = match cls {
+                    LayoutClass::DocTitle => (BlockKind::Heading, Some(1)),
+                    LayoutClass::ParagraphTitle => {
+                        let first_text = piece.lines.first().map_or("", |l| l.text.as_str());
+                        (BlockKind::Heading, Some(infer_heading_level(first_text)))
+                    }
+                    LayoutClass::FigureTitle => (BlockKind::Caption, None),
+                    _ => (BlockKind::Paragraph, None),
+                };
+
+                drafts.push(DraftBlock::Prose { kind, level, pieces: vec![piece], is_display_formula });
+            }
+        }
+    }
+
+    PageAssembly { drafts, doc_title, obstacles }
+}
+
+/// Resolves candidate `Image`/`Chart` boxes on a page:
+/// 1. Drops tiny specks and text-only false positives (boxes lacking any PDFium non-text object
+///    when glyphs are present, e.g. stylized chapter numbers like `第1章`).
+/// 2. Merges overlapping/adjacent figure boxes into their union box.
+/// 3. Adds safety padding and snaps stray edge labels without encroaching on prose or captions.
+fn resolve_page_figures(
+    page: &PageData,
+    regions: &[LayoutRegion],
+    visible_glyphs: &[&PageGlyph],
+    non_figure_regions: &[&LayoutRegion],
+    chrome_boxes: &[[f64; 4]],
+) -> Vec<PageItem> {
+    let mut raw_figs: Vec<(usize, [f64; 4])> = Vec::new();
+    for r in regions.iter().filter(|r| r.class.is_figure()) {
+        let b = clamp_box(r.bbox, page.width, page.height);
+        if b[2] - b[0] < MIN_FIGURE_WIDTH_PT || b[3] - b[1] < MIN_FIGURE_HEIGHT_PT {
+            continue;
+        }
+        let has_graphics = page.non_text_boxes.iter().any(|nb| boxes_intersect(expand_box(b, 4.0, page.width, page.height), *nb));
+        let has_glyphs = has_glyphs_inside(visible_glyphs, b);
+        // Reject decorative text-only regions that have glyphs and zero non-text PDF objects.
+        if !has_graphics && has_glyphs {
+            continue;
+        }
+        raw_figs.push((r.read_index, b));
+    }
+
+    // Transitively merge overlapping or closely adjacent figure boxes into union boxes.
+    let mut merged: Vec<(usize, [f64; 4])> = raw_figs;
+    loop {
+        let mut changed = false;
+        let mut i = 0;
+        while i < merged.len() {
+            let mut j = i + 1;
+            while j < merged.len() {
+                let expanded = expand_box(merged[i].1, 4.0, page.width, page.height);
+                if boxes_intersect(expanded, merged[j].1) {
+                    merged[i].1 = union_box(merged[i].1, merged[j].1);
+                    merged[i].0 = merged[i].0.min(merged[j].0);
+                    merged.swap_remove(j);
+                    changed = true;
+                } else {
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // Apply safety padding and edge-label snapping while staying clear of non-figure and chrome regions.
+    let mut out = Vec::with_capacity(merged.len());
+    for (order, base) in merged {
+        let mut padded = expand_box(base, FIGURE_PAD_PT, page.width, page.height);
+
+        // Transitively snap nearby stray edge-label words (not belonging to any non-figure or chrome region)
+        // into the figure box, capped at 80pt outward from `base` so adjacent columns are never swallowed.
+        let max_snap_bounds = expand_box(base, 80.0, page.width, page.height);
+        let stray_glyphs: Vec<&PageGlyph> = visible_glyphs
+            .iter()
+            .copied()
+            .filter(|g| {
+                if g.ch.is_whitespace() {
+                    return false;
+                }
+                let cx = 0.5 * (g.x0 + g.x1);
+                let cy = 0.5 * (g.y0 + g.y1);
+                point_in_box(cx, cy, max_snap_bounds)
+                    && !non_figure_regions.iter().any(|nr| point_in_box(cx, cy, nr.bbox))
+                    && !chrome_boxes.iter().any(|cb| point_in_box(cx, cy, *cb))
+            })
+            .collect();
+        let mut snapped = vec![false; stray_glyphs.len()];
+        loop {
+            let mut grew = false;
+            let reach = expand_box(padded, FIGURE_EDGE_SNAP_PT, page.width, page.height);
+            for (idx, g) in stray_glyphs.iter().enumerate() {
+                if snapped[idx] {
+                    continue;
+                }
+                let cx = 0.5 * (g.x0 + g.x1);
+                let cy = 0.5 * (g.y0 + g.y1);
+                if point_in_box(cx, cy, reach) {
+                    let gb = clamp_box([g.x0, g.y0, g.x1, g.y1], page.width, page.height);
+                    padded = union_box(padded, expand_box(gb, 1.5, page.width, page.height));
+                    snapped[idx] = true;
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+
+        // Trim padding back where it would cross into a non-figure or chrome region (never trim inside `base`).
+        for obstacle in non_figure_regions.iter().map(|nr| nr.bbox).chain(chrome_boxes.iter().copied()) {
+            if !boxes_intersect(padded, obstacle) {
+                continue;
+            }
+            if obstacle[3] <= base[1] + 1.0 {
+                padded[1] = padded[1].max(obstacle[3]).min(base[1]);
+            } else if obstacle[1] >= base[3] - 1.0 {
+                padded[3] = padded[3].min(obstacle[1]).max(base[3]);
+            } else if obstacle[2] <= base[0] + 1.0 {
+                padded[0] = padded[0].max(obstacle[2]).min(base[0]);
+            } else if obstacle[0] >= base[2] - 1.0 {
+                padded[2] = padded[2].min(obstacle[0]).max(base[2]);
+            }
+        }
+
+        let final_box = clamp_box(padded, page.width, page.height);
+        if final_box[2] - final_box[0] >= 1.0 && final_box[3] - final_box[1] >= 1.0 {
+            out.push(PageItem { kind: PageItemKind::Figure, bbox: final_box, read_index: order });
+        }
+    }
+    out
+}
+
+/// Rescues coherent lines of unassigned glyphs that are clear of figure and chrome fringes.
+fn rescue_orphan_glyphs<'a>(
+    page: &PageData,
+    orphans: &[&'a PageGlyph],
+    figure_boxes: &[[f64; 4]],
+    chrome_boxes: &[[f64; 4]],
+) -> Option<([f64; 4], Vec<&'a PageGlyph>)> {
+    let mut kept: Vec<&'a PageGlyph> = Vec::new();
+    for &g in orphans {
+        let cx = 0.5 * (g.x0 + g.x1);
+        let cy = 0.5 * (g.y0 + g.y1);
+        let near_fig = figure_boxes.iter().any(|fb| point_in_box(cx, cy, expand_box(*fb, 6.0, page.width, page.height)));
+        let near_chrome = chrome_boxes.iter().any(|cb| point_in_box(cx, cy, expand_box(*cb, 6.0, page.width, page.height)));
+        if !near_fig && !near_chrome {
+            kept.push(g);
+        }
+    }
+    let non_space = kept.iter().filter(|g| !g.ch.is_whitespace()).count();
+    if non_space < 4 {
+        return None;
+    }
+    let mut bbox = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for g in &kept {
+        bbox[0] = bbox[0].min(g.x0);
+        bbox[1] = bbox[1].min(g.y0);
+        bbox[2] = bbox[2].max(g.x1);
+        bbox[3] = bbox[3].max(g.y1);
+    }
+    Some((clamp_box(bbox, page.width, page.height), kept))
+}
+
+/// Clusters glyphs into horizontal reading lines, inserting spaces on word gaps and marking
+/// superscripts, subscripts, and inline math runs.
+fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4]], all_math: bool) -> Vec<TextLine> {
+    if glyphs.is_empty() {
+        return Vec::new();
+    }
+    // Sort primarily top-to-bottom by vertical center, then left-to-right.
+    let mut sorted: Vec<&PageGlyph> = glyphs.to_vec();
+    sorted.sort_by(|a, b| {
+        let ay = 0.5 * (a.y0 + a.y1);
+        let by = 0.5 * (b.y0 + b.y1);
+        ay.total_cmp(&by).then_with(|| a.x0.total_cmp(&b.x0))
+    });
+
+    let mut buckets: Vec<Vec<&PageGlyph>> = Vec::new();
+    let mut bucket_y: Vec<(f64, f64)> = Vec::new(); // (dominant_baseline, dominant_size)
+
+    for g in sorted {
+        let g_size = g.font_size.max(4.0);
+        let g_mid = 0.5 * (g.y0 + g.y1);
+        let mut target: Option<usize> = None;
+        let mut best_dist = f64::INFINITY;
+        for (i, &(line_base, line_size)) in bucket_y.iter().enumerate() {
+            let line_top = line_base - line_size;
+            let line_bot = line_base + 0.35 * line_size;
+            let tol = 0.55 * line_size.max(g_size);
+            let dist = (g.baseline_y - line_base).abs();
+            // Accept glyphs on the same baseline or small sub/sup glyphs overlapping the line's vertical band.
+            if (dist <= tol || (g_size < 0.85 * line_size && g_mid >= line_top - 0.3 * line_size && g_mid <= line_bot + 0.3 * line_size)) && dist < best_dist {
+                best_dist = dist;
+                target = Some(i);
+            }
+        }
+        if let Some(i) = target {
+            buckets[i].push(g);
+            // Keep dominant (largest non-space) font size & its baseline as the line reference.
+            if !g.ch.is_whitespace() && g_size > bucket_y[i].1 {
+                bucket_y[i] = (g.baseline_y, g_size);
+            }
+        } else {
+            buckets.push(vec![g]);
+            bucket_y.push((g.baseline_y, g_size));
+        }
+    }
+
+    let mut lines: Vec<TextLine> = Vec::with_capacity(buckets.len());
+    for (mut row, (line_base, line_size)) in buckets.into_iter().zip(bucket_y) {
+        row.sort_by(|a, b| a.x0.total_cmp(&b.x0).then_with(|| a.y0.total_cmp(&b.y0)));
+        // Recompute dominant baseline & font size from the median of normal-sized non-space glyphs.
+        let (dom_base, dom_size) = dominant_baseline_and_size(&row, line_base, line_size);
+
+        let mut plain = String::new();
+        let mut marked = String::new();
+        let mut active_script: Option<Script> = None;
+        let mut active_math = false;
+        let mut active_italic = false;
+        let mut pending_space = false;
+        let mut prev: Option<&PageGlyph> = None;
+        let mut bbox = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        let mut mono_count = 0usize;
+        let mut non_space_count = 0usize;
+
+        for g in &row {
+            if g.ch.is_whitespace() {
+                if !plain.is_empty() {
+                    pending_space = true;
+                }
+                prev = Some(g);
+                continue;
+            }
+
+            bbox[0] = bbox[0].min(g.x0);
+            bbox[1] = bbox[1].min(g.y0);
+            bbox[2] = bbox[2].max(g.x1);
+            bbox[3] = bbox[3].max(g.y1);
+            non_space_count += 1;
+            if g.is_monospace {
+                mono_count += 1;
+            }
+
+            // Insert word space on horizontal gaps when PDFium did not emit an explicit space glyph.
+            if !pending_space
+                && let Some(p) = prev
+                && !p.ch.is_whitespace()
+            {
+                let gap = g.x0 - p.x1;
+                let ref_size = p.font_size.max(g.font_size).max(4.0);
+                let both_no_space = joins_without_space(p.ch) && joins_without_space(g.ch);
+                let thresh = if both_no_space {
+                    0.55 * ref_size
+                } else {
+                    0.16 * ref_size
+                };
+                if gap > thresh {
+                    pending_space = true;
+                }
+            }
+
+            let script = classify_script(g, dom_base, dom_size);
+            let math = all_math || is_math_glyph(g, inline_formula_boxes);
+            let italic = math && g.is_italic;
+
+            // Close styles turning off before a pending space so boundary spaces stay outside math/script runs,
+            // while keeping active styles open across internal spaces (e.g. `x + y = 0` stays one formula span).
+            if active_script.is_some() && active_script != script {
+                marked.push(MARK_SCRIPT_END);
+                active_script = None;
+            }
+            if active_math && !math {
+                marked.push(MARK_MATH_END);
+                active_math = false;
+            }
+            if active_italic && !italic {
+                marked.push(MARK_ITALIC_END);
+                active_italic = false;
+            }
+
+            if pending_space {
+                plain.push(' ');
+                marked.push(' ');
+                pending_space = false;
+            }
+
+            if !active_italic && italic {
+                marked.push(MARK_ITALIC);
+                active_italic = true;
+            }
+            if !active_math && math {
+                marked.push(MARK_MATH);
+                active_math = true;
+            }
+            if active_script != script {
+                match script {
+                    Some(Script::Sup) => marked.push(MARK_SUP),
+                    Some(Script::Sub) => marked.push(MARK_SUB),
+                    None => {}
+                }
+                active_script = script;
+            }
+
+            plain.push(g.ch);
+            marked.push(g.ch);
+            prev = Some(g);
+        }
+
+        if active_script.is_some() {
+            marked.push(MARK_SCRIPT_END);
+        }
+        if active_math {
+            marked.push(MARK_MATH_END);
+        }
+        if active_italic {
+            marked.push(MARK_ITALIC_END);
+        }
+
+        let plain = plain.trim().to_string();
+        if plain.is_empty() || !bbox.iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        lines.push(TextLine {
+            text: plain,
+            marked: marked.trim().to_string(),
+            x0: bbox[0],
+            y0: bbox[1],
+            x1: bbox[2],
+            y1: bbox[3],
+            size: dom_size,
+            monospace: non_space_count > 0 && mono_count * 4 >= non_space_count * 3,
+        });
+    }
+
+    lines.sort_by(|a, b| a.y0.total_cmp(&b.y0).then_with(|| a.x0.total_cmp(&b.x0)));
+    lines
+}
+
+/// Clusters vertical Japanese glyphs into right-to-left columns, sorts top-to-bottom within each
+/// column, drops adjacent ruby/furigana columns, and normalizes vertical CJK punctuation forms.
+fn build_vertical_lines(glyphs: &[&PageGlyph]) -> Vec<TextLine> {
+    let non_space: Vec<&PageGlyph> = glyphs.iter().copied().filter(|g| !g.ch.is_whitespace()).collect();
+    if non_space.is_empty() {
+        return Vec::new();
+    }
+
+    // Group into columns by horizontal center proximity, sorted right-to-left.
+    let mut sorted = non_space;
+    sorted.sort_by(|a, b| {
+        let ax = 0.5 * (a.x0 + a.x1);
+        let bx = 0.5 * (b.x0 + b.x1);
+        bx.total_cmp(&ax).then_with(|| a.y0.total_cmp(&b.y0))
+    });
+
+    let mut cols: Vec<(f64, f64, Vec<&PageGlyph>)> = Vec::new(); // (cx, median_size, glyphs)
+    for g in sorted {
+        let gx = 0.5 * (g.x0 + g.x1);
+        let g_size = g.font_size.max(4.0);
+        if let Some((_, c_size, c_glyphs)) = cols.iter_mut().find(|(cx, cs, _)| (gx - *cx).abs() <= 0.55 * cs.max(g_size)) {
+            c_glyphs.push(g);
+            *c_size = c_size.max(g_size);
+        } else {
+            cols.push((gx, g_size, vec![g]));
+        }
+    }
+
+    // Compute median body column font size to recognize tiny ruby/furigana columns sitting beside main columns.
+    let mut sizes: Vec<f64> = cols.iter().map(|(_, s, _)| *s).collect();
+    sizes.sort_by(f64::total_cmp);
+    let body_size = sizes.get(sizes.len() / 2).copied().unwrap_or(10.0);
+
+    cols.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+    let mut lines: Vec<TextLine> = Vec::new();
+    for (i, (cx, col_size, mut col_glyphs)) in cols.iter().cloned().enumerate() {
+        // Skip furigana/ruby column: much smaller font sitting immediately to the right of a normal body column.
+        let is_ruby = col_size < 0.62 * body_size
+            && cols.iter().enumerate().any(|(j, (ocx, osize, _))| j != i && *osize >= 0.85 * body_size && (cx - *ocx).abs() <= 1.2 * body_size);
+        if is_ruby {
+            continue;
+        }
+
+        col_glyphs.sort_by(|a, b| a.y0.total_cmp(&b.y0).then_with(|| b.x0.total_cmp(&a.x0)));
+        let mut text = String::new();
+        let mut bbox = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for g in &col_glyphs {
+            bbox[0] = bbox[0].min(g.x0);
+            bbox[1] = bbox[1].min(g.y0);
+            bbox[2] = bbox[2].max(g.x1);
+            bbox[3] = bbox[3].max(g.y1);
+            text.push(normalize_vertical_char(g.ch));
+        }
+        let text = text.trim().to_string();
+        if text.is_empty() || !bbox.iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        lines.push(TextLine { text: text.clone(), marked: text, x0: bbox[0], y0: bbox[1], x1: bbox[2], y1: bbox[3], size: col_size, monospace: false });
+    }
+    lines
+}
+
+/// Maps Unicode vertical CJK presentation forms (`U+FE10..=U+FE19`, `U+FE30..=U+FE44`) to standard
+/// horizontal Japanese punctuation so Reader text and translations are clean.
+pub fn normalize_vertical_char(ch: char) -> char {
+    match ch {
+        '\u{fe10}' => '、',
+        '\u{fe11}' => '、',
+        '\u{fe12}' => '。',
+        '\u{fe13}' => '：',
+        '\u{fe14}' => '；',
+        '\u{fe15}' => '！',
+        '\u{fe16}' => '？',
+        '\u{fe17}' => '〖',
+        '\u{fe18}' => '〗',
+        '\u{fe19}' => '…',
+        '\u{fe30}' => '‥',
+        '\u{fe31}' => '—',
+        '\u{fe32}' => '–',
+        '\u{fe35}' => '（',
+        '\u{fe36}' => '）',
+        '\u{fe37}' => '｛',
+        '\u{fe38}' => '｝',
+        '\u{fe39}' => '〔',
+        '\u{fe3a}' => '〕',
+        '\u{fe3b}' => '【',
+        '\u{fe3c}' => '】',
+        '\u{fe3d}' => '《',
+        '\u{fe3e}' => '》',
+        '\u{fe3f}' => '〈',
+        '\u{fe40}' => '〉',
+        '\u{fe41}' => '「',
+        '\u{fe42}' => '」',
+        '\u{fe43}' => '『',
+        '\u{fe44}' => '』',
+        other => other,
+    }
+}
+
+/// Reconstructs table rows and columns inside a `Table` layout box.
+/// Uses PDFium `PageRule`s when a grid is present, and falls back to baseline row clustering plus
+/// whitespace column-gutter projection for borderless / booktabs tables.
+fn assemble_table(glyphs: &[&PageGlyph], page_rules: &[PageRule], table_box: [f64; 4]) -> Vec<Vec<String>> {
+    let non_space: Vec<&PageGlyph> = glyphs.iter().copied().filter(|g| !g.ch.is_whitespace()).collect();
+    if non_space.is_empty() {
+        return Vec::new();
+    }
+
+    let mut sizes: Vec<f64> = non_space.iter().map(|g| g.font_size.max(4.0)).collect();
+    sizes.sort_by(f64::total_cmp);
+    let med_size = sizes.get(sizes.len() / 2).copied().unwrap_or(9.0);
+
+    let tw = (table_box[2] - table_box[0]).max(1.0);
+    let th = (table_box[3] - table_box[1]).max(1.0);
+    let expanded = [table_box[0] - 4.0, table_box[1] - 4.0, table_box[2] + 4.0, table_box[3] + 4.0];
+
+    let mut h_rules: Vec<f64> = page_rules
+        .iter()
+        .filter(|r| r.horizontal && boxes_intersect([r.x0, r.y0, r.x1, r.y1], expanded) && (r.x1 - r.x0) >= 0.4 * tw)
+        .map(|r| 0.5 * (r.y0 + r.y1))
+        .collect();
+    dedup_coords(&mut h_rules, 3.0);
+
+    let mut v_rules: Vec<f64> = page_rules
+        .iter()
+        .filter(|r| !r.horizontal && boxes_intersect([r.x0, r.y0, r.x1, r.y1], expanded) && (r.y1 - r.y0) >= 0.35 * th)
+        .map(|r| 0.5 * (r.x0 + r.x1))
+        .collect();
+    dedup_coords(&mut v_rules, 3.0);
+
+    // Column cuts: interior vertical rules if available, else projected whitespace gutters across glyph x-intervals.
+    v_rules.retain(|&v| v > table_box[0] + 4.0 && v < table_box[2] - 4.0);
+    let has_v_rules = !v_rules.is_empty();
+    let col_cuts = if has_v_rules {
+        v_rules
+    } else {
+        find_column_gutters(&non_space, table_box[0], table_box[2], med_size)
+    };
+    let num_cols = col_cuts.len() + 1;
+
+    // Row bands: partition by horizontal rules for gridded tables (>= 3 rules) and 4+-rule horizontal-only tables.
+    // Gridded tables (`has_v_rules`) keep each ruled band intact so wrapped multi-line cells stay in one row;
+    // horizontal-only tables (e.g. 4-rule booktabs with `\cmidrule`) sub-split unruled data bands by baseline.
+    let row_groups: Vec<Vec<&PageGlyph>> = if h_rules.len() >= 4 || (has_v_rules && h_rules.len() >= 3) {
+        let mut bands: Vec<Vec<&PageGlyph>> = Vec::new();
+        let mut bounds = vec![table_box[1] - 2.0];
+        bounds.extend(&h_rules);
+        bounds.push(table_box[3] + 2.0);
+        dedup_coords(&mut bounds, 2.0);
+        for pair in bounds.windows(2) {
+            let band: Vec<&PageGlyph> = non_space
+                .iter()
+                .copied()
+                .filter(|g| {
+                    let cy = 0.5 * (g.y0 + g.y1);
+                    cy >= pair[0] && cy < pair[1]
+                })
+                .collect();
+            if !band.is_empty() {
+                if has_v_rules {
+                    bands.push(band);
+                } else {
+                    bands.extend(cluster_table_rows(&band, med_size));
+                }
+            }
+        }
+        bands
+    } else {
+        cluster_table_rows(&non_space, med_size)
+    };
+
+    let mut out: Vec<Vec<String>> = Vec::new();
+    for row_glyphs in row_groups {
+        let mut cells: Vec<Vec<&PageGlyph>> = vec![Vec::new(); num_cols];
+        for g in row_glyphs {
+            let cx = 0.5 * (g.x0 + g.x1);
+            let col = col_cuts.partition_point(|&cut| cx > cut);
+            cells[col].push(g);
+        }
+        let row_strs: Vec<String> = cells
+            .into_iter()
+            .map(|cg| {
+                let lines = build_horizontal_lines(&cg, &[], false);
+                collapse(&join_lines_plain(&lines, &HashSet::new())).trim().to_string()
+            })
+            .collect();
+        if row_strs.iter().any(|c| !c.is_empty()) {
+            out.push(row_strs);
+        }
+    }
+    out
+}
+
+fn cluster_table_rows<'a>(glyphs: &[&'a PageGlyph], med_size: f64) -> Vec<Vec<&'a PageGlyph>> {
+    let mut sorted = glyphs.to_vec();
+    sorted.sort_by(|a, b| a.baseline_y.total_cmp(&b.baseline_y).then_with(|| a.x0.total_cmp(&b.x0)));
+    let mut rows: Vec<(f64, Vec<&'a PageGlyph>)> = Vec::new();
+    let tol = 0.5 * med_size.max(4.0);
+    for g in sorted {
+        if let Some((_, rg)) = rows.iter_mut().find(|(y, _)| (g.baseline_y - *y).abs() <= tol) {
+            rg.push(g);
+        } else {
+            rows.push((g.baseline_y, vec![g]));
+        }
+    }
+    rows.into_iter().map(|(_, rg)| rg).collect()
+}
+
+/// Projects glyph horizontal spans onto `[x_min, x_max]` and returns centers of vertical whitespace
+/// gutters wide enough to separate columns in borderless / booktabs tables.
+fn find_column_gutters(glyphs: &[&PageGlyph], x_min: f64, x_max: f64, med_size: f64) -> Vec<f64> {
+    const MAX_TABLE_SPAN: usize = 10_000;
+    if !x_min.is_finite() || !x_max.is_finite() || !med_size.is_finite() || x_max <= x_min {
+        return Vec::new();
+    }
+    let width = x_max - x_min;
+    if width < 8.0 || width > MAX_TABLE_SPAN as f64 {
+        return Vec::new();
+    }
+    let span = width.ceil() as usize;
+    // Count how many distinct rows cover each 1pt x-bin; ignore single-row spanning headers.
+    let rows = cluster_table_rows(glyphs, med_size);
+    let mut coverage = vec![0usize; span + 1];
+    for row in &rows {
+        let mut row_seen = vec![false; span + 1];
+        for g in row {
+            if !g.x0.is_finite() || !g.x1.is_finite() {
+                continue;
+            }
+            let (lo, hi) = (g.x0.min(g.x1), g.x0.max(g.x1));
+            let a = ((lo - x_min).floor().max(0.0) as usize).min(span);
+            let b = ((hi - x_min).ceil().max(0.0) as usize).min(span);
+            for slot in &mut row_seen[a..=b] {
+                *slot = true;
+            }
+        }
+        // Skip rows that span almost the entire table continuously (e.g. merged subheaders).
+        let covered = row_seen.iter().filter(|&&v| v).count();
+        if rows.len() > 2 && covered * 10 > span * 9 {
+            continue;
+        }
+        for (c, s) in coverage.iter_mut().zip(row_seen) {
+            if s {
+                *c += 1;
+            }
+        }
+    }
+
+    let min_gutter = (0.65 * med_size).clamp(4.0, 14.0).round() as usize;
+    let first_ink = coverage.iter().position(|&c| c > 0).unwrap_or(0);
+    let last_ink = coverage.iter().rposition(|&c| c > 0).unwrap_or(0);
+    if last_ink <= first_ink {
+        return Vec::new();
+    }
+
+    let mut cuts = Vec::new();
+    let mut gap_start: Option<usize> = None;
+    for (x, &cov) in coverage.iter().enumerate().take(last_ink + 1).skip(first_ink) {
+        if cov == 0 {
+            if gap_start.is_none() {
+                gap_start = Some(x);
+            }
+        } else if let Some(start) = gap_start.take()
+            && x - start >= min_gutter
+        {
+            cuts.push(x_min + 0.5 * (start + x) as f64);
+        }
+    }
+    cuts
+}
+
+fn dedup_coords(vals: &mut Vec<f64>, tol: f64) {
+    vals.sort_by(f64::total_cmp);
+    let mut out: Vec<f64> = Vec::with_capacity(vals.len());
+    for v in vals.drain(..) {
+        if out.last().is_none_or(|&prev| (v - prev).abs() > tol) {
+            out.push(v);
+        }
+    }
+    *vals = out;
+}
+
+fn dominant_baseline_and_size(row: &[&PageGlyph], fallback_base: f64, fallback_size: f64) -> (f64, f64) {
+    let mut sizes: Vec<f64> = row.iter().filter(|g| !g.ch.is_whitespace()).map(|g| g.font_size.max(4.0)).collect();
+    if sizes.is_empty() {
+        return (fallback_base, fallback_size);
+    }
+    sizes.sort_by(f64::total_cmp);
+    let dom_size = sizes[sizes.len() * 3 / 4];
+    let mut bases: Vec<f64> = row.iter().filter(|g| !g.ch.is_whitespace() && g.font_size >= 0.85 * dom_size).map(|g| g.baseline_y).collect();
+    if bases.is_empty() {
+        return (fallback_base, dom_size);
+    }
+    bases.sort_by(f64::total_cmp);
+    (bases[bases.len() / 2], dom_size)
+}
+
+fn classify_script(g: &PageGlyph, dom_base: f64, dom_size: f64) -> Option<Script> {
+    if g.font_size >= 0.85 * dom_size {
+        return None;
+    }
+    let shift = g.baseline_y - dom_base; // display y increases downward: negative = raised (sup), positive = lowered (sub).
+    if shift <= -0.15 * dom_size {
+        Some(Script::Sup)
+    } else if shift >= 0.12 * dom_size {
+        Some(Script::Sub)
+    } else {
+        None
+    }
+}
+
+fn is_math_glyph(g: &PageGlyph, inline_formula_boxes: &[[f64; 4]]) -> bool {
+    let cx = 0.5 * (g.x0 + g.x1);
+    let cy = 0.5 * (g.y0 + g.y1);
+    if inline_formula_boxes.iter().any(|fb| point_in_box(cx, cy, *fb)) {
+        return true;
+    }
+    let lower = g.font_name.to_ascii_lowercase();
+    let math_font = ["cmmi", "cmsy", "cmex", "msam", "msbm", "symbol", "stix", "math", "cambriamath", "eufrak", "eufm"].iter().any(|k| lower.contains(k));
+    if math_font {
+        return true;
+    }
+    matches!(
+        g.ch,
+        '∑' | '∏'
+            | '∫'
+            | '∂'
+            | '∇'
+            | '∞'
+            | '≈'
+            | '≠'
+            | '≤'
+            | '≥'
+            | '±'
+            | '×'
+            | '÷'
+            | '∈'
+            | '∉'
+            | '⊂'
+            | '⊆'
+            | '∪'
+            | '∩'
+            | '∀'
+            | '∃'
+            | '→'
+            | '←'
+            | '↔'
+            | '⇒'
+            | '⇔'
+    )
+}
+
+fn looks_vertical_glyphs(glyphs: &[&PageGlyph]) -> bool {
+    let non_space: Vec<&PageGlyph> = glyphs.iter().copied().filter(|g| !g.ch.is_whitespace()).collect();
+    if non_space.len() < 4 {
+        return false;
+    }
+    let vertical_punct = non_space.iter().filter(|g| matches!(g.ch, '\u{fe10}'..='\u{fe19}' | '\u{fe30}'..='\u{fe44}')).count();
+    if vertical_punct > 0 {
+        return true;
+    }
+    // Check if consecutive glyphs predominantly advance downward (`dy > dx`) with CJK characters.
+    let cjk = non_space.iter().filter(|g| joins_without_space(g.ch)).count();
+    if cjk * 2 < non_space.len() {
+        return false;
+    }
+    let mut down_steps = 0usize;
+    let mut right_steps = 0usize;
+    for pair in non_space.windows(2) {
+        let dx = (pair[1].x0 - pair[0].x0).abs();
+        let dy = pair[1].y0 - pair[0].y0;
+        let sz = pair[0].font_size.max(4.0);
+        if dy > 0.4 * sz && dx < 0.5 * sz {
+            down_steps += 1;
+        } else if (pair[1].x0 - pair[0].x0) > 0.4 * sz && dy.abs() < 0.5 * sz {
+            right_steps += 1;
+        }
+    }
+    down_steps > right_steps * 2 && down_steps >= 3
+}
+
+fn make_piece(page_idx: usize, lines: Vec<TextLine>, vertical: bool) -> Option<RegionPiece> {
+    if lines.is_empty() {
+        return None;
+    }
+    let mut bbox = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let mut sizes: Vec<f64> = Vec::with_capacity(lines.len());
+    for l in &lines {
+        bbox[0] = bbox[0].min(l.x0);
+        bbox[1] = bbox[1].min(l.y0);
+        bbox[2] = bbox[2].max(l.x1);
+        bbox[3] = bbox[3].max(l.y1);
+        sizes.push(l.size);
+    }
+    sizes.sort_by(f64::total_cmp);
+    let size = sizes[sizes.len() / 2];
+    Some(RegionPiece { page_idx, bbox, lines, size, vertical })
+}
+
+fn is_code_block(lines: &[TextLine]) -> bool {
+    lines.len() >= 2 && lines.iter().all(|l| l.monospace)
+}
+
+fn infer_heading_level(text: &str) -> u8 {
+    let first = text.split_whitespace().next().unwrap_or("");
+    let stripped = first.trim_end_matches('.');
+    let parts: Vec<&str> = stripped.split('.').collect();
+    let all_num = !parts.is_empty() && parts.iter().all(|p| (1..=2).contains(&p.len()) && p.chars().all(|c| c.is_ascii_digit()));
+    if all_num {
+        (parts.len() as u8 + 1).min(4)
+    } else {
+        2
+    }
+}
+
+/// Collects lowercase hyphenated words that appear intact inside lines so hyphenated line breaks
+/// keep real compounds (e.g. `read-only`, `user-mode`) while joining broken words (`distri-buted`).
+fn build_hyphen_vocabulary(drafts: &[DraftBlock]) -> HashSet<String> {
+    let mut vocab = HashSet::new();
+    for d in drafts {
+        let DraftBlock::Prose { pieces, .. } = d else {
+            continue;
+        };
+        for p in pieces {
+            for l in &p.lines {
+                for tok in l.text.split_whitespace() {
+                    let clean = tok.trim_matches(|c: char| !c.is_alphabetic() && c != '-');
+                    if clean.contains('-') && !clean.starts_with('-') && !clean.ends_with('-') {
+                        vocab.insert(clean.to_ascii_lowercase());
+                    }
+                }
+            }
+        }
+    }
+    vocab
+}
+
+/// Joins a line onto an accumulator buffer, handling hyphenated line breaks and CJK no-space joins.
+fn join_line(buf: &mut String, next: &str, vocab: &HashSet<String>) {
+    let next = next.trim();
+    if next.is_empty() {
+        return;
+    }
+    if buf.is_empty() {
+        buf.push_str(next);
+        return;
+    }
+    let last_char = buf.chars().rev().find(|&c| !is_marker(c));
+    let first_char = next.chars().find(|&c| !is_marker(c));
+
+    // Soft hyphen or trailing ASCII hyphen followed by lowercase letter -> rejoin word.
+    if let Some(lc) = last_char
+        && (lc == '-' || lc == '\u{00ad}')
+        && first_char.is_some_and(char::is_lowercase)
+    {
+        let prev_word = last_plain_word(buf);
+        if !prev_word.is_empty() {
+            let next_word = first_plain_word(next);
+            let compound = format!("{prev_word}-{next_word}").to_ascii_lowercase();
+            if lc == '-' && vocab.contains(&compound) {
+                buf.push_str(next);
+                return;
+            }
+            // Strip the trailing hyphen (preserving any trailing formatting markers).
+            strip_last_non_marker(buf);
+            buf.push_str(next);
+            return;
+        }
+    }
+
+    if last_char.is_some_and(joins_without_space) && first_char.is_some_and(joins_without_space) {
+        buf.push_str(next);
+    } else {
+        buf.push(' ');
+        buf.push_str(next);
+    }
+}
+
+fn is_marker(c: char) -> bool {
+    matches!(c, MARK_SUP | MARK_SUB | MARK_SCRIPT_END | MARK_MATH | MARK_MATH_END | MARK_ITALIC | MARK_ITALIC_END)
+}
+
+fn last_plain_word(buf: &str) -> String {
+    let stripped: String = buf.chars().filter(|&c| !is_marker(c)).collect();
+    let without_hyphen = stripped.trim_end_matches(['-', '\u{00ad}']);
+    without_hyphen.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or("").to_string()
+}
+
+fn first_plain_word(s: &str) -> String {
+    s.chars().filter(|&c| !is_marker(c)).take_while(|c| c.is_alphabetic()).collect()
+}
+
+fn strip_last_non_marker(buf: &mut String) {
+    let mut trail = String::new();
+    while let Some(c) = buf.pop() {
+        if is_marker(c) {
+            trail.push(c);
+        } else {
+            break;
+        }
+    }
+    for c in trail.chars().rev() {
+        buf.push(c);
+    }
+}
+
+fn join_lines_plain(lines: &[TextLine], vocab: &HashSet<String>) -> String {
+    let mut out = String::new();
+    for l in lines {
+        join_line(&mut out, &l.text, vocab);
+    }
+    out
+}
+
+fn join_pieces_plain(pieces: &[RegionPiece], vocab: &HashSet<String>) -> String {
+    let mut out = String::new();
+    for p in pieces {
+        for l in &p.lines {
+            join_line(&mut out, &l.text, vocab);
+        }
+    }
+    out
+}
+
+/// Merges paragraphs that were split across columns, pages, or intervening floats (`Image`/`Caption`/`Table`)
+/// while preserving each physical `RegionPiece` for Page view overlays.
+fn merge_split_paragraphs(drafts: Vec<DraftBlock>) -> Vec<DraftBlock> {
+    let mut out: Vec<DraftBlock> = Vec::with_capacity(drafts.len());
+    for draft in drafts {
+        let should_merge = match &draft {
+            DraftBlock::Prose { kind: BlockKind::Paragraph, pieces, is_display_formula: false, .. } => {
+                pieces.first().and_then(|p| p.lines.first().map(|l| (l.text.as_str(), p.vertical)))
+            }
+            _ => None,
+        };
+
+        if let Some((first_text, vertical)) = should_merge {
+            let trimmed = first_text.trim_start_matches(['(', '“', '‘', '"', '\'']);
+            let starts_continuation = if vertical {
+                !trimmed.starts_with(['　', '「', '『', '（', '【'])
+            } else {
+                trimmed.chars().next().is_some_and(char::is_lowercase)
+            };
+
+            if starts_continuation && !looks_like_list_item(first_text) {
+                // Find the most recent non-float block; allow skipping intervening Image/Caption/Table floats.
+                let target_idx = out
+                    .iter()
+                    .rposition(|d| !matches!(d, DraftBlock::Image { .. } | DraftBlock::Table { .. } | DraftBlock::Prose { kind: BlockKind::Caption, .. }));
+                if let Some(idx) = target_idx
+                    && let DraftBlock::Prose { kind: BlockKind::Paragraph, pieces: prev_pieces, is_display_formula: false, .. } = &mut out[idx]
+                    && prev_pieces.last().is_some_and(|p| p.vertical == vertical)
+                    && let Some(last_line) = prev_pieces.last().and_then(|p| p.lines.last())
+                    && !ends_sentence(&last_line.text)
+                {
+                    if let DraftBlock::Prose { pieces: new_pieces, .. } = draft {
+                        prev_pieces.extend(new_pieces);
+                    }
+                    continue;
+                }
+            }
+        }
+        out.push(draft);
+    }
+    out
+}
+
+fn ends_sentence(text: &str) -> bool {
+    let t = text.trim_end_matches(['"', '\'', '”', '’', ')', ']', '」', '』', '）']);
+    t.ends_with(['.', '!', '?', ':', '。', '！', '？'])
+}
+
+const BULLETS: [char; 7] = ['•', '◦', '▪', '●', '■', '‣', '・'];
+
+fn looks_like_list_item(text: &str) -> bool {
+    let t = text.trim_start();
+    if t.starts_with(BULLETS) {
+        return true;
+    }
+    if t.starts_with("- ") || t.starts_with("* ") {
+        return true;
+    }
+    false
+}
+
+fn normalize_list_item(kind: BlockKind, text: String) -> (BlockKind, String, Option<bool>) {
+    if kind != BlockKind::Paragraph {
+        return (kind, text, None);
+    }
+    let trimmed = text.trim_start();
+    if let Some(first) = trimmed.chars().next()
+        && BULLETS.contains(&first)
+    {
+        let rest = trimmed[first.len_utf8()..].trim_start();
+        if !rest.is_empty() {
+            return (BlockKind::ListItem, rest.to_string(), Some(false));
+        }
+    }
+    if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        let rest = rest.trim_start();
+        if !rest.is_empty() {
+            return (BlockKind::ListItem, rest.to_string(), Some(false));
+        }
+    }
+    (kind, text, None)
+}
+
+/// Strips a leading bullet prefix from marked text while keeping any formatting markers intact so
+/// `Region.text` matches `Block.text` for `BlockKind::ListItem`.
+fn strip_leading_bullet_marked(marked: &str) -> String {
+    let mut out = String::with_capacity(marked.len());
+    let mut chars = marked.chars().peekable();
+    let mut skipped_bullet = false;
+    while let Some(c) = chars.next() {
+        if !skipped_bullet {
+            if is_marker(c) {
+                out.push(c);
+                continue;
+            }
+            if c.is_whitespace() {
+                continue;
+            }
+            let eat_space = |chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out: &mut String| {
+                while let Some(&ch) = chars.peek() {
+                    if is_marker(ch) {
+                        out.push(ch);
+                        chars.next();
+                    } else if ch.is_whitespace() {
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+            };
+            if BULLETS.contains(&c) {
+                skipped_bullet = true;
+                eat_space(&mut chars, &mut out);
+                continue;
+            }
+            if (c == '-' || c == '*') && chars.clone().find(|&ch| !is_marker(ch)).is_some_and(char::is_whitespace) {
+                skipped_bullet = true;
+                eat_space(&mut chars, &mut out);
+                continue;
+            }
+            skipped_bullet = true;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Splits a multi-piece paragraph's marked text across its physical Page view pieces at whole-sentence
+/// boundaries whenever possible, preserving `translate::saved_units` compatibility.
+fn split_piece_texts(pieces: &[RegionPiece], vocab: &HashSet<String>) -> Vec<String> {
+    let mut whole = String::new();
+    let mut breaks = Vec::new();
+    for piece in pieces {
+        for l in &piece.lines {
+            join_line(&mut whole, &l.marked, vocab);
+        }
+        breaks.push(whole.len());
+    }
+    breaks.pop();
+    if breaks.is_empty() {
+        return vec![whole];
+    }
+
+    let ends = sentence_ends(&whole);
+    let len = whole.len();
+    let mut texts = Vec::with_capacity(pieces.len());
+    let mut start = 0;
+    for (i, &raw_at) in breaks.iter().enumerate() {
+        let at = raw_at.min(len);
+        let before = ends.iter().rev().find(|&&e| e <= at).copied().unwrap_or(0);
+        let after = ends.iter().find(|&&e| e > at).copied().unwrap_or(len);
+        let dist_before = at.saturating_sub(before);
+        let dist_after = after.saturating_sub(at);
+        let (most, rest) = if dist_before > dist_after {
+            (after, before)
+        } else {
+            (before, after)
+        };
+        let span = after.saturating_sub(before);
+        let rest = (3 * dist_before.min(dist_after) >= span).then_some(rest);
+        let next = breaks.get(i + 1).copied().unwrap_or(len).min(len);
+        let cut = [Some(most), rest].into_iter().flatten().find(|&c| c > start && c < next).unwrap_or_else(|| word_break(&whole, at).max(start)).min(len);
+        texts.push(whole[start..cut].to_string());
+        start = cut;
+    }
+    texts.push(whole[start..].to_string());
+    texts
+}
+
+fn sentence_ends(text: &str) -> Vec<usize> {
+    let mut ends = Vec::new();
+    let mut chars = text.char_indices().peekable();
+    while let Some((_, c)) = chars.next() {
+        if matches!(c, '。' | '！' | '？') {
+            if let Some(&(i, _)) = chars.peek() {
+                ends.push(i);
+            }
+            continue;
+        }
+        if !matches!(c, '.' | '!' | '?') {
+            continue;
+        }
+        while chars.next_if(|(_, c)| matches!(c, '"' | '\'' | ')' | ']' | '”' | '’') || is_marker(*c)).is_some() {}
+        if chars.next_if(|(_, c)| c.is_whitespace()).is_none() {
+            continue;
+        }
+        if let Some(&(i, next)) = chars.peek()
+            && (next.is_uppercase() || is_marker(next))
+        {
+            ends.push(i);
+        }
+    }
+    ends
+}
+
+fn word_break(text: &str, at: usize) -> usize {
+    text.as_bytes()[..(at + 1).min(text.len())]
+        .iter()
+        .rposition(|&b| b == b' ')
+        .map_or_else(|| (at..text.len()).find(|&i| text.is_char_boundary(i)).unwrap_or(text.len()), |space| space + 1)
+}
+
+fn parse_text_runs(marked: &str) -> Vec<TextRun> {
+    let mut runs: Vec<TextRun> = Vec::new();
+    let (mut script, mut math, mut italic) = (None, false, false);
+    for c in marked.chars() {
+        match c {
+            MARK_SUP => script = Some(Script::Sup),
+            MARK_SUB => script = Some(Script::Sub),
+            MARK_SCRIPT_END => script = None,
+            MARK_MATH => math = true,
+            MARK_MATH_END => math = false,
+            MARK_ITALIC => italic = true,
+            MARK_ITALIC_END => italic = false,
+            c => match runs.last_mut() {
+                Some(run) if run.script == script && run.math == math && run.italic == italic => run.text.push(c),
+                _ => runs.push(TextRun { text: c.to_string(), script, math, italic }),
+            },
+        }
+    }
+    runs
+}
+
+fn build_region(page: &PageData, piece: &RegionPiece, marked_text: &str, level: Option<u8>, block: usize) -> Option<Region> {
+    let runs = parse_text_runs(collapse(marked_text).trim());
+    let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+    if text.trim().is_empty() {
+        return None;
+    }
+    let ([x0, y0, x1, y1], left, top) = page.display_to_region_box(piece.bbox);
+    Some(Region {
+        page: page.index,
+        block,
+        x0,
+        y0,
+        x1,
+        y1,
+        size: piece.size,
+        text,
+        runs,
+        level,
+        room_up: 0.0,
+        room_down: 0.0,
+        room_left: 0.0,
+        room_right: 0.0,
+        left,
+        top,
+    })
+}
+
+/// Computes safe expansion margins (`room_up`, `room_down`, `room_left`, `room_right`) in upright
+/// display space and projects the expanded box back to unrotated MediaBox coordinates so
+/// `src/pdfview/regionBox.ts::onViewport` recovers the exact margins across all 4 page rotations.
+fn compute_region_room(regions: &mut [Region], region_display: &[(usize, [f64; 4])], pages: &[PageData], page_obstacles: &[Vec<[f64; 4]>]) {
+    let mut by_page: HashMap<usize, Vec<[f64; 4]>> = HashMap::new();
+    for &(page_idx, dbox) in region_display {
+        by_page.entry(page_idx).or_default().push(dbox);
+    }
+    for (p_idx, obs) in page_obstacles.iter().enumerate() {
+        by_page.entry(p_idx).or_default().extend(obs.iter().copied());
+    }
+
+    for (r, &(page_idx, dbox)) in regions.iter_mut().zip(region_display) {
+        let Some(page) = pages.get(page_idx) else {
+            continue;
+        };
+        let page_w = if page.width.is_finite() {
+            page.width.max(1.0)
+        } else {
+            1.0
+        };
+        let page_h = if page.height.is_finite() {
+            page.height.max(1.0)
+        } else {
+            1.0
+        };
+        let top_limit = PAGE_EDGE_RATIO * page_h;
+        let bot_limit = (1.0 - PAGE_EDGE_RATIO) * page_h;
+        let left_limit = PAGE_EDGE_RATIO * page_w;
+        let right_limit = (1.0 - PAGE_EDGE_RATIO) * page_w;
+
+        let obstacles = by_page.get(&page_idx).map(Vec::as_slice).unwrap_or(&[]);
+        let single_line = (dbox[3] - dbox[1]) <= 1.8 * r.size;
+        let is_self =
+            |ob: [f64; 4]| (ob[0] - dbox[0]).abs() < 0.5 && (ob[1] - dbox[1]).abs() < 0.5 && (ob[2] - dbox[2]).abs() < 0.5 && (ob[3] - dbox[3]).abs() < 0.5;
+
+        // Compute horizontal room first (single-line regions widen sideways before expanding vertically),
+        // then check vertical obstacles against the widened x-span so the combined box never covers a diagonal obstacle.
+        let mut left_stop = left_limit;
+        let mut right_stop = right_limit;
+        if single_line {
+            for &ob in obstacles {
+                if is_self(ob) {
+                    continue;
+                }
+                if ob[1] < dbox[3] && ob[3] > dbox[1] {
+                    if ob[2] <= dbox[0] + 1.0 {
+                        left_stop = left_stop.max(ob[2]);
+                    } else if ob[0] >= dbox[2] - 1.0 {
+                        right_stop = right_stop.min(ob[0]);
+                    }
+                }
+            }
+        }
+        let (d_left, d_right) = if single_line {
+            ((dbox[0] - left_stop).max(0.0), (right_stop - dbox[2]).max(0.0))
+        } else {
+            (0.0, 0.0)
+        };
+        let wide_x0 = dbox[0] - d_left;
+        let wide_x1 = dbox[2] + d_right;
+
+        let mut up_stop = top_limit;
+        let mut down_stop = bot_limit;
+        for &ob in obstacles {
+            if is_self(ob) {
+                continue;
+            }
+            if ob[0] < wide_x1 && ob[2] > wide_x0 {
+                if ob[3] <= dbox[1] + 1.0 {
+                    up_stop = up_stop.max(ob[3]);
+                } else if ob[1] >= dbox[3] - 1.0 {
+                    down_stop = down_stop.min(ob[1]);
+                }
+            }
+        }
+        let d_up = (dbox[1] - up_stop).max(0.0);
+        let d_down = (down_stop - dbox[3]).max(0.0);
+        let expanded_display = [wide_x0, dbox[1] - d_up, wide_x1, dbox[3] + d_down];
+        let ([ox0, oy0, ox1, oy1], _, _) = page.display_to_region_box(expanded_display);
+        r.room_left = (r.x0 - ox0).max(0.0);
+        r.room_right = (ox1 - r.x1).max(0.0);
+        r.room_up = (r.y0 - oy0).max(0.0);
+        r.room_down = (oy1 - r.y1).max(0.0);
+    }
+}
+
+fn reads_like_title(t: &str) -> bool {
+    let lower = t.to_lowercase();
+    (t.contains(' ') || !t.is_ascii())
+        && !t.contains('_')
+        && !lower.starts_with("microsoft word")
+        && ![".pdf", ".dvi", ".doc", ".docx", ".tex"].iter().any(|e| lower.ends_with(e))
+}
+
+fn clamp_box(b: [f64; 4], w: f64, h: f64) -> [f64; 4] {
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 || b.iter().any(|v| !v.is_finite()) {
+        return [0.0, 0.0, 0.0, 0.0];
+    }
+    let x0 = b[0].min(b[2]).clamp(0.0, w);
+    let y0 = b[1].min(b[3]).clamp(0.0, h);
+    let x1 = b[0].max(b[2]).clamp(x0, w);
+    let y1 = b[1].max(b[3]).clamp(y0, h);
+    [x0, y0, x1, y1]
+}
+
+fn expand_box(b: [f64; 4], pad: f64, w: f64, h: f64) -> [f64; 4] {
+    clamp_box([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad], w, h)
+}
+
+fn union_box(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+}
+
+fn box_area_f64(b: [f64; 4]) -> f64 {
+    (b[2] - b[0]).max(0.0) * (b[3] - b[1]).max(0.0)
+}
+
+fn boxes_intersect(a: [f64; 4], b: [f64; 4]) -> bool {
+    a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
+}
+
+fn point_in_box(x: f64, y: f64, b: [f64; 4]) -> bool {
+    x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]
+}
+
+fn box_iou_f64(a: [f64; 4], b: [f64; 4]) -> f64 {
+    let iw = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0);
+    let ih = (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
+    let inter = iw * ih;
+    let union = box_area_f64(a) + box_area_f64(b) - inter;
+    if union <= 0.0 {
+        0.0
+    } else {
+        inter / union
+    }
+}
+
+fn containment_ratio(inner: [f64; 4], outer: [f64; 4]) -> f64 {
+    let area = box_area_f64(inner);
+    if area <= 0.0 {
+        return 0.0;
+    }
+    let iw = (inner[2].min(outer[2]) - inner[0].max(outer[0])).max(0.0);
+    let ih = (inner[3].min(outer[3]) - inner[1].max(outer[1])).max(0.0);
+    (iw * ih) / area
+}
+
+fn has_glyphs_inside(glyphs: &[&PageGlyph], b: [f64; 4]) -> bool {
+    glyphs.iter().any(|g| !g.ch.is_whitespace() && point_in_box(0.5 * (g.x0 + g.x1), 0.5 * (g.y0 + g.y1), b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_page(index: usize, width: f64, height: f64) -> PageData {
+        PageData {
+            index,
+            width,
+            height,
+            view_box: [0.0, 0.0, width, height],
+            media_box: [0.0, 0.0, width, height],
+            rotation_deg: 0,
+            glyphs: Vec::new(),
+            non_text_boxes: Vec::new(),
+            rules: Vec::new(),
+        }
+    }
+
+    fn push_text(page: &mut PageData, text: &str, x0: f64, baseline_y: f64, size: f64, font: &str, italic: bool) {
+        let mut x = x0;
+        let adv = size * 0.55;
+        for ch in text.chars() {
+            let w = if ch == ' ' {
+                size * 0.3
+            } else if joins_without_space(ch) {
+                size
+            } else {
+                adv
+            };
+            page.glyphs.push(PageGlyph {
+                ch,
+                x0: x,
+                y0: baseline_y - size * 0.8,
+                x1: x + w,
+                y1: baseline_y + size * 0.2,
+                baseline_y,
+                font_size: size,
+                font_name: font.to_string(),
+                is_italic: italic,
+                is_bold: false,
+                is_monospace: font.contains("Mono") || font.contains("Courier"),
+                is_symbolic: false,
+                is_invisible: false,
+                is_generated: false,
+                angle_deg: 0.0,
+            });
+            x += w;
+        }
+    }
+
+    fn push_vertical_col(page: &mut PageData, text: &str, cx: f64, y0: f64, size: f64) {
+        let mut y = y0;
+        for ch in text.chars() {
+            page.glyphs.push(PageGlyph {
+                ch,
+                x0: cx - size * 0.5,
+                y0: y,
+                x1: cx + size * 0.5,
+                y1: y + size,
+                baseline_y: y + size * 0.85,
+                font_size: size,
+                font_name: "Ryumin-Light".to_string(),
+                is_italic: false,
+                is_bold: false,
+                is_monospace: false,
+                is_symbolic: false,
+                is_invisible: false,
+                is_generated: false,
+                angle_deg: 0.0,
+            });
+            y += size * 1.05;
+        }
+    }
+
+    fn lr(class: LayoutClass, bbox: [f64; 4], read_index: usize) -> LayoutRegion {
+        LayoutRegion { class, score: 0.95, bbox, read_index }
+    }
+
+    #[test]
+    fn figure_v2_src_roundtrip_and_validation() {
+        let src = encode_figure_src("0123456789abcdef", 2, [102.54, 198.04, 498.5, 412.0]);
+        assert_eq!(src, "pdf-figure:v2:0123456789abcdef/p2/1025-1980-4985-4120");
+        let parsed = parse_figure_src(&src, "0123456789abcdef").expect("valid v2 src");
+        assert_eq!(parsed.0, 2);
+        assert_eq!(parsed.1, [102.5, 198.0, 498.5, 412.0]);
+
+        // Wrong hash, legacy v1 format, inverted box, or extra segments must be rejected.
+        assert_eq!(parse_figure_src(&src, "fedcba9876543210"), None);
+        assert_eq!(parse_figure_src("pdf-figure:0123456789abcdef/12.0", "0123456789abcdef"), None);
+        assert_eq!(parse_figure_src("pdf-figure:v2:0123456789abcdef/p2/500-100-500-200", "0123456789abcdef"), None);
+        assert_eq!(parse_figure_src("pdf-figure:v2:0123456789abcdef/p2/100-200-300-400-500", "0123456789abcdef"), None);
+    }
+
+    #[test]
+    fn vector_figure_emits_image_excludes_internal_labels_and_keeps_caption() {
+        let mut page = mk_page(0, 612.0, 792.0);
+        push_text(&mut page, "Introductory paragraph about operating systems.", 72.0, 120.0, 11.0, "Times", false);
+        // Vector diagram graphics + embedded labels inside the figure box [120, 180, 480, 360].
+        page.non_text_boxes.push([150.0, 200.0, 440.0, 340.0]);
+        push_text(&mut page, "User mode", 130.0, 240.0, 9.0, "Helvetica", false);
+        push_text(&mut page, "Kernel mode", 130.0, 290.0, 9.0, "Helvetica", false);
+        push_text(&mut page, "Hardware", 260.0, 330.0, 9.0, "Helvetica", false);
+        push_text(&mut page, "Figure 1-1. Where the operating system fits in.", 140.0, 385.0, 10.0, "Times", false);
+        push_text(&mut page, "The user interface program is the lowest level.", 72.0, 430.0, 11.0, "Times", false);
+
+        let layouts = vec![vec![
+            lr(LayoutClass::Text, [68.0, 105.0, 500.0, 130.0], 1),
+            lr(LayoutClass::Image, [120.0, 180.0, 480.0, 360.0], 2),
+            lr(LayoutClass::FigureTitle, [135.0, 370.0, 460.0, 395.0], 3),
+            lr(LayoutClass::Text, [68.0, 415.0, 500.0, 440.0], 4),
+        ]];
+
+        let assembled = assemble(&[page], &layouts, &PdfMetadata::default(), Some("OS"), "abcd1234abcd1234").expect("assemble");
+        assert_eq!(assembled.figures.len(), 1);
+        assert_eq!(assembled.ir.blocks.len(), 4);
+        assert_eq!(assembled.ir.blocks[0].kind, BlockKind::Paragraph);
+        assert_eq!(assembled.ir.blocks[1].kind, BlockKind::Image);
+        assert_eq!(assembled.ir.blocks[2].kind, BlockKind::Caption);
+        assert!(assembled.ir.blocks[2].text.contains("Figure 1-1"));
+        assert_eq!(assembled.ir.blocks[3].kind, BlockKind::Paragraph);
+
+        let all_prose: String = assembled.ir.blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" ");
+        for label in ["User mode", "Kernel mode", "Hardware"] {
+            assert!(!all_prose.contains(label), "figure label {label:?} leaked into prose: {all_prose}");
+            assert!(!assembled.regions.iter().any(|r| r.text.contains(label)), "figure label {label:?} leaked into regions");
+        }
+    }
+
+    #[test]
+    fn decorative_text_box_without_non_text_graphics_is_not_treated_as_figure() {
+        let mut page = mk_page(0, 500.0, 700.0);
+        push_text(&mut page, "Chapter 1 Overview", 72.0, 100.0, 20.0, "Helvetica", false);
+        push_text(&mut page, "Body paragraph text follows cleanly.", 72.0, 160.0, 11.0, "Times", false);
+        // No `non_text_boxes`: PP-DocLayoutV3 falsely flagged the stylized heading as `Image`.
+        let layouts = vec![vec![lr(LayoutClass::Image, [68.0, 78.0, 320.0, 112.0], 1), lr(LayoutClass::Text, [68.0, 145.0, 420.0, 170.0], 2)]];
+
+        let assembled = assemble(&[page], &layouts, &PdfMetadata::default(), None, "1111222233334444").expect("assemble");
+        assert!(assembled.figures.is_empty(), "text-only box without graphics must not become a figure");
+        assert!(assembled.ir.blocks.iter().any(|b| b.text.contains("Chapter 1 Overview")));
+    }
+
+    #[test]
+    fn overlapping_figures_merge_and_edge_label_snaps_into_padding() {
+        let mut page = mk_page(0, 612.0, 792.0);
+        page.non_text_boxes.push([100.0, 200.0, 350.0, 350.0]);
+        // Stray edge label 3pt outside the right edge of the detected figure box (like "persistent" on Fig 1-9).
+        push_text(&mut page, "persistent", 353.0, 260.0, 8.0, "Helvetica", false);
+        push_text(&mut page, "Paragraph below the diagram.", 72.0, 420.0, 11.0, "Times", false);
+
+        let layouts = vec![vec![
+            lr(LayoutClass::Image, [100.0, 200.0, 260.0, 340.0], 1),
+            lr(LayoutClass::Image, [240.0, 210.0, 350.0, 350.0], 2),
+            lr(LayoutClass::Text, [68.0, 405.0, 480.0, 430.0], 3),
+        ]];
+
+        let assembled = assemble(&[page], &layouts, &PdfMetadata::default(), None, "aaaa1111bbbb2222").expect("assemble");
+        assert_eq!(assembled.figures.len(), 1, "overlapping figures should merge into one union box");
+        let fb = assembled.figures[0].bbox;
+        assert!(fb[2] > 380.0, "edge label 'persistent' should expand padded figure bbox right edge: {fb:?}");
+        assert!(!assembled.ir.blocks.iter().any(|b| b.text.contains("persistent")), "edge label must not leak to prose");
+    }
+
+    #[test]
+    fn vertical_japanese_reads_right_to_left_and_normalizes_vertical_punctuation() {
+        let mut page = mk_page(0, 500.0, 700.0);
+        // Rightmost column first, then left column, plus a small ruby column beside the first column.
+        push_vertical_col(&mut page, "﹁日本語﹂の縦書き︑", 400.0, 80.0, 12.0);
+        push_vertical_col(&mut page, "にほんご", 410.0, 92.0, 5.5); // ruby beside rightmost column
+        push_vertical_col(&mut page, "正しく読める︒", 370.0, 80.0, 12.0);
+
+        let layouts = vec![vec![lr(LayoutClass::VerticalText, [340.0, 70.0, 430.0, 320.0], 1)]];
+        let assembled = assemble(&[page], &layouts, &PdfMetadata::default(), None, "9999888877776666").expect("assemble");
+        assert_eq!(assembled.ir.blocks.len(), 1);
+        assert_eq!(assembled.ir.blocks[0].text, "「日本語」の縦書き、正しく読める。");
+        assert!(assembled.regions.is_empty(), "vertical text pages omit horizontal Page view overlay regions");
+    }
+
+    #[test]
+    fn two_column_math_scripts_hyphen_join_and_cross_column_merge() {
+        let mut page = mk_page(0, 612.0, 792.0);
+        // Intact "read-only" populates hyphen vocab; line-end "read-" + "only" MUST keep its hyphen,
+        // while line-end "distri-" + "buted" (not in vocab) drops its hyphen.
+        push_text(&mut page, "A read-only query uses read-", 50.0, 100.0, 10.0, "Times", false);
+        push_text(&mut page, "only snapshots and distri-", 50.0, 114.0, 10.0, "Times", false);
+        push_text(&mut page, "buted timestamps ", 50.0, 128.0, 10.0, "Times", false);
+        // Plain Times italic inside `InlineFormula` proves `inline_formula_boxes` detection (not just math font!).
+        push_text(&mut page, "t", 145.0, 128.0, 10.0, "Times", true);
+        push_text(&mut page, "2", 152.0, 123.0, 6.5, "Times", false);
+        push_text(&mut page, "i", 158.0, 131.0, 6.5, "Times", false);
+        push_text(&mut page, " across", 166.0, 128.0, 10.0, "Times", false);
+        // Right column continues the exact same sentence cleanly.
+        push_text(&mut page, "multiple datacenters worldwide.", 320.0, 100.0, 10.0, "Times", false);
+
+        let layouts = vec![vec![
+            lr(LayoutClass::Text, [45.0, 85.0, 280.0, 140.0], 1),
+            lr(LayoutClass::InlineFormula, [143.0, 117.0, 164.0, 134.0], 2),
+            lr(LayoutClass::Text, [315.0, 85.0, 560.0, 110.0], 3),
+        ]];
+
+        let assembled = assemble(&[page], &layouts, &PdfMetadata::default(), None, "1234567890abcdef").expect("assemble");
+        assert_eq!(assembled.ir.blocks.len(), 1, "cross-column split paragraph must merge into 1 IR block");
+        let text = &assembled.ir.blocks[0].text;
+        assert!(text.contains("uses read-only snapshots"), "line-broken vocab compound must keep hyphen: {text}");
+        assert!(text.contains("distributed"), "line-break hyphen must rejoin: {text}");
+        assert!(text.contains("across multiple datacenters worldwide."), "cross-column continuation merged: {text}");
+
+        // Page view emits 2 physical regions sharing the same `block` index, with math, sup & sub runs preserved!
+        assert_eq!(assembled.regions.len(), 2);
+        assert_eq!(assembled.regions[0].block, assembled.regions[1].block);
+        let all_runs: Vec<&TextRun> = assembled.regions.iter().flat_map(|r| r.runs.iter()).collect();
+        assert!(all_runs.iter().any(|r| r.math && r.italic && r.text.contains('t')), "inline math italic run missing: {all_runs:?}");
+        assert!(all_runs.iter().any(|r| r.script == Some(Script::Sup) && r.text.contains('2')), "superscript run missing: {all_runs:?}");
+        assert!(all_runs.iter().any(|r| r.script == Some(Script::Sub) && r.text.contains('i')), "subscript run missing: {all_runs:?}");
+    }
+
+    #[test]
+    fn gridded_and_booktabs_tables_reconstruct_rows_and_columns() {
+        // Page 0: ruled grid table with a 2-line wrapped cell in row 2. Page 1: borderless booktabs table.
+        let mut p0 = mk_page(0, 612.0, 792.0);
+        for y in [100.0, 125.0, 165.0, 190.0] {
+            p0.rules.push(PageRule { x0: 60.0, y0: y, x1: 420.0, y1: y + 1.0, horizontal: true });
+        }
+        for x in [60.0, 220.0, 420.0] {
+            p0.rules.push(PageRule { x0: x, y0: 100.0, x1: x + 1.0, y1: 190.0, horizontal: false });
+        }
+        push_text(&mut p0, "Layer", 70.0, 116.0, 10.0, "Helvetica", false);
+        push_text(&mut p0, "Role", 230.0, 116.0, 10.0, "Helvetica", false);
+        push_text(&mut p0, "Kernel", 70.0, 141.0, 10.0, "Helvetica", false);
+        push_text(&mut p0, "Hardware access", 230.0, 141.0, 10.0, "Helvetica", false);
+        push_text(&mut p0, "and scheduling", 230.0, 155.0, 10.0, "Helvetica", false);
+        push_text(&mut p0, "User", 70.0, 181.0, 10.0, "Helvetica", false);
+        push_text(&mut p0, "Applications", 230.0, 181.0, 10.0, "Helvetica", false);
+
+        let mut p1 = mk_page(1, 612.0, 792.0);
+        // Only top and bottom booktabs rules (no vertical rules, no inner horizontal rules).
+        p1.rules.push(PageRule { x0: 60.0, y0: 100.0, x1: 420.0, y1: 101.0, horizontal: true });
+        p1.rules.push(PageRule { x0: 60.0, y0: 160.0, x1: 420.0, y1: 161.0, horizontal: true });
+        push_text(&mut p1, "Metric", 70.0, 118.0, 10.0, "Times", false);
+        push_text(&mut p1, "Mean", 220.0, 118.0, 10.0, "Times", false);
+        push_text(&mut p1, "P99", 340.0, 118.0, 10.0, "Times", false);
+        push_text(&mut p1, "Read", 70.0, 136.0, 10.0, "Times", false);
+        push_text(&mut p1, "8.7ms", 220.0, 136.0, 10.0, "Times", false);
+        push_text(&mut p1, "14.2ms", 340.0, 136.0, 10.0, "Times", false);
+        push_text(&mut p1, "Write", 70.0, 154.0, 10.0, "Times", false);
+        push_text(&mut p1, "12.1ms", 220.0, 154.0, 10.0, "Times", false);
+        push_text(&mut p1, "21.9ms", 340.0, 154.0, 10.0, "Times", false);
+
+        let layouts = vec![vec![lr(LayoutClass::Table, [58.0, 98.0, 422.0, 193.0], 1)], vec![lr(LayoutClass::Table, [58.0, 98.0, 422.0, 165.0], 1)]];
+        let assembled = assemble(&[p0, p1], &layouts, &PdfMetadata::default(), Some("Tables"), "cafe1234cafe1234").expect("assemble");
+        assert_eq!(assembled.ir.blocks.len(), 2);
+        assert_eq!(
+            assembled.ir.blocks[0].attrs.rows.as_ref(),
+            Some(&vec![
+                vec!["Layer".to_string(), "Role".to_string()],
+                vec!["Kernel".to_string(), "Hardware access and scheduling".to_string()],
+                vec!["User".to_string(), "Applications".to_string()],
+            ])
+        );
+        assert_eq!(
+            assembled.ir.blocks[1].attrs.rows.as_ref(),
+            Some(&vec![
+                vec!["Metric".to_string(), "Mean".to_string(), "P99".to_string()],
+                vec!["Read".to_string(), "8.7ms".to_string(), "14.2ms".to_string()],
+                vec!["Write".to_string(), "12.1ms".to_string(), "21.9ms".to_string()],
+            ])
+        );
+
+        // 2-row gridded table (only 3 horizontal rules + interior vertical rule) with a wrapped cell in row 2.
+        let mut p2 = mk_page(2, 612.0, 792.0);
+        for y in [100.0, 125.0, 165.0] {
+            p2.rules.push(PageRule { x0: 60.0, y0: y, x1: 420.0, y1: y + 1.0, horizontal: true });
+        }
+        for x in [60.0, 220.0, 420.0] {
+            p2.rules.push(PageRule { x0: x, y0: 100.0, x1: x + 1.0, y1: 165.0, horizontal: false });
+        }
+        push_text(&mut p2, "Key", 70.0, 116.0, 10.0, "Helvetica", false);
+        push_text(&mut p2, "Description", 230.0, 116.0, 10.0, "Helvetica", false);
+        push_text(&mut p2, "Mode", 70.0, 141.0, 10.0, "Helvetica", false);
+        push_text(&mut p2, "Wraps onto", 230.0, 141.0, 10.0, "Helvetica", false);
+        push_text(&mut p2, "second line", 230.0, 155.0, 10.0, "Helvetica", false);
+        let a2 = assemble(&[p2], &[vec![lr(LayoutClass::Table, [58.0, 98.0, 422.0, 168.0], 1)]], &PdfMetadata::default(), None, "cafe1234cafe1234")
+            .expect("2-row gridded table");
+        assert_eq!(
+            a2.ir.blocks[0].attrs.rows.as_ref(),
+            Some(&vec![vec!["Key".to_string(), "Description".to_string()], vec!["Mode".to_string(), "Wraps onto second line".to_string()],])
+        );
+    }
+
+    #[test]
+    fn running_chrome_and_invisible_glyphs_dropped_and_empty_returns_no_text() {
+        let mut page = mk_page(0, 612.0, 792.0);
+        push_text(&mut page, "RUNNING HEADER", 200.0, 40.0, 9.0, "Times", false);
+        push_text(&mut page, "42", 300.0, 760.0, 9.0, "Times", false);
+        push_text(&mut page, "hidden", 100.0, 200.0, 10.0, "Times", false);
+        for g in page.glyphs.iter_mut().rev().take(6) {
+            g.is_invisible = true;
+        }
+        let layouts = vec![vec![
+            lr(LayoutClass::Header, [180.0, 25.0, 400.0, 50.0], 1),
+            lr(LayoutClass::Number, [290.0, 745.0, 330.0, 770.0], 2),
+            lr(LayoutClass::Text, [90.0, 185.0, 300.0, 215.0], 3),
+        ]];
+        assert_eq!(assemble(&[page], &layouts, &PdfMetadata::default(), None, "deadbeefdeadbeef").err(), Some(msg!("pdf.noText")));
+
+        // Image-only PDF (valid figure, zero prose blocks) and empty page list also return `pdf.noText`.
+        let mut img_only = mk_page(0, 612.0, 792.0);
+        img_only.non_text_boxes.push([100.0, 100.0, 400.0, 300.0]);
+        assert_eq!(
+            assemble(&[img_only], &[vec![lr(LayoutClass::Image, [100.0, 100.0, 400.0, 300.0], 1)]], &PdfMetadata::default(), None, "deadbeefdeadbeef").err(),
+            Some(msg!("pdf.noText"))
+        );
+        assert_eq!(assemble(&[], &[], &PdfMetadata::default(), None, "deadbeefdeadbeef").err(), Some(msg!("pdf.noText")));
+
+        // Searchable OCR scan (all glyphs rendered invisibly with `3 Tr`, zero visible text) must still extract prose.
+        let mut ocr = mk_page(0, 612.0, 792.0);
+        push_text(&mut ocr, "Scanned page recognized by OCR.", 72.0, 140.0, 11.0, "Times", false);
+        for g in &mut ocr.glyphs {
+            g.is_invisible = true;
+        }
+        let ocr_res =
+            assemble(&[ocr], &[vec![lr(LayoutClass::Text, [68.0, 125.0, 360.0, 150.0], 1)]], &PdfMetadata::default(), None, "deadbeefdeadbeef").expect("ocr");
+        assert_eq!(ocr_res.ir.blocks[0].text, "Scanned page recognized by OCR.");
+        assert_eq!(ocr_res.regions[0].text, "Scanned page recognized by OCR.");
+    }
+
+    #[test]
+    fn ungriddable_table_fallback_metadata_priority_headings_and_algorithm_code() {
+        let mut page = mk_page(0, 612.0, 792.0);
+        push_text(&mut page, "Distributed Consensus Design", 72.0, 80.0, 18.0, "Helvetica", false);
+        push_text(&mut page, "1.2 Architecture", 72.0, 130.0, 13.0, "Helvetica", false);
+        push_text(&mut page, "Single column table text.", 72.0, 180.0, 10.0, "Times", false);
+        push_text(&mut page, "fn commit() {", 72.0, 230.0, 10.0, "Times", false);
+        push_text(&mut page, "  apply();", 72.0, 245.0, 10.0, "Times", false);
+        push_text(&mut page, "}", 72.0, 260.0, 10.0, "Times", false);
+
+        let layouts = vec![vec![
+            lr(LayoutClass::DocTitle, [68.0, 60.0, 420.0, 92.0], 1),
+            lr(LayoutClass::ParagraphTitle, [68.0, 114.0, 260.0, 138.0], 2),
+            lr(LayoutClass::Table, [68.0, 166.0, 280.0, 190.0], 3),
+            lr(LayoutClass::Algorithm, [68.0, 215.0, 260.0, 270.0], 4),
+        ]];
+        let meta = PdfMetadata { title: Some("Meta Title Here".into()), author: Some("Jane Doe".into()), created: Some("2026-11-29".into()) };
+        let assembled = assemble(std::slice::from_ref(&page), &layouts, &meta, Some("Fallback"), "0011223344556677").expect("assemble");
+        // DocTitle wins over meta.title and fallback_title; author & published_at preserved.
+        assert_eq!(assembled.ir.meta.title.as_deref(), Some("Distributed Consensus Design"));
+        assert_eq!(assembled.ir.meta.author.as_deref(), Some("Jane Doe"));
+        assert_eq!(assembled.ir.meta.published_at.as_deref(), Some("2026-11-29"));
+        // Headings levels: DocTitle=1, "1.2 Architecture"=3.
+        assert_eq!((&assembled.ir.blocks[0].kind, assembled.ir.blocks[0].attrs.level), (&BlockKind::Heading, Some(1)));
+        assert_eq!((&assembled.ir.blocks[1].kind, assembled.ir.blocks[1].attrs.level), (&BlockKind::Heading, Some(3)));
+        // 1-column Table falls back to Paragraph and emits a Region.
+        assert_eq!(assembled.ir.blocks[2].kind, BlockKind::Paragraph);
+        assert_eq!(assembled.ir.blocks[2].text, "Single column table text.");
+        assert!(assembled.regions.iter().any(|r| r.text == "Single column table text."));
+        // Algorithm becomes Code preserving line breaks and indentation, and omits Region.
+        assert_eq!(assembled.ir.blocks[3].kind, BlockKind::Code);
+        assert_eq!(assembled.ir.blocks[3].text, "fn commit() {\n  apply();\n}");
+        assert!(!assembled.regions.iter().any(|r| r.text.contains("fn commit")));
+
+        // Metadata fallback chain without DocTitle: reads_like_title(meta.title) -> fallback_title -> first_prose; bad titles/authors filtered.
+        let mut p2 = mk_page(0, 612.0, 792.0);
+        push_text(&mut p2, "Plain body paragraph.", 72.0, 100.0, 10.0, "Times", false);
+        let l2 = vec![vec![lr(LayoutClass::Text, [68.0, 85.0, 300.0, 110.0], 1)]];
+        let a_meta = assemble(std::slice::from_ref(&p2), &l2, &meta, Some("Fallback"), "0011223344556677").expect("meta title");
+        assert_eq!(a_meta.ir.meta.title.as_deref(), Some("Meta Title Here"));
+
+        let bad_meta = PdfMetadata { title: Some("Microsoft Word - draft.docx".into()), author: Some("admin".into()), created: None };
+        let a_fb = assemble(std::slice::from_ref(&p2), &l2, &bad_meta, Some("Fallback Name"), "0011223344556677").expect("fallback title");
+        assert_eq!(a_fb.ir.meta.title.as_deref(), Some("Fallback Name"));
+        assert_eq!(a_fb.ir.meta.author, None);
+
+        let a_first = assemble(&[p2], &l2, &bad_meta, None, "0011223344556677").expect("first prose title");
+        assert_eq!(a_first.ir.meta.title.as_deref(), Some("Plain body paragraph."));
+    }
+
+    #[test]
+    fn nan_negative_inverted_and_oversized_inputs_do_not_panic() {
+        // Negative / NaN page dimensions + NaN bbox + inverted table glyph + 1e9 table width must never panic.
+        let mut p_bad = mk_page(0, -10.0, f64::NAN);
+        push_text(&mut p_bad, "Safe text", 10.0, 20.0, 10.0, "Times", false);
+        p_bad.glyphs[0].x0 = 30.0;
+        p_bad.glyphs[0].x1 = 10.0; // inverted x0 > x1
+        let layouts_bad = vec![vec![lr(LayoutClass::Image, [f64::NAN, 0.0, 100.0, 100.0], 1), lr(LayoutClass::Table, [0.0, 0.0, 1e9, 200.0], 2)]];
+        let _ = assemble(&[p_bad], &layouts_bad, &PdfMetadata::default(), None, "0000111122223333");
+
+        // Inverted glyph in a real borderless table must not panic in `find_column_gutters`.
+        let mut p_tbl = mk_page(0, 612.0, 792.0);
+        push_text(&mut p_tbl, "ColA", 50.0, 100.0, 10.0, "Times", false);
+        push_text(&mut p_tbl, "ColB", 200.0, 100.0, 10.0, "Times", false);
+        p_tbl.glyphs[0].x0 = 80.0;
+        p_tbl.glyphs[0].x1 = 40.0;
+        let _ = assemble(&[p_tbl], &[vec![lr(LayoutClass::Table, [40.0, 80.0, 300.0, 140.0], 1)]], &PdfMetadata::default(), None, "0000111122223333");
+        assert_eq!(clamp_box([f64::NAN, 10.0, 50.0, 50.0], 100.0, 100.0), [0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(clamp_box([10.0, 10.0, 50.0, 50.0], -5.0, 100.0), [0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn split_piece_texts_handles_soft_hyphen_shrink_and_sentence_boundaries() {
+        let mk_piece = |text: &str| RegionPiece {
+            page_idx: 0,
+            bbox: [0.0, 0.0, 100.0, 20.0],
+            lines: vec![TextLine { text: text.into(), marked: text.into(), x0: 0.0, y0: 0.0, x1: 100.0, y1: 20.0, size: 10.0, monospace: false }],
+            size: 10.0,
+            vertical: false,
+        };
+        // Soft hyphen (2 bytes) + 1-byte ASCII shrinks `whole.len()` below recorded break offset; must not underflow.
+        let pieces = vec![mk_piece("foo\u{00ad}"), mk_piece("s")];
+        let out = split_piece_texts(&pieces, &HashSet::new());
+        assert_eq!(out.concat(), "foos");
+
+        // Multi-sentence English split moves the split sentence whole to the side holding most of it.
+        let en = vec![
+            mk_piece("First sentence ends cleanly. Second sentence begins on piece one and continues"),
+            mk_piece("briefly here. Third sentence lives completely on piece two."),
+        ];
+        let out_en = split_piece_texts(&en, &HashSet::new());
+        assert_eq!(out_en[0].trim(), "First sentence ends cleanly. Second sentence begins on piece one and continues briefly here.");
+        assert_eq!(out_en[1].trim(), "Third sentence lives completely on piece two.");
+
+        // Multi-sentence Japanese split respects `。` boundaries cleanly on UTF-8 char boundaries.
+        let ja = vec![mk_piece("最初の文です。二番目の文の大部分がここにあり"), mk_piece("ます。三番目の文です。")];
+        let out_ja = split_piece_texts(&ja, &HashSet::new());
+        assert_eq!(out_ja[0], "最初の文です。二番目の文の大部分がここにあります。");
+        assert_eq!(out_ja[1], "三番目の文です。");
+    }
+
+    #[test]
+    fn figure_transitive_merge_caption_overlap_padding_trim_chrome_exclusion_and_orphan_order() {
+        let mut page = mk_page(0, 612.0, 792.0);
+        page.non_text_boxes.push([100.0, 100.0, 350.0, 200.0]);
+        // Running header sits 2pt above the figure: must NOT be snapped into figure, and padding must trim at y=98!
+        push_text(&mut page, "HEADER", 150.0, 94.0, 9.0, "Helvetica", false);
+        // Caption overlaps bottom 3pt of figure box: caption must win over figure suppression!
+        push_text(&mut page, "Figure 2. Overlapping caption.", 120.0, 202.0, 10.0, "Times", false);
+        // Main body with high read_index (simulating dropped earlier chrome boxes).
+        push_text(&mut page, "Main prose paragraph.", 72.0, 300.0, 11.0, "Times", false);
+        // Orphan prose below main body (outside all layout regions).
+        push_text(&mut page, "Orphan trailing note.", 72.0, 420.0, 11.0, "Times", false);
+
+        // Figures A [100..180], C [270..350], and bridge B [170..280] arrive in [A, C, B] order -> transitive 1 union box!
+        let layouts = vec![vec![
+            lr(LayoutClass::Header, [140.0, 82.0, 260.0, 98.0], 1),
+            lr(LayoutClass::Image, [100.0, 100.0, 180.0, 200.0], 5),
+            lr(LayoutClass::Image, [270.0, 100.0, 350.0, 200.0], 7),
+            lr(LayoutClass::Image, [170.0, 100.0, 280.0, 200.0], 6),
+            lr(LayoutClass::FigureTitle, [115.0, 195.0, 340.0, 212.0], 8),
+            lr(LayoutClass::Text, [68.0, 285.0, 420.0, 315.0], 9),
+        ]];
+
+        let assembled = assemble(&[page], &layouts, &PdfMetadata::default(), None, "1122334455667788").expect("assemble");
+        assert_eq!(assembled.figures.len(), 1, "A, C, and bridge B must merge transitively into 1 figure");
+        let fb = assembled.figures[0].bbox;
+        assert!(fb[0] <= 100.0 && fb[2] >= 350.0, "merged figure must span A..C: {fb:?}");
+        assert!(fb[1] >= 98.0, "figure top padding must trim at header bottom y=98 (got {fb:?})");
+        assert!(assembled.ir.blocks.iter().any(|b| b.kind == BlockKind::Caption && b.text.contains("Figure 2. Overlapping caption.")));
+        let texts: Vec<&str> = assembled.ir.blocks.iter().filter(|b| b.kind != BlockKind::Image).map(|b| b.text.as_str()).collect();
+        let main_pos = texts.iter().position(|t| t.contains("Main prose")).expect("main prose");
+        let orphan_pos = texts.iter().position(|t| t.contains("Orphan trailing")).expect("orphan prose");
+        assert!(orphan_pos > main_pos, "orphan below main prose must appear after main prose: {texts:?}");
+    }
+
+    #[test]
+    fn booktabs_four_rules_subsplit_math_trailing_space_and_listitem_region_text_align() {
+        let mut page = mk_page(0, 612.0, 792.0);
+        // 4-rule booktabs table (\toprule, \cmidrule, \midrule, \bottomrule) with 2 unruled data rows.
+        for y in [80.0, 98.0, 114.0, 158.0] {
+            page.rules.push(PageRule { x0: 60.0, y0: y, x1: 420.0, y1: y + 1.0, horizontal: true });
+        }
+        push_text(&mut page, "Metric", 70.0, 92.0, 10.0, "Times", false);
+        push_text(&mut page, "Latency", 240.0, 92.0, 10.0, "Times", false);
+        push_text(&mut page, "Read", 70.0, 130.0, 10.0, "Times", false);
+        push_text(&mut page, "8ms", 240.0, 130.0, 10.0, "Times", false);
+        push_text(&mut page, "Write", 70.0, 148.0, 10.0, "Times", false);
+        push_text(&mut page, "12ms", 240.0, 148.0, 10.0, "Times", false);
+
+        // Math glyph followed by trailing space on line 1 + continuation on line 2 -> Block.text == Region.text!
+        push_text(&mut page, "Value ", 70.0, 220.0, 10.0, "Times", false);
+        push_text(&mut page, "x ", 106.0, 220.0, 10.0, "CMMI10", true);
+        push_text(&mut page, "equals zero.", 70.0, 234.0, 10.0, "Times", false);
+
+        // Multi-token inline formula `For x + y = 0 we have`: internal spaces stay inside ONE contiguous math span,
+        // while boundary spaces stay outside math.
+        push_text(&mut page, "For ", 70.0, 320.0, 10.0, "Times", false);
+        push_text(&mut page, "x", 96.0, 320.0, 10.0, "CMMI10", true);
+        push_text(&mut page, " + ", 102.0, 320.0, 10.0, "CMR10", false);
+        push_text(&mut page, "y", 120.0, 320.0, 10.0, "CMMI10", true);
+        push_text(&mut page, " = 0", 126.0, 320.0, 10.0, "CMR10", false);
+        push_text(&mut page, " we have.", 152.0, 320.0, 10.0, "Times", false);
+
+        // Bullet list items (plain + symbolic-font LaTeX `•` and `-`): Block.text and Region.text must both match!
+        push_text(&mut page, "• First bullet point.", 70.0, 280.0, 10.0, "Times", false);
+        push_text(&mut page, "•", 70.0, 360.0, 10.0, "CMSY10", false);
+        push_text(&mut page, " Symbolic bullet item.", 80.0, 360.0, 10.0, "Times", false);
+        push_text(&mut page, "-", 70.0, 390.0, 10.0, "CMSY10", false);
+        push_text(&mut page, " Symbolic dash item.", 80.0, 390.0, 10.0, "Times", false);
+
+        let layouts = vec![vec![
+            lr(LayoutClass::Table, [58.0, 78.0, 422.0, 162.0], 1),
+            lr(LayoutClass::Text, [65.0, 205.0, 300.0, 242.0], 2),
+            lr(LayoutClass::Text, [65.0, 265.0, 300.0, 290.0], 3),
+            lr(LayoutClass::Text, [65.0, 305.0, 320.0, 330.0], 4),
+            lr(LayoutClass::InlineFormula, [95.0, 309.0, 151.0, 323.0], 5),
+            lr(LayoutClass::Text, [65.0, 348.0, 300.0, 370.0], 6),
+            lr(LayoutClass::Text, [65.0, 378.0, 300.0, 400.0], 7),
+        ]];
+        let assembled = assemble(&[page], &layouts, &PdfMetadata::default(), None, "aabbccddeeff0011").expect("assemble");
+        assert_eq!(
+            assembled.ir.blocks[0].attrs.rows.as_ref(),
+            Some(&vec![
+                vec!["Metric".to_string(), "Latency".to_string()],
+                vec!["Read".to_string(), "8ms".to_string()],
+                vec!["Write".to_string(), "12ms".to_string()],
+            ])
+        );
+        assert_eq!(assembled.ir.blocks[1].text, "Value x equals zero.");
+        assert_eq!(assembled.regions[0].text, assembled.ir.blocks[1].text);
+        assert_eq!(assembled.regions[0].translated_text(), "Value  equals zero.");
+        let x_math: String = assembled.regions[0].runs.iter().filter(|r| r.math).map(|r| r.text.as_str()).collect();
+        assert_eq!(x_math, "x", "trailing space must not be trapped inside math run: {:?}", assembled.regions[0].runs);
+        assert_eq!(assembled.ir.blocks[2].kind, BlockKind::ListItem);
+        assert_eq!(assembled.ir.blocks[2].text, "First bullet point.");
+        assert_eq!(assembled.regions[1].text, "First bullet point.");
+
+        let formula_reg = &assembled.regions[2];
+        assert_eq!(formula_reg.text, "For x + y = 0 we have.");
+        assert_eq!(formula_reg.translated_text(), "For  we have.");
+        // Count contiguous `math == true` run groups: must be 1 (`x + y = 0`), not shattered at spaces!
+        let math_groups = formula_reg.runs.chunk_by(|a, b| a.math == b.math).filter(|g| g[0].math).count();
+        assert_eq!(math_groups, 1, "inline formula must stay one contiguous math span: {:?}", formula_reg.runs);
+        let formula_math: String = formula_reg.runs.iter().filter(|r| r.math).map(|r| r.text.as_str()).collect();
+        assert_eq!(formula_math, "x + y = 0");
+
+        // Symbolic-flag CJK/custom prose font must NOT be misclassified as math (must remain translatable!).
+        let mut cjk = mk_page(0, 612.0, 792.0);
+        push_text(&mut cjk, "日本語の本文です。", 72.0, 120.0, 11.0, "YuMincho-Regular", false);
+        for g in &mut cjk.glyphs {
+            g.is_symbolic = true;
+        }
+        let cjk_assembled =
+            assemble(&[cjk], &[vec![lr(LayoutClass::Text, [68.0, 105.0, 300.0, 130.0], 1)]], &PdfMetadata::default(), None, "aabbccddeeff0011").expect("cjk");
+        assert_eq!(cjk_assembled.regions[0].translated_text(), "日本語の本文です。");
+        assert!(cjk_assembled.regions[0].runs.iter().all(|r| !r.math));
+
+        assert_eq!(assembled.ir.blocks[4].kind, BlockKind::ListItem);
+        assert_eq!(assembled.ir.blocks[4].text, "Symbolic bullet item.");
+        assert_eq!(assembled.regions[3].text, "Symbolic bullet item.");
+        assert_eq!(assembled.ir.blocks[5].kind, BlockKind::ListItem);
+        assert_eq!(assembled.ir.blocks[5].text, "Symbolic dash item.");
+        assert_eq!(assembled.regions[4].text, "Symbolic dash item.");
+    }
+
+    #[test]
+    fn compute_region_room_respects_obstacles_single_line_and_rotation() {
+        let mut page = mk_page(0, 600.0, 800.0);
+        // Header at y=[40, 60], single-line heading at y=[100, 114], code block at y=[160, 220], multi-line para at y=[260, 310].
+        push_text(&mut page, "RUNNING HEADER", 100.0, 55.0, 9.0, "Times", false);
+        push_text(&mut page, "Section Title", 100.0, 110.0, 12.0, "Times", false);
+        push_text(&mut page, "let x = 1;", 100.0, 175.0, 10.0, "Courier", false);
+        push_text(&mut page, "let y = 2;", 100.0, 195.0, 10.0, "Courier", false);
+        push_text(&mut page, "Multi line paragraph first line here.", 100.0, 270.0, 10.0, "Times", false);
+        push_text(&mut page, "Second line of the same paragraph.", 100.0, 295.0, 10.0, "Times", false);
+
+        let layouts = vec![vec![
+            lr(LayoutClass::Header, [90.0, 40.0, 300.0, 60.0], 1),
+            lr(LayoutClass::ParagraphTitle, [95.0, 98.0, 260.0, 116.0], 2),
+            lr(LayoutClass::Text, [95.0, 160.0, 260.0, 205.0], 3),
+            lr(LayoutClass::Text, [95.0, 255.0, 340.0, 305.0], 4),
+        ]];
+        let assembled = assemble(&[page], &layouts, &PdfMetadata::default(), None, "1111000011110000").expect("assemble");
+        assert_eq!(assembled.regions.len(), 2);
+        let heading = &assembled.regions[0];
+        let para = &assembled.regions[1];
+        // Heading stops above at header bottom (60) and below at code block top (~167); single-line gets side room!
+        assert!(heading.room_up > 30.0 && heading.room_up < 45.0, "heading.room_up={}", heading.room_up);
+        assert!(heading.room_down > 45.0 && heading.room_down < 65.0, "heading.room_down={}", heading.room_down);
+        assert!(heading.room_left > 50.0 && heading.room_right > 200.0, "single-line side room: L={} R={}", heading.room_left, heading.room_right);
+        // Multi-line paragraph gets vertical room (stopped above by code block) and zero horizontal side room.
+        assert!(para.room_up > 50.0 && para.room_up < 80.0, "para.room_up={}", para.room_up);
+        assert_eq!((para.room_left, para.room_right), (0.0, 0.0));
+
+        // Diagonal figure below-right of a single-line heading must constrain the combined expanded box!
+        let mut diag = mk_page(0, 600.0, 800.0);
+        push_text(&mut diag, "Short Heading", 100.0, 110.0, 12.0, "Times", false);
+        diag.non_text_boxes.push([300.0, 150.0, 500.0, 300.0]);
+        let diag_layouts = vec![vec![lr(LayoutClass::ParagraphTitle, [95.0, 96.0, 220.0, 115.0], 1), lr(LayoutClass::Image, [300.0, 150.0, 500.0, 300.0], 2)]];
+        let diag_res = assemble(&[diag], &diag_layouts, &PdfMetadata::default(), None, "1111000011110000").expect("diag");
+        let h = &diag_res.regions[0];
+        assert!(h.x1 + h.room_right > 300.0, "heading widens right: {}", h.x1 + h.room_right);
+        assert!(h.y1 + h.room_down <= 150.0, "combined expanded box must not cover diagonal figure at y=150: y1+down={}", h.y1 + h.room_down);
+
+        // 90-deg rotated page: single-line display heading at display y=[100..112] gets rotated room_up/down -> MediaBox room_left/right.
+        let mut rot = PageData {
+            index: 5, // non-zero page.index also verifies C1 (page_idx != page.index)!
+            width: 800.0,
+            height: 600.0,
+            view_box: [0.0, 0.0, 600.0, 800.0],
+            media_box: [0.0, 0.0, 600.0, 800.0],
+            rotation_deg: 90,
+            glyphs: Vec::new(),
+            non_text_boxes: Vec::new(),
+            rules: Vec::new(),
+        };
+        push_text(&mut rot, "Rotated Heading", 200.0, 110.0, 12.0, "Times", false);
+        let rot_res =
+            assemble(&[rot], &[vec![lr(LayoutClass::ParagraphTitle, [195.0, 98.0, 350.0, 116.0], 1)]], &PdfMetadata::default(), None, "1111000011110000")
+                .expect("assemble rotated");
+        assert_eq!(rot_res.regions.len(), 1);
+        assert_eq!(rot_res.regions[0].page, 5);
+        // Under 90-deg CW rotation, display up/down maps to MediaBox left/right (`room_left`/`room_right`), and display side room maps to `room_up`/`room_down`!
+        assert!(rot_res.regions[0].room_left > 60.0 && rot_res.regions[0].room_right > 400.0, "rot={:?}", rot_res.regions[0]);
+        assert!(rot_res.regions[0].room_up > 150.0 && rot_res.regions[0].room_down > 100.0, "rot={:?}", rot_res.regions[0]);
+    }
+}
