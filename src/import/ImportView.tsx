@@ -8,7 +8,7 @@ import { skippedLines } from "../lib/urlLines";
 import { acceptsFile, fileStem, readUtf8 } from "../lib/files";
 import { useFileDrop } from "../ui/useFileDrop";
 import { readPref, savePref, useSynced } from "../lib/prefs";
-import { beginPdfImportFile, endPdfImport, formatPdfProgress, pdfProgressPercent, usePdfImportProgress } from "../lib/pdfProgress";
+import { beginPdfImportFile, endPdfImport, ensurePdfProgressListening, formatPdfProgress, pdfProgressPercent, usePdfImportProgress } from "../lib/pdfProgress";
 
 export type ImportTab = "urls" | "markdown" | "pdf";
 
@@ -363,23 +363,22 @@ async function importPdfs(
   setPdfRun({ progress: { at: 1, of: files.length }, groups, done: null, error: null });
   const ids: number[] = [];
   const failed: Failed[] = [];
-  try {
-    for (const [i, file] of files.entries()) {
-      setPdfRun({ progress: { at: i + 1, of: files.length } });
-      // A file that cannot go in is listed, and the rest still go in.
-      if (tooLarge(file, PDF_MAX_MB)) {
-        failed.push({ name: file.name, error: tooLargeError });
-        continue;
-      }
-      beginPdfImportFile();
-      try {
-        ids.push(await api.importPdfBytes(new Uint8Array(await file.arrayBuffer()), fileStem(file.name), manual));
-      } catch (e) {
-        failed.push({ name: file.name, error: e instanceof Error ? e.message : String(e) });
-      }
+  for (const [i, file] of files.entries()) {
+    setPdfRun({ progress: { at: i + 1, of: files.length } });
+    // A file that cannot go in is listed, and the rest still go in.
+    if (tooLarge(file, PDF_MAX_MB)) {
+      failed.push({ name: file.name, error: tooLargeError });
+      continue;
     }
-  } finally {
-    endPdfImport();
+    beginPdfImportFile();
+    try {
+      await ensurePdfProgressListening();
+      ids.push(await api.importPdfBytes(new Uint8Array(await file.arrayBuffer()), fileStem(file.name), manual));
+    } catch (e) {
+      failed.push({ name: file.name, error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      endPdfImport();
+    }
   }
   // The backend keeps one article per PDF content: the same file twice, or one already saved, gives an id seen before.
   const articles = [...new Set(ids)];

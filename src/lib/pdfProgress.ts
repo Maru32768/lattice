@@ -6,23 +6,25 @@ import { createPdfProgressStore, type PdfProgress } from "./pdfProgressCore";
 export { pdfProgressPercent, type PdfExtractPhase, type PdfProgress } from "./pdfProgressCore";
 
 const store = createPdfProgressStore();
-let listening = false;
+let listenReady: Promise<void> | null = null;
 
-function ensureListening() {
-  if (listening) {
-    return;
+export function ensurePdfProgressListening(): Promise<void> {
+  if (!listenReady) {
+    listenReady = listen<PdfProgress>("pdf-progress", (e) => {
+      store.applyEvent(e.payload);
+    }).then(
+      () => undefined,
+      () => {
+        // Allow retry if called before Tauri IPC is ready or in browser-only tests.
+        listenReady = null;
+      },
+    );
   }
-  listening = true;
-  void listen<PdfProgress>("pdf-progress", (e) => {
-    store.applyEvent(e.payload);
-  }).catch(() => {
-    // Allow retry if called before Tauri IPC is ready or in browser-only tests.
-    listening = false;
-  });
+  return listenReady;
 }
 
 function subscribe(listener: () => void) {
-  ensureListening();
+  void ensurePdfProgressListening();
   return store.subscribe(listener);
 }
 
@@ -30,7 +32,7 @@ const getImportProgress = () => store.getState().importProgress;
 const getReextractMap = () => store.getState().reextract;
 
 export function beginPdfImportFile() {
-  ensureListening();
+  void ensurePdfProgressListening();
   store.beginImportFile();
 }
 
@@ -39,8 +41,10 @@ export function endPdfImport() {
 }
 
 export function runReextract<TResult>(articleId: number, task: () => Promise<TResult>): Promise<TResult | undefined> {
-  ensureListening();
-  return store.runReextract(articleId, task);
+  return store.runReextract(articleId, async () => {
+    await ensurePdfProgressListening();
+    return task();
+  });
 }
 
 export function usePdfImportProgress(): PdfProgress | null {
