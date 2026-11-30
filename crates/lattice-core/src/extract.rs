@@ -317,11 +317,11 @@ const PLAIN: &str = "0123456789+-\u{2212}=()";
 pub(crate) const RAISED: &str = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾";
 
 /// Digits and signs, and what separates footnote numbers (`1, 2`, `1–3`).
-fn raisable(c: char) -> bool {
+pub(crate) fn raisable(c: char) -> bool {
     PLAIN.contains(c) || c.is_whitespace() || matches!(c, ',' | '\u{2013}')
 }
 
-fn raised(s: &str) -> String {
+pub(crate) fn raised(s: &str) -> String {
     s.chars().map(|c| PLAIN.chars().zip(RAISED.chars()).find(|&(p, _)| p == c).map_or(c, |(_, r)| r)).collect()
 }
 

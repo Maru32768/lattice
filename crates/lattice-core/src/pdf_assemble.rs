@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::extract::collapse;
+use crate::extract::{collapse, raisable, raised};
 use crate::ir::{ArticleIr, ArticleMeta, Block, BlockAttrs, BlockKind};
 use crate::markdown::joins_without_space;
 use crate::msg;
@@ -167,7 +167,7 @@ pub fn assemble(
                 }
             }
             DraftBlock::Prose { kind, level, pieces, is_display_formula } => {
-                let text = join_pieces_plain(&pieces, &vocab);
+                let text = join_pieces_for_reader(&pieces, &vocab);
                 let text = collapse(&text).replace('\u{00ad}', "-").trim().to_string();
                 if text.is_empty() {
                     continue;
@@ -1716,14 +1716,22 @@ fn join_lines_plain(lines: &[TextLine], vocab: &HashSet<String>) -> String {
     out
 }
 
-fn join_pieces_plain(pieces: &[RegionPiece], vocab: &HashSet<String>) -> String {
-    let mut out = String::new();
+fn join_pieces_for_reader(pieces: &[RegionPiece], vocab: &HashSet<String>) -> String {
+    let mut marked = String::new();
     for p in pieces {
         for l in &p.lines {
-            join_line(&mut out, &l.text, vocab);
+            join_line(&mut marked, &l.marked, vocab);
         }
     }
-    out
+    let mut text = String::new();
+    for run in parse_text_runs(&marked) {
+        if run.script == Some(Script::Sup) && run.text.chars().all(raisable) {
+            text.push_str(&raised(&run.text));
+        } else {
+            text.push_str(&run.text);
+        }
+    }
+    text
 }
 
 /// Merges paragraphs that were split across columns, pages, or intervening floats (`Image`/`Caption`/`Table`)
@@ -1809,8 +1817,7 @@ fn normalize_list_item(kind: BlockKind, text: String) -> (BlockKind, String, Opt
     (kind, text, None)
 }
 
-/// Strips a leading bullet prefix from marked text while keeping any formatting markers intact so
-/// `Region.text` matches `Block.text` for `BlockKind::ListItem`.
+/// Strips a leading bullet prefix without discarding the formatting markers of the list item.
 fn strip_leading_bullet_marked(marked: &str) -> String {
     let mut out = String::with_capacity(marked.len());
     let mut chars = marked.chars().peekable();
@@ -2953,7 +2960,7 @@ mod tests {
         assert_eq!(res.ir.blocks.len(), 2);
         let p_text = &res.ir.blocks[0].text;
         assert!(p_text.contains("UEFI allows for fast booting,"), "Line 1 must stay intact: {p_text}");
-        assert!(p_text.contains("8 × 270 bytes."), "superscript 70 must attach to Line 2: {p_text}");
+        assert!(p_text.contains("8 × 2⁷⁰ bytes."), "superscript 70 must attach to Line 2 in the Reader: {p_text}");
         assert!(res.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "70"), "70 must be Script::Sup: {:?}", res.regions[0].runs);
         assert_eq!(res.ir.blocks[1].text, "Note: binary prefix.");
 
@@ -2975,7 +2982,7 @@ mod tests {
         push_text(&mut p3, "2", 100.0, 100.0, 10.0, "Times", false);
         push_text(&mut p3, "1024", 106.0, 95.5, 6.5, "Times", false);
         let res3 = assemble(&[p3], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 160.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p3");
-        assert_eq!(res3.ir.blocks[0].text, "21024");
+        assert_eq!(res3.ir.blocks[0].text, "2¹⁰²⁴");
         assert!(res3.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "1024"), "1024 must stay Script::Sup: {:?}", res3.regions[0].runs);
 
         // Tight leading where Line 2's superscript is slightly closer in baseline to Line 1 (+4.2pt, colliding)
