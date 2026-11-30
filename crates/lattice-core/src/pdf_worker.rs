@@ -166,15 +166,17 @@ impl Session {
         self.frame_within(self.time)
     }
 
+    fn timeout(&mut self) -> String {
+        let _ = self.child.kill();
+        // A reply that came meanwhile is for this question; the next one would take it as its own.
+        self.replies = mpsc::channel().1;
+        msg!("pdf.tooSlow", minutes = self.time.as_secs().div_ceil(60))
+    }
+
     fn frame_within(&mut self, timeout: Duration) -> Result<Vec<u8>, String> {
         match self.replies.recv_timeout(timeout) {
             Ok(frame) => frame,
-            Err(RecvTimeoutError::Timeout) => {
-                let _ = self.child.kill();
-                // A reply that came meanwhile is for this question; the next one would take it as its own.
-                self.replies = mpsc::channel().1;
-                Err(msg!("pdf.tooSlow", minutes = self.time.as_secs().div_ceil(60)))
-            }
+            Err(RecvTimeoutError::Timeout) => Err(self.timeout()),
             // Ended by its memory limit, by a crash, or by an earlier `frame`.
             Err(RecvTimeoutError::Disconnected) => Err(msg!("pdf.parseFailed")),
         }
@@ -184,7 +186,7 @@ impl Session {
     pub(crate) fn reply_with_progress<T: DeserializeOwned>(&mut self, mut on_progress: impl FnMut(ExtractProgress)) -> Result<T, String> {
         let deadline = Instant::now() + self.time;
         loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
+            let remaining = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| self.timeout())?;
             let frame = self.frame_within(remaining)?;
             let msg: Reply<T> = serde_json::from_slice(&frame).map_err(|_| msg!("pdf.parseFailed"))?;
             match msg {
@@ -547,6 +549,38 @@ mod tests {
             let read = ending.ask::<serde_json::Value>(&Request::Extract { fallback: None, model: None }, &pdf);
             assert_eq!(read, Err(msg!("pdf.workerFailed")), "a PDF of {} bytes", pdf.len());
         }
+    }
+
+    #[test]
+    fn reply_with_progress_enforces_deadline_over_streaming_progress() {
+        let progress = serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done: 1, total: 10 })).unwrap();
+        let done = serde_json::to_vec(&Reply::Done(Ok(()))).unwrap();
+
+        // Already-buffered frames must not bypass an expired deadline.
+        let mut expired = worker(SMALL, Duration::ZERO).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let _ = tx.send(Ok(progress.clone()));
+        let _ = tx.send(Ok(done));
+        expired.replies = rx;
+        let mut seen_expired = 0;
+        assert_eq!(expired.reply_with_progress::<()>(|_| seen_expired += 1), Err(msg!("pdf.tooSlow", minutes = 0)));
+        assert_eq!(seen_expired, 0);
+
+        // Ongoing progress frames must not reset the overall deadline.
+        let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let feeder = std::thread::spawn(move || {
+            for _ in 0..8 {
+                let _ = tx.send(Ok(progress.clone()));
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        });
+        let mut seen = 0;
+        let res = session.reply_with_progress::<()>(|_| seen += 1);
+        feeder.join().unwrap();
+        assert_eq!(res, Err(msg!("pdf.tooSlow", minutes = 0)));
+        assert!(seen < 8, "expected timeout before stream ended, saw {seen} frames");
     }
 
     #[test]
