@@ -12,6 +12,7 @@ import {
   pageByKey,
   panes,
   save as saveLayout,
+  tabById,
   update,
   webviewKeys,
   type Id,
@@ -57,16 +58,22 @@ export function useDocuments(fail: (e: unknown) => void) {
       })
       .catch(fail);
   };
-  /** Each Page tab's last lookup: until the lookup for a new page answers, the tab's `saved` names the last one. */
+  /** Each Page tab's last lookup that answered for the page it was still at. */
   const savedFor = useRef(new Map<Id, { url: string; saved: number | null }>());
-  /** Whether the page a tab shows is in the Index. */
+  /** Whether the page a tab shows is in the Index; an answer for a page the tab has since left is dropped. */
   const refreshSaved = (tab: Id, url: string) =>
     api
       .articleForUrl(url)
-      .then((a) => {
-        savedFor.current.set(tab, { url, saved: a?.id ?? null });
-        setLayout((l) => update(l, tab, { saved: a?.id ?? null }));
-      })
+      .then((a) =>
+        setLayout((l) => {
+          const t = tabById(l, tab)?.tab;
+          if (t?.kind !== "page" || t.url !== url) {
+            return l;
+          }
+          savedFor.current.set(tab, { url, saved: a?.id ?? null });
+          return update(l, tab, { saved: a?.id ?? null });
+        }),
+      )
       .catch(() => {});
   /** A page event names its tab by webview key; the layout op takes the tab id. */
   const onPage = (key: string, f: (l: Workspace, tab: PageTab) => Workspace) =>
