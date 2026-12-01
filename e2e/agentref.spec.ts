@@ -203,7 +203,7 @@ test("a Reader turned into the Page view takes its selection with it", async ({ 
   await expect.poll(() => sent(app)).toEqual({ focused: article.id, passage: null, open: [article.id] });
 });
 
-test("a page names its saved article through an anchor, and through pushState until its lookup answers, and none once it leaves for another page until that one's lookup answers", async ({
+test("a page names its saved article through an anchor, and through pushState while its lookup waits, and none once it leaves for another page until that one's lookup answers", async ({
   shell,
 }) => {
   // The lookups wait, as the backend's do, so that each step's state is on screen before the answer.
