@@ -132,6 +132,19 @@ test("the window tells the MCP server its articles, the one in focus and the pas
   await expect.poll(async () => (await sent(app))?.passage).toBeNull();
 });
 
+test("a passage stays selected for the agent when its bar closes over it", async ({ app }) => {
+  await list(app).locator(".row", { hasText: article.title! }).click();
+  await app.locator(`#b-${first} p`).click({ clickCount: 3 });
+  await expect.poll(async () => (await sent(app))?.passage?.ref).toBe(`${ref}#b${first}`);
+  // A scroll closes the bar, the text staying selected.
+  await app.locator(".doc-scroll").dispatchEvent("scroll");
+  await expect(bar(app)).toBeHidden();
+  expect(await app.evaluate(() => window.getSelection()!.isCollapsed)).toBe(false);
+  expect((await sent(app))?.passage?.ref).toBe(`${ref}#b${first}`);
+  await app.locator(".art-title").click();
+  await expect.poll(async () => (await sent(app))?.passage).toBeNull();
+});
+
 test("a passage selected in one pane is not the other pane's, though it shows the same article", async ({ app }) => {
   await list(app).locator(".row", { hasText: article.title! }).click();
   await app.locator(".dpane .tabs").getByRole("button", { name: "右に分割" }).click();

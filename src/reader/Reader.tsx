@@ -8,6 +8,7 @@ import {
   type Block,
   type GroupRow,
   type JobRow,
+  type ScreenPassage,
   type Sticky,
   type StickyKind,
   type SummaryItem,
@@ -924,6 +925,8 @@ export function Reader({
     status?: string;
     error?: string;
   } | null>(null);
+  /** The passage an agent's `current` gets: the bar closes on a scroll or after a copy while the text stays selected. */
+  const [picked, setPicked] = useState<ScreenPassage | null>(null);
   const [opened, setOpened] = useState<Opened>({ pinned: null, on: [] });
   const onAsk = (ask: number) => setOpened((o) => ({ ...o, on: [...o.on, ask] }));
   const failed = a.fetch_status === "failed" || a.extraction_status === "failed";
@@ -1118,6 +1121,7 @@ export function Reader({
     const selected = selectionPassage() ?? answerPassage();
     // A word of a tooltip is no passage, but one to save.
     setCap(selected ? { ...selected, capture: word?.capture } : word);
+    setPicked(selected && "agentRef" in selected ? { ref: selected.agentRef, text: selected.passage.quote } : null);
   };
   /** On a sticky or its dialog, whose events come to the scroller too. */
   const onSticky = (e: React.SyntheticEvent) => {
@@ -1138,8 +1142,12 @@ export function Reader({
   }
   useEffect(() => {
     const collapsed = () => {
-      if (window.getSelection()?.isCollapsed) {
+      const s = window.getSelection();
+      if (s?.isCollapsed) {
         setCap((c) => (c?.status || c?.error ? c : null));
+      }
+      if (!s || s.isCollapsed || !blocksEl.current?.contains(s.anchorNode)) {
+        setPicked(null);
       }
     };
     document.addEventListener("selectionchange", collapsed);
@@ -1211,11 +1219,10 @@ export function Reader({
   const passage = cap?.passage;
   const capture = cap?.capture;
   const agentRef = cap?.agentRef;
-  const quote = passage?.quote;
   useEffect(() => {
-    selectPassage(tabId, agentRef && quote !== undefined ? { ref: agentRef, text: quote } : null);
+    selectPassage(tabId, picked);
     return () => selectPassage(tabId, null);
-  }, [tabId, agentRef, quote]);
+  }, [tabId, picked]);
   // Characters as the backend counts them, not UTF-16 units.
   const passageTooLong = !!passage && Array.from(passage.quote).length > MAX_QUOTE;
 
