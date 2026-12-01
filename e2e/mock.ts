@@ -1090,7 +1090,10 @@ export const handlers = {
   cancel_job: (): boolean => true,
   export_json: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-20261020.jsonl.gz",
   export_shortcuts: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-shortcuts-20261020T030000Z.json",
-  browser_open: ({ tab }: { tab: string }) => void (window.__e2eNoWebview = window.__e2eNoWebview?.filter((k) => k !== tab)),
+  browser_open: ({ tab }: { tab: string }): boolean => {
+    window.__e2eNoWebview = window.__e2eNoWebview?.filter((k) => k !== tab);
+    return !window.__e2eShowing?.includes(tab);
+  },
   browser_set_bounds: ({ tab }: { tab: string }): boolean => !window.__e2eNoWebview?.includes(tab),
   browser_hide: none,
   browser_close: none,

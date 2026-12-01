@@ -734,6 +734,7 @@ async fn close_page(app: &AppHandle, wv: Webview) -> Result<(), String> {
 // browser_open/go/set_translation are async on purpose: sync commands run on the main thread,
 // where creating or navigating a WebView2 deadlocks. browser_hide/set_bounds stay sync so
 // hide-then-show sequences from the UI apply in order.
+/// True when the page loads; false when the webview already shows it, whose one report a window just opened may miss.
 #[tauri::command]
 #[allow(clippy::too_many_arguments, reason = "Tauri's injected state, then the call's own arguments")]
 pub async fn browser_open(
@@ -746,7 +747,7 @@ pub async fn browser_open(
     focus_text: Option<String>,
     place: Option<Place>,
     from_reader: bool,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let url = http_url(&url)?;
     let label = label(&tab)?;
     let window = webview.window();
@@ -778,11 +779,11 @@ pub async fn browser_open(
             }
             update_visibility(&wv, &browser, |v| *v = Visibility { loading: false, ..opened }).map_err(|e| e.to_string())?;
             emit_page(&wv, &browser, url.to_string());
-            return Ok(());
+            return Ok(false);
         }
         browser.with_tab(&label, |t| t.open(jump));
         update_visibility(&wv, &browser, |v| *v = opened).map_err(|e| e.to_string())?;
-        return wv.navigate(url).map_err(|e| e.to_string());
+        return wv.navigate(url).map(|()| true).map_err(|e| e.to_string());
     }
     browser.with_tab(&label, |t| {
         t.open(jump);
@@ -846,7 +847,7 @@ pub async fn browser_open(
     #[cfg(windows)]
     watch_focus(&wv);
     let wanted = !browser.with_tab(&label, |t| t.hidden_while_opening);
-    update_visibility(&wv, &browser, |v| *v = Visibility { wanted, ..opened }).map_err(|e| e.to_string())
+    update_visibility(&wv, &browser, |v| *v = Visibility { wanted, ..opened }).map(|()| true).map_err(|e| e.to_string())
 }
 
 /// Also shows the webview (once loaded) in the calling window: the placeholder only exists while

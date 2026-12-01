@@ -1265,7 +1265,7 @@ export default function App() {
           onReader={() => saved && openReader(saved.id, undefined, "active", pane.id)}
           onError={fail}
           // A tab restored, popped out or evicted while hidden says it is loaded: its new webview's load, redirects included, is still its first.
-          onOpen={() => setLayout((l) => update(l, tab.id, { loading: true }))}
+          onLoading={(loading) => setLayout((l) => update(l, tab.id, { loading }))}
         />
       );
     }

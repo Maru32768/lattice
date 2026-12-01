@@ -94,6 +94,7 @@ test("a page that fails to open is not opened again and again", async ({ shell }
   await shell.evaluate(() => window.__e2e.emit("browser-new-tab", { tab: "k1", url: "https://example.com/q" }));
   await shell.getByRole("tab").nth(1).click();
   await expect(shell.getByRole("alert")).toContainText("1455");
+  await expect(shell.locator(".page-progress.on"), "nothing loads").toHaveCount(0);
   await shell.waitForTimeout(1500);
   expect((await callsOf(shell, "browser_open")).length - before, "not a loop of opens").toBeLessThan(4);
 });
@@ -112,4 +113,16 @@ test("a window that reloads with a layout that lost a Page tab asks the backend 
   await expect(app.getByRole("tab", { name: "Q" })).toBeVisible({ timeout: 30_000 });
   await expect.poll(kept).toContainEqual(["k2"]);
   expect((await kept()).flat(), "k1 is no tab of this window now").not.toContain("k1");
+});
+
+test("a page its webview already shows, in a window just opened, is not left loading though its report came before the window listened", async ({ shell }) => {
+  await shell.addInitScript((l) => {
+    localStorage.setItem("lattice.layout", l);
+    window.__e2eShowing = ["k1"];
+  }, JSON.stringify(LAYOUT));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => (await callsOf(shell, "browser_open")).length).toBeGreaterThan(0);
+  await expect(shell.getByRole("button", { name: "ライブラリに保存" })).toBeEnabled();
+  await expect(shell.locator(".page-progress.on")).toHaveCount(0);
 });
