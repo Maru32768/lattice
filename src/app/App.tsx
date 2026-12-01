@@ -1264,6 +1264,8 @@ export default function App() {
           summaryRequest={summaryRequest?.tab === tab.id ? summaryRequest.seq : 0}
           onReader={() => saved && openReader(saved.id, undefined, "active", pane.id)}
           onError={fail}
+          // A tab restored or popped out starts as loaded: its new webview's load, redirects included, is still its first.
+          onOpen={() => setLayout((l) => update(l, tab.id, { loading: true }))}
         />
       );
     }

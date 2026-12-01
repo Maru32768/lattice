@@ -24,6 +24,8 @@ declare global {
     __e2eLate?: string[];
     /** Set by an init script: commands that fail, as a broken read would. */
     __e2eFail?: string[];
+    /** Set by an init script: tabs (by key) with no webview until one is opened for them, as after a restart. */
+    __e2eNoWebview?: string[];
   }
 }
 

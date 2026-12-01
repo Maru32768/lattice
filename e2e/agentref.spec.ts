@@ -252,3 +252,27 @@ test("a page names its saved article through anchors and pushState, and none onc
   await expect.poll(() => sent(shell)).toMatchObject({ focused: other.id });
   await expect(indexed).toHaveCount(1);
 });
+
+test("a saved page restored with the window keeps its article through a redirect on the load that reopens it", async ({ shell }) => {
+  const url = article.original_url;
+  const layout = { root: { kind: "pane", id: 1, tabs: [{ kind: "page", id: 3, key: "k1", url, title: "P", saved: article.id }], active: 3 }, focused: 1 };
+  await shell.addInitScript((l) => {
+    localStorage.setItem("lattice.layout", l);
+    window.__e2eHold = ["article_for_url"];
+    // No webview survived the restart: the view opens the page again.
+    window.__e2eNoWebview = ["k1"];
+  }, JSON.stringify(layout));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => (await callsOf(shell, "browser_open")).length).toBeGreaterThan(0);
+  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await pickScope(shell, article.title!);
+  const redirected = `${url}#from-redirect`;
+  for (const loading of [true, false]) {
+    await shell.evaluate((p) => window.__e2e.emit("browser-page", p), { tab: "k1", url: redirected, loading, can_go_back: false, can_go_forward: false });
+    await expect(shell.locator(".docbar .url-pill")).toHaveAttribute("title", redirected);
+    await expect.poll(() => sent(shell)).toEqual({ focused: article.id, passage: null, open: [article.id] });
+    await expect(chatScope(shell)).toHaveText(article.title!);
+    await expect(shell.locator(".docbar .indexed")).toHaveCount(1);
+  }
+});

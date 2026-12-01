@@ -157,6 +157,7 @@ export function BrowserView({
   onSave,
   onReader,
   onError,
+  onOpen,
 }: {
   tab: PageTab;
   /** Its pane is out of sight, another being zoomed: the view stays mounted, so the webview follows by this. */
@@ -178,6 +179,8 @@ export function BrowserView({
   onSave: () => void;
   onReader: () => void;
   onError: (e: string) => void;
+  /** The view opens the tab's page in a new webview. */
+  onOpen: () => void;
 }) {
   const t = useT();
   const id = tab.key;
@@ -241,6 +244,7 @@ export function BrowserView({
   const open = useEffectEvent((b: Bounds, focus?: string) => {
     opening.current = true;
     opened.set(id, tab.seq);
+    onOpen();
     // A saved article's page opens where it was last read, in the Reader or here.
     const place = tab.saved == null ? undefined : readingPlaces.get(String(tab.saved));
     return browser

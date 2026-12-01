@@ -60,6 +60,10 @@ test("saving a page while a group's list is open puts it in that group too", asy
   await shell.addInitScript((l) => localStorage.setItem("lattice.layout", l), JSON.stringify(LAYOUT));
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  // The restored page loads again; saving waits for that.
+  await shell.evaluate(() =>
+    window.__e2e.emit("browser-page", { tab: "k1", url: "https://example.com/p", loading: false, can_go_back: false, can_go_forward: false }),
+  );
   const group = GROUPS[0];
   await navItem(shell, group.name).click();
   const save = shell.getByRole("button", { name: "ライブラリに保存" });
