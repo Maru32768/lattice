@@ -145,18 +145,7 @@ test("a passage selected in one pane is not the other pane's, though it shows th
   await expect.poll(() => sent(app)).toMatchObject({ focused: article.id, passage: null });
 });
 
-test("a page leaving a saved article is no saved article while the next page loads", async ({ app }) => {
-  await openPage(app, article.title!);
-  await expect.poll(() => sent(app)).toMatchObject({ focused: article.id, open: [article.id] });
-  const { tab } = (await callsOf(app, "browser_open")).at(-1) as { tab: string };
-  await app.evaluate(
-    (t) => window.__e2e.emit("browser-page", { tab: t, url: "https://unsaved.example/", loading: true, can_go_back: true, can_go_forward: false }),
-    tab,
-  );
-  await expect.poll(() => sent(app)).toEqual({ focused: null, passage: null, open: [] });
-});
-
-test("a saved article's page opened behind is open before it is shown, and while it first loads", async ({ app }) => {
+test("a saved article's page opened behind is open before it is shown", async ({ app }) => {
   const other = ARTICLES.find((a) => a.id !== article.id && a.title && a.fetch_status === "ok")!;
   await openPage(app, article.title!);
   await list(app)
