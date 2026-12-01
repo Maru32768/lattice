@@ -817,7 +817,8 @@ export const handlers = {
   set_ui_prefs: ({ prefs }: { prefs: Record<string, string> }) => void Object.assign(store.uiPrefs, prefs),
   article_for_url: ({ url }: { url: string }): ArticleRow | null => {
     const pdf = /^http:\/\/lattice-pdf\.localhost\/(\d+)$/.exec(url);
-    return articles.find((a) => (pdf ? a.id === Number(pdf[1]) : a.original_url === url)) ?? null;
+    // The backend looks the URL up without its fragment.
+    return articles.find((a) => (pdf ? a.id === Number(pdf[1]) : a.original_url === url.split("#")[0])) ?? null;
   },
   list_genres: (): TagCount[] => {
     const used = counts(articles.map((a) => a.genre));

@@ -1,5 +1,5 @@
 // エージェント用にコピー: the reference to an article, or to the passage selected in it, that an agent's `get` reads.
-import { test, expect, list, callsOf, openPage } from "./harness.ts";
+import { test, expect, list, callsOf, openPage, chatScope, pickScope } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 import type { Screen } from "../src/api";
@@ -201,4 +201,54 @@ test("a Reader turned into the Page view takes its selection with it", async ({ 
   const { tab, url } = (await callsOf(app, "browser_open")).at(-1) as { tab: string; url: string };
   await app.evaluate((p) => window.__e2e.emit("browser-page", p), { tab, url, loading: false, can_go_back: false, can_go_forward: false });
   await expect.poll(() => sent(app)).toEqual({ focused: article.id, passage: null, open: [article.id] });
+});
+
+test("a page names its saved article through anchors and pushState, and none once it leaves for another page until that one's lookup answers", async ({
+  shell,
+}) => {
+  // The lookups wait, as the backend's do, so that each step's state is on screen before the answer.
+  await shell.addInitScript(() => void (window.__e2eHold = ["article_for_url"]));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  const other = ARTICLES.find((a) => a.id !== article.id && a.title && a.fetch_status === "ok")!;
+  await openPage(shell, article.title!);
+  const { tab, url } = (await callsOf(shell, "browser_open")).at(-1) as { tab: string; url: string };
+  await list(shell)
+    .locator(".row", { hasText: other.title! })
+    .click({ modifiers: ["Control"] });
+  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await pickScope(shell, article.title!);
+  const indexed = shell.locator(".docbar .indexed");
+  const go = async (to: string, loading: boolean) => {
+    await shell.evaluate((p) => window.__e2e.emit("browser-page", p), { tab, url: to, loading, can_go_back: true, can_go_forward: false });
+    await expect(shell.locator(".docbar .url-pill")).toHaveAttribute("title", to);
+  };
+  const named = async (id: number | null) => {
+    await expect.poll(() => sent(shell)).toEqual({ focused: id, passage: null, open: id == null ? [other.id] : [id, other.id] });
+    await expect(chatScope(shell)).toHaveText(id === article.id ? article.title! : "開いている記事すべて(1件)");
+    await expect(indexed).toHaveCount(id == null ? 0 : 1);
+  };
+  await named(article.id);
+
+  await go(`${url}#part`, false);
+  await named(article.id);
+  await go(`${url}?page=2`, false);
+  await named(article.id);
+  // Back (a popstate): the answers for the URLs it was at before are dropped, its own one stands.
+  await go(`${url}#part`, false);
+  await shell.evaluate(() => window.__e2e.release("article_for_url"));
+  await named(article.id);
+
+  // A link: the next document starts loading while the lookup for the page it left still waits.
+  await go(`${url}#again`, false);
+  await go(other.original_url, true);
+  await named(null);
+  await shell.evaluate(() => window.__e2e.release("article_for_url"));
+  await shell.evaluate(() => new Promise((r) => setTimeout(r, 100)));
+  await named(null);
+  await go(other.original_url, false);
+  await named(null);
+  await shell.evaluate(() => window.__e2e.release("article_for_url"));
+  await expect.poll(() => sent(shell)).toMatchObject({ focused: other.id });
+  await expect(indexed).toHaveCount(1);
 });
