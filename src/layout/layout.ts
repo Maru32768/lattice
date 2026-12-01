@@ -197,7 +197,7 @@ export const unzoom = (l: Workspace): Workspace => (l.zoomed == null ? l : { ...
 let jumps = 0;
 
 function tabFor(doc: Doc, id: Id, prev?: Tab): Tab {
-  // A page still loading is not yet known to be the tab's article: its `saved` is the one it is leaving.
+  // A page still loading may yet turn out to be another page (a redirect, a link followed before its first load ended).
   const kept = prev?.kind === "page" ? { key: prev.key, seq: prev.seq, url: prev.url, saved: prev.loading ? null : prev.saved } : prev?.page;
   if (doc.kind === "reader") {
     return { kind: "reader", id, articleId: doc.articleId, focus: doc.focus && { ...doc.focus, seq: ++jumps }, page: kept };
@@ -457,7 +457,11 @@ export function navigated(l: Workspace, tab: Id, e: { url: string; loading: bool
   if (t?.kind !== "page") {
     return l;
   }
-  return update(l, tab, { ...e, title: t.url === e.url ? t.title : "", translating: t.url === e.url ? t.translating : undefined });
+  const moved = t.url !== e.url;
+  // A loaded page starting another document has left its article; an anchor or pushState reports `loading` false and keeps it,
+  // and a page on its first load keeps the article it was opened as through redirects. The lookup names the next one.
+  const left = moved && e.loading && !t.loading;
+  return update(l, tab, { ...e, title: moved ? "" : t.title, translating: moved ? undefined : t.translating, ...(left && { saved: null }) });
 }
 
 // ---- persistence --------------------------------------------------------------------------------
