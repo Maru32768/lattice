@@ -136,7 +136,13 @@ test("a passage stays selected for the agent when its bar closes over it", async
   await list(app).locator(".row", { hasText: article.title! }).click();
   await app.locator(`#b-${first} p`).click({ clickCount: 3 });
   await expect.poll(async () => (await sent(app))?.passage?.ref).toBe(`${ref}#b${first}`);
-  // A scroll closes the bar, the text staying selected.
+  // The bar closes 2 s after a copy, and on a scroll, the text staying selected.
+  await bar(app).getByRole("button", { name: "エージェント用にコピー" }).click();
+  await expect(bar(app)).toBeHidden();
+  expect(await app.evaluate(() => window.getSelection()!.isCollapsed)).toBe(false);
+  expect((await sent(app))?.passage?.ref).toBe(`${ref}#b${first}`);
+  await app.locator(`#b-${first} p`).click({ clickCount: 3 });
+  await expect(bar(app)).toBeVisible();
   await app.locator(".doc-scroll").dispatchEvent("scroll");
   await expect(bar(app)).toBeHidden();
   expect(await app.evaluate(() => window.getSelection()!.isCollapsed)).toBe(false);
