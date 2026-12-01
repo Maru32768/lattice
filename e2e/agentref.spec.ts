@@ -261,8 +261,6 @@ test("a saved page restored with the window keeps its article through a redirect
   await shell.addInitScript((l) => {
     localStorage.setItem("lattice.layout", l);
     window.__e2eHold = ["article_for_url"];
-    // No webview survived the restart: the view opens the page again.
-    window.__e2eNoWebview = ["k1"];
   }, JSON.stringify(layout));
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
@@ -274,6 +272,34 @@ test("a saved page restored with the window keeps its article through a redirect
     await shell.evaluate((p) => window.__e2e.emit("browser-page", p), { tab: "k1", url: redirected, loading, can_go_back: false, can_go_forward: false });
     await expect(shell.locator(".docbar .url-pill")).toHaveAttribute("title", redirected);
     await expect.poll(() => sent(shell)).toEqual({ focused: article.id, passage: null, open: [article.id] });
+    await expect(chatScope(shell)).toHaveText(article.title!);
+    await expect(shell.locator(".docbar .indexed")).toHaveCount(1);
+  }
+});
+
+test("a saved page whose webview was evicted while hidden keeps its article through a redirect on the load that reopens it", async ({ shell }) => {
+  await shell.addInitScript(() => void (window.__e2eHold = ["article_for_url"]));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  const other = ARTICLES.find((a) => a.id !== article.id && a.title && a.fetch_status === "ok")!;
+  await openPage(shell, article.title!);
+  const { tab, url } = (await callsOf(shell, "browser_open")).at(-1) as { tab: string; url: string };
+  await list(shell)
+    .locator(".row", { hasText: other.title! })
+    .click({ modifiers: ["Control"] });
+  const tabs = shell.locator(".dpane").first().getByRole("tab");
+  await tabs.nth(1).click();
+  await shell.evaluate((k) => void (window.__e2eNoWebview = [k]), tab);
+  const opens = (await callsOf(shell, "browser_open")).length;
+  await tabs.first().click();
+  await expect.poll(async () => (await callsOf(shell, "browser_open")).slice(opens)).toContainEqual(expect.objectContaining({ tab }));
+  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await pickScope(shell, article.title!);
+  const redirected = `${url}#from-redirect`;
+  for (const loading of [true, false]) {
+    await shell.evaluate((p) => window.__e2e.emit("browser-page", p), { tab, url: redirected, loading, can_go_back: false, can_go_forward: false });
+    await expect(shell.locator(".docbar .url-pill")).toHaveAttribute("title", redirected);
+    await expect.poll(() => sent(shell)).toMatchObject({ focused: article.id });
     await expect(chatScope(shell)).toHaveText(article.title!);
     await expect(shell.locator(".docbar .indexed")).toHaveCount(1);
   }

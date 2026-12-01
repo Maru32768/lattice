@@ -271,7 +271,7 @@ export function BrowserView({
       }
       sent.current = JSON.stringify(b);
       const exists = await browser.setBounds(id, b).catch(() => true); // also re-shows it
-      // Evicted while hidden, or restored from the saved layout: the tab reopens its URL.
+      // Evicted while hidden: the tab reopens its URL.
       if (exists || opening.current || !(await open(b))) {
         return;
       }

@@ -123,7 +123,6 @@ const NO_FILTER: FeedFilter = { rules: [], min_chars: null, llm: false, instruct
 const threads = structuredClone(CHAT_THREADS);
 const messages = structuredClone(CHAT_MESSAGES);
 const jobs = structuredClone(JOBS);
-const noWebview = new Set(window.__e2eNoWebview ?? []);
 /** Quizzes by article; review cards by question id (`due`: in today's queue). */
 const quizzes = new Map<number, Quiz>([[1, structuredClone(QUIZ)]]);
 const cards = new Map<number, { item: QuizCard; due: boolean }>(REVIEW.map((r) => [r.id, { item: structuredClone(r), due: true }]));
@@ -1091,8 +1090,8 @@ export const handlers = {
   cancel_job: (): boolean => true,
   export_json: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-20261020.jsonl.gz",
   export_shortcuts: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-shortcuts-20261020T030000Z.json",
-  browser_open: ({ tab }: { tab: string }) => void noWebview.delete(tab),
-  browser_set_bounds: ({ tab }: { tab: string }): boolean => !noWebview.has(tab),
+  browser_open: ({ tab }: { tab: string }) => void (window.__e2eNoWebview = window.__e2eNoWebview?.filter((k) => k !== tab)),
+  browser_set_bounds: ({ tab }: { tab: string }): boolean => !window.__e2eNoWebview?.includes(tab),
   browser_hide: none,
   browser_close: none,
   browser_retain: none,
