@@ -60,7 +60,7 @@ export function useDocuments(fail: (e: unknown) => void) {
   };
   /** Each Page tab's last lookup that answered for the page it was still at. */
   const savedFor = useRef(new Map<Id, { url: string; saved: number | null }>());
-  /** Whether the page a tab shows is in the Index; an answer for a page the tab has since left is dropped. */
+  /** Whether the page a tab shows is in the Index. */
   const refreshSaved = (tab: Id, url: string) =>
     api
       .articleForUrl(url)
