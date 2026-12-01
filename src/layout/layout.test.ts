@@ -401,7 +401,7 @@ test("even makes every split's children equal, nested ones too", () => {
   assert.equal(even(toggleZoom(l)).zoomed, undefined);
 });
 
-test("navigated keeps the title on the same URL and clears it on another; a Reader tab ignores page events", () => {
+test("navigated clears the title on another URL, and the saved article when a loaded page starts another document; a Reader tab ignores page events", () => {
   let l = open(single(), { ...page("https://a.example/"), title: "A", saved: 7 });
   const tab = () => activeTab(focusedPane(l)) as PageTab;
   // A redirect on the first load is still the article the tab was opened as.

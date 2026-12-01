@@ -234,8 +234,10 @@ test("a page names its saved article through anchors and pushState, and none onc
   await named(article.id);
   await go(`${url}?page=2`, false);
   await named(article.id);
-  // Back (a popstate): the answers for the URLs it was at before are dropped, its own one stands.
+  // Back (a popstate): its own answer first, then the late ones for the URLs it was at before, none found (?page=2), which are dropped.
   await go(`${url}#part`, false);
+  await shell.evaluate(() => window.__e2e.release("article_for_url", -1));
+  await named(article.id);
   await shell.evaluate(() => window.__e2e.release("article_for_url"));
   await named(article.id);
 
