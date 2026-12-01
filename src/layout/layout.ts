@@ -458,8 +458,8 @@ export function navigated(l: Workspace, tab: Id, e: { url: string; loading: bool
     return l;
   }
   const moved = t.url !== e.url;
-  // A loaded page starting another document has left its article; an anchor or pushState reports `loading` false and keeps it,
-  // and a page on its first load keeps the article it was opened as through redirects. The lookup names the next one.
+  // A loaded page starting another document has left its article; an anchor or pushState reports `loading` false and keeps it
+  // until its own lookup. A page still loading keeps it too: a redirect and a link followed meanwhile look the same.
   const left = moved && e.loading && !t.loading;
   return update(l, tab, { ...e, title: moved ? "" : t.title, translating: moved ? undefined : t.translating, ...(left && { saved: null }) });
 }
