@@ -43,6 +43,7 @@ import {
   type Scope,
 } from "../library/library";
 import { terms } from "../search/search";
+import { runReextract } from "../lib/pdfProgress";
 import { MATCH_LABEL, SearchPane } from "../search/SearchPane";
 import { Reader, WordMarksContext, type DocActions, type Focus } from "../reader/Reader";
 import { Nav, NavRail, type AddActions, type Screen } from "../library/Nav";
@@ -1230,7 +1231,7 @@ export default function App() {
         onFavorite: () => void toggleFavorite(a),
         onToggleRead: () => void toggleRead(a),
         onAsk: () => openChat("article"),
-        onReextract: vAct(api.reextractArticle),
+        onReextract: () => void runReextract(a.id, () => act(() => api.reextractArticle(a.id), a.id)),
         onRender: vAct(api.renderArticle),
         onClassify: vAct(api.classifyArticle),
         onRetranslate: vAct(api.retranslateArticle),

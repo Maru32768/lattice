@@ -4,7 +4,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyUpdater } from "./verify-updater.ts";
 
-const PORTABLE_FILES = ["Lattice.exe", "lattice-cli.exe", "portable", "LICENSE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES"];
+const PORTABLE_FILES = [
+  "Lattice.exe",
+  "lattice-cli.exe",
+  "pdfium.dll",
+  "PDFIUM_LICENSES.txt",
+  "portable",
+  "LICENSE",
+  "THIRD_PARTY_NOTICES.md",
+  "THIRD_PARTY_LICENSES",
+];
 
 export interface ReleaseFacts {
   version: string;

@@ -12,6 +12,8 @@ const sticky = (id: number, block_id: number | null, messages: number[] = [], pa
   origin: parent == null ? "text" : "answer",
   kind: "term",
   quote: "q",
+  quote_prefix: null,
+  quote_suffix: null,
   messages: messages.map((m) => ({ id: m, question: "", answer: `answer ${m}`, citations: [] })),
 });
 const ask = (key: number, blockId: number, parent: number | null = null): Ask => ({
@@ -21,6 +23,8 @@ const ask = (key: number, blockId: number, parent: number | null = null): Ask =>
   origin: parent == null ? "text" : "answer",
   kind: "detail",
   quote: "q",
+  quotePrefix: null,
+  quoteSuffix: null,
   question: "",
   step: "pending",
 });
@@ -239,10 +243,73 @@ test("a word does not go on from one text node to the next one set apart from it
   );
 });
 
+test("of a passage twice, it is the one that reads as where it was selected, whitespace apart, else the first", () => {
+  const texts = ["The log is append-only.\n  Readers ", "tail the log as it grows."];
+  const later = { prefix: "append-only. Readers tail the", suffix: " as it grows." };
+  assert.deepEqual(findPassage(texts, 2, "log", [], later), [
+    [1, 9],
+    [1, 12],
+  ]);
+  assert.deepEqual(
+    findPassage(texts, 2, "log", [], { prefix: "Writers tail the", suffix: " as it grows." }),
+    [
+      [1, 9],
+      [1, 12],
+    ],
+    "where one side still reads so",
+  );
+  assert.deepEqual(
+    findPassage(["Readers tail the log. Writers append to the log."], 1, "log", [], { prefix: "Writers append to the", suffix: "." }),
+    [
+      [0, 44],
+      [0, 47],
+    ],
+    "where only the side before tells them apart",
+  );
+  for (const context of [
+    { prefix: "Writers tail the", suffix: " when it shrinks." },
+    { prefix: null, suffix: null },
+  ]) {
+    assert.deepEqual(findPassage(texts, 2, "log", [], context), [
+      [0, 4],
+      [0, 7],
+    ]);
+  }
+  assert.deepEqual(
+    findPassage(["Deadlocks happen when a lock is held."], 1, "lock", [], { prefix: "Dead", suffix: "s happen when a lock" }),
+    [
+      [0, 4],
+      [0, 8],
+    ],
+    "inside a word, as it was selected",
+  );
+  assert.deepEqual(
+    findPassage(["A log. A log."], 1, "log", [], { prefix: "A", suffix: "." }),
+    [
+      [0, 2],
+      [0, 5],
+    ],
+    "the first of those that read so",
+  );
+});
+
 test("a sticky's explanation is its first answer without the markers it cites and the space before them", () => {
   const citation = (n: number) => ({ n, block_id: n, article_id: 1, url: "", title: "", heading: null, text: "" });
   const term = sticky(1, 10, [1, 2]);
   term.messages[0] = { ...term.messages[0], answer: "先に書く [1]。dp[2] と番号 [9] は残る [2][3]。", citations: [1, 2, 3].map(citation) };
   assert.equal(explanationOf(term), "先に書く。dp[2] と番号 [9] は残る。");
   assert.equal(explanationOf(sticky(2, 10)), "", "none without an answer");
+});
+
+test("of a passage in a block 300,000 times, it is the one that reads as where it was selected, found in time", () => {
+  const n = 150_000;
+  const text = `${"a. ".repeat(n)}b a. ${"a. ".repeat(n)}`;
+  const start = performance.now();
+  assert.deepEqual(findPassage([text], 1, "a", [], { prefix: "b", suffix: null }), [
+    [0, 3 * n + 2],
+    [0, 3 * n + 3],
+  ]);
+  // About 0.3 s; reading the whole text at each place took seconds.
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed < 5_000, `${Math.round(elapsed)} ms`);
 });

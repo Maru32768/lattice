@@ -1,5 +1,5 @@
 // Stickies: asking about a passage in the Reader, and the answer that stays beside it.
-import { test, expect, callsOf, list, listRow, navItem, selectWord } from "./harness.ts";
+import { test, expect, callsOf, holdEvents, invoke, list, listRow, navItem, selectWord, storedNote, typedAsAnotherSaves } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID } from "./fixtures.ts";
 import type { Locator, Page } from "@playwright/test";
 
@@ -71,13 +71,35 @@ const child = (page: Page, kind: Kind) => card(page, `${kind}(回答から)`);
 const followUp = (page: Page | Locator) => page.getByRole("button", { name: "続けて質問", exact: true });
 const followUpField = (page: Page | Locator) => page.getByRole("textbox", { name: "付箋への続きの質問" });
 const asked = async (page: Page) =>
-  (await callsOf(page, "sticky_ask")) as { blockId: number | null; parent: number | null; origin: string; kind: string; quote: string; question: string }[];
+  (await callsOf(page, "sticky_ask")) as {
+    blockId: number | null;
+    parent: number | null;
+    origin: string;
+    kind: string;
+    quote: string;
+    quotePrefix: string | null;
+    quoteSuffix: string | null;
+    question: string;
+  }[];
 
 const ANSWERED = /選んだ箇所の説明です/;
 
 const unfold = (sticky: Locator) => sticky.getByRole("button", { name: "付箋を広げる" }).click();
 
 const boxOf = async (l: Locator) => (await l.boundingBox())!;
+
+/** Of each mark, the text it is in before it: of its sentence in the article, of its answer in one. */
+const marksBefore = (page: Page) =>
+  page.evaluate(() =>
+    [...(CSS.highlights.get("sticky") ?? [])].map((r) => {
+      const range = r as Range;
+      const within = range.startContainer.parentElement!.closest(".answer, .sent, .blk")!;
+      const head = document.createRange();
+      head.setStart(within, 0);
+      head.setEnd(range.startContainer, range.startOffset);
+      return head.toString();
+    }),
+  );
 
 const selected = (page: Page) => page.evaluate(() => getSelection()!.toString().trim().replace(/\s+/g, " "));
 
@@ -129,6 +151,32 @@ async function askOn(page: Page, kind: Kind, sticky: Locator, nth = 0) {
   await bar(page).getByRole("button", { name: kind, exact: true }).click();
 }
 
+/** Drags over the `nth` (from 0) `word` in the text of `within`. */
+async function dragWord(page: Page, within: Locator, word: string, nth: number) {
+  await page.mouse.move(0, 0);
+  await expect(page.locator(".pop")).toHaveCount(0);
+  const [start, end] = await within.evaluate(
+    (el, [word, nth]) => {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let left = nth;
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        for (let at = n.textContent!.indexOf(word); at >= 0; at = n.textContent!.indexOf(word, at + 1)) {
+          if (left-- === 0) {
+            const r = document.createRange();
+            r.setStart(n, at);
+            r.setEnd(n, at + word.length);
+            const box = r.getBoundingClientRect();
+            return [box.left + 1, box.right - 1].map((x): [number, number] => [x, box.top + box.height / 2]);
+          }
+        }
+      }
+      throw new Error(`no ${word} ${nth}`);
+    },
+    [word, nth] as const,
+  );
+  await dragTo(page, start, end);
+}
+
 /** Selects `same` again, by a Shift+click where it ends. */
 async function selectAgain(page: Page, same: string) {
   const end = await page.evaluate(() => {
@@ -165,13 +213,6 @@ async function askAbout(page: Page, kind: Kind, block: string) {
   await bar(page).getByRole("button", { name: kind, exact: true }).click();
 }
 
-/** As another window would: nothing in this one asked. */
-const invoke = (page: Page, cmd: string, args: object) =>
-  page.evaluate(
-    ([cmd, args]) =>
-      (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: object) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke(cmd, args),
-    [cmd, args] as const,
-  );
 const askElsewhere = (page: Page, articleId: number, blockId: number | null, quote = "elsewhere", parent: number | null = null) =>
   invoke(page, "sticky_ask", { articleId, blockId, parent, origin: "text", kind: "term", quote, question: "" });
 
@@ -261,6 +302,34 @@ test("用語 asks at once; a word also offers 単語を登録, and code and tabl
     ["detail", 105],
   ]);
   expect((await asked(app))[1].quote).toBe("BEGIN ISOLATION LEVEL REPEATABLE READ;");
+});
+
+test("a sticky on a code block keeps the indentation of its lines and wraps the long ones, in the block's font, while asked, saved and folded; one on a paragraph or its answer does not", async ({
+  shell,
+}) => {
+  // Room below the card's answer, which askOn drags over where it is: at 900 it ends at the view's edge.
+  await shell.setViewportSize({ width: 1440, height: 1100 });
+  const code = `BEGIN;\n  SELECT ${Array.from({ length: 12 }, (_, i) => `column_${i}`).join(", ")}\n    FROM t;\nCOMMIT;`;
+  await openSnapshotWith(shell, code, "BEGIN ISOLATION LEVEL REPEATABLE READ;");
+  const font = await shell.locator("#b-105 pre").evaluate((el) => getComputedStyle(el).fontFamily);
+  const shown = (quote: Locator) =>
+    quote.evaluate((el: HTMLElement) => ({ text: el.innerText, font: getComputedStyle(el).fontFamily, cut: el.scrollWidth > el.clientWidth }));
+  await askAbout(shell, "質問", "#b-105");
+  expect(await shown(card(shell, "質問").locator(".sticky-quote")), "while it waits for the question").toEqual({ text: code, font, cut: false });
+  await shell.keyboard.press("Escape");
+  await askAbout(shell, "詳しく", "#b-105");
+  const detail = card(shell, "詳しく");
+  await expect(detail.locator(".answer")).toHaveText(ANSWERED);
+  expect(await shown(detail.locator(".sticky-quote"))).toEqual({ text: code, font, cut: false });
+  await detail.getByRole("button", { name: "付箋をたたむ" }).click();
+  expect(await shown(detail.locator(".sticky-h .sticky-quote")), "folded").toEqual({ text: code, font, cut: false });
+  expect((await boxOf(detail)).height, "folded to one line").toBeLessThan(40);
+  await unfold(detail);
+  await askOn(shell, "詳しく", detail);
+  await expect(child(shell, "詳しく").locator(".answer")).toHaveText(ANSWERED);
+  expect((await shown(child(shell, "詳しく").locator(".sticky-quote"))).font, "of the answer's text").not.toBe(font);
+  await askAbout(shell, "質問", "#b-102");
+  expect((await shown(card(shell, "質問").locator(".sticky-quote"))).font, "of a paragraph").not.toBe(font);
 });
 
 test("質問: the card takes the keyboard, sends with the send key and not while composing, and Esc closes it", async ({ app }) => {
@@ -3334,6 +3403,30 @@ test("a sticky folds to a line by its label and unfolds, and folded for one aske
   expect(await foldedOnes(shell)).toEqual([true, false]);
 });
 
+test("a 質問 sticky folds to the first line of its question, which tells two on one passage apart, and its passage stays marked", async ({ app }) => {
+  await openSnapshot(app);
+  const questions = ["なぜ開始時点なのか？", "いつ取るのか？\nどこで取るのか？"];
+  for (const question of questions) {
+    await askAbout(app, "質問", "#b-102");
+    await field(app).fill(question);
+    await app.keyboard.press("Control+Enter");
+  }
+  await expect(cards(app).locator(".answer")).toHaveText([ANSWERED]);
+  await cards(app).getByRole("button", { name: "付箋をたたむ" }).click();
+  await expect(cards(app).locator(".sticky-h .sticky-q")).toHaveCount(2);
+  // As shown, with the line break the folded line ends at: toHaveText would take the two lines for one.
+  expect(
+    await cards(app)
+      .locator(".sticky-h .sticky-q")
+      .evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText)),
+  ).toEqual(questions);
+  await expect(cards(app).locator(".sticky-quote")).toHaveCount(0);
+  for (const sticky of await cards(app).all()) {
+    expect((await boxOf(sticky)).height, "one line").toBeLessThan(40);
+  }
+  expect(await marksBefore(app), "in the text, from the start of its block").toEqual(["", ""]);
+});
+
 test("in a narrow pane the column's end takes no press on the text's first pixel", async ({ shell }) => {
   await startNarrow(shell);
   await askMany(shell, LONG_ID, paraId(30), 1);
@@ -3842,6 +3935,7 @@ test("at the column's end a fold of the card taller than the others moves no tex
   await tall.getByRole("button", { name: "付箋をたたむ" }).click();
   await frames(shell);
   expect(await scrollTop(shell)).toBe(top);
+  await expect(tall.locator(".sticky-h .sticky-quote"), "its passage, though its follow-ups ask").toHaveText("card 3");
 });
 
 test("a follow-up, and a child, fold no other sticky", async ({ shell }) => {
@@ -3861,6 +3955,7 @@ const draftField = (sticky: Locator) => sticky.getByRole("textbox", { name: "メ
 const memoButton = (page: Page) => page.getByRole("button", { name: "メモ", exact: true });
 const memoField = (page: Page) => page.getByRole("complementary", { name: "メモ" }).getByRole("textbox", { name: "メモ" });
 const lastMemo = async (page: Page) => (await callsOf(page, "set_article_note")).at(-1);
+const storedMemo = async (page: Page) => (await storedNote(page, SNAPSHOT_ID)).body;
 const DRAFTED = /^「.+」の下書き。答え1件から。$/;
 
 test("メモに下書き: the draft waits, stays through leaving the article, is changed in the sticky and goes to the end of the memo", async ({ shell }) => {
@@ -3892,10 +3987,11 @@ test("メモに下書き: the draft waits, stays through leaving the article, is
   await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
   await expect(draftField(sticky)).toHaveCount(0);
   await expect(memoField(shell), "the panel shows it").toHaveValue("2PLと比べる\n\n自分の言葉で直した下書き");
-  await expect.poll(() => lastMemo(shell)).toEqual({ id: SNAPSHOT_ID, body: "2PLと比べる\n\n自分の言葉で直した下書き" });
+  expect(await callsOf(shell, "append_article_note")).toEqual([{ id: SNAPSHOT_ID, text: "自分の言葉で直した下書き" }]);
+  expect(await storedMemo(shell)).toBe("2PLと比べる\n\n自分の言葉で直した下書き");
   await memoField(shell).press("Control+End");
   await memoField(shell).pressSequentially("。");
-  await expect.poll(() => lastMemo(shell), "typing on keeps it").toEqual({ id: SNAPSHOT_ID, body: "2PLと比べる\n\n自分の言葉で直した下書き。" });
+  await expect.poll(() => storedMemo(shell), "typing on keeps it").toBe("2PLと比べる\n\n自分の言葉で直した下書き。");
 });
 
 test("メモに下書き: a Vim memo open shows the text, a blank line before it, and typing on keeps it, with the keyboard left in the article", async ({
@@ -3917,15 +4013,15 @@ test("メモに下書き: a Vim memo open shows the text, a blank line before it
   await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
   await expect(doc(shell)).toBeFocused();
   await expect(memoField(shell), "the panel shows it").toContainText(draft);
-  await expect.poll(() => lastMemo(shell)).toEqual({ id: SNAPSHOT_ID, body: `2PL\n\n${draft}` });
+  expect(await storedMemo(shell)).toBe(`2PL\n\n${draft}`);
   await memoField(shell).click();
   await shell.keyboard.press("Control+End");
   await shell.keyboard.type("!");
-  await expect.poll(() => lastMemo(shell), "typing on keeps it").toEqual({ id: SNAPSHOT_ID, body: `2PL\n\n${draft}!` });
+  await expect.poll(() => storedMemo(shell), "typing on keeps it").toBe(`2PL\n\n${draft}!`);
 });
 
 test("メモに下書き: text added from a sticky is saved after the memo's save before it, and before the next", async ({ shell }) => {
-  await hold(shell, "set_article_note");
+  await hold(shell, "set_article_note", "append_article_note");
   await shell.goto("/");
   await openSnapshot(shell);
   await askAbout(shell, "詳しく", "#b-102");
@@ -3933,23 +4029,31 @@ test("メモに下書き: text added from a sticky is saved after the memo's sav
   await sticky.getByRole("button", { name: "メモに下書き" }).click();
   await expect(draftField(sticky)).toHaveValue(DRAFTED);
   const draft = await draftField(sticky).inputValue();
-  const bodies = async () => (await callsOf(shell, "set_article_note")).map((c) => (c as { body: string }).body);
+  /** What the saves sent, and `+` the text of an add. */
+  const sent = () =>
+    shell.evaluate(() =>
+      window.__e2e.calls.flatMap(({ cmd, args }) => {
+        const { body, text } = args as { body?: string; text?: string };
+        return cmd === "set_article_note" || cmd === "append_article_note" ? [body ?? `+${text}`] : [];
+      }),
+    );
   await memoButton(shell).click();
   await memoField(shell).fill("2PL");
   await sticky.getByRole("button", { name: "メモに足す" }).click();
   await frames(shell);
-  expect(await bodies(), "the add waits for the save before it").toEqual(["2PL"]);
+  expect(await sent(), "the add waits for the save before it").toEqual(["2PL"]);
   await memoField(shell).press("Control+End");
   await memoField(shell).pressSequentially("!");
   await memoField(shell).blur();
   await shell.evaluate(() => window.__e2e.release("set_article_note", 1));
-  await expect.poll(bodies).toEqual(["2PL", `2PL\n\n${draft}`]);
+  await expect.poll(sent).toEqual(["2PL", `+${draft}`]);
   await frames(shell);
-  expect(await bodies(), "the next save waits for the add").toHaveLength(2);
-  await shell.evaluate(() => window.__e2e.release("set_article_note", 1));
-  await expect.poll(bodies).toEqual(["2PL", `2PL\n\n${draft}`, `2PL\n\n${draft}!`]);
+  expect(await sent(), "the next save waits for the add").toHaveLength(2);
+  await shell.evaluate(() => window.__e2e.release("append_article_note"));
+  await expect.poll(sent).toEqual(["2PL", `+${draft}`, `2PL\n\n${draft}!`]);
   await shell.evaluate(() => window.__e2e.release("set_article_note"));
   await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
+  await expect.poll(() => storedMemo(shell)).toBe(`2PL\n\n${draft}!`);
 });
 
 test("メモに下書き: a failed draft is asked again, Esc and キャンセル leave the memo alone, and one added marks メモ", async ({ shell }) => {
@@ -3984,20 +4088,21 @@ test("メモに下書き: a failed draft is asked again, Esc and キャンセル
   await draftField(sticky).fill(" 下書き ");
   await sticky.getByRole("button", { name: "メモに足す" }).click();
   await expect(memoButton(shell), "with the panel closed too").toHaveClass(/\bon\b/);
-  expect(await callsOf(shell, "set_article_note")).toEqual([{ id: SNAPSHOT_ID, body: "下書き" }]);
+  expect(await callsOf(shell, "append_article_note")).toEqual([{ id: SNAPSHOT_ID, text: "下書き" }]);
+  expect(await callsOf(shell, "set_article_note")).toEqual([]);
   await memoButton(shell).click();
   await expect(memoField(shell)).toHaveValue("下書き");
 });
 
 test("メモに下書き: a memo that cannot be saved says so in the sticky, and the memo saves the text again", async ({ shell }) => {
-  await shell.addInitScript(() => void (window.__e2eFail = ["set_article_note"]));
+  await shell.addInitScript(() => void (window.__e2eFail = ["append_article_note", "set_article_note"]));
   await shell.goto("/");
   await openSnapshot(shell);
   await askAbout(shell, "詳しく", "#b-102");
   const sticky = card(shell, "詳しく");
   await sticky.getByRole("button", { name: "メモに下書き" }).click();
   await sticky.getByRole("button", { name: "メモに足す" }).click();
-  await expect(sticky.getByRole("alert")).toHaveText(/set_article_note failed/);
+  await expect(sticky.getByRole("alert")).toHaveText(/append_article_note failed/);
   await expect(draftField(sticky), "it is in the memo already, not to be added twice").toHaveCount(0);
   await memoButton(shell).click();
   const panel = shell.getByRole("complementary", { name: "メモ" });
@@ -4006,7 +4111,249 @@ test("メモに下書き: a memo that cannot be saved says so in the sticky, and
   await shell.evaluate(() => void (window.__e2eFail = []));
   await memoField(shell).blur();
   await expect(panel.getByRole("status")).toHaveText("保存しました");
-  expect(await lastMemo(shell)).toEqual({ id: SNAPSHOT_ID, body: expect.stringMatching(DRAFTED) });
+  expect(await lastMemo(shell)).toEqual({ id: SNAPSHOT_ID, body: expect.stringMatching(DRAFTED), revision: 0 });
+});
+
+test("メモに足す after typing that cannot be saved adds the text, says why the typing is not, and saves it all again on the way out", async ({ shell }) => {
+  await shell.goto("/");
+  await openSnapshot(shell);
+  await askAbout(shell, "詳しく", "#b-102");
+  const sticky = card(shell, "詳しく");
+  await sticky.getByRole("button", { name: "メモに下書き" }).click();
+  await expect(draftField(sticky)).toHaveValue(DRAFTED);
+  const draft = await draftField(sticky).inputValue();
+  await memoButton(shell).click();
+  await memoField(shell).fill("the disk is full");
+  await sticky.getByRole("button", { name: "メモに足す" }).click();
+  await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
+  expect(await storedMemo(shell)).toBe(draft);
+  const panel = shell.getByRole("complementary", { name: "メモ" });
+  await expect(panel.getByRole("alert")).toHaveCount(1);
+  await expect(panel.getByRole("alert"), "no other window saved it").not.toContainText("ほかのウィンドウ");
+  await expect(memoField(shell)).toHaveValue(`the disk is full\n\n${draft}`);
+  await shell.evaluate(() => void ((window as unknown as { __diskFreed: boolean }).__diskFreed = true));
+  await memoField(shell).focus();
+  await memoField(shell).blur();
+  await expect.poll(() => storedMemo(shell)).toBe(`the disk is full\n\n${draft}`);
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
+test("メモに足す after another window saved the memo puts the text after what it saved, though this window has not heard of that yet", async ({ app }) => {
+  await openSnapshot(app);
+  await askAbout(app, "詳しく", "#b-102");
+  const sticky = card(app, "詳しく");
+  await sticky.getByRole("button", { name: "メモに下書き" }).click();
+  await expect(draftField(sticky)).toHaveValue(DRAFTED);
+  const draft = await draftField(sticky).inputValue();
+  const letEventsGo = await holdEvents(app, "note-changed");
+  await invoke(app, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 0 });
+  await sticky.getByRole("button", { name: "メモに足す" }).click();
+  await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
+  expect(await storedMemo(app)).toBe(`X\n\n${draft}`);
+  await memoButton(app).click();
+  await expect(memoField(app), "this window shows it").toHaveValue(`X\n\n${draft}`);
+  await letEventsGo();
+  await frames(app);
+  await expect(memoField(app), "the events that come late change nothing").toHaveValue(`X\n\n${draft}`);
+  await expect(app.getByRole("complementary", { name: "メモ" }).getByRole("alert")).toHaveCount(0);
+});
+
+test("メモに足す after another window's save this window has not heard of keeps what is typed while the text is added, under the warning", async ({
+  shell,
+}) => {
+  await hold(shell, "append_article_note");
+  await shell.goto("/");
+  await openSnapshot(shell);
+  await askAbout(shell, "詳しく", "#b-102");
+  const sticky = card(shell, "詳しく");
+  await sticky.getByRole("button", { name: "メモに下書き" }).click();
+  await expect(draftField(sticky)).toHaveValue(DRAFTED);
+  const draft = await draftField(sticky).inputValue();
+  const letEventsGo = await holdEvents(shell, "note-changed");
+  await invoke(shell, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 0 });
+  await memoButton(shell).click();
+  await sticky.getByRole("button", { name: "メモに足す" }).click();
+  await expect(memoField(shell)).toHaveValue(draft);
+  await memoField(shell).press("Control+End");
+  await memoField(shell).pressSequentially("!");
+  await shell.evaluate(() => window.__e2e.release("append_article_note"));
+  await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
+  await expect(memoField(shell), "what was typed meanwhile stays").toHaveValue(`${draft}!`);
+  await expect(shell.getByRole("complementary", { name: "メモ" }).getByRole("alert")).toContainText("ほかのウィンドウで保存されました");
+  expect(await storedMemo(shell)).toBe(`X\n\n${draft}`);
+  await letEventsGo();
+});
+
+test("メモに足す while the memo warns of another window's save keeps the typing, and loading the saved memo then shows the text added", async ({ app }) => {
+  await openSnapshot(app);
+  await askAbout(app, "詳しく", "#b-102");
+  const sticky = card(app, "詳しく");
+  await sticky.getByRole("button", { name: "メモに下書き" }).click();
+  await expect(draftField(sticky)).toHaveValue(DRAFTED);
+  const draft = await draftField(sticky).inputValue();
+  await memoButton(app).click();
+  await expect(memoField(app)).toBeFocused();
+  await typedAsAnotherSaves(app, SNAPSHOT_ID, "mine", "theirs", 0);
+  const warning = app.getByRole("complementary", { name: "メモ" }).getByRole("alert");
+  await expect(warning).toContainText("ほかのウィンドウで保存されました");
+  await sticky.getByRole("button", { name: "メモに足す" }).click();
+  await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
+  expect(await storedMemo(app)).toBe(`theirs\n\n${draft}`);
+  await expect(memoField(app)).toHaveValue(`mine\n\n${draft}`);
+  await expect(warning).toContainText("ほかのウィンドウで保存されました");
+  await warning.getByRole("button", { name: "保存されたメモを読み込む" }).click();
+  await expect(memoField(app)).toHaveValue(`theirs\n\n${draft}`);
+  await memoField(app).press("Control+End");
+  await memoField(app).pressSequentially("!");
+  await expect.poll(() => storedMemo(app)).toBe(`theirs\n\n${draft}!`);
+  await expect(warning).toHaveCount(0);
+});
+
+test("メモに足す, then loading the saved memo before the add lands, shows the memo with the text added, and typing keeps it", async ({ shell }) => {
+  await hold(shell, "append_article_note");
+  await shell.goto("/");
+  await openSnapshot(shell);
+  await askAbout(shell, "詳しく", "#b-102");
+  const sticky = card(shell, "詳しく");
+  await sticky.getByRole("button", { name: "メモに下書き" }).click();
+  await expect(draftField(sticky)).toHaveValue(DRAFTED);
+  const draft = await draftField(sticky).inputValue();
+  await memoButton(shell).click();
+  await expect(memoField(shell)).toBeFocused();
+  await typedAsAnotherSaves(shell, SNAPSHOT_ID, "mine", "theirs", 0);
+  const warning = shell.getByRole("complementary", { name: "メモ" }).getByRole("alert");
+  await expect(warning).toContainText("ほかのウィンドウで保存されました");
+  await sticky.getByRole("button", { name: "メモに足す" }).click();
+  await expect(memoField(shell)).toHaveValue(`mine\n\n${draft}`);
+  await warning.getByRole("button", { name: "保存されたメモを読み込む" }).click();
+  await expect(memoField(shell)).toHaveValue("theirs");
+  await shell.evaluate(() => window.__e2e.release("append_article_note"));
+  await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
+  await expect(memoField(shell)).toHaveValue(`theirs\n\n${draft}`);
+  await expect(warning).toHaveCount(0);
+  await memoField(shell).press("Control+End");
+  await memoField(shell).pressSequentially("!");
+  await expect.poll(() => storedMemo(shell), "the sticky's text stays").toBe(`theirs\n\n${draft}!`);
+});
+
+test("メモに足す, then loading the saved memo while a save ahead of the add is on its way, shows the memo with the text added, and typing keeps it", async ({
+  shell,
+}) => {
+  await hold(shell, "set_article_note");
+  await shell.goto("/");
+  await openSnapshot(shell);
+  await askAbout(shell, "詳しく", "#b-102");
+  const sticky = card(shell, "詳しく");
+  await sticky.getByRole("button", { name: "メモに下書き" }).click();
+  await expect(draftField(sticky)).toHaveValue(DRAFTED);
+  const draft = await draftField(sticky).inputValue();
+  await memoButton(shell).click();
+  const sent = async () => (await callsOf(shell, "set_article_note")).length;
+  await memoField(shell).fill("mine");
+  await memoField(shell).blur();
+  await expect.poll(sent).toBe(1);
+  void invoke(shell, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 0 });
+  await expect.poll(sent).toBe(2);
+  await shell.evaluate(() => window.__e2e.release("set_article_note", -1));
+  await expect.poll(() => storedMemo(shell)).toBe("X");
+  await sticky.getByRole("button", { name: "メモに足す" }).click();
+  await expect(memoField(shell)).toHaveValue(`mine\n\n${draft}`);
+  // "mine" is refused for X; the save of "mine" before the add goes out next, and is held.
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  const warning = shell.getByRole("complementary", { name: "メモ" }).getByRole("alert");
+  await expect(warning).toContainText("ほかのウィンドウで保存されました");
+  await expect.poll(sent).toBe(3);
+  await warning.getByRole("button", { name: "保存されたメモを読み込む" }).click();
+  await expect(memoField(shell)).toHaveValue("X");
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
+  expect(await storedMemo(shell)).toBe(`X\n\n${draft}`);
+  await expect(memoField(shell), "the panel shows the memo as stored").toHaveValue(`X\n\n${draft}`);
+  await memoField(shell).press("Control+End");
+  await memoField(shell).pressSequentially("!");
+  await expect.poll(sent).toBe(4);
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  await expect.poll(() => storedMemo(shell), "the sticky's text stays").toBe(`X\n\n${draft}!`);
+});
+
+test("メモに足す on a memo cleared to a space, after another window's save not heard of, shows that save with the text added", async ({ app }) => {
+  await openSnapshot(app);
+  await askAbout(app, "詳しく", "#b-102");
+  const sticky = card(app, "詳しく");
+  await sticky.getByRole("button", { name: "メモに下書き" }).click();
+  await expect(draftField(sticky)).toHaveValue(DRAFTED);
+  const draft = await draftField(sticky).inputValue();
+  await memoButton(app).click();
+  await memoField(app).fill("first");
+  await expect.poll(async () => (await storedNote(app, SNAPSHOT_ID)).revision).toBe(1);
+  await memoField(app).fill(" ");
+  await expect.poll(async () => (await storedNote(app, SNAPSHOT_ID)).revision).toBe(2);
+  const letEventsGo = await holdEvents(app, "note-changed");
+  await invoke(app, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 2 });
+  await sticky.getByRole("button", { name: "メモに足す" }).click();
+  await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
+  expect(await storedMemo(app)).toBe(`X\n\n${draft}`);
+  await expect(memoField(app)).toHaveValue(`X\n\n${draft}`);
+  await letEventsGo();
+  await memoField(app).press("Control+End");
+  await memoField(app).pressSequentially("!");
+  await expect.poll(() => storedMemo(app), "the other window's X stays").toBe(`X\n\n${draft}!`);
+});
+
+test("メモに足す after typing that cannot be saved, and another window's save not heard of, keeps the typing under the warning", async ({ app }) => {
+  await openSnapshot(app);
+  await askAbout(app, "詳しく", "#b-102");
+  const sticky = card(app, "詳しく");
+  await sticky.getByRole("button", { name: "メモに下書き" }).click();
+  await expect(draftField(sticky)).toHaveValue(DRAFTED);
+  const draft = await draftField(sticky).inputValue();
+  await memoButton(app).click();
+  const letEventsGo = await holdEvents(app, "note-changed");
+  await invoke(app, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 0 });
+  await memoField(app).fill("the disk is full");
+  await sticky.getByRole("button", { name: "メモに足す" }).click();
+  await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
+  expect(await storedMemo(app)).toBe(`X\n\n${draft}`);
+  await letEventsGo();
+  const panel = app.getByRole("complementary", { name: "メモ" });
+  await expect(memoField(app)).toHaveValue(`the disk is full\n\n${draft}`);
+  await expect(panel.getByRole("alert").filter({ hasText: "ほかのウィンドウで保存されました" })).toHaveCount(1);
+  await app.evaluate(() => void ((window as unknown as { __diskFreed: boolean }).__diskFreed = true));
+  await memoField(app).focus();
+  await memoField(app).blur();
+  await frames(app);
+  expect(await storedMemo(app), "the other window's X stays until a button says otherwise").toBe(`X\n\n${draft}`);
+});
+
+test("ここでの入力で上書き while メモに足す is on its way, with the typing back at the memo it went from, warns again rather than show what is not stored", async ({
+  shell,
+}) => {
+  await hold(shell, "append_article_note");
+  await shell.goto("/");
+  await openSnapshot(shell);
+  await askAbout(shell, "詳しく", "#b-102");
+  const sticky = card(shell, "詳しく");
+  await sticky.getByRole("button", { name: "メモに下書き" }).click();
+  await expect(draftField(sticky)).toHaveValue(DRAFTED);
+  const draft = await draftField(sticky).inputValue();
+  await memoButton(shell).click();
+  await memoField(shell).fill("a");
+  await expect.poll(async () => (await storedNote(shell, SNAPSHOT_ID)).revision).toBe(1);
+  await typedAsAnotherSaves(shell, SNAPSHOT_ID, "b", "X", 1);
+  const panel = shell.getByRole("complementary", { name: "メモ" });
+  const warning = panel.getByRole("alert");
+  await expect(warning).toContainText("ほかのウィンドウで保存されました");
+  await memoField(shell).fill("a");
+  await sticky.getByRole("button", { name: "メモに足す" }).click();
+  await expect(memoField(shell)).toHaveValue(`a\n\n${draft}`);
+  await warning.getByRole("button", { name: "ここでの入力で上書き" }).click();
+  await shell.evaluate(() => window.__e2e.release("append_article_note"));
+  await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
+  await expect.poll(async () => (await callsOf(shell, "set_article_note")).length, "the save of 上書き, refused").toBe(3);
+  await expect(warning).toContainText("ほかのウィンドウで保存されました");
+  await expect(memoField(shell)).toHaveValue(`a\n\n${draft}`);
+  await expect(panel.getByRole("status")).toHaveText("");
+  expect(await storedMemo(shell)).toBe(`X\n\n${draft}`);
 });
 
 test("メモに下書き: the draft of a sticky deleted meanwhile goes to no other, though a new one has its id", async ({ shell }) => {
@@ -4065,10 +4412,8 @@ test("メモに下書き: the memo panel of another article in another pane keep
   await sticky.getByRole("button", { name: "メモに足す" }).click();
   await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
   await expect(memoField(app)).toHaveValue("長い記事のメモ");
-  expect(await callsOf(app, "set_article_note")).toEqual([
-    { id: LONG_ID, body: "長い記事のメモ" },
-    { id: SNAPSHOT_ID, body: expect.stringMatching(DRAFTED) },
-  ]);
+  expect(await callsOf(app, "set_article_note")).toEqual([{ id: LONG_ID, body: "長い記事のメモ", revision: 0 }]);
+  expect(await callsOf(app, "append_article_note")).toEqual([{ id: SNAPSHOT_ID, text: expect.stringMatching(DRAFTED) }]);
 });
 
 test("単語を登録 on a 用語 sticky saves its word in its sentence with what the sticky says, which the word list shows", async ({ app }) => {
@@ -4125,6 +4470,81 @@ test("単語を登録 on a 用語 sticky saves its word in its sentence with wha
   await navItem(app, "単語帳").click();
   const row = app.locator(".vocab tbody tr").filter({ has: app.locator(".hw").getByText("snapshot", { exact: true }) });
   await expect(row.locator(".explain")).toHaveText(explanation);
+});
+
+test("of a word twice in a block, a 用語 sticky on the later one is marked there and saves its sentence, and a child where it was selected in the answer", async ({
+  app,
+}) => {
+  await openSnapshot(app);
+  const block = app.locator("#b-107");
+  await expect(block).toContainText("Long transactions keep them alive. Monitor them closely.");
+  await dragWord(app, block, "them", 1);
+  expect(await selected(app)).toBe("them");
+  await bar(app).getByRole("button", { name: "用語", exact: true }).click();
+  const term = card(app, "用語");
+  await expect(term.locator(".answer")).toHaveText(ANSWERED);
+  expect(await marksBefore(app)).toEqual(["Monitor "]);
+  // The 32 characters on each side of the selection in the block's text, its whitespace collapsed.
+  expect(await asked(app)).toMatchObject([{ quote: "them", quotePrefix: "actions keep them alive. Monitor", quoteSuffix: "closely." }]);
+  await term.getByRole("button", { name: "単語を登録" }).click();
+  await expect(term.getByRole("status")).toHaveText("「them」を単語帳に登録しました");
+  expect(((await callsOf(app, "vocab_add")) as { capture: { sentence: string } }[]).map((c) => c.capture.sentence)).toEqual(["Monitor them closely."]);
+
+  // The answer says 出典 three times.
+  await dragWord(app, term.locator(".answer"), "出典", 2);
+  await bar(app).getByRole("button", { name: "用語", exact: true }).click();
+  await expect(child(app, "用語").locator(".answer")).toHaveText(ANSWERED);
+  await frames(app);
+  const [inText, inAnswer] = await marksBefore(app);
+  expect(inText).toBe("Monitor ");
+  expect(inAnswer).toMatch(/書き換わった$/);
+});
+
+/** Opens the snapshot article with one of its block's text in place of another. */
+async function openSnapshotWith(shell: Page, text: string, instead: string) {
+  await shell.route(/\/fixtures\.ts(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: (await res.text()).replace(JSON.stringify(instead), JSON.stringify(text)) });
+  });
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await openSnapshot(shell);
+}
+
+/** A 用語 sticky on the `nth` `word` of `block`, and what 単語を登録 on it saved. */
+async function termTwice(shell: Page, block: Locator, word: string, nth: number) {
+  await dragWord(shell, block, word, nth);
+  await bar(shell).getByRole("button", { name: "用語", exact: true }).click();
+  const term = card(shell, "用語");
+  await expect(term.locator(".answer")).toHaveText(ANSWERED);
+  await term.getByRole("button", { name: "単語を登録" }).click();
+  await expect(term.getByRole("status")).toHaveText(`「${word}」を単語帳に登録しました`);
+  return ((await callsOf(shell, "vocab_add")) as { capture: { sentence: string } }[]).map((c) => c.capture.sentence);
+}
+
+test("of a word twice in a list item, a 用語 sticky on the later one is marked there and saves its sentence, though the item's marker is before it", async ({
+  shell,
+}) => {
+  // Near the start of the item, and with the same text after both: only the text before tells them apart.
+  await openSnapshotWith(shell, "Open the file. Close the file.", "Readers never block writers.");
+  const item = shell.locator("#b-104");
+  await expect(item).toContainText("•Open the file. Close the file.");
+  expect(await termTwice(shell, item, "file", 1)).toEqual(["Close the file."]);
+  expect(await marksBefore(shell)).toEqual([expect.stringMatching(/Close the $/)]);
+});
+
+test("of a word twice after the same 32 characters, and before more than 32, a 用語 sticky on the later one is marked there and saves its sentence", async ({
+  shell,
+}) => {
+  const text = "Every reader that starts tails the log first. Every reader that starts tails the log last, until the writer closes the file.";
+  await openSnapshotWith(shell, text, "Write skew is still possible under snapshot isolation.");
+  const block = shell.locator("#b-106");
+  await expect(block).toContainText(text);
+  expect(await termTwice(shell, block, "log", 1)).toEqual(["Every reader that starts tails the log last, until the writer closes the file."]);
+  expect(await asked(shell)).toMatchObject([
+    { quote: "log", quotePrefix: "ery reader that starts tails the", quoteSuffix: "last, until the writer closes th" },
+  ]);
+  expect(await marksBefore(shell)).toEqual([expect.stringMatching(/log first\. Every reader that starts tails the $/)]);
 });
 
 test("単語を登録: a 用語 sticky on a word in a translation saves it in the sentence shown, as the Reader's own does", async ({ app }) => {

@@ -2,6 +2,7 @@
 import type { ArticleRow } from "./ArticleRow";
 import type { Block } from "./Block";
 import type { JobRow } from "./JobRow";
+import type { Note } from "./Note";
 import type { SummaryView } from "./SummaryView";
 
 export type ArticleView = { article: ArticleRow, 
@@ -12,4 +13,4 @@ target_language: "ja" | "en", blocks: Array<Block>, jobs: Array<JobRow>, summary
 /**
  * The user's memo (`set_note`).
  */
-note: string | null, };
+note: Note, };

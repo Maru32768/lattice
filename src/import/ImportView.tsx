@@ -8,6 +8,7 @@ import { skippedLines } from "../lib/urlLines";
 import { acceptsFile, fileStem, readUtf8 } from "../lib/files";
 import { useFileDrop } from "../ui/useFileDrop";
 import { readPref, savePref, useSynced } from "../lib/prefs";
+import { beginPdfImportFile, endPdfImport, ensurePdfProgressListening, formatPdfProgress, pdfProgressPercent, usePdfImportProgress } from "../lib/pdfProgress";
 
 export type ImportTab = "urls" | "markdown" | "pdf";
 
@@ -369,10 +370,14 @@ async function importPdfs(
       failed.push({ name: file.name, error: tooLargeError });
       continue;
     }
+    beginPdfImportFile();
     try {
+      await ensurePdfProgressListening();
       ids.push(await api.importPdfBytes(new Uint8Array(await file.arrayBuffer()), fileStem(file.name), manual));
     } catch (e) {
       failed.push({ name: file.name, error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      endPdfImport();
     }
   }
   // The backend keeps one article per PDF content: the same file twice, or one already saved, gives an id seen before.
@@ -413,7 +418,9 @@ function PdfImport({
   const t = useT();
   const picker = useRef<HTMLInputElement>(null);
   const { progress, done, error } = usePdfRun();
+  const extractProgress = usePdfImportProgress();
   const busy = progress !== null;
+  const pct = pdfProgressPercent(extractProgress);
   // A refused file or one PDF's failure is news of that moment and goes when the tab is left, as before; a batch's
   // count and the error that came with it stay, since that is what a book imported in the background leaves to see.
   useEffect(() => {
@@ -438,6 +445,14 @@ function PdfImport({
       <button className="btn pri lg" onClick={() => picker.current?.click()} disabled={busy}>
         {progress === null ? t("importView.choosePdf") : progress.of > 1 ? t("importView.importingOf", progress) : t("importView.importing")}
       </button>
+      {busy && (
+        <div className="pdf-prog" role="status">
+          <span>{formatPdfProgress(extractProgress, t, "pdfProgress.model")}</span>
+          <span className={`prog${pct === null ? " ind" : ""}`}>
+            <b style={pct === null ? undefined : { width: `${pct}%` }} />
+          </span>
+        </div>
+      )}
       <input
         ref={picker}
         type="file"

@@ -30,7 +30,7 @@ use lattice_core::segments::{self, Unit};
 use lattice_core::srs::Grade;
 use lattice_core::stickies::{Sticky, StickyKind, StickyOrigin};
 use lattice_core::store::JobRow;
-use lattice_core::store::{ArticleFilter, ArticleRow, ArticleSort, ArticleView, SegmentRow, Store, TagCount};
+use lattice_core::store::{ArticleFilter, ArticleRow, ArticleSort, ArticleView, Note, NoteSave, SegmentRow, Store, TagCount};
 use lattice_core::url_norm::normalize;
 use lattice_core::{
     backup, classify, export, favicons, feed_filter, feed_folders, images, instructions, markdown, pdf, quiz, r2, relevance, render, review, stickies,
@@ -227,10 +227,34 @@ async fn save_page(app: State<'_, App>, browser: State<'_, Browser>, handle: tau
     indexed(&app, id)
 }
 
+#[derive(Clone, serde::Serialize)]
+struct PdfProgressEvent {
+    op: &'static str,
+    article_id: Option<i64>,
+    phase: pdf::ExtractPhase,
+    done: usize,
+    total: usize,
+}
+
+fn emit_pdf_progress(handle: &tauri::AppHandle, op: &'static str, article_id: Option<i64>, p: pdf::ExtractProgress) {
+    let _ = handle.emit("pdf-progress", PdfProgressEvent { op, article_id, phase: p.phase, done: p.done, total: p.total });
+}
+
 /// Re-runs extraction on the stored snapshot (no network).
-#[tauri::command(async)]
-fn reextract_article(app: State<'_, App>, id: i64) -> Result<i64, String> {
-    let id = ingest::reextract(&app.store, id)?;
+#[tauri::command]
+async fn reextract_article(app: State<'_, App>, handle: tauri::AppHandle, id: i64) -> Result<i64, String> {
+    let store = app.store.clone();
+    let emit_handle = handle.clone();
+    let id = tokio::task::spawn_blocking(move || {
+        let snap = store.latest_snapshot(id).map_err(err)?.ok_or_else(|| "no stored snapshot to re-extract".to_string())?;
+        if snap.content_type.as_deref() == Some(pdf::CONTENT_TYPE) {
+            pdf::reextract_with_progress(&store, id, &snap.body, |p| emit_pdf_progress(&emit_handle, "reextract", Some(id), p))
+        } else {
+            ingest::reextract(&store, id)
+        }
+    })
+    .await
+    .map_err(err)??;
     indexed(&app, id)
 }
 
@@ -283,7 +307,7 @@ async fn import_markdown_file(app: State<'_, App>, handle: tauri::AppHandle, man
 /// A PDF picked, dropped or pasted on the import screen, one call per file. Sent as the raw request body (a JSON array of 50 MB
 /// would be several times that), with its percent-encoded name and `manual` in headers.
 #[tauri::command]
-async fn import_pdf_bytes(app: State<'_, App>, request: tauri::ipc::Request<'_>) -> Result<i64, String> {
+async fn import_pdf_bytes(app: State<'_, App>, handle: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<i64, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(msg!("pdf.parseFailed"));
     };
@@ -292,13 +316,17 @@ async fn import_pdf_bytes(app: State<'_, App>, request: tauri::ipc::Request<'_>)
     }
     let name = request.headers().get("x-file-name").and_then(|v| percent_encoding::percent_decode(v.as_bytes()).decode_utf8().ok()).map(|s| s.into_owned());
     let manual = request.headers().get("x-translate-manual").is_some_and(|v| v == "true");
-    import_pdf(&app, bytes.clone(), name, manual).await
+    import_pdf(&app, &handle, bytes.clone(), name, manual).await
 }
 
-async fn import_pdf(app: &App, bytes: Vec<u8>, name: Option<String>, manual: bool) -> Result<i64, String> {
+async fn import_pdf(app: &App, handle: &tauri::AppHandle, bytes: Vec<u8>, name: Option<String>, manual: bool) -> Result<i64, String> {
     // Parsing a paper takes a moment of CPU; keep it off the async runtime's threads.
     let store = app.store.clone();
-    let id = tokio::task::spawn_blocking(move || pdf::import(&store, &bytes, name.as_deref())).await.map_err(err)??;
+    let emit_handle = handle.clone();
+    let id =
+        tokio::task::spawn_blocking(move || pdf::import_with_progress(&store, &bytes, name.as_deref(), |p| emit_pdf_progress(&emit_handle, "import", None, p)))
+            .await
+            .map_err(err)??;
     imported(app, id, manual)
 }
 
@@ -746,10 +774,23 @@ fn set_favorite(app: State<'_, App>, id: i64, favorite: bool) -> Result<(), Stri
     app.store.set_favorite(id, favorite).map_err(err)
 }
 
-/// The memo beside the Reader; blank removes it. No `article-changed`: the panel holds the text.
+/// The memo beside the Reader, written from `revision` (`Store::set_note`). `note-changed` tells every window of a save
+/// that lands, not `article-changed`: that would reload the library too.
 #[tauri::command(async)]
-fn set_article_note(app: State<'_, App>, id: i64, body: String) -> Result<(), String> {
-    app.store.set_note(id, &body).map_err(err)
+fn set_article_note(handle: tauri::AppHandle, app: State<'_, App>, id: i64, body: String, revision: i64) -> Result<NoteSave, String> {
+    let save = app.store.set_note(id, &body, revision).map_err(err)?.ok_or_else(|| msg!("note.articleGone"))?;
+    if let NoteSave::Saved(note) = &save {
+        let _ = handle.emit("note-changed", note);
+    }
+    Ok(save)
+}
+
+/// A sticky's メモに足す: `text` after the memo as stored, whichever revision the window holds; `note-changed` follows.
+#[tauri::command(async)]
+fn append_article_note(handle: tauri::AppHandle, app: State<'_, App>, id: i64, text: String) -> Result<Note, String> {
+    let note = app.store.append_note(id, &text).map_err(err)?.ok_or_else(|| msg!("note.articleGone"))?;
+    let _ = handle.emit("note-changed", &note);
+    Ok(note)
 }
 
 #[tauri::command(async)]
@@ -1083,9 +1124,21 @@ async fn sticky_ask(
     origin: StickyOrigin,
     kind: StickyKind,
     quote: String,
+    quote_prefix: Option<String>,
+    quote_suffix: Option<String>,
     question: String,
 ) -> Result<Sticky, String> {
-    let new = stickies::Ask { article_id, block_id, parent, origin, kind, quote: &quote, question: &question };
+    let new = stickies::Ask {
+        article_id,
+        block_id,
+        parent,
+        origin,
+        kind,
+        quote: &quote,
+        quote_prefix: quote_prefix.as_deref(),
+        quote_suffix: quote_suffix.as_deref(),
+        question: &question,
+    };
     let sticky = stickies::ask(&app.store, &app.providers.llm, &app.chat_llm, new).await?;
     let _ = handle.emit("stickies-changed", sticky.article_id);
     Ok(sticky)
@@ -1489,7 +1542,7 @@ fn saved_pdf(handle: &tauri::AppHandle, label: &str, path: &str) -> tauri::http:
     };
     match part {
         "/file" => ok(pdf::CONTENT_TYPE, bytes),
-        "/layout" => match pdf::regions(&bytes).map(|r| serde_json::to_vec(&r)) {
+        "/layout" => match pdf::cached_regions(&handle.state::<App>().store, id, &bytes).map(|r| serde_json::to_vec(&r)) {
             Ok(Ok(json)) => ok("application/json", json),
             // The article may hold a PDF with no readable text: the viewer draws it all the same.
             _ => status(404),
@@ -1541,7 +1594,9 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let store = Arc::new(store);
     let llm = LlmChain::new(chain::load(&store)?);
     let http = HttpClient::configured(&network::settings(&store)?)?;
-    let providers = Arc::new(Providers { llm, embedder: LocalE5::new(dir.join("models")), http });
+    let models_dir = dir.join("models");
+    pdf::configure_models(models_dir.clone(), true);
+    let providers = Arc::new(Providers { llm, embedder: LocalE5::new(models_dir), http });
 
     app.state::<Browser>().set_skip_sites(app.handle(), translate::page_skip_sites(&store)?)?;
     store.enqueue_missing_embeddings(embed::JOB_TYPE, providers.embedder.model_id(), PROSE_KINDS)?;
@@ -1749,6 +1804,7 @@ pub fn run() {
             set_articles_on_screen,
             delete_genre,
             set_article_note,
+            append_article_note,
             set_difficulty,
             set_relevance,
             classify_article,

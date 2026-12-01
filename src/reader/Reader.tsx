@@ -24,7 +24,7 @@ import { Favicon } from "../ui/Favicon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { QuizPanel, useSidePanel, type SidePanel } from "../quiz/QuizPanel";
 import { NotePanel, addToNote, useHasNote } from "./NotePanel";
-import { StickyColumn, type Opened } from "./StickyColumn";
+import { StickyColumn, contextOf, type Opened } from "./StickyColumn";
 import { MAX_QUOTE, STICKY_KINDS, explanationOf, type Passage } from "./stickies";
 import { openAsk } from "./useStickies";
 import { useReadingPlace } from "./useReadingPlace";
@@ -32,6 +32,7 @@ import { GroupChips } from "../library/GroupPicker";
 import { articleRef } from "../lib/articleRef";
 import { selectPassage } from "../app/useScreen";
 import { useLatest } from "../lib/useLatest";
+import { formatPdfProgress, pdfProgressPercent, useReextractProgress } from "../lib/pdfProgress";
 import { captureIn, isWord, wordIn } from "../vocab/vocab";
 import { locale, useT } from "../i18n";
 import "../vocab/vocab.css";
@@ -376,8 +377,18 @@ export function ArticleTools({
   const job = (type: string) => busy(view.jobs.find((j) => j.type === type));
   const readLabel = a.read_status === "read" ? t("reader.markUnread") : t("reader.markRead");
   const rendering = job("render");
+  const reextract = useReextractProgress(a.id);
+  const reextractPct = pdfProgressPercent(reextract.progress);
   return (
     <div className="docbar-r">
+      {reextract.active && (
+        <span className="tr-prog" role="status">
+          <span>{formatPdfProgress(reextract.progress, t, "reader.reextracting")}</span>
+          <span className={`prog${reextractPct === null ? " ind" : ""}`}>
+            <b style={reextractPct === null ? undefined : { width: `${reextractPct}%` }} />
+          </span>
+        </span>
+      )}
       <button
         className={`tb${a.favorite ? " on" : ""}`}
         onClick={act.onFavorite}
@@ -434,9 +445,9 @@ export function ArticleTools({
         trigger={<Icon name="more" />}
         items={[
           {
-            label: t("reader.reextractFrom", { x: a.pdf ? "PDF" : local ? "Markdown" : "HTML" }),
+            label: reextract.active ? t("reader.reextracting") : t("reader.reextractFrom", { x: a.pdf ? "PDF" : local ? "Markdown" : "HTML" }),
             onSelect: act.onReextract,
-            disabled: a.fetch_status !== "ok",
+            disabled: a.fetch_status !== "ok" || reextract.active,
           },
           ...(rerender
             ? [rerender]
@@ -947,6 +958,7 @@ export function Reader({
   const classify = view.jobs.find((j) => j.type === "classify");
   const classifying = busy(classify);
   const rendering = busy(view.jobs.find((j) => j.type === "render"));
+  const reextract = useReextractProgress(a.id);
   const chars = blocks.reduce((n, b) => n + b.text.length, 0);
 
   const focusBlock = focus?.block;
@@ -1022,7 +1034,7 @@ export function Reader({
     const beyond = document.createRange();
     beyond.setStartAfter(root);
     beyond.setEnd(range.endContainer, range.endOffset);
-    if (!block || beyond.toString().trim()) {
+    if (!el || !block || beyond.toString().trim()) {
       return null;
     }
     // The blocks the selection takes text from: a drag from the blank after a line starts at that block's end, and a
@@ -1050,7 +1062,7 @@ export function Reader({
     }
     const [first, last] = [taken[0] ?? block, taken.at(-1) ?? block];
     return {
-      passage: { blockId: block.id, parent: null, origin: "text" as const, quote },
+      passage: { blockId: block.id, parent: null, origin: "text" as const, quote, ...contextOf(range, el) },
       agentRef: articleRef(a.id, [first.id, last.id]),
       ...barAt(range, view),
     };
@@ -1078,7 +1090,13 @@ export function Reader({
     }
     const block = answer.closest<HTMLElement>(".sticky")!.dataset.block;
     return {
-      passage: { blockId: block ? Number(block) : null, parent: Number(answer.dataset.message), origin: "answer" as const, quote },
+      passage: {
+        blockId: block ? Number(block) : null,
+        parent: Number(answer.dataset.message),
+        origin: "answer" as const,
+        quote,
+        ...contextOf(range, answer),
+      },
       ...barAt(range, view),
     };
   }
@@ -1090,7 +1108,8 @@ export function Reader({
       return null;
     }
     const shown = shownText(block.text, pieces.get(block.id)!, (j) => shows(block.id, j));
-    const c = wordIn(shown, s.quote) ?? wordIn(block.text, s.quote);
+    const find = (text: string) => wordIn(text, s.quote, { prefix: s.quote_prefix, suffix: s.quote_suffix });
+    const c = find(shown) ?? find(block.text);
     return c && { ...c, article_id: a.id, block_id: block.id, url: isLocal(a.original_url) ? null : a.original_url, explanation: explanationOf(s) };
   }
 
@@ -1402,8 +1421,13 @@ export function Reader({
                 <div className="btn-row">
                   {!local && !a.pdf && renderBtn(true)}
                   {fetched && (
-                    <button className="btn" onClick={act.onReextract} title={t("reader.reextractHint", { x: a.pdf ? "PDF" : "HTML" })}>
-                      {t("reader.reextractOffline")}
+                    <button
+                      className="btn"
+                      onClick={act.onReextract}
+                      disabled={reextract.active}
+                      title={t("reader.reextractHint", { x: a.pdf ? "PDF" : "HTML" })}
+                    >
+                      {reextract.active ? formatPdfProgress(reextract.progress, t, "reader.reextracting") : t("reader.reextractOffline")}
                     </button>
                   )}
                   {!local && (

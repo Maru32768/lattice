@@ -53,6 +53,10 @@ jobs:
       - name: TypeScript bindings match the Rust types
         run: mise exec -- node scripts/bindings.ts --check
 
+      - name: Prepare PDFium DLL
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/prepare-windows-pdfium.ps1
+
       - name: Rust tests
         run: mise exec -- cargo test --workspace
 

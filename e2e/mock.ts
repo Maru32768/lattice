@@ -35,6 +35,7 @@ import type {
   McpRegistration,
   McpStatus,
   McpTarget,
+  Note,
   MobileSettings,
   MobileStatus,
   TailscaleStatus,
@@ -316,8 +317,15 @@ function search(query: string, filter: ArticleFilter | null, ids: number[] | nul
   return { hits: hits.slice(0, 30), semantic_error: null };
 }
 
-/** Memos by article id. */
-const notes = new Map<number, string>();
+/** Memos by article id, as stored: a blank one keeps its revision. */
+const notes = new Map<number, Note>();
+const noteOf = (id: number): Note => notes.get(id) ?? { article_id: id, body: "", revision: 0 };
+function writeNote(id: number, body: string) {
+  const note = { article_id: id, body: body.trim() ? body : "", revision: noteOf(id).revision + 1 };
+  notes.set(id, note);
+  void emit("note-changed", note);
+  return note;
+}
 /** Through a reload of the page too. */
 const stickies = JSON.parse(sessionStorage.getItem("e2e.stickies") ?? "[]") as Sticky[];
 function stickiesChanged(article: number) {
@@ -363,7 +371,7 @@ function view(id: number): ArticleView | null {
         ]
       : jobsOf(a),
     summary: summary ? { ...summary, created_at: new Date(NOW).toISOString(), stale: false } : null,
-    note: notes.get(id) ?? null,
+    note: noteOf(id),
   };
 }
 
@@ -548,6 +556,7 @@ export const handlers = {
     const i = articles.findIndex((a) => a.id === id);
     if (i >= 0) {
       articles.splice(i, 1);
+      notes.delete(id);
     }
     return i >= 0;
   },
@@ -693,7 +702,7 @@ export const handlers = {
     return m;
   },
   chat_threads: () => threads,
-  sticky_ask: ({ articleId, blockId, parent, origin, kind, quote, question }: Parameters<typeof api.stickyAsk>[0]): Sticky => {
+  sticky_ask: ({ articleId, blockId, parent, origin, kind, quote, quotePrefix, quoteSuffix, question }: Parameters<typeof api.stickyAsk>[0]): Sticky => {
     const of = stickies.find((s) => s.article_id === articleId && s.messages.some((m) => m.id === parent));
     if (parent != null && !of) {
       reject("stickies.gone");
@@ -707,6 +716,8 @@ export const handlers = {
       origin: parent == null ? origin : "answer",
       kind,
       quote,
+      quote_prefix: quotePrefix,
+      quote_suffix: quoteSuffix,
       messages: [stickyMessage(articleId, block, question)],
     };
     stickies.push(sticky);
@@ -815,11 +826,22 @@ export const handlers = {
   },
   set_articles_on_screen: none,
   add_genre: ({ name }: { name: string }) => void addedGenres.add(name.trim()),
-  set_article_note: ({ id, body }: { id: number; body: string }) => {
+  set_article_note: ({ id, body, revision }: { id: number; body: string; revision: number }) => {
     if (body.includes("the disk is full") && !(window as unknown as { __diskFreed?: boolean }).__diskFreed) {
       reject("file.tooLarge", { max: 1 });
     }
-    void (body.trim() ? notes.set(id, body) : notes.delete(id));
+    if (!articles.some((a) => a.id === id)) {
+      reject("note.articleGone");
+    }
+    const stored = noteOf(id);
+    return stored.revision === revision ? { kind: "saved", ...writeNote(id, body) } : { kind: "newer", ...stored };
+  },
+  append_article_note: ({ id, text }: { id: number; text: string }) => {
+    if (!articles.some((a) => a.id === id)) {
+      reject("note.articleGone");
+    }
+    const was = noteOf(id).body.trimEnd();
+    return writeNote(id, was ? `${was}\n\n${text}` : text);
   },
   set_genre: ({ id, name }: { id: number; name: string }) => {
     const a = article(id);

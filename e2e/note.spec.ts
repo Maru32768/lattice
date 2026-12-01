@@ -1,4 +1,4 @@
-import { test, expect, list, callsOf } from "./harness.ts";
+import { test, expect, list, callsOf, holdEvents, invoke, storedNote, typedAsAnotherSaves } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID } from "./fixtures.ts";
 import type { Locator, Page } from "@playwright/test";
 
@@ -15,7 +15,7 @@ test("メモ: written beside the Reader, saved as you type, back when the articl
   const panel = app.getByRole("complementary", { name: "メモ" });
   await panel.getByRole("textbox", { name: "メモ" }).fill("2PLと比べる");
   await expect(panel.getByRole("status")).toHaveText("保存しました");
-  expect((await callsOf(app, "set_article_note")).at(-1)).toEqual({ id: SNAPSHOT_ID, body: "2PLと比べる" });
+  expect((await callsOf(app, "set_article_note")).at(-1)).toEqual({ id: SNAPSHOT_ID, body: "2PLと比べる", revision: 0 });
 
   // One panel at a time: the quiz takes the memo's place.
   await app.getByRole("button", { name: "理解度チェック", exact: true }).click();
@@ -51,7 +51,7 @@ test("メモ: a save that failed is sent again on the way out, says so when the 
   await note.blur();
   await expect(panel.getByRole("status"), "with nothing new typed").toHaveText("保存しました");
   await expect(panel.getByRole("alert")).toHaveCount(0);
-  expect((await callsOf(app, "set_article_note")).at(-1)).toEqual({ id: SNAPSHOT_ID, body: "the disk is full" });
+  expect((await callsOf(app, "set_article_note")).at(-1)).toEqual({ id: SNAPSHOT_ID, body: "the disk is full", revision: 0 });
   await button.click();
   await button.click();
   await expect(panel.getByRole("alert")).toHaveCount(0);
@@ -138,7 +138,9 @@ test("メモ: text typed again while an earlier save of it is on its way is stil
   await note.blur();
   await note.fill("first");
   await app.evaluate(() => (window as unknown as { __letNotesGo: () => void }).__letNotesGo());
-  await expect.poll(async () => (await callsOf(app, "set_article_note")).map((s) => (s as { body: string }).body).at(-1)).toBe("first");
+  await expect
+    .poll(async () => (await callsOf(app, "set_article_note")).map((s) => (s as { body: string }).body))
+    .toEqual(["first", "first and more", "first"]);
 });
 
 test("ジャンル: a genre added ahead of any article is listed for classification", async ({ app }) => {
@@ -167,16 +169,17 @@ const twoReaders = {
   focused: 1,
 };
 
-/** One article's note open in two panes, with the keyboard in neither's text yet. */
-const twoPanels = async (page: Page) => {
+/** One article in two panes, with its note open in the first `opened` of them and the keyboard in neither's text yet. */
+const twoPanels = async (page: Page, opened = 2) => {
   const [left, right] = twoReaders.root.children;
   const sameArticle = { ...twoReaders, root: { ...twoReaders.root, children: [left, { ...right, tabs: [{ ...right.tabs[0], articleId: SNAPSHOT_ID }] }] } };
   await page.addInitScript((layout) => localStorage.setItem("lattice.layout", layout), JSON.stringify(sameArticle));
   await page.goto("/");
   await expect(list(page).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   const toggles = [0, 1].map((i) => page.locator(".dpane").nth(i).getByRole("button", { name: "メモ", exact: true }));
-  await toggles[0].click();
-  await toggles[1].click();
+  for (const toggle of toggles.slice(0, opened)) {
+    await toggle.click();
+  }
   const panels = [0, 1].map((i) => page.locator(".dpane").nth(i).getByRole("complementary", { name: "メモ" }));
   return { toggles, panels, notes: panels.map((panel) => panel.getByRole("textbox", { name: "メモ" })) };
 };
@@ -266,3 +269,308 @@ for (const vim of [false, true]) {
     await expect.poll(() => lastSaved(shell)).toBe("kept and new");
   });
 }
+
+const stored = (page: Page) => storedNote(page, SNAPSHOT_ID);
+const memoPanel = (page: Page) => {
+  const panel = page.getByRole("complementary", { name: "メモ" });
+  return { panel, note: panel.getByRole("textbox", { name: "メモ" }) };
+};
+
+test("メモ: what another window saves or adds comes in where nothing here is unsent, with the keyboard kept, and the toolbar marks it", async ({ app }) => {
+  await open(app, SNAPSHOT_ID);
+  const button = app.getByRole("button", { name: "メモ", exact: true });
+  await expect(button).not.toHaveClass(/\bon\b/);
+  await invoke(app, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 0 });
+  await expect(button, "with the panel closed").toHaveClass(/\bon\b/);
+  await button.click();
+  const { panel, note } = memoPanel(app);
+  await expect(note).toHaveValue("X");
+  await expect(note).toBeFocused();
+  await invoke(app, "append_article_note", { id: SNAPSHOT_ID, text: "Y" });
+  await expect(note).toHaveValue("X\n\nY");
+  await expect(note).toBeFocused();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await note.press("Control+End");
+  await note.pressSequentially("!");
+  await expect.poll(async () => (await stored(app)).body, "saved from the memo it took, not refused").toBe("X\n\nY!");
+});
+
+test("Vim: the memo's own saves keep its editor and the cursor, and another window's save comes in with the keyboard kept", async ({ shell }) => {
+  await shell.addInitScript(() => localStorage.setItem("lattice.chatVim", "on"));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await open(shell, SNAPSHOT_ID);
+  await shell.getByRole("button", { name: "メモ", exact: true }).click();
+  const { panel, note } = memoPanel(shell);
+  await expect(note).toBeFocused();
+  // An editor made again is a new element, without this.
+  await note.evaluate((el) => void ((el as { first?: boolean }).first = true));
+  // Their events come after both saves, the first of them older than what the editor has then.
+  const letEventsGo = await holdEvents(shell, "note-changed");
+  await shell.keyboard.type("abc");
+  await expect(panel.getByRole("status")).toHaveText("保存しました");
+  await shell.keyboard.type("def");
+  await expect.poll(async () => (await stored(shell)).body).toBe("abcdef");
+  await letEventsGo();
+  await shell.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+  await expect(note).toHaveText("abcdef");
+  expect(await note.evaluate((el) => (el as { first?: boolean }).first), "the same editor").toBe(true);
+
+  const { revision } = await stored(shell);
+  await invoke(shell, "set_article_note", { id: SNAPSHOT_ID, body: "from the other window", revision });
+  await expect(note).toHaveText("from the other window");
+  await expect(note).toBeFocused();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
+test("メモ: typing not yet saved when another window's save comes stays under a warning and saves over nothing, and each button does what it says", async ({
+  app,
+}) => {
+  await open(app, SNAPSHOT_ID);
+  await app.getByRole("button", { name: "メモ", exact: true }).click();
+  const { panel, note } = memoPanel(app);
+  await expect(note).toBeFocused();
+  await typedAsAnotherSaves(app, SNAPSHOT_ID, "mine", "theirs", 0);
+  const warning = panel.getByRole("alert");
+  await expect(warning).toContainText("ほかのウィンドウで保存されました");
+  await expect(note).toHaveValue("mine");
+  await note.blur();
+  expect(await savedBodies(app), "none from this window").toEqual(["theirs"]);
+  expect((await stored(app)).body).toBe("theirs");
+
+  await warning.getByRole("button", { name: "ここでの入力で上書き" }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(note, "the keyboard goes back to the memo").toBeFocused();
+  await expect(panel.getByRole("status")).toHaveText("保存しました");
+  expect((await callsOf(app, "set_article_note")).at(-1)).toEqual({ id: SNAPSHOT_ID, body: "mine", revision: 1 });
+  expect((await stored(app)).body).toBe("mine");
+
+  await typedAsAnotherSaves(app, SNAPSHOT_ID, " again", "theirs again", 2);
+  await expect(note).toHaveValue("mine again");
+  await warning.getByRole("button", { name: "保存されたメモを読み込む" }).click();
+  await expect(note).toHaveValue("theirs again");
+  await expect(warning).toHaveCount(0);
+  await expect(note).toBeFocused();
+  await note.press("Control+End");
+  await note.pressSequentially("!");
+  await expect.poll(async () => (await stored(app)).body).toBe("theirs again!");
+  expect(await savedBodies(app), "this window's typing went where it said").toEqual(["theirs", "mine", "theirs again", "theirs again!"]);
+});
+
+test("メモ: a save waiting behind a refused one is dropped when the panel takes another window's memo, and does not save over it", async ({ shell }) => {
+  await shell.addInitScript(() => void (window.__e2eHold = ["set_article_note"]));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await open(shell, SNAPSHOT_ID);
+  await shell.getByRole("button", { name: "メモ", exact: true }).click();
+  const { panel, note } = memoPanel(shell);
+  const sent = async () => (await callsOf(shell, "set_article_note")).length;
+  await note.fill("a");
+  await note.blur();
+  await expect.poll(sent).toBe(1);
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  await expect.poll(async () => (await stored(shell)).revision).toBe(1);
+  await note.fill("ab");
+  await note.blur();
+  await expect.poll(sent).toBe(2);
+  // Back to the memo as stored while "ab" is on its way: that save waits behind it.
+  await note.fill("a");
+  await note.blur();
+  void invoke(shell, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 1 });
+  await expect.poll(sent).toBe(3);
+  await shell.evaluate(() => window.__e2e.release("set_article_note", -1));
+  await expect.poll(async () => (await stored(shell)).body).toBe("X");
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  await expect(note, "nothing unsent here, so the other window's memo comes in").toHaveValue("X");
+  expect(await savedBodies(shell), 'the waiting "a" is not sent').toEqual(["a", "ab", "X"]);
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  expect((await stored(shell)).body).toBe("X");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
+test("メモ: a save waiting when the saved memo is loaded is dropped, and does not save over it", async ({ shell }) => {
+  await shell.addInitScript(() => void (window.__e2eHold = ["set_article_note"]));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await open(shell, SNAPSHOT_ID);
+  await shell.getByRole("button", { name: "メモ", exact: true }).click();
+  const { panel, note } = memoPanel(shell);
+  const sent = async () => (await callsOf(shell, "set_article_note")).length;
+  await note.fill("a");
+  await note.blur();
+  await expect.poll(sent).toBe(1);
+  void invoke(shell, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 0 });
+  await expect.poll(sent).toBe(2);
+  await shell.evaluate(() => window.__e2e.release("set_article_note", -1));
+  await expect.poll(async () => (await stored(shell)).body).toBe("X");
+  await note.fill("ab");
+  await note.blur();
+  await note.fill("abc");
+  await note.blur();
+  // "a" is refused for X, "ab" goes out from the revision "a" was typed over, and "abc" waits behind it.
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  await expect.poll(sent).toBe(3);
+  const warning = panel.getByRole("alert");
+  await expect(warning).toContainText("ほかのウィンドウで保存されました");
+  await warning.getByRole("button", { name: "保存されたメモを読み込む" }).click();
+  await expect(note).toHaveValue("X");
+  await expect(warning).toHaveCount(0);
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  await shell.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+  expect(await savedBodies(shell), 'the waiting "abc" is not sent').toEqual(["a", "X", "ab"]);
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  expect((await stored(shell)).body).toBe("X");
+  await expect(note).toHaveValue("X");
+});
+
+test("メモ: a save waiting when the panel comes up again on a newer memo is dropped, and does not save over it", async ({ shell }) => {
+  await shell.addInitScript(() => void (window.__e2eHold = ["set_article_note"]));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await open(shell, SNAPSHOT_ID);
+  const button = shell.getByRole("button", { name: "メモ", exact: true });
+  await button.click();
+  const { panel, note } = memoPanel(shell);
+  const sent = async () => (await callsOf(shell, "set_article_note")).length;
+  await note.fill("a");
+  await note.blur();
+  await expect.poll(sent).toBe(1);
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  await expect.poll(async () => (await stored(shell)).revision).toBe(1);
+  await note.fill("ab");
+  await note.blur();
+  await expect.poll(sent).toBe(2);
+  // Back to the memo as stored while "ab" is on its way: that save waits behind it.
+  await note.fill("a");
+  await note.blur();
+  void invoke(shell, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 1 });
+  await expect.poll(sent).toBe(3);
+  await shell.evaluate(() => window.__e2e.release("set_article_note", -1));
+  await expect.poll(async () => (await stored(shell)).body).toBe("X");
+  // The Reader reads the article again, and the panel comes up on that view.
+  const reads = (await callsOf(shell, "get_article")).length;
+  await shell.evaluate((id) => window.__e2e.emit("article-changed", id), SNAPSHOT_ID);
+  await expect.poll(async () => (await callsOf(shell, "get_article")).length).toBeGreaterThan(reads);
+  await shell.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+  await button.click();
+  await expect(panel).toHaveCount(0);
+  await button.click();
+  await expect(note, "nothing unsent here, so the panel comes up on the memo read").toHaveValue("X");
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  await shell.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+  expect(await savedBodies(shell), 'the waiting "a" is not sent').toEqual(["a", "ab", "X"]);
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  expect((await stored(shell)).body).toBe("X");
+  await expect(note).toHaveValue("X");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
+test("Vim: a save refused for another window's that landed first comes back under the warning, and keeping it keeps the editor and its undo", async ({
+  shell,
+}) => {
+  await shell.addInitScript(() => {
+    localStorage.setItem("lattice.chatVim", "on");
+    window.__e2eHold = ["set_article_note"];
+  });
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await open(shell, SNAPSHOT_ID);
+  await shell.getByRole("button", { name: "メモ", exact: true }).click();
+  const { panel, note } = memoPanel(shell);
+  await expect(note).toBeFocused();
+  await note.evaluate((el) => void ((el as { first?: boolean }).first = true));
+  const sent = async () => (await callsOf(shell, "set_article_note")).length;
+  await shell.keyboard.type("mine");
+  await expect.poll(sent).toBe(1);
+  void invoke(shell, "set_article_note", { id: SNAPSHOT_ID, body: "theirs", revision: 0 });
+  await expect.poll(sent).toBe(2);
+  // The other window's save lands first.
+  await shell.evaluate(() => window.__e2e.release("set_article_note", -1));
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  const warning = panel.getByRole("alert");
+  await expect(warning).toContainText("ほかのウィンドウで保存されました");
+  await expect(panel.getByRole("status"), "a refused save is not saved").toHaveText("");
+  await expect(note).toHaveText("mine");
+  expect((await stored(shell)).body).toBe("theirs");
+
+  await warning.getByRole("button", { name: "ここでの入力で上書き" }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(note).toBeFocused();
+  await shell.evaluate(() => window.__e2e.release("set_article_note"));
+  await expect.poll(async () => (await stored(shell)).body).toBe("mine");
+  expect(await note.evaluate((el) => (el as { first?: boolean }).first), "the same editor").toBe(true);
+  await shell.keyboard.press("Escape");
+  await shell.keyboard.press("u");
+  await expect(note, "with its undo").not.toContainText("mine");
+});
+
+test("メモ: a memo cleared to spaces counts as saved, so another window's save then comes in without a warning", async ({ app }) => {
+  await open(app, SNAPSHOT_ID);
+  await app.getByRole("button", { name: "メモ", exact: true }).click();
+  const { panel, note } = memoPanel(app);
+  await note.fill("first");
+  await expect(panel.getByRole("status")).toHaveText("保存しました");
+  await note.fill(" ");
+  await expect.poll(async () => (await stored(app)).revision).toBe(2);
+  await invoke(app, "set_article_note", { id: SNAPSHOT_ID, body: "theirs", revision: 2 });
+  await expect(note).toHaveValue("theirs");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
+test("メモ: spaces typed into a blank memo are not sent, so they raise no revision for another window to warn of", async ({ app }) => {
+  await open(app, SNAPSHOT_ID);
+  await app.getByRole("button", { name: "メモ", exact: true }).click();
+  const { panel, note } = memoPanel(app);
+  await note.fill("  ");
+  await note.blur();
+  await expect(panel.getByRole("status")).toHaveText("保存しました");
+  expect(await savedBodies(app)).toEqual([]);
+  expect((await stored(app)).revision).toBe(0);
+});
+
+test("メモ: spaces typed over the memo as another window clears it take the cleared memo without a warning", async ({ app }) => {
+  await open(app, SNAPSHOT_ID);
+  await app.getByRole("button", { name: "メモ", exact: true }).click();
+  const { panel, note } = memoPanel(app);
+  await note.fill("first");
+  await expect(panel.getByRole("status")).toHaveText("保存しました");
+  await note.fill("");
+  await typedAsAnotherSaves(app, SNAPSHOT_ID, "  ", "", 1);
+  await expect(note, "both are blank").toHaveValue("");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  expect(await stored(app)).toMatchObject({ body: "", revision: 2 });
+});
+
+test("メモ: the warning comes back with the panel, over the typing it keeps", async ({ app }) => {
+  await open(app, SNAPSHOT_ID);
+  const button = app.getByRole("button", { name: "メモ", exact: true });
+  await button.click();
+  const { panel, note } = memoPanel(app);
+  await expect(note).toBeFocused();
+  await typedAsAnotherSaves(app, SNAPSHOT_ID, "mine", "theirs", 0);
+  await expect(panel.getByRole("alert")).toContainText("ほかのウィンドウで保存されました");
+  await button.click();
+  await expect(panel).toHaveCount(0);
+  await button.click();
+  await expect(note).toHaveValue("mine");
+  await expect(panel.getByRole("alert"), "else what is typed is never saved, and nothing says so").toContainText("ほかのウィンドウで保存されました");
+});
+
+test("メモ: a panel opened on a view read after another window's save, not heard of yet, shows that save in the other pane too", async ({ shell }) => {
+  const { toggles, panels, notes } = await twoPanels(shell, 1);
+  await expect(notes[0]).toHaveValue("");
+  const letEventsGo = await holdEvents(shell, "note-changed");
+  await invoke(shell, "set_article_note", { id: SNAPSHOT_ID, body: "theirs", revision: 0 });
+  const views = async () => (await callsOf(shell, "get_article")).length;
+  const read = await views();
+  await shell.evaluate((id) => window.__e2e.emit("article-changed", id), SNAPSHOT_ID);
+  await expect.poll(views).toBeGreaterThan(read);
+  await toggles[1].click();
+  await expect(notes[1]).toHaveValue("theirs");
+  await expect(notes[0], "typed on, it would save its blank memo's typing over that save").toHaveValue("theirs");
+  await notes[0].press("Control+End");
+  await notes[0].pressSequentially("!");
+  await expect.poll(() => storedNote(shell, SNAPSHOT_ID)).toMatchObject({ body: "theirs!" });
+  await letEventsGo();
+  await expect(panels[0].getByRole("alert")).toHaveCount(0);
+});

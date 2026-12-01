@@ -30,10 +30,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## lopdf
-
-`vendor/lopdf` is [lopdf](https://github.com/J-F-Liu/lopdf) 0.42.0, changed where its comments start with `Lattice:`. Its MIT license is in `vendor/lopdf/LICENSE` and in THIRD_PARTY_LICENSES.
-
 ## Bundled fonts
 
 The app bundles these fonts (through the Fontsource npm packages). Each is licensed under the SIL Open Font License, Version 1.1, reproduced below.
@@ -232,51 +228,15 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## Adobe-Japan1 CMap
+## PDFium
 
-`crates/lattice-core/src/Adobe-Japan1-UCS2.bcmap` is Adobe's `Adobe-Japan1-UCS2` CMap, in the binary form that pdfjs-dist ships in its `cmaps/` folder. Lattice compiles it into the app and uses it to read text in a Japanese font when the PDF leaves out the font's own ToUnicode map.
-
-```
-Copyright 1990-2009 Adobe Systems Incorporated.
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or
-without modification, are permitted provided that the
-following conditions are met:
-
-Redistributions of source code must retain the above
-copyright notice, this list of conditions and the following
-disclaimer.
-
-Redistributions in binary form must reproduce the above
-copyright notice, this list of conditions and the following
-disclaimer in the documentation and/or other materials
-provided with the distribution.
-
-Neither the name of Adobe Systems Incorporated nor the names
-of its contributors may be used to endorse or promote
-products derived from this software without specific prior
-written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND
-CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
-INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
-CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
-NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
-OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
+Windows distributions bundle `pdfium.dll` from [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) (built from Google PDFium). The packaging MIT license and all bundled third-party licenses (PDFium BSD-3-Clause/Apache-2.0, FreeType, ICU, libjpeg-turbo, libpng, OpenJPEG, zlib, and others) are shipped next to the executable in `PDFIUM_LICENSES.txt`.
 
 ## Downloaded at run time
 
 - **multilingual-e5-small** (semantic search model, MIT License, Copyright (c) intfloat) is downloaded on first use and is not part of the distribution.
+- **PP-DocLayoutV3** (PDF document layout analysis model, `PaddlePaddle/PP-DocLayoutV3_onnx`, Apache License 2.0, Copyright PaddlePaddle Authors) is downloaded on first use and is not part of the distribution.
 
 ## Libraries
 
-[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES) holds the license text of every Rust crate compiled into the app and every npm package bundled into its UI. It is generated from `Cargo.lock` and `package-lock.json` by `mise run licenses`, and each release regenerates it and ships it next to the executable. The ONNX Runtime library that semantic search links statically (through the `ort` crate) is Copyright (c) Microsoft Corporation, under the MIT License.
+[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES) holds the license text of every Rust crate compiled into the app and every npm package bundled into its UI. It is generated from `Cargo.lock` and `package-lock.json` by `mise run licenses`, and each release regenerates it and ships it next to the executable. The ONNX Runtime library that semantic search and PDF layout analysis link statically (through the `ort` crate) is Copyright (c) Microsoft Corporation, under the MIT License.

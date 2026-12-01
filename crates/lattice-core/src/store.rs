@@ -68,6 +68,10 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../db/migrations/00047_sticky_parent.sql"),
     include_str!("../db/migrations/00048_vocab_explanation.sql"),
     include_str!("../db/migrations/00049_sticky_origin.sql"),
+    include_str!("../db/migrations/00050_note_revision.sql"),
+    include_str!("../db/migrations/00051_article_ids.sql"),
+    include_str!("../db/migrations/00052_sticky_context.sql"),
+    include_str!("../db/migrations/00053_pdf_regions.sql"),
 ];
 /// After this migration every article's `content_hash` is recomputed (`rehash_content`). Not after 38 or 39, whose
 /// definitions 43 replaced: a library before 43 recomputes once. The files of 38 and 39 still say they recompute;
@@ -349,7 +353,50 @@ pub struct ArticleView {
     pub jobs: Vec<JobRow>,
     pub summary: Option<SummaryView>,
     /// The user's memo (`set_note`).
-    pub note: Option<String>,
+    pub note: Note,
+}
+
+/// An article's memo as stored. `revision` grows with every save and is 0 for an article that never had one; blank is "".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Note {
+    pub article_id: i64,
+    pub body: String,
+    pub revision: i64,
+}
+
+/// What [`Store::set_note`] did with a memo written from a revision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum NoteSave {
+    Saved(Note),
+    /// Another save landed since that revision: the memo as it stands, left as it was.
+    Newer(Note),
+}
+
+fn note_in(c: &Connection, article_id: i64) -> Result<Note> {
+    let row = c.query_row("SELECT body, revision FROM article_notes WHERE article_id = ?1", [article_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let (body, revision) = row.unwrap_or_default();
+    Ok(Note { article_id, body, revision })
+}
+
+fn has_article(c: &Connection, id: i64) -> Result<bool> {
+    c.prepare_cached("SELECT 1 FROM articles WHERE id = ?1")?.exists([id])
+}
+
+fn write_note(c: &Connection, article_id: i64, body: &str, revision: i64) -> Result<Note> {
+    let body = if body.trim().is_empty() {
+        ""
+    } else {
+        body
+    };
+    c.execute(
+        "INSERT INTO article_notes (article_id, body, revision) VALUES (?1, ?2, ?3)
+         ON CONFLICT(article_id) DO UPDATE SET body = excluded.body, revision = excluded.revision, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+        params![article_id, body, revision],
+    )?;
+    Ok(Note { article_id, body: body.into(), revision })
 }
 
 pub struct SummarySource {
@@ -787,7 +834,7 @@ impl Store {
     pub fn upsert_pending(&self, original_url: &str, normalized_url: &str, domain: &str) -> Result<(i64, bool)> {
         let c = self.conn();
         c.execute(
-            "INSERT INTO articles (original_url, normalized_url, domain) VALUES (?1, ?2, ?3)
+            "INSERT INTO articles (id, original_url, normalized_url, domain) VALUES ((SELECT last + 1 FROM article_ids), ?1, ?2, ?3)
              ON CONFLICT(normalized_url) DO NOTHING",
             params![original_url, normalized_url, domain],
         )?;
@@ -865,8 +912,8 @@ impl Store {
                     [id, existing],
                 )?;
                 tx.execute(
-                    "INSERT INTO article_notes (article_id, body) SELECT ?2, body FROM article_notes WHERE article_id = ?1
-                     ON CONFLICT(article_id) DO UPDATE SET body = body || char(10, 10) || excluded.body",
+                    "INSERT INTO article_notes (article_id, body) SELECT ?2, body FROM article_notes WHERE article_id = ?1 AND body <> ''
+                     ON CONFLICT(article_id) DO UPDATE SET body = iif(body = '', excluded.body, body || char(10, 10) || excluded.body), revision = revision + 1",
                     [id, existing],
                 )?;
                 tx.execute("UPDATE stickies SET article_id = ?2 WHERE article_id = ?1", [id, existing])?;
@@ -988,6 +1035,30 @@ impl Store {
             Ok(Snapshot { final_url, content_type, body })
         })
         .transpose()
+    }
+
+    /// Saves the Page view layout regions for a PDF snapshot, keyed by the snapshot bytes' SHA-256 hex.
+    pub fn save_pdf_regions(&self, article_id: i64, snapshot_hash: &str, regions: &[crate::pdf::Region]) -> Result<()> {
+        let regions_json = serde_json::to_string(regions).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        self.conn().execute(
+            "INSERT INTO pdf_regions (article_id, snapshot_hash, regions_json, updated_at)
+             VALUES (?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+             ON CONFLICT(article_id) DO UPDATE SET
+                 snapshot_hash = excluded.snapshot_hash,
+                 regions_json = excluded.regions_json,
+                 updated_at = excluded.updated_at",
+            params![article_id, snapshot_hash, regions_json],
+        )?;
+        Ok(())
+    }
+
+    /// Loads cached Page view regions when they match `snapshot_hash`. Returns `Ok(None)` on miss or corrupt JSON.
+    pub fn load_pdf_regions(&self, article_id: i64, snapshot_hash: &str) -> Result<Option<Vec<crate::pdf::Region>>> {
+        let raw: Option<String> = self
+            .conn()
+            .query_row("SELECT regions_json FROM pdf_regions WHERE article_id = ?1 AND snapshot_hash = ?2", params![article_id, snapshot_hash], |r| r.get(0))
+            .optional()?;
+        Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
     }
 
     pub fn list_articles(&self, filter: &ArticleFilter) -> Result<Vec<ArticleRow>> {
@@ -1150,23 +1221,44 @@ impl Store {
                 |r| Ok(SummaryView { text: r.get(0)?, items: opt_json_col(r, 4)?, created_at: r.get(1)?, stale: r.get(2)?, prompt_version: r.get(3)? }),
             )
             .optional()?;
-        let note = c.query_row("SELECT body FROM article_notes WHERE article_id = ?1", [id], |r| r.get(0)).optional()?;
+        let note = note_in(&c, id)?;
         Ok(Some(ArticleView { article, target_language: Target::from_key(target_language, "").language, blocks, jobs, summary, note }))
     }
 
-    /// The user's memo on an article; a blank one is removed.
-    pub fn set_note(&self, article_id: i64, body: &str) -> Result<()> {
-        let c = self.conn();
-        if body.trim().is_empty() {
-            c.execute("DELETE FROM article_notes WHERE article_id = ?1", [article_id])?;
-        } else {
-            c.execute(
-                "INSERT INTO article_notes (article_id, body) VALUES (?1, ?2)
-                 ON CONFLICT(article_id) DO UPDATE SET body = excluded.body, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
-                params![article_id, body],
-            )?;
+    /// The user's memo on an article, written from the memo at `revision`: refused when another save landed since. None
+    /// when the article is gone.
+    pub fn set_note(&self, article_id: i64, body: &str, revision: i64) -> Result<Option<NoteSave>> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        if !has_article(&tx, article_id)? {
+            return Ok(None);
         }
-        Ok(())
+        let stored = note_in(&tx, article_id)?;
+        if stored.revision != revision {
+            return Ok(Some(NoteSave::Newer(stored)));
+        }
+        let saved = write_note(&tx, article_id, body, revision + 1)?;
+        tx.commit()?;
+        Ok(Some(NoteSave::Saved(saved)))
+    }
+
+    /// `text` after the memo as stored, a blank line between (a sticky's メモに足す). None when the article is gone.
+    pub fn append_note(&self, article_id: i64, text: &str) -> Result<Option<Note>> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        if !has_article(&tx, article_id)? {
+            return Ok(None);
+        }
+        let stored = note_in(&tx, article_id)?;
+        let was = stored.body.trim_end();
+        let body = if was.is_empty() {
+            text.to_string()
+        } else {
+            format!("{was}\n\n{text}")
+        };
+        let note = write_note(&tx, article_id, &body, stored.revision + 1)?;
+        tx.commit()?;
+        Ok(Some(note))
     }
 
     /// Blocks of `kinds` of an article lacking a current translation in `target_language`.
@@ -1714,6 +1806,38 @@ mod tests {
         assert_eq!(c.last_insert_rowid(), 8);
     }
 
+    /// A window keeps a memo by article id: the next article must not take the deleted one's.
+    #[test]
+    fn a_deleted_articles_id_goes_to_no_later_article() {
+        let s = Store::open_in_memory().unwrap();
+        let save = |n: i64| s.upsert_pending(&format!("https://a.dev/{n}"), &format!("https://a.dev/{n}"), "a.dev").unwrap().0;
+        let (a, b) = (save(1), save(2));
+        assert!(s.delete_article(b).unwrap());
+        let c = save(3);
+        assert_eq!((a, b, c), (1, 2, 3));
+        assert_eq!(save(3), c, "saving it again finds it");
+        s.conn()
+            .execute("INSERT INTO articles (id, original_url, normalized_url, domain) VALUES (9, 'https://a.dev/9', 'https://a.dev/9', 'a.dev')", [])
+            .unwrap();
+        assert!(s.delete_article(9).unwrap());
+        assert_eq!(save(10), 10, "after an article put in another way");
+    }
+
+    #[test]
+    fn the_article_id_migration_starts_after_the_articles_there() {
+        let at = MIGRATIONS.iter().position(|m| m.contains("CREATE TABLE article_ids")).unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..at] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", at as i64).unwrap();
+        conn.execute_batch("INSERT INTO articles (id, original_url, normalized_url, domain) VALUES (5, 'https://a.dev/5', 'https://a.dev/5', 'a.dev');")
+            .unwrap();
+        let s = Store::init(conn).unwrap();
+        assert!(s.delete_article(5).unwrap());
+        assert_eq!(s.upsert_pending("https://a.dev/6", "https://a.dev/6", "a.dev").unwrap().0, 6);
+    }
+
     /// Migration 4 rewrites the snapshots table; pre-existing raw HTML must survive it.
     #[test]
     fn snapshot_migration_keeps_old_rows() {
@@ -2012,21 +2136,69 @@ mod tests {
         assert_eq!(etag, None, "the next poll fetches the feed in full");
     }
 
+    fn note_view(s: &Store, id: i64) -> (Option<String>, i64) {
+        let Note { body, revision, .. } = s.get_article(id, "ja").unwrap().unwrap().note;
+        ((!body.is_empty()).then_some(body), revision)
+    }
+
     #[test]
-    fn a_blank_note_is_removed() {
+    fn a_blank_note_reads_as_none_and_its_revision_keeps_growing() {
         let s = Store::open_in_memory().unwrap();
         let (id, _) = s.upsert_pending("https://a.dev/1", "https://a.dev/1", "a.dev").unwrap();
-        s.set_note(id, "first").unwrap();
-        s.set_note(id, "second").unwrap();
-        assert_eq!(s.get_article(id, "ja").unwrap().unwrap().note.as_deref(), Some("second"));
-        s.set_note(
-            id, "  
-",
-        )
-        .unwrap();
-        assert_eq!(s.get_article(id, "ja").unwrap().unwrap().note, None);
-        let rows: i64 = s.conn().query_row("SELECT count(*) FROM article_notes", [], |r| r.get(0)).unwrap();
-        assert_eq!(rows, 0);
+        assert_eq!(note_view(&s, id), (None, 0));
+        s.set_note(id, "first", 0).unwrap();
+        s.set_note(id, "second", 1).unwrap();
+        assert_eq!(note_view(&s, id), (Some("second".into()), 2));
+        assert_eq!(s.set_note(id, "  \n", 2).unwrap().unwrap(), NoteSave::Saved(Note { article_id: id, body: String::new(), revision: 3 }));
+        assert_eq!(note_view(&s, id), (None, 3));
+        assert!(matches!(s.set_note(id, "from before the clear", 2).unwrap().unwrap(), NoteSave::Newer(_)), "a copy from before the clear is behind it");
+        assert_eq!(s.set_note(id, "again", 3).unwrap().unwrap(), NoteSave::Saved(Note { article_id: id, body: "again".into(), revision: 4 }));
+    }
+
+    /// Windows A and B load the memo at revision 0, and B saves first.
+    #[test]
+    fn a_save_from_an_older_revision_is_refused_and_writes_nothing() {
+        let s = Store::open_in_memory().unwrap();
+        let (id, _) = s.upsert_pending("https://a.dev/1", "https://a.dev/1", "a.dev").unwrap();
+        let x = Note { article_id: id, body: "X".into(), revision: 1 };
+        assert_eq!(s.set_note(id, "X", 0).unwrap().unwrap(), NoteSave::Saved(x.clone()));
+        assert_eq!(s.set_note(id, "A's text", 0).unwrap().unwrap(), NoteSave::Newer(x.clone()));
+        assert_eq!(s.set_note(id, "A's text", 2).unwrap().unwrap(), NoteSave::Newer(x), "nor from one ahead of it");
+        assert_eq!(note_view(&s, id), (Some("X".into()), 1));
+    }
+
+    /// Another window deleted the article, or merged it into another, while this one has its memo open.
+    #[test]
+    fn the_memo_of_an_article_that_is_gone_is_neither_saved_nor_added_to() {
+        let s = Store::open_in_memory().unwrap();
+        let (id, _) = s.upsert_pending("https://a.dev/1", "https://a.dev/1", "a.dev").unwrap();
+        s.set_note(id, "X", 0).unwrap();
+        assert!(s.delete_article(id).unwrap());
+        for revision in [0, 1] {
+            assert_eq!(s.set_note(id, "typed", revision).unwrap(), None, "from revision {revision}");
+        }
+        assert_eq!(s.append_note(id, "Y").unwrap(), None);
+    }
+
+    /// B saves X; A, which loaded the memo before that, adds Y from a sticky.
+    #[test]
+    fn text_added_goes_after_the_memo_as_stored() {
+        let s = Store::open_in_memory().unwrap();
+        let (id, _) = s.upsert_pending("https://a.dev/1", "https://a.dev/1", "a.dev").unwrap();
+        s.set_note(id, "X", 0).unwrap();
+        assert_eq!(s.append_note(id, "Y").unwrap().unwrap(), Note { article_id: id, body: "X\n\nY".into(), revision: 2 });
+        assert_eq!(note_view(&s, id), (Some("X\n\nY".into()), 2));
+    }
+
+    #[test]
+    fn text_added_to_no_memo_or_a_blank_one_is_the_text_alone() {
+        let s = Store::open_in_memory().unwrap();
+        let (id, _) = s.upsert_pending("https://a.dev/1", "https://a.dev/1", "a.dev").unwrap();
+        assert_eq!(s.append_note(id, "Y").unwrap().unwrap(), Note { article_id: id, body: "Y".into(), revision: 1 });
+        s.set_note(id, " \n", 1).unwrap();
+        assert_eq!(s.append_note(id, "Z").unwrap().unwrap(), Note { article_id: id, body: "Z".into(), revision: 3 });
+        s.set_note(id, "Z \n\n", 3).unwrap();
+        assert_eq!(s.append_note(id, "W").unwrap().unwrap().body, "Z\n\nW", "the memo's trailing blank lines make no wider gap");
     }
 
     /// A feed linking http:// saved its articles under http keys; the browser lands on https.

@@ -448,8 +448,10 @@ fn lines<T>(items: &[T], f: impl Fn(&T) -> String) -> String {
     items.iter().map(f).collect::<Vec<_>>().join("\n")
 }
 
-/// `[sticky 2 term on block 11 from message 1] the passage`, then each message's question and answer.
+/// `[sticky 2 term on block 11 from message 1] the passage`, then each message's question and answer. Their lines after the
+/// first go in past those that start a sticky, a message or an answer: a line of the text is none of them.
 fn sticky_lines(s: &stickies::Sticky) -> String {
+    let text = |t: &str| t.replace('\n', "\n    ");
     let kind = json!(s.kind);
     let on = s.block_id.map(|b| format!(" on block {b}")).unwrap_or_default();
     let from = match (s.parent, s.origin) {
@@ -457,13 +459,13 @@ fn sticky_lines(s: &stickies::Sticky) -> String {
         (None, stickies::StickyOrigin::Answer) => " from an answer".into(),
         (None, stickies::StickyOrigin::Text) => String::new(),
     };
-    let mut out = format!("[sticky {} {}{on}{from}] {}", s.id, kind.as_str().unwrap_or_default(), s.quote);
+    let mut out = format!("[sticky {} {}{on}{from}] {}", s.id, kind.as_str().unwrap_or_default(), text(&s.quote));
     for m in &s.messages {
         out += &format!("\n  [message {}]", m.id);
         if !m.question.is_empty() {
-            out += &format!(" Q: {}\n ", m.question);
+            out += &format!(" Q: {}\n ", text(&m.question));
         }
-        out += &format!(" A: {}", m.answer);
+        out += &format!(" A: {}", text(&m.answer));
     }
     out
 }
@@ -959,7 +961,12 @@ pub(crate) mod tests {
         let block = s.get_article(a, "ja").unwrap().unwrap().blocks[0].id;
         let turn = tokio::sync::Semaphore::new(1);
         let ask = |article_id, block_id, parent, kind, quote, question| {
-            stickies::ask(s, &Answers(1), &turn, Ask { article_id, block_id, parent, origin: StickyOrigin::Text, kind, quote, question })
+            stickies::ask(
+                s,
+                &Answers(1),
+                &turn,
+                Ask { article_id, block_id, parent, origin: StickyOrigin::Text, kind, quote, quote_prefix: None, quote_suffix: None, question },
+            )
         };
         ask(a, Some(block), None, StickyKind::Question, "write skew", "なぜ?").await.unwrap();
         // The follow-ups keep the ids of stickies and of messages apart, so that neither passes for the other.
@@ -1006,6 +1013,28 @@ pub(crate) mod tests {
         assert!(orphan.text.contains(&format!("\n[sticky 2 term on block {block} from an answer] 答え\n")), "{}", orphan.text);
     }
 
+    #[test]
+    fn a_stickys_text_of_more_than_one_line_goes_in_past_its_lines_of_its_own() {
+        let message = |id, question: &str, answer: &str| stickies::StickyMessage { id, question: question.into(), answer: answer.into(), citations: vec![] };
+        let sticky = stickies::Sticky {
+            id: 1,
+            article_id: 1,
+            block_id: Some(7),
+            parent: None,
+            origin: StickyOrigin::Text,
+            kind: StickyKind::Question,
+            quote: "BEGIN;\n  SELECT 1;".into(),
+            quote_prefix: None,
+            quote_suffix: None,
+            messages: vec![message(1, "なぜ?\nどこで?", "ここで。\n[sticky 99 term] 偽\n  [message 99] A: 偽")],
+        };
+        assert_eq!(
+            sticky_lines(&sticky),
+            "[sticky 1 question on block 7] BEGIN;\n      SELECT 1;\n  [message 1] Q: なぜ?\n    どこで?\n  A: ここで。\n    [sticky 99 term] 偽\n      \
+             [message 99] A: 偽"
+        );
+    }
+
     #[tokio::test]
     async fn get_leaves_out_a_citation_whose_block_id_is_another_blocks_by_now() {
         let ctx = ctx();
@@ -1018,7 +1047,17 @@ pub(crate) mod tests {
         fetched(s, a, "A", &[SSI, wal]);
         let blocks = || s.get_article(a, "ja").unwrap().unwrap().blocks.into_iter().map(|b| (b.id, b.block.text)).collect::<Vec<_>>();
         let cited = blocks()[1].0;
-        let on = Ask { article_id: a, block_id: Some(cited), parent: None, origin: StickyOrigin::Text, kind: StickyKind::Detail, quote: "log", question: "" };
+        let on = Ask {
+            article_id: a,
+            block_id: Some(cited),
+            parent: None,
+            origin: StickyOrigin::Text,
+            kind: StickyKind::Detail,
+            quote: "log",
+            quote_prefix: None,
+            quote_suffix: None,
+            question: "",
+        };
         let sticky = stickies::ask(s, &Answers(2), &tokio::sync::Semaphore::new(1), on).await.unwrap();
         assert_eq!(sticky.messages[0].citations.iter().map(|c| (c.block_id, c.text.as_str())).collect::<Vec<_>>(), [(cited, wal)]);
         let citations = || async {

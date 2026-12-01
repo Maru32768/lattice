@@ -23,6 +23,7 @@
 /* A file dragged over a place that takes it (useFileDrop.ts). */
 .dropping { outline: 2px dashed var(--acc); outline-offset: -2px; }
 .drop-hint { align-self: center; font-size: 12px; }
+.pdf-prog { display: flex; flex-direction: column; gap: 6px; width: min(260px, 100%); font-size: 12px; color: var(--ink2); }
 .manage .drop-area { align-items: center; justify-content: center; min-height: 180px; text-align: center; }
 
 /* Feeds */

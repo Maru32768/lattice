@@ -10,6 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 const VOID: &[&str] = &["area", "br", "col", "embed", "hr", "img", "input", "source", "track", "wbr"];
 /// Abbreviations a capitalized name follows without a sentence ending ("Dr. Smith").
 const TITLES: &[&str] = &["Mr.", "Mrs.", "Ms.", "Dr.", "Prof.", "St.", "vs.", "Fig.", "No."];
+const CHAPTER_REFERENCES: &[&str] = &["Chap.", "Chaps."];
 /// Opening brackets, which UAX #29 counts as closing ones: it keeps the 「 of 「設定」 with the sentence before it.
 const OPENING: &[char] = &['「', '『', '（', '［', '【', '〈', '《', '〔', '〖', '〘', '｛', '“', '‘', '(', '[', '{'];
 
@@ -104,17 +105,21 @@ fn footnotes(rest: &str) -> usize {
     rest.len() - rest.trim_start_matches(|c: char| raised(c) || matches!(c, ',' | '\u{2013}' | ' ' | '\u{a0}')).len()
 }
 
-/// Whether a UAX #29 bound is no sentence end: a Japanese quote the sentence goes on after
-/// (「…になってる？」と問いかけたり), or a title before a name ("Dr. Smith").
 fn keeps_together(before: &str, after: &str) -> bool {
-    let before = before.trim_end();
+    let prefix = before.trim_end();
     let next = after.chars().next();
-    let quoted = before.ends_with(['」', '』']) && next.is_some_and(|c| ('\u{3041}'..='\u{309F}').contains(&c));
+    let quoted = prefix.ends_with(['」', '』']) && next.is_some_and(|c| ('\u{3041}'..='\u{309F}').contains(&c));
+    let abbreviations = match next {
+        Some(c) if c.is_uppercase() => TITLES,
+        Some(c) if c.is_ascii_digit() && !before[prefix.len()..].contains('\n') => CHAPTER_REFERENCES,
+        _ => &[],
+    };
     // The word before, leading punctuation aside ("(Prof."), read from its end: with no space before it,
     // reading the whole word at each bound would read all the text before it each time.
-    let titled =
-        || TITLES.iter().any(|t| before.strip_suffix(t).is_some_and(|head| !head.chars().rev().take_while(|c| !c.is_whitespace()).any(char::is_alphanumeric)));
-    quoted || (next.is_some_and(char::is_uppercase) && titled())
+    quoted
+        || abbreviations
+            .iter()
+            .any(|t| prefix.strip_suffix(t).is_some_and(|head| !head.chars().rev().take_while(|c| !c.is_whitespace()).any(char::is_alphanumeric)))
 }
 
 /// The text UAX #29 reads (tags left out, entities decoded, a ⟦n⟧ token as one char, `<br>` as a line
@@ -263,6 +268,10 @@ mod tests {
         ("Ask Dr. Smith or (Prof. Jones). They know.", &["Ask Dr. Smith or (Prof. Jones). ", "They know."]),
         ("We tested LLMs. They work.", &["We tested LLMs. ", "They work."]),
         ("See Fig. 3 and No. Five. Then go.", &["See Fig. 3 and No. Five. ", "Then go."]),
+        ("We look at Linux in detail in Chap. 10. Next comes an example.", &["We look at Linux in detail in Chap. 10. ", "Next comes an example."]),
+        ("See Chaps. 10 and 11. Then stop.", &["See Chaps. 10 and 11. ", "Then stop."]),
+        ("Abbreviate chapter to Chap. Next comes an example.", &["Abbreviate chapter to Chap. ", "Next comes an example."]),
+        ("Abbreviate chapter to Chap.<br>10. Review", &["Abbreviate chapter to Chap.<br>", "10. ", "Review"]),
         ("Apples, pears, etc. They grow.", &["Apples, pears, etc. ", "They grow."]),
         ("It works. (Mostly.) Done.", &["It works. ", "(Mostly.) ", "Done."]),
         ("Wait... )", &["Wait... )"]),

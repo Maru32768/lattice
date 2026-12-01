@@ -2,8 +2,13 @@
 node = "26"
 rust = "1.99.1"
 
+[tasks.pdfium]
+description = "Download and verify Windows pdfium.dll into target/pdfium"
+run = "node -e \"if (process.platform === 'win32') require('node:child_process').execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/prepare-windows-pdfium.ps1'], { stdio: 'inherit' })\""
+
 [tasks.dev]
 description = "Run the desktop app with hot reload"
+depends = ["pdfium"]
 run = "npm run tauri dev"
 
 [tasks.lint]
@@ -17,7 +22,7 @@ run = [
 
 [tasks.test]
 description = "Lint, Rust tests, frontend tests and typecheck"
-depends = ["lint"]
+depends = ["lint", "pdfium"]
 run = ["node scripts/bindings.ts --check", "cargo test --workspace", "npm test", "npm run build"]
 
 [tasks.bindings]

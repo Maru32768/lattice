@@ -1,5 +1,6 @@
 import { test as base, expect, type Page } from "@playwright/test";
 import { NOW } from "./fixtures.ts";
+import type { ArticleView } from "../src/api.ts";
 
 /**
  * `shell`: a page not yet navigated (a spec opens it as the main window or a pop-out). `app`: the
@@ -29,6 +30,44 @@ export const test = base.extend<{ shell: Page; app: Page }>({
 });
 
 export { expect };
+
+/** As another window would: nothing in this one asked. */
+export const invoke = (page: Page, cmd: string, args: object) =>
+  page.evaluate(
+    ([cmd, args]) =>
+      (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: object) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke(cmd, args),
+    [cmd, args] as const,
+  );
+
+/** The memo of article `id` as stored. */
+export const storedNote = async (page: Page, id: number) => ((await invoke(page, "get_article", { id })) as ArticleView).note;
+
+/** Types `text` at the end of the memo of article `id` and, before that can be saved, another window saves `body` from `revision`. */
+export const typedAsAnotherSaves = (page: Page, id: number, text: string, body: string, revision: number) =>
+  page.evaluate(
+    ([id, text, body, revision]) => {
+      const field = document.querySelector<HTMLTextAreaElement>("textarea.note-text")!;
+      // Past React's record of the value, as typing is.
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, field.value + text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      type Invoke = (cmd: string, args: object) => Promise<unknown>;
+      return (window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } }).__TAURI_INTERNALS__.invoke("set_article_note", { id, body, revision });
+    },
+    [id, text, body, revision] as const,
+  );
+
+/** Holds the events named `name` as those from another window still on their way would be; resolves to what lets them go. */
+export async function holdEvents(page: Page, name: string) {
+  await page.evaluate((name) => {
+    type Invoke = (cmd: string, args?: { event?: string }, options?: unknown) => Promise<unknown>;
+    const w = window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke }; __letEventsGo: () => void };
+    const held = new Promise<void>((go) => (w.__letEventsGo = go));
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = (cmd, args, options) =>
+      cmd === "plugin:event|emit" && args?.event === name ? held.then(() => invoke(cmd, args, options)) : invoke(cmd, args, options);
+  }, name);
+  return () => page.evaluate(() => (window as unknown as { __letEventsGo: () => void }).__letEventsGo());
+}
 
 /** The arguments of every call of `cmd` so far. */
 export const callsOf = (page: Page, cmd: string) => page.evaluate((c) => window.__e2e.calls.filter((x) => x.cmd === c).map((x) => x.args), cmd);

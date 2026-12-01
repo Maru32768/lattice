@@ -84,6 +84,8 @@ jobs:
           New-Item -ItemType Directory $name | Out-Null
           Copy-Item target/release/lattice.exe "$name/Lattice.exe"
           Copy-Item target/release/lattice-cli.exe "$name/lattice-cli.exe"
+          Copy-Item target/pdfium/pdfium.dll "$name/pdfium.dll"
+          Copy-Item target/pdfium/PDFIUM_LICENSES.txt "$name/PDFIUM_LICENSES.txt"
           # The marker that keeps all data in a `data` folder next to the exe.
           New-Item -ItemType File "$name/portable" | Out-Null
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES $name
