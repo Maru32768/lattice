@@ -400,13 +400,14 @@ test("even makes every split's children equal, nested ones too", () => {
   assert.equal(even(toggleZoom(l)).zoomed, undefined);
 });
 
-test("navigated keeps the title on the same URL and clears it on another; a Reader tab ignores page events", () => {
-  let l = open(single(), { ...page("https://a.example/"), title: "A" });
+test("navigated keeps the title on the same URL and clears it on another, and the saved article until the lookup answers; a Reader tab ignores page events", () => {
+  let l = open(single(), { ...page("https://a.example/"), title: "A", saved: 7 });
   l = navigated(l, 2, { url: "https://a.example/", loading: false, canGoBack: false, canGoForward: false });
   assert.equal(activeTab(focusedPane(l))!.kind === "page" && (activeTab(focusedPane(l)) as { title: string }).title, "A");
   l = navigated(l, 2, { url: "https://a.example/next", loading: true, canGoBack: true, canGoForward: false });
   const t = activeTab(focusedPane(l))!;
-  assert.deepEqual(t.kind === "page" && [t.title, t.url, t.loading, t.canGoBack], ["", "https://a.example/next", true, true]);
+  // An anchor or pushState is a new URL of the same article: clearing it here widened a chat scope picked on it.
+  assert.deepEqual(t.kind === "page" && [t.title, t.url, t.loading, t.canGoBack, t.saved], ["", "https://a.example/next", true, true, 7]);
   const r = open(single(), reader(1));
   assert.equal(navigated(r, 2, { url: "x", loading: false, canGoBack: false, canGoForward: false }), r);
 });
