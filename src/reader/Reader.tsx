@@ -910,7 +910,7 @@ export function Reader({
   /** The sentence whose other language is shown under its block. */
   const [pop, setPop] = useState<{ block: number; piece: number } | null>(null);
   const [panel, togglePanel, closePanel] = useSidePanel(a.id);
-  const timers = useRef({ show: 0, hide: 0, cap: 0 });
+  const timers = useRef({ show: 0, hide: 0, cap: 0, pick: 0 });
   const blocksEl = useRef<HTMLDivElement>(null);
   /** What was selected as the press that is held began, and none where it may select the same again: on the text, or the answer, it is of. */
   const pressed = useRef<Range | null>(null);
@@ -1121,7 +1121,6 @@ export function Reader({
     const selected = selectionPassage() ?? answerPassage();
     // A word of a tooltip is no passage, but one to save.
     setCap(selected ? { ...selected, capture: word?.capture } : word);
-    setPicked(selected && "agentRef" in selected ? { ref: selected.agentRef, text: selected.passage.quote } : null);
   };
   /** On a sticky or its dialog, whose events come to the scroller too. */
   const onSticky = (e: React.SyntheticEvent) => {
@@ -1140,21 +1139,25 @@ export function Reader({
       onAsk(key);
     }
   }
+  const pick = useEffectEvent(() => {
+    const p = selectionPassage();
+    setPicked(p ? { ref: p.agentRef, text: p.passage.quote } : null);
+  });
   useEffect(() => {
-    const collapsed = () => {
-      const s = window.getSelection();
-      if (s?.isCollapsed) {
+    const changed = () => {
+      if (window.getSelection()?.isCollapsed) {
         setCap((c) => (c?.status || c?.error ? c : null));
       }
-      if (!s || s.isCollapsed || !blocksEl.current?.contains(s.anchorNode)) {
-        setPicked(null);
-      }
+      // From the selection, not the bar: keys (visual mode, n) change it with no bar, and a drag changes it on every move.
+      clearTimeout(timers.current.pick);
+      timers.current.pick = window.setTimeout(pick, 150);
     };
-    document.addEventListener("selectionchange", collapsed);
+    document.addEventListener("selectionchange", changed);
     const t = timers.current;
     return () => {
-      document.removeEventListener("selectionchange", collapsed);
+      document.removeEventListener("selectionchange", changed);
       clearTimeout(t.cap);
+      clearTimeout(t.pick);
     };
   }, []);
   const onSaveWordKey = useEffectEvent(() => {

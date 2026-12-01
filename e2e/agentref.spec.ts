@@ -141,6 +141,12 @@ test("a passage stays selected for the agent when its bar closes over it", async
   await expect(bar(app)).toBeHidden();
   expect(await app.evaluate(() => window.getSelection()!.isCollapsed)).toBe(false);
   expect((await sent(app))?.passage?.ref).toBe(`${ref}#b${first}`);
+  // Keys (visual mode, a find's next match) move the selection with the bar closed.
+  await app.evaluate(
+    ([a, b]) => window.getSelection()!.setBaseAndExtent(document.querySelector(`#b-${a} p`)!, 0, document.querySelector(`#b-${b} p`)!, 1),
+    [first, second],
+  );
+  await expect.poll(async () => (await sent(app))?.passage?.ref).toBe(`${ref}#b${first}-b${second}`);
   await app.locator(".art-title").click();
   await expect.poll(async () => (await sent(app))?.passage).toBeNull();
 });
