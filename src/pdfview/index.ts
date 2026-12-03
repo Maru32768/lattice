@@ -8,6 +8,7 @@
 import { GlobalWorkerOptions, getDocument, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import { bookmarkTree, headingTree, topOf, webLink, type Entry, type Target } from "./outline.ts";
 import { pageAction } from "./pageAction.ts";
+import { LAYOUTS, WHEEL_PAUSE, layoutOf, turn, turnOf, type Layout } from "./paging.ts";
 import { paperColor, pixelsUnder } from "./paper.ts";
 import { onViewport } from "./regionBox.ts";
 import { widen } from "./widen.ts";
@@ -61,6 +62,9 @@ const ZOOM_STEP = 1.1;
 /** Bookmarks open down to this depth; a long PDF's whole tree would bury the top level. */
 const OPEN_DEPTH = 1;
 const OUTLINE_KEY = "lattice.pdfOutline";
+const LAYOUT_KEY = "lattice.pdfLayout";
+/** `#pages`' padding and the gap between its rows: a turned-to row sits this far below the top. */
+const PAD = 8;
 
 const percent = (v: number, of: number) => `${(v / of) * 100}%`;
 
@@ -104,7 +108,11 @@ function jump(doc: PDFDocumentProxy, target: Target) {
       }
       const { host, size } = places[place.page]!;
       history.replaceState(whereNow(), "");
-      scrollTo({ top: host.getBoundingClientRect().top + scrollY + (place.y / size.height) * host.clientHeight - 8 });
+      if (paged()) {
+        showPage(place.page);
+      } else {
+        scrollTo({ top: scrollTopOf(host) + (place.y / size.height) * host.clientHeight });
+      }
       history.pushState(whereNow(), "");
     })
     .catch((e: unknown) => console.warn("[lattice] following a link in the PDF", e));
@@ -115,6 +123,114 @@ addEventListener("popstate", (e) => {
   const state = e.state as { at?: number } | null;
   if (state?.at != null) {
     scrollTo({ top: state.at * document.documentElement.scrollHeight });
+    if (paged()) {
+      showPage(pageAt());
+    }
+  }
+});
+
+// ---- pages to a screen --------------------------------------------------------------------------
+
+let layout: Layout = "scroll";
+/** A right-to-left book: its spreads read from the right, and ← turns forward. */
+let rtl = false;
+/** The page a turn last brought, kept to a resize or a zoom, which move every row. */
+let shown = 0;
+const paged = () => layout !== "scroll";
+
+/** Where to scroll to have a page's top a gap below the window's. */
+const scrollTopOf = (host: HTMLElement) => host.getBoundingClientRect().top + scrollY - PAD;
+
+/** The page being read: the first that reaches past the top 15% of the window, where the overlay puts a found place. */
+function pageAt() {
+  const line = innerHeight * 0.15;
+  const n = places.findIndex(({ host }) => host.getBoundingClientRect().bottom > line);
+  return n < 0 ? Math.max(0, places.length - 1) : n;
+}
+
+function showPage(n: number) {
+  const at = places[n];
+  if (at) {
+    scrollTo({ top: scrollTopOf(at.host) });
+    shown = n;
+  }
+}
+
+/** Pages side by side share a row, and so a scroll position. */
+function rows() {
+  const tops: number[] = [];
+  for (const { host } of places) {
+    const top = scrollTopOf(host);
+    if (!tops.length || top > tops.at(-1)! + 1) {
+      tops.push(top);
+    }
+  }
+  return tops;
+}
+
+/**
+ * The next or previous row whole, from wherever the view is.
+ * shortcut: a jump the overlay makes (a find, the Reader's place) lands between rows, and the next turn squares it up; align those too if it bothers.
+ */
+function turnPage(dir: 1 | -1) {
+  const top = turn(rows(), scrollY, dir);
+  if (top != null) {
+    scrollTo({ top });
+    shown = pageAt();
+  }
+}
+
+function setLayout(next: Layout) {
+  const at = pageAt();
+  layout = next;
+  document.documentElement.dataset.layout = next;
+  const page = places[at];
+  if (page) {
+    if (paged()) {
+      showPage(at);
+    } else {
+      scrollTo({ top: scrollTopOf(page.host) });
+    }
+  }
+  try {
+    localStorage.setItem(LAYOUT_KEY, next);
+  } catch {
+    /* the choice lasts for this view only */
+  }
+}
+
+try {
+  layout = layoutOf(localStorage.getItem(LAYOUT_KEY));
+} catch {
+  /* scrolling */
+}
+document.documentElement.dataset.layout = layout;
+
+function showLayoutChoice(labels: Labels) {
+  const select = document.createElement("select");
+  select.id = "layout";
+  select.ariaLabel = labels.layout;
+  select.title = labels.layout;
+  const names: Record<Layout, string> = { scroll: labels.scroll, single: labels.single, spread: labels.spread, cover: labels.cover };
+  for (const l of LAYOUTS) {
+    select.append(new Option(names[l], l, false, l === layout));
+  }
+  select.addEventListener("change", () => setLayout(layoutOf(select.value)));
+  const ui = document.createElement("div");
+  // The overlay leaves it alone, as the outline.
+  ui.dataset.latticeUi = "1";
+  ui.append(select);
+  document.body.prepend(ui);
+}
+
+addEventListener("scrollend", () => {
+  if (paged()) {
+    shown = pageAt();
+  }
+});
+addEventListener("resize", () => {
+  if (paged()) {
+    showPage(shown);
   }
 });
 
@@ -237,6 +353,11 @@ async function viewerLabels() {
     retranslate_page: l?.retranslate_page || "Translate this page again",
     translating: l?.translating || "Translating…",
     pdf_failed: l?.pdf_failed || "This PDF cannot be opened.",
+    layout: l?.pdf_layout || "Page layout",
+    scroll: l?.pdf_scroll || "Scroll",
+    single: l?.pdf_single || "One page",
+    spread: l?.pdf_spread || "Two pages",
+    cover: l?.pdf_cover || "Two pages, first page alone",
   };
 }
 type Labels = Awaited<ReturnType<typeof viewerLabels>>;
@@ -568,6 +689,8 @@ function pageButton(host: Element) {
 
 async function open(doc: PDFDocumentProxy, regions: Region[]) {
   const labels = await viewerLabels();
+  rtl = (await doc.getViewerPreferences().catch(() => null))?.get("Direction") === "R2L";
+  document.documentElement.toggleAttribute("data-rtl", rtl);
   const pages = document.getElementById("pages")!;
   const drawOn = new Map<Element, () => void>();
   const pageWidths = new Map<Element, number>();
@@ -653,6 +776,7 @@ async function open(doc: PDFDocumentProxy, regions: Region[]) {
   changes.observe(pages, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["data-lattice-block"] });
   changes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-lattice-on"] });
   window.__lattice?.scrollToUnfoundText();
+  showLayoutChoice(labels);
   await addOutline(doc, placed, labels);
 }
 
@@ -672,13 +796,29 @@ let zoom = 1;
 function setZoom(next: number) {
   zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
   document.documentElement.style.setProperty("--zoom", String(zoom));
+  if (paged()) {
+    showPage(shown);
+  }
 }
+let lastWheel = -Infinity;
 addEventListener(
   "wheel",
   (e) => {
     if (e.ctrlKey) {
       e.preventDefault();
       setZoom(zoom * (e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP));
+      return;
+    }
+    // Zoomed in, a page is taller than the window, and the wheel moves through it.
+    if (!paged() || zoom > 1 || e.defaultPrevented || (e.target instanceof Element && e.target.closest("nav"))) {
+      return;
+    }
+    e.preventDefault();
+    const fresh = e.timeStamp - lastWheel > WHEEL_PAUSE;
+    lastWheel = e.timeStamp;
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (fresh && delta) {
+      turnPage(delta > 0 ? 1 : -1);
     }
   },
   { passive: false },
@@ -689,13 +829,25 @@ addEventListener("keydown", (e) => {
   if (next != null) {
     e.preventDefault();
     setZoom(next);
+    return;
+  }
+  // composedPath: the overlay's find field is in a shadow root.
+  const target = e.composedPath()[0];
+  const typing = target instanceof Element && target.closest("input, textarea, select, nav, [contenteditable]:not([contenteditable=false])");
+  if (!paged() || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || typing) {
+    return;
+  }
+  const dir = turnOf(e.key, e.shiftKey, rtl);
+  if (dir) {
+    e.preventDefault();
+    turnPage(dir);
   }
 });
 
 printAllPages();
 
 const here = location.pathname;
-const layout = fetch(`${here}/layout`).then((r): Promise<Region[]> => (r.ok ? (r.json() as Promise<Region[]>) : Promise.resolve([])));
+const regionsFetch = fetch(`${here}/layout`).then((r): Promise<Region[]> => (r.ok ? (r.json() as Promise<Region[]>) : Promise.resolve([])));
 getDocument({
   url: `${here}/file`,
   disableRange: true,
@@ -704,6 +856,6 @@ getDocument({
   cMapUrl: new URL("/assets/cmaps/", location.href).href,
   cMapPacked: true,
 })
-  .promise.then(async (doc) => open(doc, await layout))
+  .promise.then(async (doc) => open(doc, await regionsFetch))
   .catch(showFailure)
   .finally(allPlaced);

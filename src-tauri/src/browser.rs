@@ -90,6 +90,12 @@ pub struct OverlayLabels {
     retranslate_page: String,
     /// The PDF viewer's word when it cannot open the file.
     pdf_failed: String,
+    /// The PDF viewer's choice of layout and its four layouts.
+    pdf_layout: String,
+    pdf_scroll: String,
+    pdf_single: String,
+    pdf_spread: String,
+    pdf_cover: String,
     /// The find bar's name, for screen readers.
     find: String,
 }
