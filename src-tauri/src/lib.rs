@@ -33,7 +33,7 @@ use lattice_core::store::JobRow;
 use lattice_core::store::{ArticleFilter, ArticleRow, ArticleSort, ArticleView, Note, NoteSave, SegmentRow, Store, TagCount};
 use lattice_core::url_norm::normalize;
 use lattice_core::{
-    backup, classify, export, favicons, feed_filter, feed_folders, images, instructions, markdown, pdf, quiz, r2, relevance, render, review, stickies,
+    backup, classify, epub, export, favicons, feed_filter, feed_folders, images, instructions, markdown, pdf, quiz, r2, relevance, render, review, stickies,
     summarize, translate, vocab,
 };
 use tauri::{Emitter, Manager, State, Webview};
@@ -314,9 +314,30 @@ async fn import_pdf_bytes(app: State<'_, App>, handle: tauri::AppHandle, request
     if bytes.len() > pdf::MAX_BYTES {
         return Err(msg!("file.tooLarge", max = pdf::MAX_BYTES / 1024 / 1024));
     }
-    let name = request.headers().get("x-file-name").and_then(|v| percent_encoding::percent_decode(v.as_bytes()).decode_utf8().ok()).map(|s| s.into_owned());
-    let manual = request.headers().get("x-translate-manual").is_some_and(|v| v == "true");
+    let (name, manual) = file_headers(&request);
     import_pdf(&app, &handle, bytes.clone(), name, manual).await
+}
+
+/// An EPUB picked, dropped or pasted on the import screen, sent as a PDF is (`import_pdf_bytes`).
+#[tauri::command]
+async fn import_epub_bytes(app: State<'_, App>, request: tauri::ipc::Request<'_>) -> Result<i64, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(msg!("epub.unreadable"));
+    };
+    if bytes.len() > epub::MAX_BYTES {
+        return Err(msg!("file.tooLarge", max = epub::MAX_BYTES / 1024 / 1024));
+    }
+    let (name, manual) = file_headers(&request);
+    let (store, bytes) = (app.store.clone(), bytes.clone());
+    // A book of many chapters takes a moment of CPU; keep it off the async runtime's threads.
+    let id = tokio::task::spawn_blocking(move || epub::import(&store, &bytes, name.as_deref())).await.map_err(err)??;
+    imported(&app, id, manual)
+}
+
+/// An imported file's percent-encoded name and whether automatic translation is off for it.
+fn file_headers(request: &tauri::ipc::Request<'_>) -> (Option<String>, bool) {
+    let name = request.headers().get("x-file-name").and_then(|v| percent_encoding::percent_decode(v.as_bytes()).decode_utf8().ok()).map(|s| s.into_owned());
+    (name, request.headers().get("x-translate-manual").is_some_and(|v| v == "true"))
 }
 
 async fn import_pdf(app: &App, handle: &tauri::AppHandle, bytes: Vec<u8>, name: Option<String>, manual: bool) -> Result<i64, String> {
@@ -1789,6 +1810,7 @@ pub fn run() {
             import_markdown,
             import_markdown_file,
             import_pdf_bytes,
+            import_epub_bytes,
             article_image,
             favicon,
             get_image_settings,

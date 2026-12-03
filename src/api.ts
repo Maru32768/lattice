@@ -210,6 +210,9 @@ export const api = {
   /** A PDF picked, dropped or pasted: the raw bytes as the body, the name in a header (headers are ASCII). */
   importPdfBytes: (bytes: Uint8Array, name: string, manual = false) =>
     invoke<number>("import_pdf_bytes", bytes, { headers: { "x-file-name": encodeURIComponent(name), "x-translate-manual": String(manual) } }),
+  /** An EPUB, sent as a PDF is. */
+  importEpubBytes: (bytes: Uint8Array, name: string, manual = false) =>
+    invoke<number>("import_epub_bytes", bytes, { headers: { "x-file-name": encodeURIComponent(name), "x-translate-manual": String(manual) } }),
   /** The unread count for the taskbar badge (shown unless switched off). */
   setUnreadBadge: (count: number) => invoke<void>("set_unread_badge", { count }),
   taskbarBadge: () => invoke<boolean>("get_taskbar_badge"),

@@ -34,6 +34,7 @@
     "allow-import-markdown",
     "allow-import-markdown-file",
     "allow-import-pdf-bytes",
+    "allow-import-epub-bytes",
     "allow-set-unread-badge",
     "allow-get-taskbar-badge",
     "allow-set-taskbar-badge",

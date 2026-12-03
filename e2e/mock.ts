@@ -415,8 +415,8 @@ function reviewOverview(): ReviewOverview {
 }
 
 let nextId = 1000;
-/** PDF content → its article: like pdf::import, the same bytes again give the article already made. */
-const pdfArticles = new Map<string, number>();
+/** PDF or EPUB content → its article: like pdf::import and epub::import, the same bytes again give the article already made. */
+const fileArticles = new Map<string, number>();
 function addArticle(url: string, title: string | null, extra: Partial<ArticleRow> = {}): number {
   const id = nextId++;
   articles.push({
@@ -799,8 +799,21 @@ export const handlers = {
       return reject("pdf.noText");
     }
     const id =
-      pdfArticles.get(text) ?? addArticle("local:pdf/e2e-bytes", "Dropped Paper", { domain: "", fetch_status: "ok", extraction_status: "ok", pdf: true });
-    pdfArticles.set(text, id);
+      fileArticles.get(text) ?? addArticle("local:pdf/e2e-bytes", "Dropped Paper", { domain: "", fetch_status: "ok", extraction_status: "ok", pdf: true });
+    fileArticles.set(text, id);
+    return id;
+  },
+  // A body starting with drm stands for a book under DRM.
+  import_epub_bytes: (body: unknown): number => {
+    if (!(body instanceof Uint8Array)) {
+      return reject("epub.unreadable");
+    }
+    const text = new TextDecoder().decode(body);
+    if (text.startsWith("drm")) {
+      return reject("epub.drm");
+    }
+    const id = fileArticles.get(text) ?? addArticle("local:epub/e2e-bytes", "Dropped Book", { domain: "", fetch_status: "ok", extraction_status: "ok" });
+    fileArticles.set(text, id);
     return id;
   },
   set_unread_badge: none,
