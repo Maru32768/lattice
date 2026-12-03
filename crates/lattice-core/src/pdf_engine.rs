@@ -519,9 +519,9 @@ pub fn encode_rgb_png(img: &RgbImage) -> Result<Vec<u8>, String> {
 }
 
 /// A book bound on the right, as vertical Japanese books are, declares `/Direction /R2L`, and PDFium then reads each
-/// text line right to left: the punctuation that starts a line comes back mirrored and in its compatibility form, so a
-/// closing bracket reads as an opening one and a full-width question mark as `?`. Glyphs are ordered by position here,
-/// so the entry is rewritten to `/L2R` in place, which keeps every byte offset.
+/// text line right to left: the punctuation that ends a line comes back mirrored and in its compatibility form, so a
+/// closing bracket reads as an opening one and a full-width question mark as `?`. Nothing here needs that order, so the
+/// entry is rewritten to `/L2R` in place, which keeps every byte offset.
 /// shortcut: the scan reads raw bytes, so an entry inside a compressed object stream or spelled `(R2L)` or `/R#32L` stays
 /// R2L, and the same bytes printed in an uncompressed stream or string are rewritten too; parse the catalog if such a PDF
 /// turns up.
@@ -908,7 +908,7 @@ mod tests {
     }
 
     #[test]
-    fn pdfium_keeps_line_start_punctuation_in_a_pdf_declared_right_to_left() {
+    fn pdfium_keeps_punctuation_in_a_pdf_declared_right_to_left() {
         // 「あ」？（い）！ in the vertical forms of the brackets (CIDs 7911, 7912, 7899, 7900) and full-width ？！ (641, 642).
         let cids = [7911, 843, 7912, 641, 7899, 845, 7900, 642];
         for catalog in [
