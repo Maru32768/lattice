@@ -222,15 +222,11 @@
       }
       /* A page, or two side by side, fills the window's height: a turn brings the next whole. */
       @media screen {
-        [data-layout="single"] .page,
-        [data-layout="spread"] .page,
-        [data-layout="cover"] .page {
+        :root:not([data-layout="scroll"]) .page {
           width: calc(min(100%, (100vh - 16px) * var(--aspect)) * var(--zoom, 1));
         }
         /* Each row is at least the window's height, so a narrow window shows none of the next. */
-        [data-layout="single"] #pages,
-        [data-layout="spread"] #pages,
-        [data-layout="cover"] #pages {
+        :root:not([data-layout="scroll"]) #pages {
           display: grid;
           grid-template-columns: 1fr;
           grid-auto-rows: minmax(calc(100vh - 16px), auto);
@@ -238,8 +234,8 @@
           justify-items: center;
           column-gap: 4px;
         }
-        [data-layout="spread"] #pages,
-        [data-layout="cover"] #pages {
+        :root[data-layout="spread"] #pages,
+        :root[data-layout="cover"] #pages {
           grid-template-columns: 1fr 1fr;
         }
         /* The two pages of a spread meet in the middle. */
