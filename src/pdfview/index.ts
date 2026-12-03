@@ -303,7 +303,15 @@ function outlineList(doc: PDFDocumentProxy, entries: Entry[], depth: number) {
     item.textContent = e.title;
     item.title = e.title;
     item.disabled = !e.target;
-    item.addEventListener("click", () => e.target && jump(doc, e.target));
+    item.addEventListener("click", (click) => {
+      if (e.target) {
+        jump(doc, e.target);
+      }
+      // A click by the pointer (detail 0 is Enter or Space) hands the keys back to the pages, to turn them from there.
+      if (click.detail > 0) {
+        item.blur();
+      }
+    });
     if (e.items.length) {
       const sub = outlineList(doc, e.items, depth + 1);
       const fold = document.createElement("button");
