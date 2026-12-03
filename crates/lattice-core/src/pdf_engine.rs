@@ -742,7 +742,13 @@ mod tests {
             let non_ws: Vec<&PageGlyph> = page.glyphs.iter().filter(|g| !g.ch.is_whitespace()).collect();
             assert!(!non_ws.is_empty(), "rot={rot} expected extracted glyphs");
             for g in &non_ws {
-                assert!(g.cell_x0.is_finite() && g.cell_x1.is_finite() && g.cell_x1 > g.cell_x0, "rot={rot} bad advance cell on {:?}: [{}, {}]", g.ch, g.cell_x0, g.cell_x1);
+                assert!(
+                    g.cell_x0.is_finite() && g.cell_x1.is_finite() && g.cell_x1 > g.cell_x0,
+                    "rot={rot} bad advance cell on {:?}: [{}, {}]",
+                    g.ch,
+                    g.cell_x0,
+                    g.cell_x1
+                );
             }
             let rect = page.non_text_boxes[0];
             assert!((rect[0] - expected_rect[0]).abs() < 4.0 && (rect[2] - expected_rect[2]).abs() < 4.0, "rot={rot} rect={rect:?}");
