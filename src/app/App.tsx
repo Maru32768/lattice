@@ -382,7 +382,7 @@ export default function App() {
 
   /** `article`: the saved article being opened, highlighted right away rather than after the page loads. `pane`: not the focused one. */
   function openPage(url: string, focus?: string, article?: ArticleRow, where: Where = "active", pane?: Id, edit?: boolean) {
-    // An imported Markdown file has no page: it stays in the Reader.
+    // An imported Markdown file or EPUB has no page: it stays in the Reader.
     if (isLocal(url)) {
       return article ? openReader(article.id, undefined, where, pane) : setError(t("reader.pageDisabled"));
     }

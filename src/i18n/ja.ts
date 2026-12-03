@@ -963,7 +963,7 @@ export const ja = {
   "chatPane.modeRetrieval": "検索で選んだ関連箇所から回答",
   "reader.view": "表示",
   "reader.readerDisabled": "ライブラリに保存するとReaderが使えます",
-  "reader.pageDisabled": "取り込んだMarkdownにはページがありません",
+  "reader.pageDisabled": "取り込んだMarkdownとEPUBにはページがありません",
   "reader.language": "表示言語",
   "reader.original": "原文",
   "reader.mixed": "混在 ",

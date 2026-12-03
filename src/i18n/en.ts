@@ -975,7 +975,7 @@ export const en = {
   "chatPane.modeRetrieval": "Answered from passages picked by search",
   "reader.view": "View",
   "reader.readerDisabled": "Save the page to the library to use the Reader",
-  "reader.pageDisabled": "Imported Markdown has no page",
+  "reader.pageDisabled": "Imported Markdown and EPUBs have no page",
   "reader.language": "Language shown",
   "reader.original": "Original",
   "reader.mixed": "Mixed ",
