@@ -30,6 +30,14 @@ pub const MAX_BYTES: usize = 50 * 1024 * 1024;
 const MAX_ENTRY: u64 = 20 * 1024 * 1024;
 /// All chapters together, decompressed.
 const MAX_TEXT: usize = 200 * 1024 * 1024;
+/// All chapters' tags together. Parsing a tag costs memory a hundred times its bytes (a node, then up to a block), so
+/// a book of tiny paragraphs under `MAX_TEXT` would still take gigabytes; a long book has a few hundred thousand. Small
+/// under test, where a book over it is built in memory.
+const MAX_TAGS: usize = if cfg!(test) {
+    4_000
+} else {
+    1_000_000
+};
 
 fn err(e: impl ToString) -> String {
     e.to_string()
@@ -72,8 +80,15 @@ pub fn to_ir(bytes: &[u8], fallback: Option<&str>) -> Result<ArticleIr, String> 
     let container = read_text(&mut zip, "META-INF/container.xml")?;
     let opf = values(&container, "rootfile", "full-path")?.into_iter().next().and_then(|p| in_book(&p)).ok_or_else(unreadable)?;
     let package = Package::parse(&read_text(&mut zip, &entry(&opf).ok_or_else(unreadable)?)?)?;
-    let chapters: Vec<(Url, String)> =
-        package.spine.iter().filter_map(|id| opf.join(package.documents.get(id)?).ok()).filter_map(|url| entry(&url).map(|name| (url, name))).collect();
+    // A chapter the spine names twice is read once: repeating one is how a small book would pass for a huge one.
+    let mut seen = HashSet::new();
+    let chapters: Vec<(Url, String)> = package
+        .spine
+        .iter()
+        .filter_map(|id| opf.join(package.documents.get(id)?).ok())
+        .filter_map(|url| entry(&url).map(|name| (url, name)))
+        .filter(|(_, name)| seen.insert(name.clone()))
+        .collect();
     // Fonts are often obfuscated, which hides nothing to read; a chapter listed here is encrypted for real.
     let encrypted: HashSet<String> = match read(&mut zip, "META-INF/encryption.xml")? {
         Some(xml) => values(&decode(&xml), "CipherReference", "URI")?.iter().filter_map(|u| entry(&in_book(u)?)).collect(),
@@ -83,14 +98,15 @@ pub fn to_ir(bytes: &[u8], fallback: Option<&str>) -> Result<ArticleIr, String> 
         return Err(msg!("epub.drm"));
     }
     let mut blocks = Vec::new();
-    let mut total = 0;
+    let (mut total, mut tags) = (0, 0);
     for (url, name) in &chapters {
         // A chapter the manifest names but the archive lacks: the rest of the book still reads.
         let Some(raw) = read(&mut zip, name)? else {
             continue;
         };
         total += raw.len();
-        if raw.len() as u64 > MAX_ENTRY || total > MAX_TEXT {
+        tags += raw.iter().filter(|&&b| b == b'<').count();
+        if raw.len() as u64 > MAX_ENTRY || total > MAX_TEXT || tags > MAX_TAGS {
             return Err(unreadable());
         }
         blocks.extend(body_blocks(&self_closed(&decode(&raw)), url));
@@ -412,5 +428,25 @@ pub(crate) mod tests {
         ch.extend("<html><body><p>日本語の本文。</p></body></html>".encode_utf16().flat_map(u16::to_le_bytes));
         let bytes = book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", &ch)]);
         assert_eq!(kinds(&to_ir(&bytes, None).unwrap()), [("paragraph", "日本語の本文。")]);
+    }
+
+    #[test]
+    fn a_chapter_the_spine_repeats_is_read_once() {
+        let opf = OPF.replace(r#"<itemref idref="c2"/>"#, r#"<itemref idref="c2"/><itemref idref="c2"/><itemref idref="c2"/>"#);
+        let bytes = book(&[("OEBPS/content.opf", opf.as_bytes()), ("OEBPS/Text/ch2.xhtml", b"<html><body><p>Once.</p></body></html>")]);
+        assert_eq!(kinds(&to_ir(&bytes, None).unwrap()), [("paragraph", "Once.")]);
+    }
+
+    /// Each tag costs a node while a chapter is parsed and up to a block after: tiny paragraphs that stay under the byte
+    /// caps would still take gigabytes. The cap holds for the book as a whole, not each chapter.
+    #[test]
+    fn refuses_a_book_of_more_tags_than_any_book_has() {
+        let half = "<p>a</p>".repeat(MAX_TAGS / 4 + 1);
+        let html = |p: &str| format!("<html><body>{p}</body></html>");
+        let one = book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", html(&half).as_bytes())]);
+        assert_eq!(to_ir(&one, None).map(|ir| ir.blocks.len()), Ok(MAX_TAGS / 4 + 1), "half the cap reads");
+        let two =
+            book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch 1.xhtml", html(&half).as_bytes()), ("OEBPS/Text/ch2.xhtml", html(&half).as_bytes())]);
+        assert_eq!(to_ir(&two, None).err(), Some(msg!("epub.unreadable")));
     }
 }
