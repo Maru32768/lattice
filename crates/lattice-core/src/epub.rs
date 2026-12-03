@@ -118,7 +118,7 @@ pub fn to_ir(bytes: &[u8], fallback: Option<&str>) -> Result<ArticleIr, String> 
         if raw.len() as u64 > MAX_ENTRY || total > MAX_TEXT || tags > MAX_TAGS {
             return Err(unreadable());
         }
-        blocks.extend(body_blocks(&self_closed(&decode(&raw)), url));
+        blocks.extend(body_blocks(&self_closed(&cdata_as_text(&decode(&raw))), url));
     }
     if blocks.is_empty() {
         return Err(msg!("epub.empty"));
@@ -263,6 +263,12 @@ fn self_closed(html: &str) -> Cow<'_, str> {
     })
 }
 
+/// XHTML's CDATA sections hold text, which an HTML parser takes for a comment and drops: as escaped text, it stays.
+fn cdata_as_text(html: &str) -> Cow<'_, str> {
+    static CDATA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<!\[CDATA\[(.*?)\]\]>").expect("static regex"));
+    CDATA.replace_all(html, |c: &Captures| c[1].replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))
+}
+
 /// A stored book's images, for the images job: each read on its own from the archive opened once.
 pub(crate) struct Images(ZipArchive<Cursor<Arc<[u8]>>>);
 
@@ -401,6 +407,13 @@ pub(crate) mod tests {
         let ch = "<html><body><nav><p>Contents</p></nav><p>Text.</p><footer><p>Notes for this chapter.</p></footer></body></html>";
         let ir = to_ir(&book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", ch.as_bytes())]), None).unwrap();
         assert_eq!(kinds(&ir), [("paragraph", "Text."), ("paragraph", "Notes for this chapter.")]);
+    }
+
+    #[test]
+    fn reads_the_text_of_a_cdata_section() {
+        let ch = "<html><body><p><![CDATA[Read A & B, <not a tag/>.]]></p><script><![CDATA[x()]]></script></body></html>";
+        let ir = to_ir(&book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", ch.as_bytes())]), None).unwrap();
+        assert_eq!(kinds(&ir), [("paragraph", "Read A & B, <not a tag/>.")]);
     }
 
     #[test]
