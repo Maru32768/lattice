@@ -334,7 +334,7 @@ async fn import_epub_bytes(app: State<'_, App>, request: tauri::ipc::Request<'_>
     imported(&app, id, manual)
 }
 
-/// An imported file's percent-encoded name and whether automatic translation is off for it.
+/// An imported file's name (sent percent-encoded) and whether automatic translation is off for it.
 fn file_headers(request: &tauri::ipc::Request<'_>) -> (Option<String>, bool) {
     let name = request.headers().get("x-file-name").and_then(|v| percent_encoding::percent_decode(v.as_bytes()).decode_utf8().ok()).map(|s| s.into_owned());
     (name, request.headers().get("x-translate-manual").is_some_and(|v| v == "true"))
