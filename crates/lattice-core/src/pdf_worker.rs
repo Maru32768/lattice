@@ -30,7 +30,7 @@ const MARKER: &[u8] = b"\0lattice pdf worker\0";
 /// inference on multi-hundred-page books while capping runaway allocations from malformed PDFs.
 const MEMORY: usize = 2 << 30;
 
-/// How long a worker may take over one reply.
+/// How long a worker may take over one reply. Reading a PDF adds `PAGE_TIME` for each of its pages.
 const TIME: Duration = Duration::from_secs(if cfg!(debug_assertions) {
     20 * 60
 } else {
