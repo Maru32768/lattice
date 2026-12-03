@@ -23,7 +23,7 @@ impl From<i64> for ArticleRef {
     }
 }
 
-/// A group, feed or folder reference copied in the app (`lattice:feed/12`) as its kind and id (`("feed", "12")`).
+/// A group, feed or folder reference (`lattice:feed/12`) as its kind and id (`("feed", "12")`).
 pub fn scope_ref(s: &str) -> Option<(&str, &str)> {
     scope_kind(s).filter(|(_, id)| positive(id).is_some())
 }

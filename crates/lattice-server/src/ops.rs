@@ -393,7 +393,7 @@ fn parse_scope(store: &Store, scope: Option<&str>) -> Result<Scope, String> {
         _ => {
             return Err(format!(
                 "unknown scope {:?}: use all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...] \
-                 or a reference copied in Lattice: lattice:group/ID, lattice:feed/ID, lattice:folder/ID",
+                 or a reference to a group, feed or folder: lattice:group/ID, lattice:feed/ID, lattice:folder/ID",
                 scope.unwrap_or_default()
             ));
         }
@@ -870,7 +870,7 @@ pub(crate) mod tests {
         assert_eq!(f("feed:none"), ArticleFilter::Feed { id: None });
         assert_eq!(f("group:4"), ArticleFilter::Group { id: 4 });
         assert_eq!(f("folder:5"), ArticleFilter::Folder { id: 5 });
-        assert_eq!(f("lattice:group/4"), ArticleFilter::Group { id: 4 }, "a reference copied in the app");
+        assert_eq!(f("lattice:group/4"), ArticleFilter::Group { id: 4 }, "a reference");
         assert_eq!(f(" lattice:feed/3\n"), ArticleFilter::Feed { id: Some(3) });
         assert_eq!(f("lattice:folder/5"), ArticleFilter::Folder { id: 5 });
         assert_eq!(f("important"), ArticleFilter::Important { min: 4 });
