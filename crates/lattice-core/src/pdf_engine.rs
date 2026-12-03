@@ -57,6 +57,7 @@ pub struct PageGlyph {
     pub is_symbolic: bool,
     pub is_invisible: bool,
     pub is_generated: bool,
+    /// Clockwise rotation on the displayed page, in `[0, 360)`: 90 for Latin set sideways in vertical text.
     pub angle_deg: f32,
 }
 
@@ -337,7 +338,8 @@ impl PdfEngine {
                 let baseline_y =
                     ch_obj.origin().map(|(ox, oy)| user_to_display_point(f64::from(ox.value), f64::from(oy.value), view_box, rotation_deg).1).unwrap_or(y1);
                 let font_name = ch_obj.font_name();
-                let font_size = f64::from(ch_obj.scaled_font_size().value);
+                // Not `scaled_font_size`: it scales by the matrix's `d` alone, which is 0 for a glyph set sideways.
+                let font_size = f64::from(ch_obj.unscaled_font_size().value) * ch_obj.matrix().map_or(0.0, |m| f64::from(m.c()).hypot(f64::from(m.d())));
                 let is_bold = ch_obj.font_weight().is_some_and(|w| {
                     matches!(w, PdfFontWeight::Weight600 | PdfFontWeight::Weight700Bold | PdfFontWeight::Weight800 | PdfFontWeight::Weight900)
                         || matches!(w, PdfFontWeight::Custom(v) if v >= 600)
@@ -348,7 +350,8 @@ impl PdfEngine {
                 let is_monospace = ch_obj.font_is_fixed_pitch() || looks_monospace(&font_name);
                 let is_invisible = matches!(ch_obj.render_mode(), Ok(PdfPageTextRenderMode::Invisible));
                 let is_generated = ch_obj.is_generated().unwrap_or(false);
-                let angle_deg = ch_obj.angle_degrees().unwrap_or(0.0);
+                // PDFium gives the angle clockwise in user space; `/Rotate` turns the page further clockwise.
+                let angle_deg = (ch_obj.angle_degrees().unwrap_or(0.0) + rotation_deg as f32).rem_euclid(360.0);
 
                 glyphs.push(PageGlyph {
                     ch,
@@ -613,15 +616,32 @@ mod tests {
     /// as typeset Japanese books embed theirs.
     fn japanese_column_pdf(catalog: &str, cids: &[u16]) -> Vec<u8> {
         let stream: String = cids.iter().enumerate().map(|(i, cid)| format!("BT /F1 10 Tf 1 0 0 1 300 {} Tm <{cid:04X}> Tj ET\n", 700 - 12 * i)).collect();
+        vertical_page_pdf(catalog, &stream)
+    }
+
+    /// A page whose `/F1` sets Adobe-Japan1 CIDs vertically and whose `/F2` is Helvetica.
+    fn vertical_page_pdf(catalog: &str, stream: &str) -> Vec<u8> {
         pdf_of(&[
             catalog.as_bytes().to_vec(),
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 7 0 R >> >> /Contents 6 0 R >>".to_vec(),
             b"<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular /Encoding /Identity-V /DescendantFonts [5 0 R] >>".to_vec(),
             b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPr6N-Regular /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> >>"
                 .to_vec(),
             stream_object(stream.as_bytes()),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
         ])
+    }
+
+    /// Japanese set vertically with Latin turned sideways (`0 -1 1 0` puts the glyph's top to the right), as vertical
+    /// books print English: あいう, then `see (the` and `end) of "it",` in columns of their own, then `ok` and あ sharing one.
+    /// The quotes and the comma ink opposite edges of their line.
+    fn sideways_latin_pdf() -> Vec<u8> {
+        let stream = "BT /F1 8 Tf 1 0 0 1 300 700 Tm <034B> Tj ET\nBT /F1 8 Tf 1 0 0 1 300 692 Tm <034D> Tj ET\n\
+                      BT /F1 8 Tf 1 0 0 1 300 684 Tm <034F> Tj ET\n\
+                      BT /F2 8 Tf 0 -1 1 0 288 700 Tm (see \\(the) Tj ET\nBT /F2 8 Tf 0 -1 1 0 278 700 Tm (end\\) of \"it\",) Tj ET\n\
+                      BT /F2 8 Tf 0 -1 1 0 268 700 Tm (ok) Tj ET\nBT /F1 8 Tf 1 0 0 1 270 690 Tm <034B> Tj ET\n";
+        vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", stream)
     }
 
     fn sample_vector_pdf_with_rotate(rotate: i32) -> Vec<u8> {
@@ -919,6 +939,29 @@ mod tests {
             let page = PdfEngine::open(&japanese_column_pdf(catalog, &cids)).expect("open").extract_page(0).expect("extract page");
             let text: String = page.glyphs.iter().filter(|g| !g.is_generated).map(|g| g.ch).collect();
             assert_eq!(text, "「あ」？（い）！", "{catalog}");
+        }
+    }
+
+    #[test]
+    fn glyphs_keep_their_size_and_give_their_angle_on_the_displayed_page() {
+        for rotate in [0, 90, 180, 270] {
+            let page = PdfEngine::open(&sample_vector_pdf_with_rotate(rotate)).expect("open").extract_page(0).expect("extract page");
+            let glyphs: Vec<_> = page.glyphs.iter().filter(|g| !g.is_generated).collect();
+            assert!(!glyphs.is_empty());
+            for g in glyphs {
+                assert_eq!(g.font_size, 12.0, "{rotate}: {}", g.ch);
+                assert!((g.angle_deg - rotate as f32).abs() < 0.01, "{rotate}: {} at {}", g.ch, g.angle_deg);
+            }
+        }
+        let page = PdfEngine::open(&sideways_latin_pdf()).expect("open").extract_page(0).expect("extract page");
+        for g in page.glyphs.iter().filter(|g| !g.is_generated) {
+            let angle = if g.ch.is_ascii() {
+                90.0
+            } else {
+                0.0
+            };
+            assert_eq!(g.font_size, 8.0, "{}", g.ch);
+            assert!((g.angle_deg - angle).abs() < 0.01, "{} at {}", g.ch, g.angle_deg);
         }
     }
 
