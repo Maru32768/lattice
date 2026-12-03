@@ -13,6 +13,7 @@ test("turn goes to the next or previous row and stops at the ends", () => {
 test("turn treats a view a pixel off a row as on it, and one between rows as before the next", () => {
   const rows = [0, 1000, 2000];
   assert.equal(turn(rows, 999.4, 1), 2000);
+  assert.equal(turn(rows, 1000.6, -1), 0);
   assert.equal(turn(rows, 1500, 1), 2000);
   assert.equal(turn(rows, 1500, -1), 1000);
 });
