@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { test, expect, callsOf, navItem } from "./harness.ts";
 import { GROUPS } from "./fixtures.ts";
@@ -123,6 +124,16 @@ test("PDFs and EPUBs picked together go in by file name, each by its own import,
       .map((c) => `${c.cmd.replace(".headers", "")} ${decodeURIComponent((c.args as Record<string, string>)["x-file-name"])}`),
   );
   expect(sent).toEqual(["import_epub_bytes 1 a", "import_pdf_bytes 2 b", "import_epub_bytes 3 c", "import_epub_bytes 10 locked"]);
+});
+
+test("an EPUB over 50 MB is listed as too large and never sent", async ({ app }, testInfo) => {
+  // Playwright passes a buffer of at most 50 MB, so the file goes by path.
+  const big = testInfo.outputPath("big.epub");
+  await writeFile(big, Buffer.alloc(50 * 1024 * 1024 + 1));
+  await openPdfTab(app);
+  await picker(app).setInputFiles(big);
+  await expect(app.getByRole("alert")).toHaveText("ファイルが大きすぎます(50 MBまで)");
+  expect(await callsOf(app, "import_epub_bytes")).toHaveLength(0);
 });
 
 test("the PDF tab's 自動で翻訳しない goes with every file and is still checked at the next import", async ({ app }) => {
