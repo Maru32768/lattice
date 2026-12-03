@@ -570,39 +570,55 @@ mod tests {
 
     #[test]
     fn reply_with_progress_enforces_deadline_over_streaming_progress() {
-        let progress = |total| serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done: 1, total })).unwrap();
+        let progress =
+            |done, total| serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done, total })).unwrap();
         let done = serde_json::to_vec(&Reply::Done(Ok(()))).unwrap();
 
         // Already-buffered frames must not bypass an expired deadline.
         let mut expired = worker(SMALL, Duration::ZERO).start(&Request::Figures, &quorum()).unwrap();
         let (tx, rx) = mpsc::channel();
-        let _ = tx.send(Ok(progress(10)));
+        let _ = tx.send(Ok(progress(1, 10)));
         let _ = tx.send(Ok(done.clone()));
         expired.replies = rx;
         let mut seen_expired = 0;
         assert_eq!(expired.reply_with_progress::<()>(|_| seen_expired += 1), Err(msg!("pdf.tooSlow", minutes = 0)));
         assert_eq!(seen_expired, 0);
 
-        // Ongoing progress frames must not reset the overall deadline of 80 ms, but each page they count adds `PAGE_TIME` to
-        // it: the 200 ms of frames outlast a PDF of no pages and fit in one of 10.
-        for (pages, expected) in [(0, Err(msg!("pdf.tooSlow", minutes = 0))), (10, Ok(()))] {
+        // Frames that keep coming until the parent stops taking them must not keep moving the deadline of 80 ms on: each page
+        // they count adds `PAGE_TIME` to it once, and the error says how long that came to. The first frame is waiting before
+        // the parent starts, so the limit it sets does not depend on how soon the thread runs.
+        for (pages, minutes) in [(0, 0), (1, 1)] {
             let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
             let (tx, rx) = mpsc::channel();
             session.replies = rx;
-            let (frame, done) = (progress(pages), done.clone());
+            let _ = tx.send(Ok(progress(0, pages)));
+            let frame = progress(pages, pages);
             let feeder = std::thread::spawn(move || {
-                for _ in 0..8 {
-                    let _ = tx.send(Ok(frame.clone()));
+                for _ in 0..400 {
                     std::thread::sleep(Duration::from_millis(25));
+                    if tx.send(Ok(frame.clone())).is_err() {
+                        return;
+                    }
                 }
-                let _ = tx.send(Ok(done));
             });
-            let mut seen = 0;
-            let res = session.reply_with_progress::<()>(|_| seen += 1);
+            assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = minutes)), "{pages} pages");
             feeder.join().unwrap();
-            assert_eq!(res, expected, "{pages} pages");
-            assert_eq!(seen == 8, expected.is_ok(), "{pages} pages: saw {seen} frames");
         }
+
+        // A PDF of 10 pages has its time from the first frame, before any page is done, to the last, when all are.
+        let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let _ = tx.send(Ok(progress(0, 10)));
+        let last = progress(10, 10);
+        let feeder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = tx.send(Ok(last));
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = tx.send(Ok(done));
+        });
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Ok(()));
+        feeder.join().unwrap();
     }
 
     #[test]
