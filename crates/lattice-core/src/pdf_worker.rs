@@ -625,7 +625,7 @@ mod tests {
     fn the_time_for_a_pdf_stops_at_an_hour() {
         assert_eq!(time_for(TIME, 0), TIME);
         assert_eq!(time_for(TIME, 331), TIME + Duration::from_secs(331 * 3), "the 331-page book");
-        assert_eq!(time_for(TIME, usize::MAX), MOST_TIME, "however many pages a PDF claims");
+        assert_eq!(time_for(TIME, usize::MAX), Duration::from_secs(60 * 60), "however many pages a PDF claims");
     }
 
     #[test]
