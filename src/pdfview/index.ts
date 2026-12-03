@@ -825,7 +825,8 @@ let zoom = 1;
 function setZoom(next: number) {
   zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
   document.documentElement.style.setProperty("--zoom", String(zoom));
-  if (paged()) {
+  // Zoomed in, the view stays where it is in the page rather than going back to its top at each step.
+  if (paged() && zoom <= 1) {
     showPage(shown);
   }
 }
