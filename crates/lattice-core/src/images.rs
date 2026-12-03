@@ -143,9 +143,9 @@ async fn run_until(store: &Store, client: &HttpClient, article_id: i64, deadline
         return Ok(());
     }
     let cap = s.max_mb as usize * MB;
-    // A PDF's figures come from its stored copy, parsed once, each decoded off the async runtime: one at a time, so the
-    // deadline and the article's cap hold for them as for downloads.
-    let mut parsed: Option<Arc<crate::pdf::Figures>> = None;
+    // A PDF's figures and an EPUB's images come from its stored copy, opened once, each read off the async runtime: one
+    // at a time, so the deadline and the article's cap hold for them as for downloads.
+    let mut parsed: Option<Arc<Stored>> = None;
     let mut transient = None;
     for src in pending {
         // What is saved stays: the job's next try goes on from here, with the host free meanwhile.
@@ -157,12 +157,20 @@ async fn run_until(store: &Store, client: &HttpClient, article_id: i64, deadline
             record(store, article_id, &src, None, Some(over))?;
             continue;
         }
-        let got = if crate::pdf::is_figure(&src) {
+        let epub = crate::epub::is_image(&src);
+        let got = if epub || crate::pdf::is_figure(&src) {
             let read = match &parsed {
                 Some(read) => read.clone(),
                 None => {
-                    let pdf = store.latest_snapshot(article_id).map_err(err)?.map(|s| s.body).unwrap_or_default();
-                    match tokio::task::spawn_blocking(move || crate::pdf::Figures::parse(&pdf)).await.map_err(err)? {
+                    let body = store.latest_snapshot(article_id).map_err(err)?.map(|s| s.body).unwrap_or_default();
+                    let open = move || {
+                        if epub {
+                            crate::epub::Images::open(body).map(Stored::Epub)
+                        } else {
+                            crate::pdf::Figures::parse(&body).map(Stored::Pdf)
+                        }
+                    };
+                    match tokio::task::spawn_blocking(open).await.map_err(err)? {
                         Ok(read) => parsed.insert(Arc::new(read)).clone(),
                         Err(e) => {
                             transient = Some(e);
@@ -199,6 +207,21 @@ async fn run_until(store: &Store, client: &HttpClient, article_id: i64, deadline
     match transient {
         Some(e) => Err(msg!("images.someFailed", error = e)),
         None => Ok(()),
+    }
+}
+
+/// The stored file an imported article's images come from.
+enum Stored {
+    Pdf(crate::pdf::Figures),
+    Epub(crate::epub::Images),
+}
+
+impl Stored {
+    fn image(&self, src: &str) -> Result<Option<(&'static str, Vec<u8>)>, String> {
+        match self {
+            Stored::Pdf(figures) => figures.image(src),
+            Stored::Epub(book) => Ok(book.image(src)),
+        }
     }
 }
 
@@ -436,6 +459,29 @@ mod tests {
         // Deleting b cascades to its mapping and the trigger removes the now unused bytes.
         s.exec_for_test(&format!("DELETE FROM articles WHERE id = {b}"));
         assert_eq!((count(&s, "article_images"), count(&s, "images")), (1, 0));
+    }
+
+    #[tokio::test]
+    async fn an_epubs_images_come_from_the_stored_book() {
+        let s = Store::open_in_memory().unwrap();
+        let id = crate::epub::import(&s, &crate::epub::tests::two_chapters(), None).unwrap();
+        run(&s, &crate::fetch::client(), id).await.unwrap();
+        let blocks = s.get_article(id, "ja").unwrap().unwrap().blocks;
+        let stored: Vec<_> = blocks.iter().filter(|b| b.block.kind == BlockKind::Image).map(|b| data_url(&s, b.id).unwrap()).collect();
+        assert_eq!(stored, [Some(format!("data:image/png;base64,{}", base64(PNG))), None, None], "the SVG and the missing file are not stored");
+        let unsupported = msg!("images.unsupported");
+        let errors: Vec<Option<String>> =
+            s.conn().prepare("SELECT error FROM article_images ORDER BY src").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(errors, [None, Some(unsupported.clone()), Some(unsupported)], "recorded, so not tried again");
+    }
+
+    #[tokio::test]
+    async fn nothing_is_read_from_a_book_while_saving_images_is_off() {
+        let s = Store::open_in_memory().unwrap();
+        set_settings(&s, ImageSettings { save: false, max_mb: DEFAULT_MAX_MB }).unwrap();
+        let id = crate::epub::import(&s, &crate::epub::tests::two_chapters(), None).unwrap();
+        run(&s, &crate::fetch::client(), id).await.unwrap();
+        assert_eq!(count(&s, "article_images"), 0);
     }
 
     #[test]

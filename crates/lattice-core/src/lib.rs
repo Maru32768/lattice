@@ -7,6 +7,7 @@ pub mod classify;
 pub mod claude;
 pub mod codex;
 pub mod embed;
+pub mod epub;
 pub mod export;
 pub mod extract;
 pub mod favicons;

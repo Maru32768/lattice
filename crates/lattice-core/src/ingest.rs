@@ -206,6 +206,9 @@ pub fn reextract(store: &Store, id: i64) -> Result<i64, String> {
     if snap.content_type.as_deref() == Some(crate::pdf::CONTENT_TYPE) {
         return crate::pdf::reextract(store, id, &snap.body);
     }
+    if snap.content_type.as_deref() == Some(crate::epub::CONTENT_TYPE) {
+        return crate::epub::reextract(store, id, &snap.body);
+    }
     if crate::markdown::is_local(&snap.final_url) {
         return crate::markdown::reextract(store, id, &snap.html());
     }
@@ -234,7 +237,7 @@ pub fn enqueue_outdated(store: &Store) -> Result<usize, String> {
 
 /// The job. A page that does not read now (gone, damaged, or no longer extracting) keeps the article as it is: what it
 /// has is better than nothing, and trying again would not change that. PDFs and Markdown have extractors of their own,
-/// which this version says nothing about.
+/// which this version says nothing about; an EPUB's chapters go through this extractor's segmentation, so it reads them again.
 pub fn reextract_outdated(store: &Store, id: i64) -> Result<(), String> {
     let err = |e: rusqlite::Error| e.to_string();
     let keep_as_is =
@@ -245,8 +248,13 @@ pub fn reextract_outdated(store: &Store, id: i64) -> Result<(), String> {
         Err(rusqlite::Error::FromSqlConversionFailure(..)) => None,
         Err(e) => return Err(e.to_string()),
     };
-    let snap = snap.filter(|s| s.content_type.as_deref() != Some(crate::pdf::CONTENT_TYPE) && !crate::markdown::is_local(&s.final_url));
-    let Some(ir) = snap.and_then(|s| extract(&s.html(), &s.final_url).ok()) else {
+    let ir = snap.and_then(|s| match s.content_type.as_deref() {
+        Some(crate::epub::CONTENT_TYPE) => crate::epub::to_ir(&s.body, None).ok(),
+        Some(crate::pdf::CONTENT_TYPE) => None,
+        _ if crate::markdown::is_local(&s.final_url) => None,
+        _ => extract(&s.html(), &s.final_url).ok(),
+    });
+    let Some(ir) = ir else {
         return keep_as_is();
     };
     // shortcut: these follow the save, outside its transaction. One that fails (the database held past its timeout) fails

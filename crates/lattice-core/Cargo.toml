@@ -26,6 +26,7 @@ log = "0.4.34"
 native-tls = "0.2.18" # reqwest's TLS backend: only to recognize its errors
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "api-24", "download-binaries", "tls-native"] }
 pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_latest", "thread_safe"] }
+percent-encoding = "2.3.2"
 png = "0.18.1"
 pulldown-cmark = { version = "0.13", default-features = false }
 quick-xml = "0.42.0"
@@ -42,6 +43,7 @@ tracing = "0.1.44"
 ts-rs = "12"
 unicode-segmentation = "1.13.3"
 url = "2.5.8"
+zip = { version = "4.6.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [[example]]
 name = "summary_eval"
