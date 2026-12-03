@@ -893,7 +893,7 @@ pub(crate) mod tests {
             "lattice:feed/x",
             "lattice:feed/none",
             "lattice:folder/5/6",
-            "lattice:tag/a",
+            "lattice:tag/3",
             "lattice:article/7",
             "lattice:collection/4",
             "important:9",
