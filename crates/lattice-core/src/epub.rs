@@ -28,6 +28,7 @@ pub const MAX_BYTES: usize = 50 * 1024 * 1024;
 /// One file of the book, decompressed: a chapter or an image larger than this is a zip bomb, not a book. Above the
 /// largest per-image cap (`images::MAX_MB_LIMIT`), so an image cut off here is one the images job refuses as too large.
 const MAX_ENTRY: u64 = 20 * 1024 * 1024;
+const _: () = assert!(MAX_ENTRY >= images::MAX_MB_LIMIT as u64 * 1024 * 1024);
 /// All chapters together, decompressed. Under test, just above one chapter's cap, so a book over it is two chapters
 /// rather than 200 MB.
 const MAX_TEXT: usize = if cfg!(test) {
