@@ -197,20 +197,18 @@ impl Session {
         let mut time = self.time;
         // A worker stuck on a page sends nothing more, and the pages after it would otherwise keep it up to `MOST_TIME`.
         let stall = time_for(self.time, 1);
-        let mut last = start;
         loop {
-            let (deadline, limit) = if last + stall < start + time {
-                (last + stall, stall)
+            let remaining = (start + time).checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| self.timeout(time))?;
+            let (wait, limit) = if remaining > stall {
+                (stall, stall)
             } else {
-                (start + time, time)
+                (remaining, time)
             };
-            let remaining = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| self.timeout(limit))?;
-            let frame = self.frame_within(remaining, limit)?;
+            let frame = self.frame_within(wait, limit)?;
             let msg: Reply<T> = serde_json::from_slice(&frame).map_err(|_| msg!("pdf.parseFailed"))?;
             match msg {
                 Reply::Progress(p) => {
                     time = time_for(self.time, p.total);
-                    last = Instant::now();
                     on_progress(p);
                 }
                 Reply::Done(res) => return res,
