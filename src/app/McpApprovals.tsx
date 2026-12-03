@@ -21,8 +21,8 @@ function target(d: McpDeletion, t: T): { rows: [label: string, value: string][];
   switch (d.kind) {
     case "article":
       return { rows: titled(t("common.article"), d.title, d.url), desc: t("app.deleteDesc") };
-    case "collection":
-      return { rows: [[t("common.group"), d.name]], desc: t("mcpApproval.collectionDesc", { count: d.articles }) };
+    case "group":
+      return { rows: [[t("common.group"), d.name]], desc: t("mcpApproval.groupDesc", { count: d.articles }) };
     case "feed":
       return { rows: titled(t("common.feed"), d.title, d.url), desc: t("feedsView.deleteDesc", { article_count: d.articles }) };
     case "folder":

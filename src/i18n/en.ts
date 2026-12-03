@@ -1508,7 +1508,7 @@ export const en = {
   "mcpApproval.who": "The agent of the registration “{name}” is about to delete this over MCP:",
   "mcpApproval.into": "Merge into",
   "mcpApproval.url": "URL",
-  "mcpApproval.collectionDesc": (p) => `${plural(p.count, "article", "articles")} in it will stay in the library.`,
+  "mcpApproval.groupDesc": (p) => `${plural(p.count, "article", "articles")} in it will stay in the library.`,
   "mcpApproval.folderDesc": (p) => `${plural(p.count, "feed", "feeds")} in it will stay, outside any folder.`,
   "mcpApproval.genreDesc": (p) => `${plural(p.count, "article", "articles")} will move to the genre it merges into, and this genre will be deleted.`,
   "mcpApproval.left": "Refused in {seconds} s unless you answer.",

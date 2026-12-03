@@ -973,7 +973,7 @@ The bucket and Cloudflare can read what is in it. The articles and the list are 
 | `tags` | Tags with article counts. |
 | `genres` | Genres with article counts. |
 | `feeds` | Your feeds and their folders. |
-| `collections` | Collections with their IDs and article counts. |
+| `groups` | Groups with their IDs and article counts. |
 | `jobs` | Pending, running and failed jobs. |
 | `ask QUESTION` | Answers from your saved articles, with citations, using the AI provider set up in the app. `--scope`. |
 | `save URL` | Saves a URL. Needs write permission. With `--run`, the CLI fetches it on the spot. |
@@ -984,12 +984,12 @@ The bucket and Cloudflare can read what is in it. The articles and the list are 
 | `rename-article ID TITLE` | Gives an article your own title. An empty title goes back to the one Lattice found. Needs write permission. |
 | `set-genre ID NAME` | Puts an article in a genre, which auto-classification does not overwrite. An empty name takes it out. Needs write permission. |
 | `add-genre NAME`, `rename-genre FROM TO`, `delete-genre NAME` | Add, rename and delete genres. A genre cannot be renamed to one that exists, and only a genre with no articles can be deleted. Need write permission. |
-| `create-collection NAME`, `rename-collection ID NAME` | Create and rename collections. Need write permission. |
-| `collect COLLECTION ARTICLE`, `uncollect COLLECTION ARTICLE` | Add an article to a collection, or take it out. Need write permission. |
+| `create-group NAME`, `rename-group ID NAME` | Create and rename groups. Need write permission. |
+| `add-to-group GROUP ARTICLE`, `remove-from-group GROUP ARTICLE` | Add an article to a group, or take it out. Need write permission. |
 | `add-feed URL` | Subscribes to an RSS or Atom feed, fetching it once to check it. `--folder NAME` puts it in that folder, made if missing. Needs write permission. |
 | `rename-feed ID [NAME]`, `move-feed ID [FOLDER]`, `rename-folder ID NAME` | Rename a feed (without a name, back to its own title), move it into a folder by name (without one, out of any folder) and rename a folder. Need write permission. |
 | `delete-article ID` | Deletes an article with its summary, translation, note, stickies and quiz. Needs delete permission. |
-| `delete-collection ID`, `remove-feed ID`, `delete-folder ID` | Delete a collection, unsubscribe from a feed and delete a folder. Their articles and feeds stay. Need delete permission. |
+| `delete-group ID`, `remove-feed ID`, `delete-folder ID` | Delete a group, unsubscribe from a feed and delete a folder. Their articles and feeds stay. Need delete permission. |
 | `merge-genre FROM INTO` | Moves a genre's articles into another genre and deletes it. Needs delete permission. |
 
 Options for every command:
@@ -1014,11 +1014,12 @@ Options for every command:
 | `genre:NAME` | Articles in that genre (`genre:none` for unclassified articles) |
 | `feed:ID` | Articles from that feed (`feed:none` for articles added by hand) |
 | `folder:ID` | Articles from the feeds in that folder |
-| `collection:ID` | Articles in that collection (`group:ID` also works) |
+| `group:ID` | Articles in that group |
 | `important` or `important:MIN` | Articles rated at least MIN (by default, the value chosen in **Settings › Importance**) |
 | `article:ID` or `article:3,7` | The given articles |
+| `lattice:group/ID`, `lattice:feed/ID` or `lattice:folder/ID` | The same articles as `group:ID`, `feed:ID` or `folder:ID` |
 
-`feeds` shows feed IDs and `collections` shows collection IDs. Folder IDs appear with `--format json`.
+`feeds` shows feed IDs and `groups` shows group IDs. Folder IDs appear with `--format json`.
 
 ### What the CLI does and does not do
 
@@ -1046,7 +1047,7 @@ Each registration has its own token, and its role decides what the agent can do:
 
 | Role | What the agent can do |
 |---|---|
-| **Read** | Use `search`, `get`, `list`, `summary`, `tags`, `genres`, `feeds`, `collections`, `jobs`, `ask` and `current` as tools. |
+| **Read** | Use `search`, `get`, `list`, `summary`, `tags`, `genres`, `feeds`, `groups`, `jobs`, `ask` and `current` as tools. |
 | **Edit** | Also use the commands that need write permission. |
 | **Delete** | Also use the commands that need delete permission. Lattice asks you before each deletion ([Approve deletions](#approve-deletions)). |
 
