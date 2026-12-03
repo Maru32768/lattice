@@ -1558,7 +1558,13 @@ fn looks_vertical_glyphs(glyphs: &[&PageGlyph]) -> bool {
         let dx = (pair[1].x0 - pair[0].x0).abs();
         let dy = pair[1].y0 - pair[0].y0;
         let sz = pair[0].font_size.max(4.0);
-        if dy > 0.4 * sz && dx < 0.5 * sz {
+        // A sideways letter steps down by its width, under 0.4 em for `i`, `l`, `t` or `r`.
+        let min_dy = if is_sideways(pair[0]) {
+            0.0
+        } else {
+            0.4 * sz
+        };
+        if dy > min_dy && dx < 0.5 * sz {
             down_steps += 1;
         } else if (pair[1].x0 - pair[0].x0) > 0.4 * sz && dy.abs() < 0.5 * sz {
             right_steps += 1;

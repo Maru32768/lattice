@@ -1002,6 +1002,18 @@ mod tests {
         assert_eq!(sizes, [8.0]);
     }
 
+    /// Most of `First`'s letters are narrower than 0.4 em, so steps down by a full letter would not make it a column.
+    #[test]
+    fn a_short_word_set_sideways_alone_reads_down_its_column() {
+        let page = PdfEngine::open(&vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", 0, "BT /F2 1 Tf 0 -8 8 0 300 700 Tm (First) Tj ET\n"))
+            .expect("open")
+            .extract_page(0)
+            .expect("extract page");
+        let assembled = crate::pdf_assemble::assemble(&[page], &[Vec::new()], &PdfMetadata::default(), None, "0000000000000000").expect("assemble");
+        let text: Vec<&str> = assembled.ir.blocks.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(text, ["First"]);
+    }
+
     #[test]
     fn latin_set_sideways_in_vertical_text_reads_down_its_columns() {
         let page = PdfEngine::open(&sideways_latin_pdf(0)).expect("open").extract_page(0).expect("extract page");
