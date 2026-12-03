@@ -33,6 +33,7 @@ All notable changes to Lattice are recorded here. The format follows [Keep a Cha
 
 ### Removed
 
+- **`lattice-cli collections` and the scope `collection:ID`.** Use `lattice-cli groups` and `group:ID` instead.
 - **`lattice-cli mcp`.** Agents now use the MCP server in Lattice. If you added Lattice to Claude Code with `lattice-cli.exe mcp`, run `claude mcp remove lattice` in the folder where you added it, then make a registration in **Settings › AI agents (MCP)**.
 
 ### Fixed

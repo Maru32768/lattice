@@ -33,6 +33,7 @@ Latticeの主な変更をここに記録します。書式は[Keep a Changelog](
 
 ### 削除
 
+- **`lattice-cli collections`と範囲の`collection:ID`。** 代わりに`lattice-cli groups`と`group:ID`を使ってください。
 - **`lattice-cli mcp`。** エージェントはLatticeの中のMCPサーバーを使うようになりました。`lattice-cli.exe mcp`でLatticeをClaude Codeに登録していたときは、登録したフォルダで`claude mcp remove lattice`を実行してから、「設定 › AIエージェント(MCP)」で登録を作ってください。
 
 ### 修正
