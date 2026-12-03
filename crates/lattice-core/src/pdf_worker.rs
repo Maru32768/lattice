@@ -200,8 +200,7 @@ impl Session {
         loop {
             let remaining = (start + time).checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| self.timeout(too_slow(time)))?;
             let (wait, error) = if remaining > stall {
-                // Rounded down: 5 minutes and 3 s is over 5 minutes, not 6.
-                (stall, msg!("pdf.stalled", minutes = stall.as_secs() / 60))
+                (stall, stalled(stall))
             } else {
                 (remaining, too_slow(time))
             };
@@ -220,6 +219,11 @@ impl Session {
 
 fn too_slow(time: Duration) -> String {
     msg!("pdf.tooSlow", minutes = time.as_secs().div_ceil(60))
+}
+
+/// Rounded down: 5 minutes and 3 s is over 5 minutes, not 6.
+fn stalled(time: Duration) -> String {
+    msg!("pdf.stalled", minutes = time.as_secs() / 60)
 }
 
 /// How long extracting a PDF of `pages` pages may take.
@@ -733,6 +737,11 @@ mod tests {
         assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.stalled", minutes = 0)));
         assert!(begun.elapsed() >= Duration::from_millis(3800), "stopped after {:?}", begun.elapsed());
         feeder.join().unwrap();
+    }
+
+    #[test]
+    fn a_stall_names_the_whole_minutes_it_waited() {
+        assert_eq!(stalled(Duration::from_secs(303)), msg!("pdf.stalled", minutes = 5), "the time of a page in a release build");
     }
 
     #[test]
