@@ -47,3 +47,8 @@ mise.local.toml
 # Playwright (npm run e2e)
 /test-results/
 /playwright-report/
+
+# tsc run without --noEmit (the build only typechecks)
+*.tsbuildinfo
+/vite*.config.js
+/vite*.config.d.ts
