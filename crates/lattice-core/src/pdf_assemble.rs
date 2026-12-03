@@ -1225,21 +1225,18 @@ fn build_vertical_lines(glyphs: &[&PageGlyph]) -> Vec<TextLine> {
 
         col_glyphs.sort_by(|a, b| a.y0.total_cmp(&b.y0).then_with(|| b.x0.total_cmp(&a.x0)));
         let mut text = String::new();
-        let mut space = false;
         let mut bbox = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
         for g in &col_glyphs {
             if g.ch.is_whitespace() {
-                space = !text.is_empty();
+                if !text.ends_with(' ') {
+                    text.push(' ');
+                }
                 continue;
             }
             bbox[0] = bbox[0].min(g.x0);
             bbox[1] = bbox[1].min(g.y0);
             bbox[2] = bbox[2].max(g.x1);
             bbox[3] = bbox[3].max(g.y1);
-            if space {
-                text.push(' ');
-                space = false;
-            }
             text.push(normalize_vertical_char(g.ch));
         }
         let text = text.trim().to_string();
