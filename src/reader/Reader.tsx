@@ -274,6 +274,10 @@ export function LangSeg({
   );
 }
 
+/** What re-extraction reads an article from, as the Reader names it. */
+const savedAs = (a: { pdf: boolean; original_url: string }) =>
+  a.pdf ? "PDF" : a.original_url.startsWith("local:epub/") ? "EPUB" : isLocal(a.original_url) ? "Markdown" : "HTML";
+
 /** What the bar over a selection takes below its end. */
 const BAR_HEIGHT = 44;
 /** Where it goes in the view. */
@@ -445,9 +449,7 @@ export function ArticleTools({
         trigger={<Icon name="more" />}
         items={[
           {
-            label: reextract.active
-              ? t("reader.reextracting")
-              : t("reader.reextractFrom", { x: a.pdf ? "PDF" : a.original_url.startsWith("local:epub/") ? "EPUB" : local ? "Markdown" : "HTML" }),
+            label: reextract.active ? t("reader.reextracting") : t("reader.reextractFrom", { x: savedAs(a) }),
             onSelect: act.onReextract,
             disabled: a.fetch_status !== "ok" || reextract.active,
           },
@@ -1416,19 +1418,14 @@ export function Reader({
                   <span className="strong">{a.fetch_status === "failed" ? t("reader.fetchFailed") : t("reader.extractFailed")}</span>
                   <span>
                     {a.last_error && t.msg(a.last_error)}
-                    {fetched && t("reader.fetchedOk", { x: a.pdf ? "PDF" : "HTML" })}
+                    {fetched && t("reader.fetchedOk", { x: savedAs(a) })}
                     {a.pdf && t("reader.imageOnlyPdf")}
                   </span>
                 </div>
                 <div className="btn-row">
                   {!local && !a.pdf && renderBtn(true)}
                   {fetched && (
-                    <button
-                      className="btn"
-                      onClick={act.onReextract}
-                      disabled={reextract.active}
-                      title={t("reader.reextractHint", { x: a.pdf ? "PDF" : "HTML" })}
-                    >
+                    <button className="btn" onClick={act.onReextract} disabled={reextract.active} title={t("reader.reextractHint", { x: savedAs(a) })}>
                       {reextract.active ? formatPdfProgress(reextract.progress, t, "reader.reextracting") : t("reader.reextractOffline")}
                     </button>
                   )}
