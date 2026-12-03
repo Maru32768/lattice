@@ -250,7 +250,9 @@ pub struct PdfEngine {
 impl PdfEngine {
     pub fn open(bytes: &[u8]) -> Result<Self, String> {
         let lib = pdfium().map_err(|e| msg!("pdf.unreadable", error = e))?;
-        let doc = lib.load_pdf_from_byte_vec(bytes.to_vec(), None).map_err(|e| msg!("pdf.unreadable", error = e.to_string()))?;
+        let mut bytes = bytes.to_vec();
+        read_left_to_right(&mut bytes);
+        let doc = lib.load_pdf_from_byte_vec(bytes, None).map_err(|e| msg!("pdf.unreadable", error = e.to_string()))?;
         Ok(Self { doc })
     }
 
@@ -516,6 +518,27 @@ pub fn encode_rgb_png(img: &RgbImage) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// A book bound on the right, as vertical Japanese books are, declares `/Direction /R2L`, and PDFium then reads each
+/// text line right to left: the punctuation that ends a line comes back mirrored and compatibility-decomposed, so a
+/// closing bracket reads as an opening one and a full-width question mark as `?`. Nothing here needs that order, so the
+/// entry is rewritten to `/L2R` in place, which keeps every byte offset.
+/// shortcut: the scan finds only the plain `/Direction /R2L` in raw bytes, so any other spelling (a string, an escaped name,
+/// an indirect object, a comment between) or an entry in a compressed object stream stays R2L, and the same bytes printed
+/// in an uncompressed stream or string are rewritten too; parse the catalog if such a PDF turns up.
+fn read_left_to_right(pdf: &mut [u8]) {
+    const KEY: &[u8] = b"/Direction";
+    const SPACE: &[u8] = b" \t\r\n\x0c\0";
+    let mut at = 0;
+    while let Some(found) = pdf[at..].windows(KEY.len()).position(|w| w == KEY) {
+        at += found + KEY.len();
+        let value = at + pdf[at..].iter().take_while(|b| SPACE.contains(b)).count();
+        let ends = pdf.get(value + 4).is_none_or(|b| SPACE.contains(b) || b"()<>[]{}/%".contains(b));
+        if pdf.get(value..value + 4) == Some(b"/R2L") && ends {
+            pdf[value + 1..value + 4].copy_from_slice(b"L2R");
+        }
+    }
+}
+
 fn looks_monospace(font_name: &str) -> bool {
     let lower = font_name.to_ascii_lowercase();
     ["courier", "mono", "consolas", "menlo", "inconsolata", "cmtt", "txtt", "firacode", "sourcecode", "fixed"].iter().any(|k| lower.contains(k))
@@ -542,43 +565,63 @@ fn parse_pdf_date(raw: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// A PDF of these objects, numbered from 1, whose first is the catalog.
+    fn pdf_of(objects: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        }
+        let xref_pos = out.len();
+        let size = objects.len() + 1;
+        out.extend_from_slice(format!("xref\n0 {size}\n0000000000 65535 f \n").as_bytes());
+        for off in offsets {
+            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n").as_bytes());
+        out
+    }
+
+    fn stream_object(stream: &[u8]) -> Vec<u8> {
+        [format!("<< /Length {} >>\nstream\n", stream.len()).as_bytes(), stream, b"endstream"].concat()
+    }
+
     /// Builds a minimal valid 1-page PDF with Helvetica text and a stroked rectangle.
     fn sample_vector_pdf_opts(rotate: i32, crop_box: Option<&str>, extra_stream: &[u8]) -> Vec<u8> {
         let mut stream = b"BT /F1 12 Tf 72 700 Td (Hello Figure World) Tj ET\n0 0 0 RG 2 w 100 500 200 100 re S\n".to_vec();
         stream.extend_from_slice(extra_stream);
-        let mut out = Vec::new();
-        let mut offsets = vec![0usize];
-        out.extend_from_slice(b"%PDF-1.4\n");
-        let push_obj = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, id: usize, body: &[u8]| {
-            offsets.push(out.len());
-            out.extend_from_slice(format!("{id} 0 obj\n").as_bytes());
-            out.extend_from_slice(body);
-            out.extend_from_slice(b"\nendobj\n");
-        };
-        push_obj(&mut out, &mut offsets, 1, b"<< /Type /Catalog /Pages 2 0 R >>");
-        push_obj(&mut out, &mut offsets, 2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
         let rotate_entry = if rotate == 0 {
             String::new()
         } else {
             format!(" /Rotate {rotate}")
         };
         let crop_entry = crop_box.map(|c| format!(" /CropBox [{c}]")).unwrap_or_default();
-        let page_dict =
-            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]{crop_entry}{rotate_entry} /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>");
-        push_obj(&mut out, &mut offsets, 3, page_dict.as_bytes());
-        push_obj(&mut out, &mut offsets, 4, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-        let mut obj5 = format!("<< /Length {} >>\nstream\n", stream.len()).into_bytes();
-        obj5.extend_from_slice(&stream);
-        obj5.extend_from_slice(b"endstream");
-        push_obj(&mut out, &mut offsets, 5, &obj5);
+        pdf_of(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]{crop_entry}{rotate_entry} /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>")
+                .into_bytes(),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+            stream_object(&stream),
+        ])
+    }
 
-        let xref_pos = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len()).as_bytes());
-        for off in &offsets[1..] {
-            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
-        }
-        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", offsets.len()).as_bytes());
-        out
+    /// A column of Adobe-Japan1 CIDs set vertically, each in its own text object, in a font that gives no ToUnicode,
+    /// as typeset Japanese books embed theirs.
+    fn japanese_column_pdf(catalog: &str, cids: &[u16]) -> Vec<u8> {
+        let stream: String = cids.iter().enumerate().map(|(i, cid)| format!("BT /F1 10 Tf 1 0 0 1 300 {} Tm <{cid:04X}> Tj ET\n", 700 - 12 * i)).collect();
+        pdf_of(&[
+            catalog.as_bytes().to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>".to_vec(),
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular /Encoding /Identity-V /DescendantFonts [5 0 R] >>".to_vec(),
+            b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPr6N-Regular /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> >>"
+                .to_vec(),
+            stream_object(stream.as_bytes()),
+        ])
     }
 
     fn sample_vector_pdf_with_rotate(rotate: i32) -> Vec<u8> {
@@ -862,6 +905,49 @@ mod tests {
             "line-end hyphen from PDFium must be mapped to U+00AD: {:?}",
             page.glyphs.iter().map(|g| g.ch).collect::<String>()
         );
+    }
+
+    #[test]
+    fn pdfium_keeps_punctuation_in_a_pdf_declared_right_to_left() {
+        // 「あ」？（い）！ in the vertical forms of the brackets (CIDs 7911, 7912, 7899, 7900) and full-width ？！ (641, 642).
+        let cids = [7911, 843, 7912, 641, 7899, 845, 7900, 642];
+        for catalog in [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /Direction /R2L >> >>",
+            "<</Type/Catalog/Pages 2 0 R/ViewerPreferences<</Direction\n/R2L>>>>",
+        ] {
+            let page = PdfEngine::open(&japanese_column_pdf(catalog, &cids)).expect("open").extract_page(0).expect("extract page");
+            let text: String = page.glyphs.iter().filter(|g| !g.is_generated).map(|g| g.ch).collect();
+            assert_eq!(text, "「あ」？（い）！", "{catalog}");
+        }
+    }
+
+    #[test]
+    fn read_left_to_right_rewrites_only_a_right_to_left_direction_value() {
+        let cases: [(&[u8], &[u8]); 16] = [
+            (b"<</Direction/R2L>>", b"<</Direction/L2R>>"),
+            (b"<</Direction/R2L/HideToolbar true>>", b"<</Direction/L2R/HideToolbar true>>"),
+            (b"<< /Direction  \r\n/R2L /X 1 >>", b"<< /Direction  \r\n/L2R /X 1 >>"),
+            (b"<<\n/Direction\t/R2L\n>>", b"<<\n/Direction\t/L2R\n>>"),
+            (b"<</Direction\x0c/R2L\0>>", b"<</Direction\x0c/L2R\0>>"),
+            (b"<</Direction /R2L%x\n>>", b"<</Direction /L2R%x\n>>"),
+            // An incremental update appends a second catalog, and PDFium reads the last one.
+            (b"1 0 obj<</Direction /R2L>>endobj 9 0 obj<</Direction /R2L>>", b"1 0 obj<</Direction /L2R>>endobj 9 0 obj<</Direction /L2R>>"),
+            (b"1 0 obj<</Direction /L2R>>endobj 9 0 obj<</Direction /R2L>>", b"1 0 obj<</Direction /L2R>>endobj 9 0 obj<</Direction /L2R>>"),
+            (b"/Direction /R2L", b"/Direction /L2R"),
+            (b"/Direction /R2Lx>>", b"/Direction /R2Lx>>"),
+            (b"/Direction /L2R>>", b"/Direction /L2R>>"),
+            (b"/Directions /R2L>>", b"/Directions /R2L>>"),
+            (b"/Direction /R2", b"/Direction /R2"),
+            (b"/Direction", b"/Direction"),
+            (b"/Direction ", b"/Direction "),
+            (b"", b""),
+        ];
+        for (input, expected) in cases {
+            let mut pdf = input.to_vec();
+            read_left_to_right(&mut pdf);
+            assert_eq!(pdf, expected, "{}", String::from_utf8_lossy(input));
+        }
     }
 
     #[test]
