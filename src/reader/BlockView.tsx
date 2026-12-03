@@ -192,7 +192,10 @@ export function listMarkers(blocks: Block[]): (string | undefined)[] {
 export function ImageFallback({ block }: { block: Block }) {
   const t = useT();
   const src = block.attrs.src;
-  // A PDF figure's src names an image inside the saved PDF, which tells a reader nothing.
-  const name = block.text || (src?.startsWith("pdf-figure:") ? t("reader.pdfFigure") : src) || "";
+  // A PDF figure's src names an image inside the saved PDF, which tells a reader nothing; an EPUB's names its path in the book.
+  const name =
+    block.text ||
+    (src?.startsWith("pdf-figure:") ? t("reader.pdfFigure") : src?.startsWith("epub:") ? decodeURIComponent(src.slice(src.lastIndexOf("/") + 1)) : src) ||
+    "";
   return src && /^https?:/i.test(src) ? <Link href={src}>{t("reader.image", { name })}</Link> : <span className="muted">{t("reader.image", { name })}</span>;
 }
