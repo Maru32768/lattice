@@ -28,7 +28,7 @@ All notable changes to Lattice are recorded here. The format follows [Keep a Cha
 - **The Tag filter lists every tag in the current list.** Before, it showed only the eight most common when nothing was typed. A tag you choose is checked; no row moves, and only the counts change. The order changes when you search again or reopen the filter. **Edit tags…** draws only the rows in view, so thousands of tags no longer slow it down.
 - **Open a collection on a phone.** On a phone, **Filter** lists the collections under **Show**, alongside **Unread** and **All articles**. Choosing a collection shows all its articles, read or not, as in the PC's sidebar. Before, choosing a collection only narrowed the list you had chosen (**Unread** by default), so under **Unread** a collection whose articles were all read did not appear in **Filter**.
 - **The chat's AI sits beside Send.** The button left of **Send** shows the AI that answers the chat. Click it to choose the provider, model and effort from a menu. The send-key hint below the question box is gone. **Send key** in **Settings › Summaries & chat** still sets the key.
-- **Long PDFs have more time to import.** Lattice gave every PDF 5 minutes to import, so a book of a few hundred pages could run out of time and fail with an error. A PDF now gets 5 minutes plus 3 seconds for each page, up to an hour in all.
+- **Long PDFs have more time to import.** Lattice gave every PDF 5 minutes to import, so a book of a few hundred pages could run out of time and fail with an error. A PDF now gets 5 minutes plus 3 seconds for each page, up to an hour in all. A PDF whose reading stops making progress is still stopped after about 5 minutes.
 
 ### Removed
 

@@ -190,17 +190,27 @@ impl Session {
         }
     }
 
-    /// Reads progress frames followed by the terminal `Done` reply, within the time for the pages the progress counts, all told.
+    /// Reads progress frames followed by the terminal `Done` reply, within the time for the pages the progress counts, all told,
+    /// and within the time for one page after each frame.
     pub(crate) fn reply_with_progress<T: DeserializeOwned>(&mut self, mut on_progress: impl FnMut(ExtractProgress)) -> Result<T, String> {
         let start = Instant::now();
         let mut time = self.time;
+        // A worker stuck on a page sends nothing more, and the pages after it would otherwise keep it up to `MOST_TIME`.
+        let stall = time_for(self.time, 1);
+        let mut last = start;
         loop {
-            let remaining = (start + time).checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| self.timeout(time))?;
-            let frame = self.frame_within(remaining, time)?;
+            let (deadline, limit) = if last + stall < start + time {
+                (last + stall, stall)
+            } else {
+                (start + time, time)
+            };
+            let remaining = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| self.timeout(limit))?;
+            let frame = self.frame_within(remaining, limit)?;
             let msg: Reply<T> = serde_json::from_slice(&frame).map_err(|_| msg!("pdf.parseFailed"))?;
             match msg {
                 Reply::Progress(p) => {
                     time = time_for(self.time, p.total);
+                    last = Instant::now();
                     on_progress(p);
                 }
                 Reply::Done(res) => return res,
@@ -632,6 +642,26 @@ mod tests {
             let _ = tx.send(Ok(done));
         });
         assert_eq!(session.reply_with_progress::<()>(|_| {}), Ok(()));
+        feeder.join().unwrap();
+
+        // A worker that stops sending progress is stopped the time of one page after its last frame, however many pages are
+        // left: 3.08 s after the page done at 2 s, so before the reply at 6 s, and not 3.08 s after the first frame.
+        let begun = Instant::now();
+        let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let _ = tx.send(Ok(progress(0, 1000)));
+        let (first, second, reply) = (progress(1, 1000), progress(2, 1000), serde_json::to_vec(&Reply::Done(Ok(()))).unwrap());
+        let feeder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(1));
+            let _ = tx.send(Ok(first));
+            std::thread::sleep(Duration::from_secs(1));
+            let _ = tx.send(Ok(second));
+            std::thread::sleep(Duration::from_secs(4));
+            let _ = tx.send(Ok(reply));
+        });
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
+        assert!(begun.elapsed() >= Duration::from_secs(5), "stopped after {:?}", begun.elapsed());
         feeder.join().unwrap();
     }
 
