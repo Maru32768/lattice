@@ -675,18 +675,21 @@ mod tests {
 
     #[test]
     fn a_worker_stuck_after_a_page_is_stopped_the_time_of_one_page_later() {
-        // 3.9 s after the frame that finished the first page, so before the reply at 5 s, and not the 6.9 s of two pages.
+        // 3.9 s after the frame that finished the first page, so before the reply at 5 s, and not the 6.9 s of two pages or the
+        // 3 s of `PAGE_TIME` alone.
         let mut session = worker(SMALL, Duration::from_millis(900)).start(&Request::Figures, &quorum()).unwrap();
         let (tx, rx) = mpsc::channel();
         session.replies = rx;
         let page = serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done: 1, total: 1000 })).unwrap();
         let done = serde_json::to_vec(&Reply::Done(Ok(()))).unwrap();
         let _ = tx.send(Ok(page));
+        let begun = Instant::now();
         let feeder = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(5));
             let _ = tx.send(Ok(done));
         });
         assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
+        assert!(begun.elapsed() >= Duration::from_millis(3800), "stopped after {:?}", begun.elapsed());
         feeder.join().unwrap();
     }
 
