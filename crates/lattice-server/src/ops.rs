@@ -40,7 +40,7 @@ pub enum Op {
     /// Hybrid search (full text and meaning) over the blocks of saved articles
     Search {
         query: String,
-        /// all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN] or article:ID[,ID...]
+        /// all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
         #[arg(long)]
         #[serde(default)]
         scope: Option<String>,
@@ -68,7 +68,7 @@ pub enum Op {
     },
     /// Saved articles, newest first
     List {
-        /// all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN] or article:ID[,ID...]
+        /// all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
         #[arg(long)]
         #[serde(default)]
         scope: Option<String>,
@@ -94,7 +94,7 @@ pub enum Op {
     /// Ask a question answered from saved articles, with citations (uses the app's LLM chain)
     Ask {
         question: String,
-        /// all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN] or article:ID[,ID...]
+        /// all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
         #[arg(long)]
         #[serde(default)]
         scope: Option<String>,
@@ -910,7 +910,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn lists_collections_and_prints_blocks_with_ids() {
+    async fn lists_groups_and_prints_blocks_with_ids() {
         let ctx = ctx();
         let s = &ctx.store;
         let (id, _) = s.upsert_pending("https://example.com/a", "https://example.com/a", "example.com").unwrap();
@@ -1369,7 +1369,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn collections_are_managed_by_id() {
+    async fn groups_are_managed_by_id() {
         let ctx = Ctx { role: Role::Delete, ..ctx() };
         let s = &ctx.store;
         // Saved first so that the article and group ids differ: a swap of the two would not show otherwise.
