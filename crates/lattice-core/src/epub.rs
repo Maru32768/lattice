@@ -130,8 +130,9 @@ pub fn to_ir(bytes: &[u8], fallback: Option<&str>) -> Result<ArticleIr, String> 
 }
 
 /// The zip crate tries every end-of-central-directory record in the file, last first, and reads the directory each
-/// names before giving up on it: thousands of false ones take hours to open. A book has one, or a few when a file it
-/// stores happens to hold the signature.
+/// names before giving up on it; under a zip64 one it tries each zip64 record before it the same way. Thousands of
+/// false ones of either kind take hours to open. A book has one, or a few when a file it stores happens to hold the
+/// signature.
 fn too_many_ends(bytes: &[u8]) -> bool {
     bytes.windows(4).filter(|w| matches!(w, [b'P', b'K', 5 | 6, 6])).nth(16).is_some()
 }
@@ -499,6 +500,16 @@ pub(crate) mod tests {
     fn refuses_a_zip_of_more_end_records_than_a_book_has() {
         assert!(to_ir(&with_false_ends(two_chapters(), 15), None).is_ok(), "the zip crate passes over a few");
         assert_eq!(to_ir(&with_false_ends(two_chapters(), 16), None).err(), Some(msg!("epub.unreadable")));
+    }
+
+    #[test]
+    fn counts_zip64_end_records_too() {
+        let with = |n: usize| {
+            let stored = b"PK".repeat(n);
+            book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", CH2.as_bytes()), ("OEBPS/data.bin", &stored)])
+        };
+        assert!(to_ir(&with(15), None).is_ok(), "the archive's own end record and 15 more");
+        assert_eq!(to_ir(&with(16), None).err(), Some(msg!("epub.unreadable")));
     }
 
     #[test]
