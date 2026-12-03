@@ -96,7 +96,7 @@ test("several PDFs go in by file name, the screen stays, and one that fails is l
   await expect(app.locator("h1.art-title")).toHaveCount(0);
 });
 
-test("an EPUB picked on the PDF tab opens in the Reader without the PDF's phases, and re-extracts from the saved EPUB", async ({ app }) => {
+test("an EPUB picked on the PDF tab opens in the Reader without the PDF's phases, and offers re-extraction from the saved EPUB", async ({ app }) => {
   await holdImports(app);
   await openPdfTab(app);
   await picker(app).setInputFiles(epub("book.epub"));
