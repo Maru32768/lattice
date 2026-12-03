@@ -212,16 +212,13 @@ function showLayoutChoice(labels: Labels) {
   select.id = "layout";
   select.ariaLabel = labels.layout;
   select.title = labels.layout;
-  const names: Record<Layout, string> = { scroll: labels.scroll, single: labels.single, spread: labels.spread, cover: labels.cover };
   for (const l of LAYOUTS) {
-    select.append(new Option(names[l], l, false, l === layout));
+    select.append(new Option(labels[l], l, false, l === layout));
   }
   select.addEventListener("change", () => setLayout(layoutOf(select.value)));
-  const ui = document.createElement("div");
   // The overlay leaves it alone, as the outline.
-  ui.dataset.latticeUi = "1";
-  ui.append(select);
-  document.body.prepend(ui);
+  select.dataset.latticeUi = "1";
+  document.body.prepend(select);
 }
 
 addEventListener("scrollend", () => {
