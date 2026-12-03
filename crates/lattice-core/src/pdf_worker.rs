@@ -584,26 +584,40 @@ mod tests {
         assert_eq!(expired.reply_with_progress::<()>(|_| seen_expired += 1), Err(msg!("pdf.tooSlow", minutes = 0)));
         assert_eq!(seen_expired, 0);
 
-        // Frames that keep coming until the parent stops taking them must not keep moving the deadline of 80 ms on: each page
-        // they count adds `PAGE_TIME` to it once, and the error says how long that came to. The first frame is waiting before
-        // the parent starts, so the limit it sets does not depend on how soon the thread runs.
-        for (pages, minutes) in [(0, 0), (1, 1)] {
-            let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
-            let (tx, rx) = mpsc::channel();
-            session.replies = rx;
-            let _ = tx.send(Ok(progress(0, pages)));
-            let frame = progress(pages, pages);
-            let feeder = std::thread::spawn(move || {
-                for _ in 0..400 {
-                    std::thread::sleep(Duration::from_millis(25));
-                    if tx.send(Ok(frame.clone())).is_err() {
-                        return;
-                    }
+        // Frames that keep coming until the parent stops taking them must not keep moving the deadline of 80 ms on. In this and
+        // the next case the first frame is waiting before the parent starts, so the limit it sets does not depend on how soon
+        // the thread runs.
+        let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let _ = tx.send(Ok(progress(0, 0)));
+        let frame = progress(0, 0);
+        let feeder = std::thread::spawn(move || {
+            for _ in 0..400 {
+                std::thread::sleep(Duration::from_millis(25));
+                if tx.send(Ok(frame.clone())).is_err() {
+                    return;
                 }
-            });
-            assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = minutes)), "{pages} pages");
-            feeder.join().unwrap();
-        }
+            }
+        });
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 0)));
+        feeder.join().unwrap();
+
+        // A page adds `PAGE_TIME` once, and finishing it moves nothing on: a PDF of one page has 3.08 s in all, so a reply at
+        // 4 s, after the page at 2 s, is too late. The error rounds whole seconds up to minutes, so it says 1 where 80 ms says 0.
+        let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let _ = tx.send(Ok(progress(0, 1)));
+        let (page, reply) = (progress(1, 1), done.clone());
+        let feeder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = tx.send(Ok(page));
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = tx.send(Ok(reply));
+        });
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
+        feeder.join().unwrap();
 
         // A PDF of 10 pages has its time from the first frame, before any page is done, to the last, when all are.
         let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
