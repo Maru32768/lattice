@@ -222,39 +222,36 @@
       }
       /* A page, or two side by side, fills the window's height: a turn brings the next whole. */
       @media screen {
-        :root:not([data-layout="scroll"]) .page {
-          width: calc(min(100%, (100vh - 16px) * var(--aspect)) * var(--zoom, 1));
-        }
-        /* Each row is at least the window's height, so a narrow window shows none of the next. */
+        /*
+         * Each row is at least the window's height, so a narrow window shows none of the next. The columns are as wide as
+         * their pages and centred safely: zoomed in, a page runs off to the right, where it can be scrolled to.
+         */
         :root:not([data-layout="scroll"]) #pages {
+          container-type: inline-size;
           display: grid;
-          grid-template-columns: 1fr;
+          grid-template-columns: max-content;
           grid-auto-rows: minmax(calc(100vh - 16px), auto);
+          justify-content: safe center;
           align-items: start;
-          justify-items: center;
           column-gap: 4px;
+        }
+        :root:not([data-layout="scroll"]) .page {
+          width: calc(min(100cqw, (100vh - 16px) * var(--aspect)) * var(--zoom, 1));
         }
         :root[data-layout="spread"] #pages,
         :root[data-layout="cover"] #pages {
-          grid-template-columns: 1fr 1fr;
+          grid-template-columns: max-content max-content;
         }
-        /* The two pages of a spread meet in the middle. */
-        [data-layout="spread"] .page:nth-child(odd),
-        [data-layout="cover"] .page:nth-child(even) {
+        :root[data-layout="spread"] .page,
+        :root[data-layout="cover"] .page {
+          width: calc(min((100cqw - 4px) / 2, (100vh - 16px) * var(--aspect)) * var(--zoom, 1));
+        }
+        /* The two pages of a spread meet in the middle; `placeSpread` sets the column. */
+        .page[data-col="1"] {
           justify-self: end;
         }
-        [data-layout="spread"] .page:nth-child(even),
-        [data-layout="cover"] .page:nth-child(odd) {
+        .page[data-col="2"] {
           justify-self: start;
-        }
-        [data-layout="cover"] .page:first-child {
-          grid-column: 2;
-        }
-        [data-rtl] #pages {
-          direction: rtl;
-        }
-        [data-rtl] .page {
-          direction: ltr;
         }
       }
       @media print {

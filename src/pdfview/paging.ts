@@ -4,6 +4,18 @@ export type Layout = (typeof LAYOUTS)[number];
 
 export const layoutOf = (saved: string | null): Layout => LAYOUTS.find((l) => l === saved) ?? "scroll";
 
+/**
+ * Where a page stands in a two-page layout, by row and column from 1, or null in the others. "cover" leaves the first
+ * slot empty, so the first page stands alone on the side a book's front faces. A right-to-left book swaps the columns.
+ */
+export function slotOf(index: number, layout: Layout, rtl: boolean): { row: number; col: 1 | 2 } | null {
+  if (layout !== "spread" && layout !== "cover") {
+    return null;
+  }
+  const at = layout === "cover" ? index + 1 : index;
+  return { row: Math.floor(at / 2) + 1, col: (at % 2 === 0) !== rtl ? 1 : 2 };
+}
+
 /** Rows within this many px of where the view is count as where it is: layout rounds to fractions of a pixel. */
 const SAME = 2;
 

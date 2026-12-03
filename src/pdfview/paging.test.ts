@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { layoutOf, turn, turnOf, wheelTurn } from "./paging.ts";
+import { layoutOf, slotOf, turn, turnOf, wheelTurn } from "./paging.ts";
 
 test("turn goes to the next or previous row and stops at the ends", () => {
   const rows = [0, 1000, 2000];
@@ -65,4 +65,34 @@ test("wheelTurn turns once for a swipe of many events, and again after a pause",
     ]),
     [1, -1, 0],
   );
+});
+
+test("slotOf pairs pages 1-2, 3-4 in spreads, 2-3, 4-5 after a lone first page, and mirrors a right-to-left book", () => {
+  const slots = (layout: Parameters<typeof slotOf>[1], rtl: boolean) => [0, 1, 2, 6].map((i) => slotOf(i, layout, rtl));
+  assert.deepEqual(slots("spread", false), [
+    { row: 1, col: 1 },
+    { row: 1, col: 2 },
+    { row: 2, col: 1 },
+    { row: 4, col: 1 },
+  ]);
+  assert.deepEqual(slots("cover", false), [
+    { row: 1, col: 2 },
+    { row: 2, col: 1 },
+    { row: 2, col: 2 },
+    { row: 4, col: 2 },
+  ]);
+  assert.deepEqual(slots("spread", true), [
+    { row: 1, col: 2 },
+    { row: 1, col: 1 },
+    { row: 2, col: 2 },
+    { row: 4, col: 2 },
+  ]);
+  assert.deepEqual(slots("cover", true), [
+    { row: 1, col: 1 },
+    { row: 2, col: 2 },
+    { row: 2, col: 1 },
+    { row: 4, col: 1 },
+  ]);
+  assert.equal(slotOf(0, "single", false), null);
+  assert.equal(slotOf(0, "scroll", true), null);
 });

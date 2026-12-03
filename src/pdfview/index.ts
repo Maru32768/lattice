@@ -8,7 +8,7 @@
 import { GlobalWorkerOptions, getDocument, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import { bookmarkTree, headingTree, topOf, webLink, type Entry, type Target } from "./outline.ts";
 import { pageAction } from "./pageAction.ts";
-import { LAYOUTS, layoutOf, turn, turnOf, wheelTurn, type Layout } from "./paging.ts";
+import { LAYOUTS, layoutOf, slotOf, turn, turnOf, wheelTurn, type Layout } from "./paging.ts";
 import { paperColor, pixelsUnder } from "./paper.ts";
 import { onViewport } from "./regionBox.ts";
 import { widen } from "./widen.ts";
@@ -188,10 +188,18 @@ function turnPage(dir: 1 | -1) {
   }
 }
 
+/** Its row and column in a two-page layout, from the script: grid placement by itself would not mirror a right-to-left book's spreads. */
+function placeSpread(host: HTMLElement, index: number) {
+  const slot = slotOf(index, layout, rtl);
+  host.style.gridArea = slot ? `${slot.row} / ${slot.col}` : "";
+  host.dataset.col = slot ? String(slot.col) : "";
+}
+
 function setLayout(next: Layout) {
   const at = paged() && onScreen(shown) ? shown : pageAt();
   layout = next;
   document.documentElement.dataset.layout = next;
+  places.forEach(({ host }, i) => placeSpread(host, i));
   showPage(at);
   try {
     localStorage.setItem(LAYOUT_KEY, next);
@@ -688,7 +696,6 @@ function pageButton(host: Element) {
 async function open(doc: PDFDocumentProxy, regions: Region[]) {
   const labels = await viewerLabels();
   rtl = (await doc.getViewerPreferences().catch(() => null))?.get("Direction") === "R2L";
-  document.documentElement.toggleAttribute("data-rtl", rtl);
   const pages = document.getElementById("pages")!;
   const drawOn = new Map<Element, () => void>();
   const pageWidths = new Map<Element, number>();
@@ -740,6 +747,7 @@ async function open(doc: PDFDocumentProxy, regions: Region[]) {
     });
     pageWidths.set(host, width);
     places.push({ page, host, size: viewport });
+    placeSpread(host, n - 1);
     pages.append(host);
     visible.observe(host);
     resized.observe(host);
