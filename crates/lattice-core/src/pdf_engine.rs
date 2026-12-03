@@ -921,6 +921,29 @@ mod tests {
     }
 
     #[test]
+    fn read_left_to_right_rewrites_only_a_right_to_left_direction_value() {
+        let cases: [(&[u8], &[u8]); 11] = [
+            (b"<</Direction/R2L>>", b"<</Direction/L2R>>"),
+            (b"<< /Direction  \r\n/R2L /X 1 >>", b"<< /Direction  \r\n/L2R /X 1 >>"),
+            // An incremental update appends a second catalog, and PDFium reads the last one.
+            (b"1 0 obj<</Direction /R2L>>endobj 9 0 obj<</Direction /R2L>>", b"1 0 obj<</Direction /L2R>>endobj 9 0 obj<</Direction /L2R>>"),
+            (b"/Direction /R2L", b"/Direction /L2R"),
+            (b"/Direction /R2Lx>>", b"/Direction /R2Lx>>"),
+            (b"/Direction /L2R>>", b"/Direction /L2R>>"),
+            (b"/Directions /R2L>>", b"/Directions /R2L>>"),
+            (b"/Direction /R2", b"/Direction /R2"),
+            (b"/Direction", b"/Direction"),
+            (b"/Direction ", b"/Direction "),
+            (b"", b""),
+        ];
+        for (input, expected) in cases {
+            let mut pdf = input.to_vec();
+            read_left_to_right(&mut pdf);
+            assert_eq!(pdf, expected, "{}", String::from_utf8_lossy(input));
+        }
+    }
+
+    #[test]
     fn parse_pdf_date_handles_valid_and_invalid_dates() {
         assert_eq!(parse_pdf_date("D:20261129120000+09'00'").as_deref(), Some("2026-11-29"));
         assert_eq!(parse_pdf_date("20240105").as_deref(), Some("2024-01-05"));
