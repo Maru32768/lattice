@@ -958,19 +958,34 @@ mod tests {
                 assert!((g.angle_deg - rotate as f32).abs() < 0.01, "{rotate}: {} at {}", g.ch, g.angle_deg);
             }
         }
+        // `21` is turned counter-clockwise, to read up its line, and `narrow` clockwise and condensed to 80% along its
+        // line, which leaves its size at 8.
+        let other_turns = "BT /F2 1 Tf 0 8 -8 0 100 100 Tm (21) Tj ET\nBT /F2 1 Tf 0 -6.4 8 0 200 700 Tm (narrow) Tj ET\n";
         for rotate in [0, 90, 180, 270] {
-            let page = PdfEngine::open(&sideways_latin_pdf(rotate)).expect("open").extract_page(0).expect("extract page");
-            let glyphs: Vec<_> = page.glyphs.iter().filter(|g| !g.is_generated).collect();
-            assert!(!glyphs.is_empty());
-            for g in glyphs {
-                let turned = if g.ch.is_ascii() {
-                    90
-                } else {
-                    0
-                };
-                let angle = ((turned + rotate) % 360) as f32;
-                assert_eq!(g.font_size, 8.0, "{rotate}: {}", g.ch);
-                assert!((g.angle_deg - angle).abs() < 0.01, "{rotate}: {} at {}", g.ch, g.angle_deg);
+            let pages = [
+                (sideways_latin_pdf(rotate), r#"あいうsee (theend) of "it",okあ"#),
+                (vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", rotate, other_turns), "21narrow"),
+            ];
+            for (pdf, drawn) in pages {
+                let page = PdfEngine::open(&pdf).expect("open").extract_page(0).expect("extract page");
+                let glyphs: Vec<_> = page.glyphs.iter().filter(|g| !g.is_generated).collect();
+                let mut chars: Vec<char> = glyphs.iter().map(|g| g.ch).collect();
+                let mut expected: Vec<char> = drawn.chars().collect();
+                chars.sort_unstable();
+                expected.sort_unstable();
+                assert_eq!(chars, expected, "{rotate}");
+                for g in glyphs {
+                    let turned = if !g.ch.is_ascii() {
+                        0
+                    } else if g.ch.is_ascii_digit() {
+                        270
+                    } else {
+                        90
+                    };
+                    let angle = ((turned + rotate) % 360) as f32;
+                    assert_eq!(g.font_size, 8.0, "{rotate}: {}", g.ch);
+                    assert!((g.angle_deg - angle).abs() < 0.01, "{rotate}: {} at {}", g.ch, g.angle_deg);
+                }
             }
         }
     }
