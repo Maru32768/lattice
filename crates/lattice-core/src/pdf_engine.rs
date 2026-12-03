@@ -542,43 +542,48 @@ fn parse_pdf_date(raw: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// A PDF of these objects, numbered from 1, whose first is the catalog.
+    fn pdf_of(objects: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        }
+        let xref_pos = out.len();
+        let size = objects.len() + 1;
+        out.extend_from_slice(format!("xref\n0 {size}\n0000000000 65535 f \n").as_bytes());
+        for off in offsets {
+            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n").as_bytes());
+        out
+    }
+
+    fn stream_object(stream: &[u8]) -> Vec<u8> {
+        [format!("<< /Length {} >>\nstream\n", stream.len()).as_bytes(), stream, b"endstream"].concat()
+    }
+
     /// Builds a minimal valid 1-page PDF with Helvetica text and a stroked rectangle.
     fn sample_vector_pdf_opts(rotate: i32, crop_box: Option<&str>, extra_stream: &[u8]) -> Vec<u8> {
         let mut stream = b"BT /F1 12 Tf 72 700 Td (Hello Figure World) Tj ET\n0 0 0 RG 2 w 100 500 200 100 re S\n".to_vec();
         stream.extend_from_slice(extra_stream);
-        let mut out = Vec::new();
-        let mut offsets = vec![0usize];
-        out.extend_from_slice(b"%PDF-1.4\n");
-        let push_obj = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, id: usize, body: &[u8]| {
-            offsets.push(out.len());
-            out.extend_from_slice(format!("{id} 0 obj\n").as_bytes());
-            out.extend_from_slice(body);
-            out.extend_from_slice(b"\nendobj\n");
-        };
-        push_obj(&mut out, &mut offsets, 1, b"<< /Type /Catalog /Pages 2 0 R >>");
-        push_obj(&mut out, &mut offsets, 2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
         let rotate_entry = if rotate == 0 {
             String::new()
         } else {
             format!(" /Rotate {rotate}")
         };
         let crop_entry = crop_box.map(|c| format!(" /CropBox [{c}]")).unwrap_or_default();
-        let page_dict =
-            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]{crop_entry}{rotate_entry} /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>");
-        push_obj(&mut out, &mut offsets, 3, page_dict.as_bytes());
-        push_obj(&mut out, &mut offsets, 4, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-        let mut obj5 = format!("<< /Length {} >>\nstream\n", stream.len()).into_bytes();
-        obj5.extend_from_slice(&stream);
-        obj5.extend_from_slice(b"endstream");
-        push_obj(&mut out, &mut offsets, 5, &obj5);
-
-        let xref_pos = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len()).as_bytes());
-        for off in &offsets[1..] {
-            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
-        }
-        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", offsets.len()).as_bytes());
-        out
+        pdf_of(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]{crop_entry}{rotate_entry} /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>")
+                .into_bytes(),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+            stream_object(&stream),
+        ])
     }
 
     fn sample_vector_pdf_with_rotate(rotate: i32) -> Vec<u8> {
