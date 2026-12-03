@@ -1173,23 +1173,31 @@ fn looks_like_prose_run(run: &[&PageGlyph], run_size: f64) -> bool {
 
 /// Clusters vertical Japanese glyphs into right-to-left columns, sorts top-to-bottom within each
 /// column, drops adjacent ruby/furigana columns, and normalizes vertical CJK punctuation forms.
+/// Latin set sideways keeps the spaces between its words.
 fn build_vertical_lines(glyphs: &[&PageGlyph]) -> Vec<TextLine> {
-    let non_space: Vec<&PageGlyph> = glyphs.iter().copied().filter(|g| !g.ch.is_whitespace()).collect();
-    if non_space.is_empty() {
+    // shortcut: only the spaces a PDF draws separate sideways words, so words it spaces by position alone run together;
+    // infer those from the gaps, as `build_horizontal_lines` does, once such a PDF turns up.
+    let kept: Vec<&PageGlyph> = glyphs.iter().copied().filter(|g| !g.ch.is_whitespace() || (is_sideways(g) && !g.is_generated)).collect();
+    if kept.is_empty() {
         return Vec::new();
     }
 
+    // Sideways Latin centers its line box (the loose cell) on the column, while its ink leans off the center by letter.
+    let column_x = |g: &PageGlyph| {
+        if is_sideways(g) {
+            0.5 * (g.cell_x0 + g.cell_x1)
+        } else {
+            0.5 * (g.x0 + g.x1)
+        }
+    };
+
     // Group into columns by horizontal center proximity, sorted right-to-left.
-    let mut sorted = non_space;
-    sorted.sort_by(|a, b| {
-        let ax = 0.5 * (a.x0 + a.x1);
-        let bx = 0.5 * (b.x0 + b.x1);
-        bx.total_cmp(&ax).then_with(|| a.y0.total_cmp(&b.y0))
-    });
+    let mut sorted = kept;
+    sorted.sort_by(|a, b| column_x(b).total_cmp(&column_x(a)).then_with(|| a.y0.total_cmp(&b.y0)));
 
     let mut cols: Vec<(f64, f64, Vec<&PageGlyph>)> = Vec::new(); // (cx, median_size, glyphs)
     for g in sorted {
-        let gx = 0.5 * (g.x0 + g.x1);
+        let gx = column_x(g);
         let g_size = g.font_size.max(4.0);
         if let Some((_, c_size, c_glyphs)) = cols.iter_mut().find(|(cx, cs, _)| (gx - *cx).abs() <= 0.55 * cs.max(g_size)) {
             c_glyphs.push(g);
@@ -1217,12 +1225,21 @@ fn build_vertical_lines(glyphs: &[&PageGlyph]) -> Vec<TextLine> {
 
         col_glyphs.sort_by(|a, b| a.y0.total_cmp(&b.y0).then_with(|| b.x0.total_cmp(&a.x0)));
         let mut text = String::new();
+        let mut space = false;
         let mut bbox = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
         for g in &col_glyphs {
+            if g.ch.is_whitespace() {
+                space = !text.is_empty();
+                continue;
+            }
             bbox[0] = bbox[0].min(g.x0);
             bbox[1] = bbox[1].min(g.y0);
             bbox[2] = bbox[2].max(g.x1);
             bbox[3] = bbox[3].max(g.y1);
+            if space {
+                text.push(' ');
+                space = false;
+            }
             text.push(normalize_vertical_char(g.ch));
         }
         let text = text.trim().to_string();
@@ -1533,9 +1550,9 @@ fn looks_vertical_glyphs(glyphs: &[&PageGlyph]) -> bool {
     if vertical_punct > 0 {
         return true;
     }
-    // Check if consecutive glyphs predominantly advance downward (`dy > dx`) with CJK characters.
-    let cjk = non_space.iter().filter(|g| joins_without_space(g.ch)).count();
-    if cjk * 2 < non_space.len() {
+    // Check if consecutive glyphs predominantly advance downward (`dy > dx`) with CJK characters or Latin set sideways.
+    let column_glyphs = non_space.iter().filter(|g| joins_without_space(g.ch) || is_sideways(g)).count();
+    if column_glyphs * 2 < non_space.len() {
         return false;
     }
     let mut down_steps = 0usize;
@@ -1551,6 +1568,11 @@ fn looks_vertical_glyphs(glyphs: &[&PageGlyph]) -> bool {
         }
     }
     down_steps > right_steps * 2 && down_steps >= 3
+}
+
+/// Turned a quarter clockwise, as vertical text sets Latin, so that it reads down the column.
+fn is_sideways(g: &PageGlyph) -> bool {
+    (45.0..135.0).contains(&g.angle_deg)
 }
 
 fn make_piece(page_idx: usize, lines: Vec<TextLine>, vertical: bool) -> Option<RegionPiece> {

@@ -966,6 +966,14 @@ mod tests {
     }
 
     #[test]
+    fn latin_set_sideways_in_vertical_text_reads_down_its_columns() {
+        let page = PdfEngine::open(&sideways_latin_pdf()).expect("open").extract_page(0).expect("extract page");
+        let assembled = crate::pdf_assemble::assemble(&[page], &[Vec::new()], &PdfMetadata::default(), None, "0000000000000000").expect("assemble");
+        let text: Vec<&str> = assembled.ir.blocks.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(text, [r#"あいう see (the end) of "it", okあ"#]);
+    }
+
+    #[test]
     fn read_left_to_right_rewrites_only_a_right_to_left_direction_value() {
         let cases: [(&[u8], &[u8]); 16] = [
             (b"<</Direction/R2L>>", b"<</Direction/L2R>>"),
