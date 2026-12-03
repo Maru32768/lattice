@@ -539,11 +539,8 @@ fn resolve_page_figures<'a>(
         })
         .collect();
 
-    let mut structural_boxes: Vec<[f64; 4]> = non_figure_regions
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| (!marker_candidates[i]).then_some(clamp_box(r.bbox, page.width, page.height)))
-        .collect();
+    let mut structural_boxes: Vec<[f64; 4]> =
+        non_figure_regions.iter().enumerate().filter_map(|(i, r)| (!marker_candidates[i]).then_some(clamp_box(r.bbox, page.width, page.height))).collect();
     // Standalone `InlineFormula` boxes (promoted to `DisplayFormula` in `assemble_page`) are also obstacles.
     let standalone_formulas: Vec<[f64; 4]> = regions
         .iter()
@@ -589,11 +586,7 @@ fn resolve_page_figures<'a>(
         }
     }
 
-    let remaining_non_figure: Vec<&'a LayoutRegion> = non_figure_regions
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &r)| (!absorbed[i]).then_some(r))
-        .collect();
+    let remaining_non_figure: Vec<&'a LayoutRegion> = non_figure_regions.iter().enumerate().filter_map(|(i, &r)| (!absorbed[i]).then_some(r)).collect();
 
     // Apply safety padding and edge-label snapping while staying clear of remaining non-figure and chrome regions.
     let mut padded_figs: Vec<(usize, [f64; 4])> = Vec::with_capacity(merged.len());
@@ -697,11 +690,8 @@ fn merge_figure_boxes(items: &mut Vec<(usize, [f64; 4])>, mut pred: impl FnMut([
 }
 
 fn region_plain_text(glyphs: &[&PageGlyph], bbox: [f64; 4]) -> String {
-    let mut inside: Vec<&PageGlyph> = glyphs
-        .iter()
-        .copied()
-        .filter(|g| !g.ch.is_whitespace() && point_in_box(0.5 * (g.x0 + g.x1), 0.5 * (g.y0 + g.y1), bbox))
-        .collect();
+    let mut inside: Vec<&PageGlyph> =
+        glyphs.iter().copied().filter(|g| !g.ch.is_whitespace() && point_in_box(0.5 * (g.x0 + g.x1), 0.5 * (g.y0 + g.y1), bbox)).collect();
     inside.sort_by(|a, b| a.cell_x0.total_cmp(&b.cell_x0).then_with(|| a.x0.total_cmp(&b.x0)));
     inside.into_iter().map(|g| g.ch).collect()
 }
@@ -874,8 +864,7 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
 
     // Pass 2: Attach small-font script runs to the nearest established host line with no horizontal glyph collision.
     let bucket_meta: Vec<(f64, f64)> = buckets.iter().zip(&bucket_y).map(|(b, &(fb, fs))| dominant_baseline_and_size(b, fb, fs)).collect();
-    let host_spans: Vec<Vec<(f64, f64)>> =
-        buckets.iter().map(|b| b.iter().filter(|g| !g.ch.is_whitespace()).map(|g| (g.x0, g.x1)).collect()).collect();
+    let host_spans: Vec<Vec<(f64, f64)>> = buckets.iter().map(|b| b.iter().filter(|g| !g.ch.is_whitespace()).map(|g| (g.x0, g.x1)).collect()).collect();
     let host_min_x: Vec<f64> = host_spans.iter().map(|s| s.iter().map(|&(x0, _)| x0).fold(f64::INFINITY, f64::min)).collect();
     let max_line_size = bucket_meta.iter().map(|&(_, s)| s).fold(0.0_f64, f64::max);
     let mut pending_adds: Vec<Vec<&PageGlyph>> = vec![Vec::new(); buckets.len()];
@@ -962,8 +951,7 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
                     continue;
                 }
                 let better = best_host.is_none_or(|(_, bc, bd, hd)| {
-                    (!collides && bc)
-                        || (collides == bc && (base_dist + 0.5 < bd || ((base_dist - bd).abs() <= 0.5 && horiz_dist < hd)))
+                    (!collides && bc) || (collides == bc && (base_dist + 0.5 < bd || ((base_dist - bd).abs() <= 0.5 && horiz_dist < hd)))
                 });
                 if better {
                     best_host = Some((h_idx, collides, base_dist, horiz_dist));
@@ -2952,10 +2940,7 @@ mod tests {
         // Standalone smaller-font footnote line 12pt below Line 2 must NOT be swallowed into Line 2.
         push_text(&mut page, "Note: binary prefix.", 180.0, 103.0, 8.0, "Times", false);
 
-        let layouts = vec![vec![
-            lr(LayoutClass::Text, [175.0, 62.0, 440.0, 94.0], 1),
-            lr(LayoutClass::Text, [175.0, 95.0, 440.0, 110.0], 2),
-        ]];
+        let layouts = vec![vec![lr(LayoutClass::Text, [175.0, 62.0, 440.0, 94.0], 1), lr(LayoutClass::Text, [175.0, 95.0, 440.0, 110.0], 2)]];
         let res = assemble(&[page], &layouts, &PdfMetadata::default(), None, "2222333344445555").expect("assemble");
         assert_eq!(res.ir.blocks.len(), 2);
         let p_text = &res.ir.blocks[0].text;
@@ -2981,9 +2966,14 @@ mod tests {
         let mut p3 = mk_page(0, 540.0, 720.0);
         push_text(&mut p3, "2", 100.0, 100.0, 10.0, "Times", false);
         push_text(&mut p3, "1024", 106.0, 95.5, 6.5, "Times", false);
-        let res3 = assemble(&[p3], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 160.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p3");
+        let res3 =
+            assemble(&[p3], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 160.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p3");
         assert_eq!(res3.ir.blocks[0].text, "2¹⁰²⁴");
-        assert!(res3.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "1024"), "1024 must stay Script::Sup: {:?}", res3.regions[0].runs);
+        assert!(
+            res3.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "1024"),
+            "1024 must stay Script::Sup: {:?}",
+            res3.regions[0].runs
+        );
 
         // Tight leading where Line 2's superscript is slightly closer in baseline to Line 1 (+4.2pt, colliding)
         // than to Line 2 (-4.5pt, non-colliding): collision preference must keep it on Line 2.
@@ -3002,9 +2992,14 @@ mod tests {
         push_text(&mut p5, "lease e", 100.0, 100.0, 10.0, "Times", false);
         let e_x0 = p5.glyphs.last().expect("e").x0;
         push_text(&mut p5, "grant", e_x0 + 2.5, 96.4, 7.0, "Times", false);
-        let res5 = assemble(&[p5], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 220.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p5");
+        let res5 =
+            assemble(&[p5], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 220.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p5");
         assert_eq!(res5.ir.blocks[0].text, "lease egrant");
-        assert!(res5.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "grant"), "tight overhanging script must attach: {:?}", res5.regions[0].runs);
+        assert!(
+            res5.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "grant"),
+            "tight overhanging script must attach: {:?}",
+            res5.regions[0].runs
+        );
 
         // Multi-word kicker above large title and 2 body lines beside a large drop-cap number must NOT interleave or turn into Script::Sup.
         let mut p6 = mk_page(0, 540.0, 720.0);
@@ -3234,7 +3229,8 @@ mod tests {
         assert!(joined.contains("read-only partition and read-only 64-bit CD-ROMs on FAT-32, option - Bar."), "soft-hyphen handling: {joined}");
         assert!(res.ir.blocks.iter().any(|b| b.kind == BlockKind::Code && b.text.contains("let x = a -")), "code block must restore -: {:?}", res.ir.blocks);
         assert!(
-            res.ir.blocks
+            res.ir
+                .blocks
                 .iter()
                 .any(|b| b.kind == BlockKind::Table && b.attrs.rows.as_ref().is_some_and(|r| r == &[vec!["Col-A", "Val-1"], vec!["Row-2", "Val-2"]])),
             "table cell must restore -: {:?}",
