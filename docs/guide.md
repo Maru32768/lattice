@@ -120,7 +120,7 @@ Open **Bulk import** from the ＋ at the top of the navigation (**Add articles**
 
 A PDF URL such as arXiv's `…/pdf/…` can be saved like any other URL, without this tab. PDFs in feeds are imported too.
 
-**EPUB.** Turns an EPUB book into one article, with its chapters in reading order. Lattice keeps the headings, lists, tables and footnotes, and takes the title, author and language from the book. It saves the book's images from the book itself, the same way as a web page's images (**Save images**). An EPUB protected by DRM cannot be imported. Choose, drop or paste EPUBs as you do PDFs. Mixed with PDFs, they go in together in file-name order.
+**EPUB.** Turns an EPUB book into one article, with its chapters in reading order. Lattice keeps the headings, lists, tables and footnotes, and takes the title, author and language from the book. It saves the images from the book itself, the same way as a web page's images (**Save images**). An EPUB protected by DRM cannot be imported. Choose, drop or paste EPUBs as you do PDFs. EPUBs mixed with PDFs are imported together in file-name order.
 
 ### Subscribe to feeds
 
