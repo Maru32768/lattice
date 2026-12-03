@@ -616,15 +616,19 @@ mod tests {
     /// as typeset Japanese books embed theirs.
     fn japanese_column_pdf(catalog: &str, cids: &[u16]) -> Vec<u8> {
         let stream: String = cids.iter().enumerate().map(|(i, cid)| format!("BT /F1 10 Tf 1 0 0 1 300 {} Tm <{cid:04X}> Tj ET\n", 700 - 12 * i)).collect();
-        vertical_page_pdf(catalog, &stream)
+        vertical_page_pdf(catalog, 0, &stream)
     }
 
-    /// A page whose `/F1` sets Adobe-Japan1 CIDs vertically and whose `/F2` is Helvetica.
-    fn vertical_page_pdf(catalog: &str, stream: &str) -> Vec<u8> {
+    /// A page shown turned `rotate` degrees clockwise, whose `/F1` sets Adobe-Japan1 CIDs vertically and whose `/F2` is
+    /// Helvetica.
+    fn vertical_page_pdf(catalog: &str, rotate: i32, stream: &str) -> Vec<u8> {
         pdf_of(&[
             catalog.as_bytes().to_vec(),
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 7 0 R >> >> /Contents 6 0 R >>".to_vec(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Rotate {rotate} /Resources << /Font << /F1 4 0 R /F2 7 0 R >> >> /Contents 6 0 R >>"
+            )
+            .into_bytes(),
             b"<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular /Encoding /Identity-V /DescendantFonts [5 0 R] >>".to_vec(),
             b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPr6N-Regular /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> >>"
                 .to_vec(),
@@ -637,12 +641,12 @@ mod tests {
     /// books print English: あいう, then `see (the` and `end) of "it",` in columns of their own, then `ok` and あ sharing one.
     /// The quotes and the comma ink opposite edges of their line. Every size of 8 comes from the text matrix over
     /// `1 Tf`, as typesetting software writes it, and う is condensed to 80% across.
-    fn sideways_latin_pdf() -> Vec<u8> {
+    fn sideways_latin_pdf(rotate: i32) -> Vec<u8> {
         let stream = "BT /F1 1 Tf 8 0 0 8 300 700 Tm <034B> Tj ET\nBT /F1 1 Tf 8 0 0 8 300 692 Tm <034D> Tj ET\n\
                       BT /F1 1 Tf 6.4 0 0 8 300 684 Tm <034F> Tj ET\n\
                       BT /F2 1 Tf 0 -8 8 0 288 700 Tm (see \\(the) Tj ET\nBT /F2 1 Tf 0 -8 8 0 278 700 Tm (end\\) of \"it\",) Tj ET\n\
                       BT /F2 1 Tf 0 -8 8 0 268 700 Tm (ok) Tj ET\nBT /F1 1 Tf 8 0 0 8 270 690 Tm <034B> Tj ET\n";
-        vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", stream)
+        vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", rotate, stream)
     }
 
     fn sample_vector_pdf_with_rotate(rotate: i32) -> Vec<u8> {
@@ -954,21 +958,26 @@ mod tests {
                 assert!((g.angle_deg - rotate as f32).abs() < 0.01, "{rotate}: {} at {}", g.ch, g.angle_deg);
             }
         }
-        let page = PdfEngine::open(&sideways_latin_pdf()).expect("open").extract_page(0).expect("extract page");
-        for g in page.glyphs.iter().filter(|g| !g.is_generated) {
-            let angle = if g.ch.is_ascii() {
-                90.0
-            } else {
-                0.0
-            };
-            assert_eq!(g.font_size, 8.0, "{}", g.ch);
-            assert!((g.angle_deg - angle).abs() < 0.01, "{} at {}", g.ch, g.angle_deg);
+        for rotate in [0, 90, 180, 270] {
+            let page = PdfEngine::open(&sideways_latin_pdf(rotate)).expect("open").extract_page(0).expect("extract page");
+            let glyphs: Vec<_> = page.glyphs.iter().filter(|g| !g.is_generated).collect();
+            assert!(!glyphs.is_empty());
+            for g in glyphs {
+                let turned = if g.ch.is_ascii() {
+                    90
+                } else {
+                    0
+                };
+                let angle = ((turned + rotate) % 360) as f32;
+                assert_eq!(g.font_size, 8.0, "{rotate}: {}", g.ch);
+                assert!((g.angle_deg - angle).abs() < 0.01, "{rotate}: {} at {}", g.ch, g.angle_deg);
+            }
         }
     }
 
     #[test]
     fn latin_set_sideways_in_vertical_text_reads_down_its_columns() {
-        let page = PdfEngine::open(&sideways_latin_pdf()).expect("open").extract_page(0).expect("extract page");
+        let page = PdfEngine::open(&sideways_latin_pdf(0)).expect("open").extract_page(0).expect("extract page");
         let assembled = crate::pdf_assemble::assemble(&[page], &[Vec::new()], &PdfMetadata::default(), None, "0000000000000000").expect("assemble");
         let text: Vec<&str> = assembled.ir.blocks.iter().map(|b| b.text.as_str()).collect();
         assert_eq!(text, [r#"あいう see (the end) of "it", okあ"#]);
