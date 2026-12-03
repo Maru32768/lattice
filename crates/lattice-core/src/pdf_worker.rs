@@ -632,12 +632,12 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         session.replies = rx;
         let _ = tx.send(Ok(progress(0, 10)));
-        let last = progress(10, 10);
+        let (last, reply) = (progress(10, 10), done.clone());
         let feeder = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(200));
             let _ = tx.send(Ok(last));
             std::thread::sleep(Duration::from_millis(200));
-            let _ = tx.send(Ok(done));
+            let _ = tx.send(Ok(reply));
         });
         assert_eq!(session.reply_with_progress::<()>(|_| {}), Ok(()));
         feeder.join().unwrap();
@@ -649,14 +649,12 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         session.replies = rx;
         let _ = tx.send(Ok(progress(0, 1000)));
-        let (first, second, reply) = (progress(1, 1000), progress(2, 1000), serde_json::to_vec(&Reply::Done(Ok(()))).unwrap());
+        let page = progress(2, 1000);
         let feeder = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(1));
-            let _ = tx.send(Ok(first));
-            std::thread::sleep(Duration::from_secs(1));
-            let _ = tx.send(Ok(second));
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = tx.send(Ok(page));
             std::thread::sleep(Duration::from_secs(4));
-            let _ = tx.send(Ok(reply));
+            let _ = tx.send(Ok(done));
         });
         assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
         assert!(begun.elapsed() >= Duration::from_secs(5), "stopped after {:?}", begun.elapsed());
