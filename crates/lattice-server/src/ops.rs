@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use clap::Subcommand;
-use lattice_core::article_ref::ArticleRef;
+use lattice_core::article_ref::{ArticleRef, scope_ref};
 use lattice_core::chain::LlmChain;
 use lattice_core::chat::{self, Scope};
 use lattice_core::embed::LocalE5;
@@ -367,8 +367,7 @@ fn err(e: impl ToString) -> String {
 
 /// `important` without a minimum uses the app's threshold (Settings › Importance).
 fn parse_scope(store: &Store, scope: Option<&str>) -> Result<Scope, String> {
-    let copied = scope.and_then(scope_ref);
-    let filter = match copied.as_deref().or(scope).map(|s| s.split_once(':').unwrap_or((s, ""))) {
+    let filter = match scope.map(|s| scope_ref(s).unwrap_or_else(|| s.split_once(':').unwrap_or((s, "")))) {
         None | Some(("all", "")) => ArticleFilter::All,
         Some(("unread", "")) => ArticleFilter::Unread,
         Some(("favorites", "")) => ArticleFilter::Favorites,
@@ -400,13 +399,6 @@ fn parse_scope(store: &Store, scope: Option<&str>) -> Result<Scope, String> {
         }
     };
     Ok(Scope::Filter { filter })
-}
-
-/// A group, feed or folder reference copied in the app (`lattice:feed/12`) as the scope it names (`feed:12`).
-fn scope_ref(s: &str) -> Option<String> {
-    let (kind, id) = s.trim().strip_prefix("lattice:")?.split_once('/')?;
-    let id: i64 = id.parse().ok().filter(|n| *n > 0 && id.bytes().all(|b| b.is_ascii_digit()))?;
-    matches!(kind, "group" | "feed" | "folder").then(|| format!("{kind}:{id}"))
 }
 
 fn article(store: &Store, id: i64) -> Result<ArticleRow, String> {
