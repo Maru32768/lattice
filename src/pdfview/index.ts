@@ -719,6 +719,8 @@ function pageButton(host: Element) {
 async function open(doc: PDFDocumentProxy, regions: Region[]) {
   const labels = await viewerLabels();
   rtl = (await doc.getViewerPreferences().catch(() => null))?.get("Direction") === "R2L";
+  // Before the pages: a long PDF takes a while to lay out, and the choice applies to the pages placed so far.
+  showLayoutChoice(labels);
   const pages = document.getElementById("pages")!;
   const drawOn = new Map<Element, () => void>();
   const pageWidths = new Map<Element, number>();
@@ -805,7 +807,6 @@ async function open(doc: PDFDocumentProxy, regions: Region[]) {
   changes.observe(pages, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["data-lattice-block"] });
   changes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-lattice-on"] });
   window.__lattice?.scrollToUnfoundText();
-  showLayoutChoice(labels);
   await addOutline(doc, placed, labels);
 }
 
