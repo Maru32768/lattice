@@ -221,6 +221,11 @@ impl Package {
                         s.push_str(&t.into_inner());
                     }
                 }
+                Event::CData(t) => {
+                    if let Some((_, s)) = &mut field {
+                        s.push_str(&quick_xml::escape::escape(t.into_inner()));
+                    }
+                }
                 Event::GeneralRef(r) => {
                     if let Some((_, s)) = &mut field {
                         s.push_str(&format!("&{};", r.into_inner()));
@@ -422,6 +427,13 @@ pub(crate) mod tests {
         let bytes = book(&[("OEBPS/content.opf", opf.as_bytes()), ("OEBPS/Text/ch2.xhtml", CH2.as_bytes())]);
         assert_eq!(to_ir(&bytes, Some(" my-book ")).unwrap().meta.title.as_deref(), Some("my-book"));
         assert_eq!(to_ir(&bytes, None).unwrap().meta.title.as_deref(), Some("Two"));
+    }
+
+    #[test]
+    fn reads_metadata_in_a_cdata_section() {
+        let opf = OPF.replace("<dc:title>Designing &amp; Data</dc:title>", "<dc:title><![CDATA[Tom & <Jerry>]]> &amp; Co</dc:title>");
+        let bytes = book(&[("OEBPS/content.opf", opf.as_bytes()), ("OEBPS/Text/ch2.xhtml", CH2.as_bytes())]);
+        assert_eq!(to_ir(&bytes, Some("file")).unwrap().meta.title.as_deref(), Some("Tom & <Jerry> & Co"));
     }
 
     #[test]
