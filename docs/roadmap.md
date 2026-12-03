@@ -127,11 +127,11 @@ UI全面改修(4層モデル: scope・facet・一覧・文書)のあとで出た
 | # | 項目 | 状態 | 方針 |
 |---|---|---|---|
 | I1 | 「範囲」を1つのクエリ型にする | 検討 | 一覧はscope ∧ facet、検索はscopeの上位30件をfacetで後から削る(該当があっても0件になりうる)、対話・CLIはscopeだけ。`ArticleQuery { scope, facets }`をbackendが解釈し、一覧・検索・対話・CLI・exportが同じものを受け取る案(design-review §11の「ANDの列」)。`recent`は`SavedSince { days }`、`important`は閾値を実行時に設定から読む`Important { min: Option }`としてbackendに持つ。scopeを「ナビが選ぶ既定のfacet」と定義し直し、facetと次元を二重に持たない(D1, D7, D12, D13)。 |
-| I2 | Sourceを出所にし、feed所属をM:Nに | 検討 | 「Added by hand」は`feed_id IS NULL`の総称で、出所の列がない。記事は高々1つのfeedに属し、同じURLを載せる2つ目のfeedの一覧・未読数に出ない。手動保存の記事を後から載せたfeedが黙って引き取る(`feeds.rs`の`UPDATE ... WHERE feed_id IS NULL`、guide未記載)。案: `articles.source_kind`を足し、feed所属は`feed_items`を正にする。少なくとも引き取りの仕様は決めてguideに書く。Group「Source」をfeed → genreの2段のままにするか、facet次元を1つ選ぶ形に一般化するか(folder・collectionでも並べる、並び順と一緒に保存)も合わせて決める(D2, D10)。 |
+| I2 | Sourceを出所にし、feed所属をM:Nに | 検討 | 「Added by hand」は`feed_id IS NULL`の総称で、出所の列がない。記事は高々1つのfeedに属し、同じURLを載せる2つ目のfeedの一覧・未読数に出ない。手動保存の記事を後から載せたfeedが黙って引き取る(`feeds.rs`の`UPDATE ... WHERE feed_id IS NULL`、guide未記載)。案: `articles.source_kind`を足し、feed所属は`feed_items`を正にする。少なくとも引き取りの仕様は決めてguideに書く。Group by「Source」をfeed → genreの2段のままにするか、facet次元を1つ選ぶ形に一般化するか(folder・groupでも並べる、並び順と一緒に保存)も合わせて決める(D2, D10)。 |
 | I3 | Tagの由来(自動 / 手動) | 検討 | genre・difficultyは`*_source`で手動を守るが、`article_tags`にはない。ユーザーが消した自動タグが再分類で戻る。タグは未使用で即削除され、改名・統合の画面もない。`article_tags.source`で手動の追加・削除を記録するか、LLMのタグを「提案」にするか(D5)。 |
 | I4 | 記事ごとの処理状態を1つに | 検討 | 取得・本文・索引・分類・翻訳・要約の段階と状態を記事ごとに1つの状態として持ち、一覧の行・Reader・Jobsはその見せ方の違いにする。取得失敗をJobsに載せて自動再試行の対象にするか。パレットから追加した記事を自動で開く(= 既読になる)挙動を残すか(R1)。 |
 | I5 | AIプロバイダの準備状態 | 検討 | プロバイダごとに「使える・キー未設定・CLIなし・一時停止中」を持ち、設定・空状態・Jobs・Readerのボタンが同じ状態を見る。既定のClaude CLIを黙って使うなら初回にそれと課金先を明示するか、既定を「未設定」にして空状態の案内(`FirstRun`はプロバイダの有無を見ない)と一致させるか(R2, 1-15)。 |
-| I6 | 入力の結果表示を共通に | 検討 | URL・フィードURL・タグ・コレクション名・複数行の入力に、「受け付けたN件・捨てたM行と理由・既存K件・結果へのリンク」を入力欄の直下に出す共通部品。下書きを画面を離れても残すか。パレットで「URLらしいが不正」を検索と区別して伝える(R3)。 |
+| I6 | 入力の結果表示を共通に | 検討 | URL・フィードURL・タグ・グループ名・複数行の入力に、「受け付けたN件・捨てたM行と理由・既存K件・結果へのリンク」を入力欄の直下に出す共通部品。下書きを画面を離れても残すか。パレットで「URLらしいが不正」を検索と区別して伝える(R3)。 |
 | I7 | 言語の設定を1か所に | 検討 | 表示言語・訳す方向・回答と要約の言語(今はpromptで日本語固定、`chat.rs` / `quiz.rs`)・表示モードがそれぞれ独立に決まる。母語と学習言語の組を設定し、訳す方向と回答の言語はそこから決める案。Reader(既定Mixed)とPage(既定Original)の既定を揃えるか。Translatedを選んだまま未翻訳の記事を開いたら翻訳を始めるか(R4, 1-11)。 |
 | I8 | 用語表 | 検討 | Source・Feed・Folder・Group・Scope・Filterとjobの種類の名前を1つの表にし、UI・backendの`msg!`・guide・CLI・exportが同じ名前を使う。`groups.color` / `description`は使うか、列ごと外すか。一覧の「Lists / Filters」と検索・対話の「Scope」の呼び名を揃える。グループにフォルダと別のアイコンを用意するか(R5, D6, D9, D11)。 |
 | I9 | ペインの幅と畳む順 | 検討 | 1200 pxで対話を開くとReaderが360 pxになる。ペインごとに最小幅と、狭いときに畳む順を決める(例: 対話を開いたら一覧を閉じる。管理画面では対話を畳む)。ツールバーに入りきらない項目は ⋯ に送る(R6)。 |
