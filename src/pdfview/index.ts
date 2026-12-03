@@ -233,6 +233,9 @@ function showLayoutChoice(labels: Labels) {
   select.addEventListener("keydown", () => {
     pointer = false;
   });
+  select.addEventListener("blur", () => {
+    pointer = false;
+  });
   select.addEventListener("change", () => {
     setLayout(layoutOf(select.value));
     if (pointer) {
@@ -309,8 +312,8 @@ function outlineList(doc: PDFDocumentProxy, entries: Entry[], depth: number) {
       if (e.target) {
         jump(doc, e.target);
       }
-      // A click by the pointer (detail 0 is Enter or Space) hands the keys back to the pages, to turn them from there.
-      if (click.detail > 0) {
+      // A click by the pointer hands the keys back to the pages, to turn them from there; Enter, Space and a screen reader keep the focus here.
+      if (click instanceof PointerEvent && click.pointerType !== "") {
         item.blur();
       }
     });
