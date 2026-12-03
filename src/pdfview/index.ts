@@ -823,12 +823,18 @@ async function showFailure(e: unknown) {
 
 /** Pages are as wide as the window, so the browser's own zoom would change nothing on screen. */
 let zoom = 1;
+/** The view stays at the same point of the page being read: the pages above it grow too, and would carry it pages back. */
 function setZoom(next: number) {
+  const at = paged() ? readNow() : pageAt();
+  const host = places[at]?.host;
+  const before = host?.getBoundingClientRect();
   zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
   document.documentElement.style.setProperty("--zoom", String(zoom));
-  // Zoomed in, the view stays where it is in the page rather than going back to its top at each step.
   if (paged() && zoom <= 1) {
-    showPage(shown);
+    showPage(at);
+  } else if (host && before) {
+    const after = host.getBoundingClientRect();
+    scrollTo({ top: scrollY + after.top - (before.top / before.height) * after.height });
   }
 }
 let lastWheel = -Infinity;
