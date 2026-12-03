@@ -522,7 +522,9 @@ pub fn encode_rgb_png(img: &RgbImage) -> Result<Vec<u8>, String> {
 /// text line right to left: the punctuation that starts a line comes back mirrored and in its compatibility form, so a
 /// closing bracket reads as an opening one and a full-width question mark as `?`. Glyphs are ordered by position here,
 /// so the entry is rewritten to `/L2R` in place, which keeps every byte offset.
-/// shortcut: an entry inside a compressed object stream stays R2L; decompress and rewrite it if such a PDF turns up.
+/// shortcut: the scan reads raw bytes, so an entry inside a compressed object stream or spelled `(R2L)` or `/R#32L` stays
+/// R2L, and the same bytes printed in an uncompressed stream or string are rewritten too; parse the catalog if such a PDF
+/// turns up.
 fn read_left_to_right(pdf: &mut [u8]) {
     const KEY: &[u8] = b"/Direction";
     const SPACE: &[u8] = b" \t\r\n\x0c\0";
