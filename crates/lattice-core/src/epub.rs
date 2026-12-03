@@ -28,8 +28,13 @@ pub const MAX_BYTES: usize = 50 * 1024 * 1024;
 /// One file of the book, decompressed: a chapter or an image larger than this is a zip bomb, not a book. Above the
 /// largest per-image cap (`images::MAX_MB_LIMIT`), so an image cut off here is one the images job refuses as too large.
 const MAX_ENTRY: u64 = 20 * 1024 * 1024;
-/// All chapters together, decompressed.
-const MAX_TEXT: usize = 200 * 1024 * 1024;
+/// All chapters together, decompressed. Under test, just above one chapter's cap, so a book over it is two chapters
+/// rather than 200 MB.
+const MAX_TEXT: usize = if cfg!(test) {
+    MAX_ENTRY as usize + 4096
+} else {
+    200 * 1024 * 1024
+};
 /// All chapters' tags together. Parsing a tag costs memory a hundred times its bytes (a node, then up to a block), so
 /// a book of tiny paragraphs under `MAX_TEXT` would still take gigabytes; a long book has a few hundred thousand. Small
 /// under test, where a book over it is built in memory.
@@ -437,6 +442,25 @@ pub(crate) mod tests {
         let opf = OPF.replace(r#"<itemref idref="c2"/>"#, r#"<itemref idref="c2"/><itemref idref="c2"/><itemref idref="c2"/>"#);
         let bytes = book(&[("OEBPS/content.opf", opf.as_bytes()), ("OEBPS/Text/ch2.xhtml", b"<html><body><p>Once.</p></body></html>")]);
         assert_eq!(kinds(&to_ir(&bytes, None).unwrap()), [("paragraph", "Once.")]);
+    }
+
+    #[test]
+    fn refuses_a_file_or_book_larger_than_its_cap() {
+        let chapter = |len: u64| {
+            let mut ch = b"<html><body><p>a</p></body></html>".to_vec();
+            ch.resize(len as usize, b' ');
+            ch
+        };
+        let (big, small) = (chapter(MAX_ENTRY + 1), chapter(8192));
+        let one = book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", &big)]);
+        assert_eq!(to_ir(&one, None).err(), Some(msg!("epub.unreadable")), "a chapter");
+        let (full, opf) = (chapter(MAX_ENTRY), format!("{OPF}{}", " ".repeat(MAX_ENTRY as usize)));
+        let two = book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch 1.xhtml", &small), ("OEBPS/Text/ch2.xhtml", &full)]);
+        assert_eq!(to_ir(&two, None).err(), Some(msg!("epub.unreadable")), "the chapters together");
+        let package = book(&[("OEBPS/content.opf", opf.as_bytes()), ("OEBPS/Text/ch2.xhtml", &small)]);
+        assert_eq!(to_ir(&package, None).err(), Some(msg!("epub.unreadable")), "the package document");
+        let control = book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", &small)]);
+        assert_eq!(kinds(&to_ir(&control, None).unwrap()), [("paragraph", "a")]);
     }
 
     /// Each tag costs a node while a chapter is parsed and up to a block after: tiny paragraphs that stay under the byte
