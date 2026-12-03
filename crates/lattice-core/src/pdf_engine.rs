@@ -924,9 +924,11 @@ mod tests {
 
     #[test]
     fn read_left_to_right_rewrites_only_a_right_to_left_direction_value() {
-        let cases: [(&[u8], &[u8]); 11] = [
+        let cases: [(&[u8], &[u8]); 13] = [
             (b"<</Direction/R2L>>", b"<</Direction/L2R>>"),
+            (b"<</Direction/R2L/HideToolbar true>>", b"<</Direction/L2R/HideToolbar true>>"),
             (b"<< /Direction  \r\n/R2L /X 1 >>", b"<< /Direction  \r\n/L2R /X 1 >>"),
+            (b"<<\n/Direction\t/R2L\n>>", b"<<\n/Direction\t/L2R\n>>"),
             // An incremental update appends a second catalog, and PDFium reads the last one.
             (b"1 0 obj<</Direction /R2L>>endobj 9 0 obj<</Direction /R2L>>", b"1 0 obj<</Direction /L2R>>endobj 9 0 obj<</Direction /L2R>>"),
             (b"/Direction /R2L", b"/Direction /L2R"),
