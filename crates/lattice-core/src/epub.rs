@@ -325,12 +325,14 @@ pub(crate) mod tests {
     const CH2: &str = r#"<html xmlns:epub="http://www.idpf.org/2007/ops"><body><h2>Two</h2><ul><li>alpha</li><li>beta</li></ul>
 <aside epub:type="footnote"><p>A note.</p></aside></body></html>"#;
 
-    /// Two chapters (the first under a name with a space), a PNG, an SVG, and a chapter's image that is missing.
+    /// Two chapters (the first under a name with a space) around a stylesheet the spine names, a PNG, an SVG, and a
+    /// chapter's image that is missing.
     pub(crate) fn two_chapters() -> Vec<u8> {
         book(&[
             ("OEBPS/content.opf", OPF.as_bytes()),
             ("OEBPS/Text/ch 1.xhtml", CH1.as_bytes()),
             ("OEBPS/Text/ch2.xhtml", CH2.as_bytes()),
+            ("OEBPS/style.css", b"p { color: red }"),
             ("OEBPS/Images/fig.png", PNG),
             ("OEBPS/Images/logo.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>x()</script></svg>"),
         ])
@@ -359,7 +361,7 @@ pub(crate) mod tests {
                 ("list_item", "beta"),
                 ("paragraph", "A note."),
             ],
-            "the script is dropped, and the footnote aside kept"
+            "the script and the stylesheet are dropped, and the footnote aside kept"
         );
         let srcs: Vec<_> = ir.blocks.iter().filter_map(|b| b.attrs.src.as_deref()).collect();
         assert_eq!(srcs, ["epub:/OEBPS/Images/fig.png", "epub:/OEBPS/Images/logo.svg", "epub:/OEBPS/Text/gone.png"]);
