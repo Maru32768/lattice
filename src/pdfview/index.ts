@@ -223,7 +223,20 @@ function showLayoutChoice(labels: Labels) {
   for (const l of LAYOUTS) {
     select.append(new Option(labels[l], l, false, l === layout));
   }
-  select.addEventListener("change", () => setLayout(layoutOf(select.value)));
+  // Chosen with the pointer, it lets go of the keys, which would otherwise change the layout instead of turning the page.
+  let pointer = false;
+  select.addEventListener("pointerdown", () => {
+    pointer = true;
+  });
+  select.addEventListener("keydown", () => {
+    pointer = false;
+  });
+  select.addEventListener("change", () => {
+    setLayout(layoutOf(select.value));
+    if (pointer) {
+      select.blur();
+    }
+  });
   // The overlay leaves it alone, as the outline.
   select.dataset.latticeUi = "1";
   document.body.prepend(select);
