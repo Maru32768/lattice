@@ -275,7 +275,7 @@ pub(crate) mod tests {
     use zip::write::SimpleFileOptions;
 
     use super::*;
-    use crate::ir::BlockKind;
+    use crate::ir::{BlockKind, Inline};
 
     pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
@@ -361,6 +361,25 @@ pub(crate) mod tests {
         let blocks = body_blocks("<body><p>x</p><img src=\"epub:/OEBPS/a.png\"><img src=\"/b.png\"></body>", &Url::parse("https://example.com/p").unwrap());
         let srcs: Vec<_> = blocks.iter().filter_map(|b| b.attrs.src.as_deref()).collect();
         assert_eq!(srcs, ["https://example.com/b.png"]);
+    }
+
+    #[test]
+    fn a_chapter_keeps_only_web_links_and_images_from_the_web_or_the_book() {
+        let ch = r#"<html><body><p>See <a href="ch2.xhtml#n">two</a>, <a href="https://example.com/x">the site</a> and <a href="javascript:alert(1)">this</a>.</p>
+<img src="file:///C:/x.png"/><img src="data:image/png;base64,AAAA"/><img src="https://example.com/i.png"/><img src="../Images/fig.png"/></body></html>"#;
+        let ir = to_ir(&book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", ch.as_bytes())]), None).unwrap();
+        let hrefs: Vec<_> = ir
+            .blocks
+            .iter()
+            .flat_map(|b| &b.inlines)
+            .filter_map(|i| match i {
+                Inline::Link { href, .. } => Some(href.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hrefs, ["https://example.com/x"]);
+        let srcs: Vec<_> = ir.blocks.iter().filter_map(|b| b.attrs.src.as_deref()).collect();
+        assert_eq!(srcs, ["https://example.com/i.png", "epub:/OEBPS/Images/fig.png"]);
     }
 
     #[test]
