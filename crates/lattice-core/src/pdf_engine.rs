@@ -633,14 +633,15 @@ mod tests {
         ])
     }
 
-    /// Japanese set vertically with Latin turned sideways (`0 -1 1 0` puts the glyph's top to the right), as vertical
+    /// Japanese set vertically with Latin turned sideways (`0 -8 8 0` puts the glyph's top to the right), as vertical
     /// books print English: あいう, then `see (the` and `end) of "it",` in columns of their own, then `ok` and あ sharing one.
-    /// The quotes and the comma ink opposite edges of their line.
+    /// The quotes and the comma ink opposite edges of their line. Every size of 8 comes from the text matrix over
+    /// `1 Tf`, as typesetting software writes it, and う is condensed to 80% across.
     fn sideways_latin_pdf() -> Vec<u8> {
-        let stream = "BT /F1 8 Tf 1 0 0 1 300 700 Tm <034B> Tj ET\nBT /F1 8 Tf 1 0 0 1 300 692 Tm <034D> Tj ET\n\
-                      BT /F1 8 Tf 1 0 0 1 300 684 Tm <034F> Tj ET\n\
-                      BT /F2 8 Tf 0 -1 1 0 288 700 Tm (see \\(the) Tj ET\nBT /F2 8 Tf 0 -1 1 0 278 700 Tm (end\\) of \"it\",) Tj ET\n\
-                      BT /F2 8 Tf 0 -1 1 0 268 700 Tm (ok) Tj ET\nBT /F1 8 Tf 1 0 0 1 270 690 Tm <034B> Tj ET\n";
+        let stream = "BT /F1 1 Tf 8 0 0 8 300 700 Tm <034B> Tj ET\nBT /F1 1 Tf 8 0 0 8 300 692 Tm <034D> Tj ET\n\
+                      BT /F1 1 Tf 6.4 0 0 8 300 684 Tm <034F> Tj ET\n\
+                      BT /F2 1 Tf 0 -8 8 0 288 700 Tm (see \\(the) Tj ET\nBT /F2 1 Tf 0 -8 8 0 278 700 Tm (end\\) of \"it\",) Tj ET\n\
+                      BT /F2 1 Tf 0 -8 8 0 268 700 Tm (ok) Tj ET\nBT /F1 1 Tf 8 0 0 8 270 690 Tm <034B> Tj ET\n";
         vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", stream)
     }
 
