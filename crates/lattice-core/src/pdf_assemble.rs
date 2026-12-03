@@ -2315,7 +2315,8 @@ mod tests {
         // Rightmost column first, then left column, plus a small ruby column beside the first column.
         push_vertical_col(&mut page, "﹁日本語﹂の縦書き︑", 400.0, 80.0, 12.0);
         push_vertical_col(&mut page, "にほんご", 410.0, 92.0, 5.5); // ruby beside rightmost column
-        push_vertical_col(&mut page, "正しく読める︒", 370.0, 80.0, 12.0);
+        // An ideographic space drawn upright is spacing inside the column, not a word space.
+        push_vertical_col(&mut page, "正しく\u{3000}読める︒", 370.0, 80.0, 12.0);
 
         let layouts = vec![vec![lr(LayoutClass::VerticalText, [340.0, 70.0, 430.0, 320.0], 1)]];
         let assembled = assemble(&[page], &layouts, &PdfMetadata::default(), None, "9999888877776666").expect("assemble");
