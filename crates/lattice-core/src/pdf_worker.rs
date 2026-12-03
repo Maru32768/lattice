@@ -642,22 +642,23 @@ mod tests {
         assert_eq!(session.reply_with_progress::<()>(|_| {}), Ok(()));
         feeder.join().unwrap();
 
-        // A worker that stops sending progress is stopped the time of one page after its last frame, however many pages are
-        // left: 3.08 s after the page done at 2 s, so before the reply at 6 s, and not 3.08 s after the first frame.
-        let begun = Instant::now();
-        let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        // A worker that stops sending progress is stopped the time of one page, `TIME` and `PAGE_TIME`, after its last frame,
+        // however many pages are left and whether or not that frame finished one: 4 s after the frame at 2 s, so before the
+        // reply at 7 s, and not 4 s after the first frame or 3 s after the last.
+        let mut session = worker(SMALL, Duration::from_secs(1)).start(&Request::Figures, &quorum()).unwrap();
         let (tx, rx) = mpsc::channel();
         session.replies = rx;
         let _ = tx.send(Ok(progress(0, 1000)));
-        let page = progress(2, 1000);
+        let still = progress(0, 1000);
+        let begun = Instant::now();
         let feeder = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
-            let _ = tx.send(Ok(page));
-            std::thread::sleep(Duration::from_secs(4));
+            let _ = tx.send(Ok(still));
+            std::thread::sleep(Duration::from_secs(5));
             let _ = tx.send(Ok(done));
         });
         assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
-        assert!(begun.elapsed() >= Duration::from_secs(5), "stopped after {:?}", begun.elapsed());
+        assert!(begun.elapsed() >= Duration::from_secs(6), "stopped after {:?}", begun.elapsed());
         feeder.join().unwrap();
     }
 
