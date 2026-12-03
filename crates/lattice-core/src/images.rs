@@ -349,10 +349,9 @@ pub fn base64(b: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::epub::tests::PNG;
     use crate::fetch::Fetched;
     use crate::ir::{ArticleIr, Block, BlockAttrs, BlockKind};
-
-    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
     /// An article with one image block of `src`.
     fn with_image(s: &Store, src: &str) -> i64 {
