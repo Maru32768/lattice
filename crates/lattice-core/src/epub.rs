@@ -409,6 +409,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn reextracting_a_book_without_a_title_keeps_its_file_name_and_stores_its_images_again() {
+        let s = Store::open_in_memory().unwrap();
+        let opf = OPF.replace("<dc:title>Designing &amp; Data</dc:title>", "");
+        let bytes = book(&[("OEBPS/content.opf", opf.as_bytes()), ("OEBPS/Text/ch 1.xhtml", CH1.as_bytes()), ("OEBPS/Images/fig.png", PNG)]);
+        let id = import(&s, &bytes, Some("my-book")).unwrap();
+        s.exec_for_test("DELETE FROM processing_jobs");
+        crate::ingest::reextract(&s, id).unwrap();
+        assert_eq!(s.article_row(id).unwrap().unwrap().title.as_deref(), Some("my-book"), "not the first line, Chapter One");
+        assert_eq!(s.active_jobs(images::JOB_TYPE).unwrap().len(), 1);
+    }
+
+    #[test]
     fn an_outdated_extraction_reads_the_book_again() {
         let s = Store::open_in_memory().unwrap();
         let id = import(&s, &two_chapters(), None).unwrap();
