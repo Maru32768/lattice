@@ -592,11 +592,13 @@ mod tests {
         assert_eq!(expired.reply_with_progress::<()>(|_| seen_expired += 1), Err(msg!("pdf.tooSlow", minutes = 0)));
         assert_eq!(seen_expired, 0);
 
-        // Until its first frame a worker has `TIME`, not the time of a page.
+        // Until its first frame a worker has `TIME`, not the 3.08 s of a page.
         let mut silent = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
         let (_tx, rx) = mpsc::channel();
         silent.replies = rx;
+        let begun = Instant::now();
         assert_eq!(silent.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 0)));
+        assert!(begun.elapsed() < Duration::from_secs(1), "stopped after {:?}", begun.elapsed());
 
         // Frames that keep coming until the parent stops taking them must not keep moving the deadline of 80 ms on. In this and
         // the next case the first frame is waiting before the parent starts, so the limit it sets does not depend on how soon
