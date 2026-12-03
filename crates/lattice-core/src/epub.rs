@@ -380,6 +380,8 @@ pub(crate) mod tests {
         let v = s.get_article(id, "ja").unwrap().unwrap();
         assert_eq!(v.blocks.iter().map(|b| b.id).collect::<Vec<_>>(), ids, "re-extraction converts the stored book");
         assert_eq!(v.article.title.as_deref(), Some("Designing & Data"));
+        let a = s.article_row(id).unwrap().unwrap();
+        assert_eq!((a.extraction_status.as_str(), a.last_error), ("ok", None), "the web extractor would fail on the zip and keep the old blocks");
     }
 
     #[test]
