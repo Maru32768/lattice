@@ -689,17 +689,18 @@ mod tests {
         let queued = |s: &Store| -> i64 { s.conn().query_row("SELECT count(*) FROM processing_jobs", [], |r| r.get(0)).unwrap() };
         // This one was translated: all its text, into its target. Into another target is not translated for this.
         let key = crate::translate::article_target(&s, id).unwrap().key();
-        let translate = |s: &Store, key: &str| {
+        let translate = |s: &Store, key: &str, kinds: &str| {
             s.conn()
                 .execute(
-                    "INSERT INTO segment_translations (source_hash, target_language, units, text, provider, prompt_version)
-                     SELECT text_hash, ?2, '[]', '訳', 'test', 'v' FROM blocks WHERE article_id = ?1",
-                    params![id, key],
+                    "INSERT OR IGNORE INTO segment_translations (source_hash, target_language, units, text, provider, prompt_version)
+                     SELECT text_hash, ?2, '[]', '訳', 'test', 'v' FROM blocks WHERE article_id = ?1 AND kind LIKE ?3",
+                    params![id, key, kinds],
                 )
-                .unwrap();
+                .unwrap()
         };
-        translate(&s, "a target since left");
-        // Another never was, though its heading ("Section") has a translation, from the first.
+        translate(&s, "a target since left", "%");
+        // Another never was, though its heading ("Section") has a translation into its target, from an article that shares it.
+        assert_eq!(translate(&s, &key, "heading"), 1);
         let other = |two: bool| page(&breaks(two).replace("Snapshot isolation", "Serializable isolation"));
         let (untranslated, _) = s.upsert_pending("https://example.com/other", "https://example.com/other", "example.com").unwrap();
         store_fetched(&s, untranslated, &other(true)).unwrap();
@@ -709,11 +710,11 @@ mod tests {
         reextract_outdated(&s, untranslated).unwrap();
         assert_eq!(queued(&s), 0, "an article never translated is not translated for this, whatever text it shares");
         reextract_outdated(&s, id).unwrap();
-        assert_eq!(queued(&s), 0, "translated only into a target since left");
+        assert_eq!(queued(&s), 0, "translated only into a target since left, but for a shared heading");
         s.conn().execute("UPDATE articles SET extraction_version = 2 WHERE id = ?1", [id]).unwrap();
         s.save_fetched(id, None, Ok(extract(&page(&breaks(false)).html, "https://example.com/post").unwrap()), None).unwrap();
         s.conn().execute("UPDATE articles SET extraction_version = 2 WHERE id = ?1", [id]).unwrap();
-        translate(&s, &key);
+        translate(&s, &key, "%");
         reextract_outdated(&s, id).unwrap();
         let kinds: Vec<String> =
             s.conn().prepare("SELECT type FROM processing_jobs ORDER BY type").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
