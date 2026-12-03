@@ -134,7 +134,10 @@ addEventListener("popstate", (e) => {
 let layout: Layout = "scroll";
 /** A right-to-left book: its spreads read from the right, and ← turns forward. */
 let rtl = false;
-/** The page a turn last brought, kept to a resize or a zoom, which move every row. */
+/**
+ * The page being read in a paged layout, kept to a resize, a zoom or another layout, which move every row.
+ * Kept while it is on screen: a spread's right page would otherwise give way to its left one at each switch.
+ */
 let shown = 0;
 const paged = () => layout !== "scroll";
 
@@ -146,6 +149,11 @@ function pageAt() {
   const line = innerHeight * 0.15;
   const n = places.findIndex(({ host }) => host.getBoundingClientRect().bottom > line);
   return n < 0 ? Math.max(0, places.length - 1) : n;
+}
+
+function onScreen(n: number) {
+  const rect = places[n]?.host.getBoundingClientRect();
+  return !!rect && rect.bottom > 0 && rect.top < innerHeight;
 }
 
 function showPage(n: number) {
@@ -181,7 +189,7 @@ function turnPage(dir: 1 | -1) {
 }
 
 function setLayout(next: Layout) {
-  const at = pageAt();
+  const at = paged() && onScreen(shown) ? shown : pageAt();
   layout = next;
   document.documentElement.dataset.layout = next;
   const page = places[at];
@@ -224,7 +232,7 @@ function showLayoutChoice(labels: Labels) {
 }
 
 addEventListener("scrollend", () => {
-  if (paged()) {
+  if (paged() && !onScreen(shown)) {
     shown = pageAt();
   }
 });
