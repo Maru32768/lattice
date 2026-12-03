@@ -15,7 +15,6 @@ export type ImportTab = "urls" | "markdown" | "pdf";
 const URL_FILES = ".txt,.csv,.json,.html,.htm,.md";
 const MARKDOWN_FILES = ".md,.markdown";
 const EPUB_FILES = ".epub,application/epub+zip";
-/** The PDF tab takes EPUBs too. */
 const PDF_FILES = `.pdf,application/pdf,${EPUB_FILES}`;
 // The backend's limits (markdown::MAX_FILE_BYTES, pdf::MAX_BYTES and epub::MAX_BYTES): checked here too, before a huge file is read into memory.
 const MARKDOWN_MAX_MB = 10;
