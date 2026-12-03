@@ -30,18 +30,18 @@ const MARKER: &[u8] = b"\0lattice pdf worker\0";
 /// inference on multi-hundred-page books while capping runaway allocations from malformed PDFs.
 const MEMORY: usize = 2 << 30;
 
-/// How long a worker may take over one reply. Reading a PDF adds `PAGE_TIME` for each of its pages.
+/// How long a worker may take over one reply. Extracting a PDF (`Extract`, `Regions`) adds `PAGE_TIME` for each of its pages.
 const TIME: Duration = Duration::from_secs(if cfg!(debug_assertions) {
     20 * 60
 } else {
     5 * 60
 });
 
-/// How much longer reading a PDF may take for each of its pages. The layout model takes about a second a page on 16 cores
+/// How much longer extracting a PDF may take for each of its pages. The layout model takes about a second a page on 16 cores
 /// and nearly 3 on one, so a book of 300 pages does not fit in `TIME`.
 const PAGE_TIME: Duration = Duration::from_secs(3);
 
-/// The longest reading a PDF may take, however many pages it has.
+/// The longest extracting a PDF may take, however many pages it has.
 const MOST_TIME: Duration = Duration::from_secs(60 * 60);
 
 /// The largest reply this process takes in.
@@ -209,7 +209,7 @@ impl Session {
     }
 }
 
-/// How long reading a PDF of `pages` pages may take.
+/// How long extracting a PDF of `pages` pages may take.
 fn time_for(time: Duration, pages: usize) -> Duration {
     let pages = u32::try_from(pages).unwrap_or(u32::MAX);
     time.saturating_add(PAGE_TIME.saturating_mul(pages)).min(MOST_TIME)
