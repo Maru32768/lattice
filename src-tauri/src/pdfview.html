@@ -223,15 +223,17 @@
       /* A page, or two side by side, fills the window's height: a turn brings the next whole. */
       @media screen {
         /*
-         * Each row is at least the window's height, so a narrow window shows none of the next. The columns are as wide as
-         * their pages and centred safely: zoomed in, a page runs off to the right, where it can be scrolled to.
+         * Each row is at least the window's height, so a narrow window shows none of the next. The columns share the width
+         * evenly, so spreads meet in the middle, and grow to a wider page and are centred safely: zoomed in, a page runs off
+         * to the right, where it can be scrolled to.
          */
         :root:not([data-layout="scroll"]) #pages {
           container-type: inline-size;
           display: grid;
-          grid-template-columns: max-content;
+          grid-template-columns: minmax(max-content, 1fr);
           grid-auto-rows: minmax(calc(100vh - 16px), auto);
           justify-content: safe center;
+          justify-items: center;
           align-items: start;
           column-gap: 4px;
         }
@@ -240,7 +242,7 @@
         }
         :root[data-layout="spread"] #pages,
         :root[data-layout="cover"] #pages {
-          grid-template-columns: max-content max-content;
+          grid-template-columns: repeat(2, minmax(max-content, 1fr));
         }
         :root[data-layout="spread"] .page,
         :root[data-layout="cover"] .page {
