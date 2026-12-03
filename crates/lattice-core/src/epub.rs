@@ -416,9 +416,22 @@ pub(crate) mod tests {
 
     #[test]
     fn reads_the_text_of_a_cdata_section() {
-        let ch = "<html><body><p><![CDATA[Read A & B, <not a tag/>.]]></p><script><![CDATA[x()]]></script></body></html>";
+        let ch = "<html><body><p><![CDATA[Read A & B, <not a tag/>.]]></p><script><![CDATA[x()]]></script>
+<pre><![CDATA[if a &lt; b &&
+  <b> &copy]]></pre></body></html>";
         let ir = to_ir(&book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", ch.as_bytes())]), None).unwrap();
-        assert_eq!(kinds(&ir), [("paragraph", "Read A & B, <not a tag/>.")]);
+        assert_eq!(
+            kinds(&ir),
+            [
+                ("paragraph", "Read A & B, <not a tag/>."),
+                (
+                    "code",
+                    "if a &lt; b &&
+  <b> &copy"
+                )
+            ],
+            "a CDATA section's text is literal"
+        );
     }
 
     #[test]
