@@ -650,6 +650,32 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_that_keeps_sending_progress_is_stopped_at_the_time_for_its_pages() {
+        // A PDF of 2 pages has 6.08 s in all. Frames at most 2 s apart, well within the 3.08 s of a page, do not move that on, so
+        // the worker is stopped before the reply at 7 s. When the last frame comes 0.58 s are left, and the error names the
+        // 6.08 s, 1 minute, and not those 0.58 s, 0.
+        let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let progress = |phase, done| serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase, done, total: 2 })).unwrap();
+        let _ = tx.send(Ok(progress(crate::pdf::ExtractPhase::Pages, 0)));
+        let later = [
+            (2000, progress(crate::pdf::ExtractPhase::Pages, 1)),
+            (2000, progress(crate::pdf::ExtractPhase::Pages, 2)),
+            (1500, progress(crate::pdf::ExtractPhase::Assemble, 2)),
+            (1500, serde_json::to_vec(&Reply::Done(Ok(()))).unwrap()),
+        ];
+        let feeder = std::thread::spawn(move || {
+            for (ms, frame) in later {
+                std::thread::sleep(Duration::from_millis(ms));
+                let _ = tx.send(Ok(frame));
+            }
+        });
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
+        feeder.join().unwrap();
+    }
+
+    #[test]
     fn a_worker_that_sends_no_more_progress_is_stopped_the_time_of_a_page_after_its_last_frame() {
         // The time of one page is `TIME` and `PAGE_TIME`, however many pages are left and whatever the last frame says, here
         // that the model is being prepared: 3.9 s after the frame at 2 s, so before the reply at 7 s, and not 3.9 s after the
