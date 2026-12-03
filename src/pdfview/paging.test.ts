@@ -18,14 +18,24 @@ test("turn treats a view a pixel off a row as on it, and one between rows as bef
   assert.equal(turn(rows, 1500, -1), 1000);
 });
 
-test("turnOf reads arrows, page keys and Space, and reverses ← → for a right-to-left book", () => {
-  assert.equal(turnOf("ArrowRight", false, false), 1);
-  assert.equal(turnOf("ArrowRight", false, true), -1);
-  assert.equal(turnOf("ArrowLeft", false, true), 1);
-  assert.equal(turnOf("PageUp", false, false), -1);
-  assert.equal(turnOf(" ", true, false), -1);
-  assert.equal(turnOf("ArrowDown", true, false), null);
-  assert.equal(turnOf("j", false, false), null);
+test("turnOf turns forward on →, ↓, PageDown and Space, back on the others, and swaps ← → for a right-to-left book", () => {
+  const cases: [key: string, shift: boolean, ltr: 1 | -1 | null, rtl: 1 | -1 | null][] = [
+    ["ArrowRight", false, 1, -1],
+    ["ArrowLeft", false, -1, 1],
+    ["ArrowDown", false, 1, 1],
+    ["ArrowUp", false, -1, -1],
+    ["PageDown", false, 1, 1],
+    ["PageUp", false, -1, -1],
+    [" ", false, 1, 1],
+    [" ", true, -1, -1],
+    ["ArrowDown", true, null, null],
+    ["ArrowRight", true, null, null],
+    ["j", false, null, null],
+  ];
+  for (const [key, shift, ltr, rtl] of cases) {
+    assert.equal(turnOf(key, shift, false), ltr, `${key} shift=${shift}`);
+    assert.equal(turnOf(key, shift, true), rtl, `${key} shift=${shift} rtl`);
+  }
 });
 
 test("layoutOf falls back to scrolling for a missing or unknown choice", () => {
