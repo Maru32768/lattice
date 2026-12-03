@@ -523,6 +523,16 @@ pub(crate) mod tests {
         assert_eq!(kinds(&to_ir(&control, None).unwrap()), [("paragraph", "a")]);
     }
 
+    /// Under test the tag cap is 4,000, below the 5,000 levels that overflowed a 2 MB stack, so the depth stays under the
+    /// cap and the stack is smaller instead.
+    #[test]
+    fn a_deeply_nested_chapter_is_cut_off_instead_of_overflowing_the_stack() {
+        let ch = format!("<html><body><p>top</p>{}<p>deep</p></body></html>", "<div>".repeat(3900));
+        let bytes = book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", ch.as_bytes())]);
+        let ir = std::thread::Builder::new().stack_size(1024 * 1024).spawn(move || to_ir(&bytes, None)).unwrap().join().unwrap().unwrap();
+        assert_eq!(kinds(&ir), [("paragraph", "top")]);
+    }
+
     /// Each tag costs a node while a chapter is parsed and up to a block after: tiny paragraphs that stay under the byte
     /// caps would still take gigabytes. The cap holds for the book as a whole, not each chapter.
     #[test]
