@@ -649,22 +649,23 @@ mod tests {
         feeder.join().unwrap();
 
         // A worker that stops sending progress is stopped the time of one page, `TIME` and `PAGE_TIME`, after its last frame,
-        // however many pages are left and whether or not that frame finished one: 4 s after the frame at 2 s, so before the
-        // reply at 7 s, and not 4 s after the first frame or 3 s after the last.
-        let mut session = worker(SMALL, Duration::from_secs(1)).start(&Request::Figures, &quorum()).unwrap();
+        // however many pages are left and whatever that frame says, here that the model is being prepared: 3.9 s after the
+        // frame at 2 s, so before the reply at 7 s, and not 3.9 s after the first frame or 3 s after the last. The error
+        // names those 3.9 s, 1 minute, and not the 0.9 s of `TIME`, 0.
+        let mut session = worker(SMALL, Duration::from_millis(900)).start(&Request::Figures, &quorum()).unwrap();
         let (tx, rx) = mpsc::channel();
         session.replies = rx;
-        let _ = tx.send(Ok(progress(0, 1000)));
-        let still = progress(0, 1000);
+        let model = serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase: crate::pdf::ExtractPhase::Model, done: 0, total: 1000 })).unwrap();
+        let _ = tx.send(Ok(model.clone()));
         let begun = Instant::now();
         let feeder = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
-            let _ = tx.send(Ok(still));
+            let _ = tx.send(Ok(model));
             std::thread::sleep(Duration::from_secs(5));
             let _ = tx.send(Ok(done));
         });
         assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
-        assert!(begun.elapsed() >= Duration::from_secs(6), "stopped after {:?}", begun.elapsed());
+        assert!(begun.elapsed() >= Duration::from_millis(5800), "stopped after {:?}", begun.elapsed());
         feeder.join().unwrap();
     }
 
