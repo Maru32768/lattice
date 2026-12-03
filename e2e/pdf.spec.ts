@@ -128,10 +128,10 @@ test("PDFs and EPUBs picked together go in by file name, each by its own import,
 test("the PDF tab's 自動で翻訳しない goes with every file and is still checked at the next import", async ({ app }) => {
   await openPdfTab(app);
   await app.getByRole("checkbox", { name: "自動で翻訳しない" }).check();
-  await picker(app).setInputFiles([pdf("1 a.pdf"), pdf("2 b.pdf")]);
+  await picker(app).setInputFiles([pdf("1 a.pdf"), epub("2 b.epub")]);
   await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
-  const manual = (await callsOf(app, "import_pdf_bytes.headers")).map((h) => (h as Record<string, string>)["x-translate-manual"]);
-  expect(manual).toEqual(["true", "true"]);
+  const headers = [...(await callsOf(app, "import_pdf_bytes.headers")), ...(await callsOf(app, "import_epub_bytes.headers"))];
+  expect(headers.map((h) => (h as Record<string, string>)["x-translate-manual"])).toEqual(["true", "true"]);
   expect(await callsOf(app, "set_ui_prefs")).toContainEqual({ prefs: { "lattice.importNoAutoTranslate": "on" } });
 
   await app.locator("nav").getByRole("button", { name: "ソースを管理" }).click();
