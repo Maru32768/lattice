@@ -339,7 +339,7 @@ impl PdfEngine {
                     ch_obj.origin().map(|(ox, oy)| user_to_display_point(f64::from(ox.value), f64::from(oy.value), view_box, rotation_deg).1).unwrap_or(y1);
                 let font_name = ch_obj.font_name();
                 // Not `scaled_font_size`: it scales by the matrix's `d` alone, which is 0 for a glyph set sideways. A PDF
-                // may pair a negative `Tf` with a flipped matrix, which draws upright.
+                // may pair a negative `Tf` with a matrix turned half a turn, which draws upright.
                 let font_size =
                     (f64::from(ch_obj.unscaled_font_size().value) * ch_obj.matrix().map_or(0.0, |m| f64::from(m.c()).hypot(f64::from(m.d())))).abs();
                 let is_bold = ch_obj.font_weight().is_some_and(|w| {
@@ -993,8 +993,8 @@ mod tests {
     }
 
     #[test]
-    fn a_negative_font_size_under_a_flipped_matrix_gives_a_positive_size() {
-        let page = PdfEngine::open(&vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", 0, "BT /F2 -1 Tf 8 0 0 -8 100 400 Tm (q) Tj ET\n"))
+    fn a_negative_font_size_under_a_matrix_turned_half_a_turn_gives_a_positive_size() {
+        let page = PdfEngine::open(&vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", 0, "BT /F2 -1 Tf -8 0 0 -8 100 400 Tm (q) Tj ET\n"))
             .expect("open")
             .extract_page(0)
             .expect("extract page");
