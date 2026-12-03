@@ -100,7 +100,7 @@ pub fn to_ir(bytes: &[u8], fallback: Option<&str>) -> Result<ArticleIr, String> 
     }
     let non_empty = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty());
     let first_line = || blocks.iter().find(|b| !b.text.is_empty()).map(|b| b.text.chars().take(80).collect::<String>());
-    let title = package.meta.title.clone().or_else(|| fallback.and_then(non_empty)).or_else(first_line);
+    let title = package.meta.title.or_else(|| fallback.and_then(non_empty)).or_else(first_line);
     Ok(ArticleIr { meta: ArticleMeta { title, ..package.meta }, blocks })
 }
 
@@ -137,10 +137,7 @@ fn read_text<R: Read + Seek>(zip: &mut ZipArchive<R>, name: &str) -> Result<Stri
 /// UTF-16 and UTF-8 by their byte order mark, which is what XML allows besides a declared encoding; anything else is
 /// read as UTF-8, as EPUB requires.
 fn decode(raw: &[u8]) -> String {
-    match encoding_rs::Encoding::for_bom(raw) {
-        Some((encoding, bom)) => encoding.decode_without_bom_handling(&raw[bom..]).0.into_owned(),
-        None => String::from_utf8_lossy(raw).into_owned(),
-    }
+    encoding_rs::UTF_8.decode(raw).0.into_owned()
 }
 
 /// The `attr` of every `element` in an XML document.
@@ -262,7 +259,7 @@ pub(crate) mod tests {
     pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
     /// An EPUB of `files` (archive name, bytes) after its mimetype and a container that points at `OEBPS/content.opf`.
-    pub(crate) fn book(files: &[(&str, &[u8])]) -> Vec<u8> {
+    fn book(files: &[(&str, &[u8])]) -> Vec<u8> {
         let container = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
 <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
         let mut w = ZipWriter::new(Cursor::new(Vec::new()));
