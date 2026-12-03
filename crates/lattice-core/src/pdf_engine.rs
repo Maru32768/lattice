@@ -250,7 +250,9 @@ pub struct PdfEngine {
 impl PdfEngine {
     pub fn open(bytes: &[u8]) -> Result<Self, String> {
         let lib = pdfium().map_err(|e| msg!("pdf.unreadable", error = e))?;
-        let doc = lib.load_pdf_from_byte_vec(bytes.to_vec(), None).map_err(|e| msg!("pdf.unreadable", error = e.to_string()))?;
+        let mut bytes = bytes.to_vec();
+        read_left_to_right(&mut bytes);
+        let doc = lib.load_pdf_from_byte_vec(bytes, None).map_err(|e| msg!("pdf.unreadable", error = e.to_string()))?;
         Ok(Self { doc })
     }
 
@@ -516,6 +518,25 @@ pub fn encode_rgb_png(img: &RgbImage) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// A book bound on the right, as vertical Japanese books are, declares `/Direction /R2L`, and PDFium then reads each
+/// text line right to left: the punctuation that starts a line comes back mirrored and in its compatibility form, so a
+/// closing bracket reads as an opening one and a full-width question mark as `?`. Glyphs are ordered by position here,
+/// so the entry is rewritten to `/L2R` in place, which keeps every byte offset.
+/// shortcut: an entry inside a compressed object stream stays R2L; decompress and rewrite it if such a PDF turns up.
+fn read_left_to_right(pdf: &mut [u8]) {
+    const KEY: &[u8] = b"/Direction";
+    const SPACE: &[u8] = b" \t\r\n\x0c\0";
+    let mut at = 0;
+    while let Some(found) = pdf[at..].windows(KEY.len()).position(|w| w == KEY) {
+        at += found + KEY.len();
+        let value = at + pdf[at..].iter().take_while(|b| SPACE.contains(b)).count();
+        let ends = pdf.get(value + 4).is_none_or(|b| SPACE.contains(b) || b"()<>[]{}/%".contains(b));
+        if pdf.get(value..value + 4) == Some(b"/R2L") && ends {
+            pdf[value + 1..value + 4].copy_from_slice(b"L2R");
+        }
+    }
+}
+
 fn looks_monospace(font_name: &str) -> bool {
     let lower = font_name.to_ascii_lowercase();
     ["courier", "mono", "consolas", "menlo", "inconsolata", "cmtt", "txtt", "firacode", "sourcecode", "fixed"].iter().any(|k| lower.contains(k))
@@ -583,6 +604,21 @@ mod tests {
                 .into_bytes(),
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
             stream_object(&stream),
+        ])
+    }
+
+    /// A column of Adobe-Japan1 CIDs set vertically, each in its own text object, in a font that gives no ToUnicode,
+    /// as typeset Japanese books embed theirs.
+    fn japanese_column_pdf(catalog: &str, cids: &[u16]) -> Vec<u8> {
+        let stream: String = cids.iter().enumerate().map(|(i, cid)| format!("BT /F1 10 Tf 1 0 0 1 300 {} Tm <{cid:04X}> Tj ET\n", 700 - 12 * i)).collect();
+        pdf_of(&[
+            catalog.as_bytes().to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>".to_vec(),
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular /Encoding /Identity-V /DescendantFonts [5 0 R] >>".to_vec(),
+            b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPr6N-Regular /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> >>"
+                .to_vec(),
+            stream_object(stream.as_bytes()),
         ])
     }
 
@@ -861,6 +897,21 @@ mod tests {
             "line-end hyphen from PDFium must be mapped to U+00AD: {:?}",
             page.glyphs.iter().map(|g| g.ch).collect::<String>()
         );
+    }
+
+    #[test]
+    fn pdfium_keeps_line_start_punctuation_in_a_pdf_declared_right_to_left() {
+        // 「あ」？（い）！ in the vertical forms of the brackets (CIDs 7911, 7912, 7899, 7900) and full-width ？！ (641, 642).
+        let cids = [7911, 843, 7912, 641, 7899, 845, 7900, 642];
+        for catalog in [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /Direction /R2L >> >>",
+            "<</Type/Catalog/Pages 2 0 R/ViewerPreferences<</Direction\n/R2L>>>>",
+        ] {
+            let page = PdfEngine::open(&japanese_column_pdf(catalog, &cids)).expect("open").extract_page(0).expect("extract page");
+            let text: String = page.glyphs.iter().filter(|g| !g.is_generated).map(|g| g.ch).collect();
+            assert_eq!(text, "「あ」？（い）！", "{catalog}");
+        }
     }
 
     #[test]
