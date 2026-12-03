@@ -29,7 +29,7 @@ The main window has these areas, from left to right.
 
 | Area | What it holds |
 |---|---|
-| Navigation (the left sidebar) | A ＋ at the top (**Add articles**), the article lists (**Library**, **Collections**, **Genres**, **Source**), and at the bottom **Chat**, **Learn** (**Today's review**, **Vocabulary**), **Jobs** and **Settings** |
+| Navigation (the left sidebar) | A ＋ at the top (**Add articles**), the article lists (**Library**, **Groups**, **Genres**, **Source**), and at the bottom **Chat**, **Learn** (**Today's review**, **Vocabulary**), **Jobs** and **Settings** |
 | Article list | The articles of the list chosen in the navigation, with filters and sorting above them |
 | Document area | Articles and web pages open here in tabs. You can split it into several panes |
 | Chat pane | Opens at the right edge when you click **Chat** in the navigation |
@@ -95,17 +95,17 @@ With a URL pasted, the palette also offers:
 - **Open in Page**: opens the page in the built-in browser without saving it.
 - **Find and add its feed**: looks for the site's feed and subscribes to it.
 - **Open in Reader**: opens the saved article when you have already saved the URL.
-- When the list shows a collection, an item that saves the URL into that collection.
+- When the list shows a group, an item that saves the URL into that group.
 
 Lattice decides whether a URL is already saved after removing tracking parameters such as `utm_source`. A URL that differs only in those parameters opens the existing article instead of saving a new one. Saving the URL of an article whose fetch failed fetches it again.
 
 ### Save the page you are browsing
 
-To save the page you are viewing in the Page view (the built-in browser), click **Save to library** in the toolbar. Lattice saves the page as the browser shows it, so pages built with JavaScript and pages that need a login come in complete. Once saved, the toolbar shows **Saved**, and the Reader, tags, genres and favorites become available. While a collection is open in the navigation, the saved page also goes into that collection.
+To save the page you are viewing in the Page view (the built-in browser), click **Save to library** in the toolbar. Lattice saves the page as the browser shows it, so pages built with JavaScript and pages that need a login come in complete. Once saved, the toolbar shows **Saved**, and the Reader, tags, genres and favorites become available. While a group is open in the navigation, the saved page also goes into that group.
 
 ### Import files
 
-Open **Bulk import** from the ＋ at the top of the navigation (**Add articles**). The screen has three tabs: **URL list**, **Markdown** and **PDF/EPUB**. Choose a collection in the **Collection** field above the tabs to put the imported articles in it.
+Open **Bulk import** from the ＋ at the top of the navigation (**Add articles**). The screen has three tabs: **URL list**, **Markdown** and **PDF/EPUB**. Choose a group in the **Group** field above the tabs to put the imported articles in it.
 
 **URL list.** Reads any text that contains URLs: a plain list of URLs, bookmarks exported from a browser (HTML), CSV, JSON, or an export from another read-later service. Paste the text or choose a file (you can also drag and drop or paste the file), then click **Import**. Fetching runs in the background, and the screen reports how many URLs were new, already saved or invalid. Pages that fail to fetch do not stop the rest of the import.
 
@@ -463,16 +463,16 @@ Once you have written [About you](#write-about-you), the AI provider rates each 
 - **Rate again** in **Settings › Importance** rates every unrated article and every article rated by earlier criteria.
 - **Rate again** above the article list rates the articles shown in the list.
 
-### Collections
+### Groups
 
-A collection is a set of articles you pick yourself, such as material for a project or a reading list. An article can be in several collections.
+A group is a set of articles you pick yourself, such as material for a project or a reading list. An article can be in several groups.
 
-- **Manage** next to **Collections** in the navigation opens the **Collections** tab of **Organize**, which lists every collection with its article count. Create, rename and delete collections there. A collection's ⋯ menu in the navigation also renames or deletes it. Deleting a collection keeps its articles.
-- Add the open article with **+ Collection** in the Reader, **Add this article to a collection…** in the palette, or **Add to collection…** in the right-click menu.
-- To add several articles, choose them with **Select** above the list and click **Add to collection**.
-- Articles from a bulk import, and URLs saved while the list shows a collection, can go into that collection as they are saved.
+- **Manage** next to **Groups** in the navigation opens the **Groups** tab of **Organize**, which lists every group with its article count. Create, rename and delete groups there. A group's ⋯ menu in the navigation also renames or deletes it. Deleting a group keeps its articles.
+- Add the open article with **+ Group** in the Reader, **Add this article to a group…** in the palette, or **Add to group…** in the right-click menu.
+- To add several articles, choose them with **Select** above the list and click **Add to group**.
+- Articles from a bulk import, and URLs saved while the list shows a group, can go into that group as they are saved.
 
-Collections can also be chosen as the scope for search, chat and export.
+Groups can also be chosen as the scope for search, chat and export.
 
 ### Read and favorites
 
@@ -486,9 +486,9 @@ The ✓ button beside the article list’s title (**Mark all as read**) marks ev
 
 The article list shows the list chosen in the navigation, narrowed by the filters.
 
-**Lists in the navigation.** From the top: **Recently added** (saved in the last 7 days), **Unread**, **Favorites**, **All articles** and **Important**, then collections, genres, feed folders, feeds and **Added by hand** (articles not from a feed). Only the first six genres are shown; a link shows the rest.
+**Lists in the navigation.** From the top: **Recently added** (saved in the last 7 days), **Unread**, **Favorites**, **All articles** and **Important**, then groups, genres, feed folders, feeds and **Added by hand** (articles not from a feed). Only the first six genres are shown; a link shows the rest.
 
-**Filters.** The chips above the list add conditions on **Genres**, **Tags**, **Collections**, **Source**, **Difficulty**, **Importance** and **Status**.
+**Filters.** The chips above the list add conditions on **Genres**, **Tags**, **Groups**, **Source**, **Difficulty**, **Importance** and **Status**.
 
 - **Status** has the values **Unread**, **Read**, **Favorites** and **Needs attention**. **Needs attention** covers articles whose fetch or text extraction failed and articles with little text.
 - Choosing several values in one filter shows articles that match any of them (OR). Different filters show articles that match all of them (AND).
@@ -508,13 +508,13 @@ Each list keeps its own filters on this computer. When you choose a list in the 
 
 Right-click an article in the list, or a Reader or Page tab, to open a menu of actions for that article. With the keyboard, press the menu key or `Shift+F10`.
 
-The menu has **Favorite**, **Mark as read**, **Add to collection…**, **Edit tags…**, **Rename…**, **Importance**, **Difficulty**, **Genre**, **Open in a new tab**, **Open in a new window**, **Open in Page**, **Copy URL**, **Copy for agent** and **Remove from library…**. **Importance**, **Difficulty** and **Genre** open a list of values with the current one marked. For the tab of a page you have not saved, only the items that apply to it appear. A title you give with **Rename…** stays when the article is imported again. To go back to the title Lattice gave it, save an empty title or press **Reset**.
+The menu has **Favorite**, **Mark as read**, **Add to group…**, **Edit tags…**, **Rename…**, **Importance**, **Difficulty**, **Genre**, **Open in a new tab**, **Open in a new window**, **Open in Page**, **Copy URL**, **Copy for agent** and **Remove from library…**. **Importance**, **Difficulty** and **Genre** open a list of values with the current one marked. For the tab of a page you have not saved, only the items that apply to it appear. A title you give with **Rename…** stays when the article is imported again. To go back to the title Lattice gave it, save an empty title or press **Reset**.
 
 ### Act on several articles
 
 1. Click **Select** above the list.
 2. Click articles to select them. `Shift`+click selects a range. `Shift`+click also starts selecting without clicking **Select** first.
-3. Right-click the selection to get actions that apply to all of it: favorite, read and unread, **Add to collection…**, **Edit tags…**, importance, difficulty and genre.
+3. Right-click the selection to get actions that apply to all of it: favorite, read and unread, **Add to group…**, **Edit tags…**, importance, difficulty and genre.
 
 **Done** or `Esc` ends the selection.
 
@@ -534,7 +534,7 @@ An article that came from a feed is not imported again from that feed.
 Press `/` to search your saved articles. Lattice's search is a hybrid of full-text search, which finds passages that contain your keywords, and semantic search, which finds passages close in meaning. Semantic search lets a Japanese query find the matching passage in an English article, and the other way around. Both the original text and translations are searched.
 
 - Results list the matching passages, grouped by article. Move with `j` and `k`. `Enter` opens the passage in the Reader, and `Shift+Enter` in the Page view. `Esc` returns to the article list.
-- The scope menu narrows the search to **Recently added**, **Unread**, **Favorites**, **Important**, a collection, a genre, a feed or a folder. The filter chips narrow it further.
+- The scope menu narrows the search to **Recently added**, **Unread**, **Favorites**, **Important**, a group, a genre, a feed or a folder. The filter chips narrow it further.
 - Every search uses both methods. Each result shows whether it matched by **Full text**, **Meaning** or **Full text + meaning**. **Search method** (**All**, **Full text**, **Meaning**) filters the results shown by how they matched.
 - While the search box is empty, up to five recent searches show under it. Click one to search for it again.
 
@@ -575,7 +575,7 @@ Open the chat pane with **Chat** in the navigation, type a question and send it 
 
 - **This article**: the article in the focused tab
 - **All open articles**: the saved articles open in tabs in every window (you can also pick them one by one under it)
-- **All articles**, the current list, a collection, a genre, a feed, a folder or a tag
+- **All articles**, the current list, a group, a genre, a feed, a folder or a tag
 
 **How much is sent.** When the full text of the articles in scope fits, all of it goes to the AI. When it does not fit, Lattice uses search to pick the passages most related to the question. It first takes up to 4 passages per article, from as many articles as possible, and then adds more passages from the same articles while there is room. The answer shows whether it was based on the full text or on excerpts.
 
@@ -911,7 +911,7 @@ While the PC is on, Lattice can serve your library to a phone's browser. The pho
 2. Scan the QR code with the phone's camera. The phone must be on the same network as the PC. Windows may ask whether to let Lattice through the firewall. Allow it on private networks.
 3. To open the page again quickly, add it to the phone's home screen. On an iPhone the page added there keeps its data apart from the browser's: open it from the icon and tap **Scan the QR code**, or paste the link from the QR code.
 
-The search field at the top finds articles by title or site. Its filter button opens the same filters as the PC's list: what to show (Unread, Recently added, Favorites, All articles or a collection), genre, tag, source, difficulty, importance and status. Tap a translated sentence to see it in the other language. Images the PC has stored show in the text while the phone reads from the PC. Read from the snapshot, they appear as links, and the phone does not load them.
+The search field at the top finds articles by title or site. Its filter button opens the same filters as the PC's list: what to show (Unread, Recently added, Favorites, All articles or a group), genre, tag, source, difficulty, importance and status. Tap a translated sentence to see it in the other language. Images the PC has stored show in the text while the phone reads from the PC. Read from the snapshot, they appear as links, and the phone does not load them.
 
 Opening an article from the list marks it read, as on the PC. On the phone you can also add favorites, mark articles unread, have the PC translate the article and copy its URL from the article's **Menu** (⋯), save a URL, and select an English word to send it to the word book with its sentence. If the PC cannot be reached, these wait on the phone and go the next time it can, and they are given up on after 60 days.
 
@@ -1153,9 +1153,9 @@ To go back to the database from before the restore, first close every process th
 
 ### Export
 
-**Settings › Export** writes the library's contents as gzip-compressed JSON Lines to the `exports` folder, for using your data in other tools. **What to export** chooses the whole library or one collection.
+**Settings › Export** writes the library's contents as gzip-compressed JSON Lines to the `exports` folder, for using your data in other tools. **What to export** chooses the whole library or one group.
 
-- **Included:** articles, paragraphs, translations, summaries, notes, stickies, tags, genres, feeds and folders, collections, quizzes and chats (an export of one collection leaves the chats out)
+- **Included:** articles, paragraphs, translations, summaries, notes, stickies, tags, genres, feeds and folders, groups, quizzes and chats (an export of one group leaves the chats out)
 - **Not included:** API keys and other settings, saved words, the fetched HTML, images and search vectors
 
 To keep what is not included, use a [backup](#backup). Saved words can also be exported with **Export CSV** in Vocabulary.

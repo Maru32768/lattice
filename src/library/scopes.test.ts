@@ -43,7 +43,7 @@ test("filter groups: empty genres dropped, 未分類/手動追加 always offered
   assert.deepEqual(
     en.map((x) => [x.label, x.options.map((o) => o.label)]),
     [
-      ["Collection", ["Paper (0)"]],
+      ["Group", ["Paper (0)"]],
       ["Genre", ["Linux (3)", "Unclassified"]],
       ["Source", ["Added by hand"]],
       ["Tag", ["#rust (1)"]],
