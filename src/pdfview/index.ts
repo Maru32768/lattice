@@ -192,14 +192,7 @@ function setLayout(next: Layout) {
   const at = paged() && onScreen(shown) ? shown : pageAt();
   layout = next;
   document.documentElement.dataset.layout = next;
-  const page = places[at];
-  if (page) {
-    if (paged()) {
-      showPage(at);
-    } else {
-      scrollTo({ top: scrollTopOf(page.host) });
-    }
-  }
+  showPage(at);
   try {
     localStorage.setItem(LAYOUT_KEY, next);
   } catch {
