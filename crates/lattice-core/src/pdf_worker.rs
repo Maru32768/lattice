@@ -693,12 +693,12 @@ mod tests {
             std::thread::sleep(Duration::from_secs(2));
             let _ = tx.send(Ok(model));
             std::thread::sleep(Duration::from_secs(5));
-            let _ = tx.send(Ok(done));
+            // Stopping the worker drops what would have taken the reply.
+            tx.send(Ok(done)).is_err()
         });
         assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
-        let stopped = begun.elapsed();
-        assert!((Duration::from_millis(5800)..Duration::from_secs(7)).contains(&stopped), "stopped after {stopped:?}");
-        feeder.join().unwrap();
+        assert!(begun.elapsed() >= Duration::from_millis(5800), "stopped after {:?}", begun.elapsed());
+        assert!(feeder.join().unwrap(), "stopped only when the reply came");
     }
 
     #[test]
