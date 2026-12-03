@@ -426,9 +426,12 @@ test("a PDF figure the PC has not stored is named without its internal src", asy
 test("an EPUB image the PC has not stored is named by its file name", async ({ page }) => {
   await start(page);
   const image = { id: 14, ordinal: 0, kind: "image", text: "", attrs: { src: "epub:/OEBPS/Images/fig%201.svg" }, translation: null };
-  await page.route("**/api/articles/1", (route) => route.fulfill({ json: { ...ARTICLE, blocks: [image] } }));
+  // A `%` the book left unencoded is kept by the URL parser and does not decode.
+  const raw = { ...image, id: 15, ordinal: 1, attrs: { src: "epub:/OEBPS/Images/100%.png" } };
+  await page.route("**/api/articles/1", (route) => route.fulfill({ json: { ...ARTICLE, blocks: [image, raw] } }));
   await page.getByRole("link", { name: /First article/ }).click();
   await expect(page.getByText("画像: fig 1.svg")).toBeVisible();
+  await expect(page.getByText("画像: 100%.png")).toBeVisible();
   await expect(page.getByText(/epub:/)).toHaveCount(0);
 });
 
