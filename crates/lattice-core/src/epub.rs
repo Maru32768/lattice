@@ -414,6 +414,7 @@ pub(crate) mod tests {
             book(&[("META-INF/encryption.xml", xml.as_bytes()), ("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", CH2.as_bytes())])
         };
         assert_eq!(to_ir(&with("OEBPS/Text/ch2.xhtml"), None).err(), Some(msg!("epub.drm")));
+        assert_eq!(to_ir(&with("OEBPS/Text/ch%201.xhtml"), None).err(), Some(msg!("epub.drm")), "the URI names `ch 1.xhtml` encoded");
         assert_eq!(to_ir(&with("OEBPS/Fonts/a.otf"), None).unwrap().blocks.len(), 4);
     }
 
