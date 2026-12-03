@@ -136,7 +136,7 @@ let layout: Layout = "scroll";
 let rtl = false;
 /**
  * The page being read in a paged layout, kept to a resize, a zoom or another layout, which move every row.
- * Kept while it is on screen: a spread's right page would otherwise give way to its left one at each switch.
+ * Kept while it is in the row being read: a spread's right page would otherwise give way to its left one at each switch.
  */
 let shown = 0;
 const paged = () => layout !== "scroll";
@@ -151,9 +151,11 @@ function pageAt() {
   return n < 0 ? Math.max(0, places.length - 1) : n;
 }
 
-function onScreen(n: number) {
-  const rect = places[n]?.host.getBoundingClientRect();
-  return !!rect && rect.bottom > 0 && rect.top < innerHeight;
+/** `shown`, while it shares a row with the page being read. */
+function readNow() {
+  const at = pageAt();
+  const top = (n: number) => places[n]?.host.getBoundingClientRect().top;
+  return Math.abs((top(shown) ?? Infinity) - (top(at) ?? 0)) <= 1 ? shown : at;
 }
 
 function showPage(n: number) {
@@ -196,7 +198,7 @@ function placeSpread(host: HTMLElement, index: number) {
 }
 
 function setLayout(next: Layout) {
-  const at = paged() && onScreen(shown) ? shown : pageAt();
+  const at = paged() ? readNow() : pageAt();
   layout = next;
   document.documentElement.dataset.layout = next;
   places.forEach(({ host }, i) => placeSpread(host, i));
@@ -243,8 +245,8 @@ function showLayoutChoice(labels: Labels) {
 }
 
 addEventListener("scrollend", () => {
-  if (paged() && !onScreen(shown)) {
-    shown = pageAt();
+  if (paged()) {
+    shown = readNow();
   }
 });
 addEventListener("resize", () => {
