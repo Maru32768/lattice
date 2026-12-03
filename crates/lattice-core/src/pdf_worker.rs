@@ -170,21 +170,21 @@ impl Session {
 
     /// The worker's next frame. One that comes too late ends the worker.
     pub(crate) fn frame(&mut self) -> Result<Vec<u8>, String> {
-        self.frame_within(self.time, self.time)
+        self.frame_within(self.time, too_slow(self.time))
     }
 
-    /// `time`: the limit that ran out, to tell the user.
-    fn timeout(&mut self, time: Duration) -> String {
+    /// `error`: why the worker was stopped, to tell the user.
+    fn timeout(&mut self, error: String) -> String {
         let _ = self.child.kill();
         // A reply that came meanwhile is for this question; the next one would take it as its own.
         self.replies = mpsc::channel().1;
-        msg!("pdf.tooSlow", minutes = time.as_secs().div_ceil(60))
+        error
     }
 
-    fn frame_within(&mut self, wait: Duration, time: Duration) -> Result<Vec<u8>, String> {
+    fn frame_within(&mut self, wait: Duration, error: String) -> Result<Vec<u8>, String> {
         match self.replies.recv_timeout(wait) {
             Ok(frame) => frame,
-            Err(RecvTimeoutError::Timeout) => Err(self.timeout(time)),
+            Err(RecvTimeoutError::Timeout) => Err(self.timeout(error)),
             // Ended by its memory limit, by a crash, or by an earlier `frame`.
             Err(RecvTimeoutError::Disconnected) => Err(msg!("pdf.parseFailed")),
         }
@@ -198,13 +198,14 @@ impl Session {
         // A worker stuck on a page sends nothing more, and the pages after it would otherwise keep it up to `MOST_TIME`.
         let stall = time_for(self.time, 1);
         loop {
-            let remaining = (start + time).checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| self.timeout(time))?;
-            let (wait, limit) = if remaining > stall {
-                (stall, stall)
+            let remaining = (start + time).checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| self.timeout(too_slow(time)))?;
+            let (wait, error) = if remaining > stall {
+                // Rounded down: 5 minutes and 3 s is over 5 minutes, not 6.
+                (stall, msg!("pdf.stalled", minutes = stall.as_secs() / 60))
             } else {
-                (remaining, time)
+                (remaining, too_slow(time))
             };
-            let frame = self.frame_within(wait, limit)?;
+            let frame = self.frame_within(wait, error)?;
             let msg: Reply<T> = serde_json::from_slice(&frame).map_err(|_| msg!("pdf.parseFailed"))?;
             match msg {
                 Reply::Progress(p) => {
@@ -215,6 +216,10 @@ impl Session {
             }
         }
     }
+}
+
+fn too_slow(time: Duration) -> String {
+    msg!("pdf.tooSlow", minutes = time.as_secs().div_ceil(60))
 }
 
 /// How long extracting a PDF of `pages` pages may take.
@@ -681,7 +686,8 @@ mod tests {
     fn a_worker_that_sends_no_more_progress_is_stopped_the_time_of_a_page_after_its_last_frame() {
         // The time of one page is `TIME` and `PAGE_TIME`, however many pages are left and whatever the last frame says, here
         // that the model is being prepared: 3.9 s after the frame at 2 s, so before the reply at 7 s, and not 3.9 s after the
-        // first frame or 3 s after the last. The error names those 3.9 s, 1 minute, and not the 0.9 s of `TIME`, 0.
+        // first frame or 3 s after the last. The error says the worker stalled, not that `TIME` ran out, and names those 3.9 s
+        // in whole minutes rounded down, 0.
         let mut session = worker(SMALL, Duration::from_millis(900)).start(&Request::Figures, &quorum()).unwrap();
         let (tx, rx) = mpsc::channel();
         session.replies = rx;
@@ -696,7 +702,7 @@ mod tests {
             // Stopping the worker drops what would have taken the reply.
             tx.send(Ok(done)).is_err()
         });
-        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.stalled", minutes = 0)));
         assert!(begun.elapsed() >= Duration::from_millis(5800), "stopped after {:?}", begun.elapsed());
         assert!(feeder.join().unwrap(), "stopped only when the reply came");
     }
@@ -724,7 +730,7 @@ mod tests {
             std::thread::sleep(Duration::from_secs(5));
             let _ = tx.send(Ok(done));
         });
-        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.stalled", minutes = 0)));
         assert!(begun.elapsed() >= Duration::from_millis(3800), "stopped after {:?}", begun.elapsed());
         feeder.join().unwrap();
     }

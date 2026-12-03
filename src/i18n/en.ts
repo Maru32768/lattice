@@ -1217,6 +1217,7 @@ export const en = {
   "be.pdf.modelNotDownloaded": "The PDF layout model is not downloaded yet (import a PDF in the app once to fetch it)",
   "be.pdf.noText": "No text could be extracted from the PDF (PDFs that are only images are not supported)",
   "be.pdf.parseFailed": "Could not parse the PDF",
+  "be.pdf.stalled": "Reading the PDF made no progress for over {minutes} minutes, so it was stopped",
   "be.pdf.tooSlow": "Reading the PDF took over {minutes} minutes, so it was stopped",
   "be.pdf.unreadable": "Cannot read the PDF: {error}",
   "be.pdf.workerFailed": "Could not start the process that reads the PDF",

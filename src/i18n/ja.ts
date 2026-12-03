@@ -1202,6 +1202,7 @@ export const ja = {
   "be.pdf.modelNotDownloaded": "PDF解析モデルがまだダウンロードされていません(アプリで一度PDFを取り込むと自動で取得されます)",
   "be.pdf.noText": "PDFから本文を取り出せませんでした(文字のない画像だけのPDFには対応していません)",
   "be.pdf.parseFailed": "PDFの解析に失敗しました",
+  "be.pdf.stalled": "PDFの読み込みが{minutes}分以上進まなかったので中止しました",
   "be.pdf.tooSlow": "PDFの読み込みが{minutes}分を超えたので中止しました",
   "be.pdf.unreadable": "PDFを読み込めません: {error}",
   "be.pdf.workerFailed": "PDFを読むプロセスを起動できませんでした",
