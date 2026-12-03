@@ -1517,6 +1517,7 @@ const PDF_WORKER_JS: &str = include_str!("../pdfview-dist/pdf.worker.js");
 const PDF_OPENJPEG_WASM: &[u8] = include_bytes!("../pdfview-dist/openjpeg.wasm");
 const PDF_JBIG2_WASM: &[u8] = include_bytes!("../pdfview-dist/jbig2.wasm");
 const PDF_QCMS_WASM: &[u8] = include_bytes!("../pdfview-dist/qcms_bg.wasm");
+include!(concat!(env!("OUT_DIR"), "/pdf_cmaps.rs"));
 /// pdf.js runs here with the PDF's untrusted data: nothing but this origin's scripts and pdf.js's image decoders, and no way out but the overlay's IPC.
 const PDF_VIEWER_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost";
 
@@ -1542,6 +1543,9 @@ fn saved_pdf(handle: &tauri::AppHandle, label: &str, path: &str) -> tauri::http:
         "/assets/wasm/jbig2.wasm" => return ok("application/wasm", PDF_JBIG2_WASM.into()),
         "/assets/wasm/qcms_bg.wasm" => return ok("application/wasm", PDF_QCMS_WASM.into()),
         _ => {}
+    }
+    if let Some(name) = path.strip_prefix("/assets/cmaps/") {
+        return PDF_CMAPS.iter().find(|(n, _)| *n == name).map_or_else(|| status(404), |(_, bytes)| ok("application/octet-stream", bytes.to_vec()));
     }
     let (article, part) = path.rfind('/').filter(|&i| i > 0).map_or((path, ""), |i| path.split_at(i));
     let Some(id) = browser::pdf_path(article) else {
@@ -2016,6 +2020,13 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pdf_viewer_has_the_cjk_cmaps() {
+        for name in ["UniJIS-UCS2-V.bcmap", "UniGB-UCS2-H.bcmap", "UniKS-UCS2-V.bcmap", "90ms-RKSJ-V.bcmap"] {
+            assert!(PDF_CMAPS.iter().any(|(n, bytes)| *n == name && !bytes.is_empty()), "{name} is served");
+        }
+    }
 
     #[test]
     fn ui_prefs_reach_only_their_own_rows() {

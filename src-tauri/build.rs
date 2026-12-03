@@ -216,8 +216,23 @@ const COMMANDS: &[&str] = &[
     "update_install",
 ];
 
+/// `PDF_CMAPS` in `$OUT_DIR/pdf_cmaps.rs`: every CMap the Page view's pdf.js may ask for, by file name.
+fn pdf_cmaps() {
+    println!("cargo:rerun-if-changed=pdfview-dist/cmaps");
+    let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR")).join("pdfview-dist/cmaps");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .expect("pdfview-dist/cmaps is missing: run `npm run build:overlay`")
+        .map(|e| e.expect("reading pdfview-dist/cmaps").file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let entries: String = names.iter().map(|n| format!("({n:?}, include_bytes!({:?})),\n", dir.join(n))).collect();
+    let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR")).join("pdf_cmaps.rs");
+    std::fs::write(out, format!("const PDF_CMAPS: &[(&str, &[u8])] = &[\n{entries}];\n")).expect("writing pdf_cmaps.rs");
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=overlay-dist/overlay.js");
+    pdf_cmaps();
     // A debug build keeps its data in Lattice Dev (src/location.rs), so it gets the blue icon to stand apart from the release build. On Windows the
     // window and taskbar icons are read from this exe resource too.
     let mut windows = tauri_build::WindowsAttributes::new();
