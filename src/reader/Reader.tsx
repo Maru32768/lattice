@@ -445,7 +445,9 @@ export function ArticleTools({
         trigger={<Icon name="more" />}
         items={[
           {
-            label: reextract.active ? t("reader.reextracting") : t("reader.reextractFrom", { x: a.pdf ? "PDF" : local ? "Markdown" : "HTML" }),
+            label: reextract.active
+              ? t("reader.reextracting")
+              : t("reader.reextractFrom", { x: a.pdf ? "PDF" : a.original_url.startsWith("local:epub/") ? "EPUB" : local ? "Markdown" : "HTML" }),
             onSelect: act.onReextract,
             disabled: a.fetch_status !== "ok" || reextract.active,
           },

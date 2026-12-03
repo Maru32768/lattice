@@ -254,7 +254,7 @@ export function Palette({
       { label: t("nav.manageFeeds"), keys: "feeds rss", icon: "rss", run: () => actions.screen("feeds") },
       { label: t("common.bulkImport"), keys: "import", icon: "import", run: () => actions.screen("import") },
       { label: t("common.importMarkdown"), keys: `markdown md import ${t("palette.aliasImport")}`, icon: "reader", run: actions.importMarkdown },
-      { label: t("palette.importPdf"), keys: `pdf paper arxiv import ${t("palette.aliasImport")}`, icon: "reader", run: actions.importPdf },
+      { label: t("palette.importPdf"), keys: `pdf epub paper arxiv book import ${t("palette.aliasImport")}`, icon: "reader", run: actions.importPdf },
       { label: t("palette.settings"), keys: "settings", icon: "gear", run: () => actions.screen("settings") },
       ...SECTIONS.map((s) => ({
         label: t("palette.settingsSection", { name: t(s.title) }),

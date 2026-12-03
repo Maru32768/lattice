@@ -14,8 +14,10 @@ export type ImportTab = "urls" | "markdown" | "pdf";
 
 const URL_FILES = ".txt,.csv,.json,.html,.htm,.md";
 const MARKDOWN_FILES = ".md,.markdown";
-const PDF_FILES = ".pdf,application/pdf";
-// The backend's limits (markdown::MAX_FILE_BYTES, pdf::MAX_BYTES): checked here too, before a huge file is read into memory.
+const EPUB_FILES = ".epub,application/epub+zip";
+/** The PDF tab takes EPUBs too. */
+const PDF_FILES = `.pdf,application/pdf,${EPUB_FILES}`;
+// The backend's limits (markdown::MAX_FILE_BYTES, pdf::MAX_BYTES and epub::MAX_BYTES): checked here too, before a huge file is read into memory.
 const MARKDOWN_MAX_MB = 10;
 const PDF_MAX_MB = 50;
 const tooLarge = (file: File, mb: number) => file.size > mb * 1024 * 1024;
@@ -31,7 +33,7 @@ const SUB: Record<ImportTab, PlainKey> = {
 };
 
 /** Bulk import of URLs (anything containing them: a list, bookmarks HTML, CSV, JSON), one
- *  Markdown document (from a file or pasted), or PDF files. */
+ *  Markdown document (from a file or pasted), or PDF and EPUB files. */
 export function ImportView({
   tab,
   onTab,
@@ -81,7 +83,7 @@ export function ImportView({
                 Markdown
               </button>
               <button className={tab === "pdf" ? "on" : ""} aria-pressed={tab === "pdf"} onClick={() => onTab("pdf")}>
-                PDF
+                {t("importView.pdfTab")}
               </button>
             </div>
           </div>
@@ -324,8 +326,8 @@ interface Failed {
  * the run must still show, with the files that failed, and a second run must not start beside it and mix the books' order.
  */
 interface PdfRun {
-  /** The file being imported (1-based) and how many there are; null when idle. */
-  progress: { at: number; of: number } | null;
+  /** The file being imported (1-based), how many there are, and whether it is an EPUB (which reports no phases); null when idle. */
+  progress: { at: number; of: number; epub: boolean } | null;
   /** The groups the run files into, chosen when it started. */
   groups: number[];
   done: { imported: number; failed: Failed[] } | null;
@@ -360,11 +362,12 @@ async function importPdfs(
   }
   // "01 …", "02 …" and "2 …", "10 …" both go in chapter order, so the library lists them as the book does.
   const files = picked.toSorted((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  setPdfRun({ progress: { at: 1, of: files.length }, groups, done: null, error: null });
+  setPdfRun({ progress: { at: 1, of: files.length, epub: false }, groups, done: null, error: null });
   const ids: number[] = [];
   const failed: Failed[] = [];
   for (const [i, file] of files.entries()) {
-    setPdfRun({ progress: { at: i + 1, of: files.length } });
+    const epub = acceptsFile(file, EPUB_FILES);
+    setPdfRun({ progress: { at: i + 1, of: files.length, epub } });
     // A file that cannot go in is listed, and the rest still go in.
     if (tooLarge(file, PDF_MAX_MB)) {
       failed.push({ name: file.name, error: tooLargeError });
@@ -373,14 +376,14 @@ async function importPdfs(
     beginPdfImportFile();
     try {
       await ensurePdfProgressListening();
-      ids.push(await api.importPdfBytes(new Uint8Array(await file.arrayBuffer()), fileStem(file.name), manual));
+      ids.push(await (epub ? api.importEpubBytes : api.importPdfBytes)(new Uint8Array(await file.arrayBuffer()), fileStem(file.name), manual));
     } catch (e) {
       failed.push({ name: file.name, error: e instanceof Error ? e.message : String(e) });
     } finally {
       endPdfImport();
     }
   }
-  // The backend keeps one article per PDF content: the same file twice, or one already saved, gives an id seen before.
+  // The backend keeps one article per file content: the same file twice, or one already saved, gives an id seen before.
   const articles = [...new Set(ids)];
   let error: string | null = null;
   // With nothing imported there is nothing to file, and a group deleted meanwhile would report an error of its own.
@@ -406,7 +409,7 @@ async function importPdfs(
   onImported();
 }
 
-/** One PDF opens in the Reader, as before; several (a book split into chapters) stay here with what came of each. */
+/** One file opens in the Reader, as before; several (a book split into chapters) stay here with what came of each. */
 function PdfImport({
   onOpen,
   onImported,
@@ -441,11 +444,11 @@ function PdfImport({
   });
 
   return (
-    <section className={`card add drop-area${dragging ? " dropping" : ""}`} aria-label="PDF" {...zone}>
+    <section className={`card add drop-area${dragging ? " dropping" : ""}`} aria-label={t("importView.pdfTab")} {...zone}>
       <button className="btn pri lg" onClick={() => picker.current?.click()} disabled={busy}>
         {progress === null ? t("importView.choosePdf") : progress.of > 1 ? t("importView.importingOf", progress) : t("importView.importing")}
       </button>
-      {busy && (
+      {progress !== null && !progress.epub && (
         <div className="pdf-prog" role="status">
           <span>{formatPdfProgress(extractProgress, t, "pdfProgress.model")}</span>
           <span className={`prog${pct === null ? " ind" : ""}`}>
