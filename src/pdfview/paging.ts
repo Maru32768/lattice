@@ -40,4 +40,13 @@ export function turnOf(key: string, shift: boolean, rtl: boolean): 1 | -1 | null
 }
 
 /** A touchpad sends a stream of wheel events for one swipe: a pause this long (ms) starts the next turn. */
-export const WHEEL_PAUSE = 250;
+const WHEEL_PAUSE = 250;
+
+/**
+ * The turn a wheel event makes, 0 for none: one per swipe, however many events it sends. Every event moves `last`,
+ * the swipe's latest, so a long swipe never turns twice. Sideways, as on a touchpad, counts when it is the larger.
+ */
+export function wheelTurn(last: number, now: number, dx: number, dy: number): { last: number; dir: 1 | -1 | 0 } {
+  const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+  return { last: now, dir: now - last <= WHEEL_PAUSE || !delta ? 0 : delta > 0 ? 1 : -1 };
+}

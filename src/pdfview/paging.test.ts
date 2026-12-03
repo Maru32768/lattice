@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { layoutOf, turn, turnOf } from "./paging.ts";
+import { layoutOf, turn, turnOf, wheelTurn } from "./paging.ts";
 
 test("turn goes to the next or previous row and stops at the ends", () => {
   const rows = [0, 1000, 2000];
@@ -42,4 +42,27 @@ test("layoutOf falls back to scrolling for a missing or unknown choice", () => {
   assert.equal(layoutOf("spread"), "spread");
   assert.equal(layoutOf(null), "scroll");
   assert.equal(layoutOf("book"), "scroll");
+});
+
+test("wheelTurn turns once for a swipe of many events, and again after a pause", () => {
+  const turns = (events: [now: number, dx: number, dy: number][]) => {
+    let last = -Infinity;
+    return events.map(([now, dx, dy]) => {
+      const wheel = wheelTurn(last, now, dx, dy);
+      last = wheel.last;
+      return wheel.dir;
+    });
+  };
+  // A second-long swipe whose events come every 100 ms, then a pause of 300 ms.
+  const swipe = Array.from({ length: 11 }, (_, i): [number, number, number] => [i * 100, 0, 40]);
+  assert.deepEqual(turns([...swipe, [1300, 0, 40]]), [1, ...Array<number>(10).fill(0), 1]);
+  assert.deepEqual(turns([[0, 0, -40]]), [-1]);
+  assert.deepEqual(
+    turns([
+      [0, 30, 5],
+      [500, -30, 5],
+      [1000, 0, 0],
+    ]),
+    [1, -1, 0],
+  );
 });

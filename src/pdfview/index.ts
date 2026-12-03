@@ -8,7 +8,7 @@
 import { GlobalWorkerOptions, getDocument, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import { bookmarkTree, headingTree, topOf, webLink, type Entry, type Target } from "./outline.ts";
 import { pageAction } from "./pageAction.ts";
-import { LAYOUTS, WHEEL_PAUSE, layoutOf, turn, turnOf, type Layout } from "./paging.ts";
+import { LAYOUTS, layoutOf, turn, turnOf, wheelTurn, type Layout } from "./paging.ts";
 import { paperColor, pixelsUnder } from "./paper.ts";
 import { onViewport } from "./regionBox.ts";
 import { widen } from "./widen.ts";
@@ -812,11 +812,10 @@ addEventListener(
       return;
     }
     e.preventDefault();
-    const fresh = e.timeStamp - lastWheel > WHEEL_PAUSE;
-    lastWheel = e.timeStamp;
-    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    if (fresh && delta) {
-      turnPage(delta > 0 ? 1 : -1);
+    const wheel = wheelTurn(lastWheel, e.timeStamp, e.deltaX, e.deltaY);
+    lastWheel = wheel.last;
+    if (wheel.dir) {
+      turnPage(wheel.dir);
     }
   },
   { passive: false },
