@@ -43,7 +43,7 @@ The title bar at the top has back and forward buttons (‹ ›) for the places y
 
 When the library is empty, the document area shows **Add your first article**. From there you can paste a URL, subscribe to a feed, run a bulk import or import Markdown.
 
-Once the library has articles, the ＋ at the top of the navigation (**Add articles**) leads to the same actions, plus importing a PDF. With the navigation closed, use the ＋ on its thin strip.
+Once the library has articles, the ＋ at the top of the navigation (**Add articles**) leads to the same actions, plus importing a PDF or an EPUB. With the navigation closed, use the ＋ on its thin strip.
 
 ### Set up an AI provider
 
@@ -105,7 +105,7 @@ To save the page you are viewing in the Page view (the built-in browser), click 
 
 ### Import files
 
-Open **Bulk import** from the ＋ at the top of the navigation (**Add articles**). The screen has three tabs: **URL list**, **Markdown** and **PDF**. Choose a collection in the **Collection** field above the tabs to put the imported articles in it.
+Open **Bulk import** from the ＋ at the top of the navigation (**Add articles**). The screen has three tabs: **URL list**, **Markdown** and **PDF/EPUB**. Choose a collection in the **Collection** field above the tabs to put the imported articles in it.
 
 **URL list.** Reads any text that contains URLs: a plain list of URLs, bookmarks exported from a browser (HTML), CSV, JSON, or an export from another read-later service. Paste the text or choose a file (you can also drag and drop or paste the file), then click **Import**. Fetching runs in the background, and the screen reports how many URLs were new, already saved or invalid. Pages that fail to fetch do not stop the rest of the import.
 
@@ -119,6 +119,8 @@ Open **Bulk import** from the ＋ at the top of the navigation (**Add articles**
 **PDF.** Turns a PDF, such as a paper or book, into one article. Lattice uses a local layout model (`PP-DocLayoutV3`, downloaded automatically on first use) to read the text and graphics. It rebuilds the reading order for two-column layouts and vertical Japanese, along with headings, lists, code, tables, figure and table captions, and references. Both embedded images and vector diagrams drawn as lines and shapes appear in the Reader as cropped images before their captions, keeping diagram labels out of the prose and translation. Lattice saves them the same way as a web page's images (**Save images**). Tables with or without borders appear as tables in the Reader. A PDF without text data (a scan made only of images) cannot be imported. Besides choosing the file, you can drag and drop or paste it. Choose or drop several PDFs to import them together in file-name order. Numbers in file names sort as numbers, so 2 comes before 10. A single PDF opens as an article. With several, the import screen stays open and shows how many PDFs were imported and which files could not be imported.
 
 A PDF URL such as arXiv's `…/pdf/…` can be saved like any other URL, without this tab. PDFs in feeds are imported too.
+
+**EPUB.** Turns an EPUB book into one article, with its chapters in reading order. Lattice keeps the headings, lists, tables and footnotes, and takes the title, author and language from the book. It saves the book's images from the book itself, the same way as a web page's images (**Save images**). An EPUB protected by DRM cannot be imported. Choose, drop or paste EPUBs as you do PDFs. Mixed with PDFs, they go in together in file-name order.
 
 ### Subscribe to feeds
 
@@ -223,11 +225,11 @@ A saved article can be read in two views. Switch with **Reader** and **Page** at
 
 An article opens where you last read it, in either view, also after Lattice starts again. Switching between the Reader and the Page view keeps the paragraph you were reading. A search result or a chat citation still opens at its passage. The Page view finds the place by the paragraph's text, so it works on a page that has the same paragraph as the Reader.
 
-Imported Markdown has no original web page, so it has no Page view. The Page view of a PDF shows the saved original. This works offline, for a PDF imported from a file and for one saved from a URL. Here you can check the original layout and equations. **Mixed** and **Translated** draw the translation over the original's paragraphs, except on pages set in vertical Japanese. Formulas are not sent to the AI provider: they go into the translation as the paper sets them. Zoom with `Ctrl`+wheel. `Ctrl`+`+` zooms in and `Ctrl`+`0` zooms back. The ☰ at the top left opens the contents. When a PDF has no bookmarks, Lattice builds them from its headings. Clicking a link inside the PDF goes to its place, and the back button returns. With **Mixed** or **Translated** on, **Translate this page** at the top right of a page translates only that page, including a paragraph that runs on to another page. When the page is done, pointing at it shows **Translate this page again**. If that fails, the old translation stays saved, and the same button shows it again.
+Imported Markdown and EPUBs have no original web page, so they have no Page view. The Page view of a PDF shows the saved original. This works offline, for a PDF imported from a file and for one saved from a URL. Here you can check the original layout and equations. **Mixed** and **Translated** draw the translation over the original's paragraphs, except on pages set in vertical Japanese. Formulas are not sent to the AI provider: they go into the translation as the paper sets them. Zoom with `Ctrl`+wheel. `Ctrl`+`+` zooms in and `Ctrl`+`0` zooms back. The ☰ at the top left opens the contents. When a PDF has no bookmarks, Lattice builds them from its headings. Clicking a link inside the PDF goes to its place, and the back button returns. With **Mixed** or **Translated** on, **Translate this page** at the top right of a page translates only that page, including a paragraph that runs on to another page. When the page is done, pointing at it shows **Translate this page again**. If that fails, the old translation stays saved, and the same button shows it again.
 
 **The toolbar.** Both views have the same buttons at the right end of the toolbar: **Favorite**, **Mark as read**, **Ask**, **Quiz**, **Note**, focus mode and the ⋯ menu. The ⋯ menu has:
 
-- **Re-extract**: rebuilds the article from the saved HTML, PDF or Markdown without going online. Use it after a Lattice update improves text extraction.
+- **Re-extract**: rebuilds the article from the saved HTML, PDF, EPUB or Markdown without going online. Use it after a Lattice update improves text extraction.
 - The import-again actions (see [Pages that don't extract well](#pages-that-dont-extract-well))
 - **Auto-classify**, **Translate again**, **Turn automatic translation off**, **Summarize**, **Copy URL**, **Copy for agent** and **Remove from library…**
 
@@ -256,7 +258,7 @@ Rest the pointer on a translated sentence and a bubble shows it in the other lan
 The Reader's toolbar shows how far translation has gone (for example, **Translated 12/40**). In the article list, an article being translated or waiting for it is labeled **Translating 12/40** or **Waiting to translate**, whether or not it is open. The label goes away once it is translated.
 
 - **Starting automatically.** With **Translate when I switch the view** on (the default), switching to **Mixed** or **Translated** starts translating an article that is not translated yet.
-- **Turning it off for one article.** **Turn automatic translation off** in the ⋯ menu stops what is queued or running for that article. After that, importing, switching the view and scrolling in the Page view start no translation for it. **Translate** and the other commands still work, and a PDF is translated page by page in its Page view. **Turn automatic translation back on** undoes it. For a new Markdown file or PDF, check **Don't translate automatically** on the import screen. Lattice keeps your choice for the next import.
+- **Turning it off for one article.** **Turn automatic translation off** in the ⋯ menu stops what is queued or running for that article. After that, importing, switching the view and scrolling in the Page view start no translation for it. **Translate** and the other commands still work, and a PDF is translated page by page in its Page view. **Turn automatic translation back on** undoes it. For a new Markdown file, PDF or EPUB, check **Don't translate automatically** on the import screen. Lattice keeps your choice for the next import.
 - **The article on screen goes first.** Translation, the summary and the quiz of the articles you are looking at (the front tab of each pane) start right away, even while jobs for other articles are queued or running.
 - **Starting by hand.** Click **Translate**. On a partly translated article, **Translate the rest** translates the remaining paragraphs. Hold the pointer over the button to see which language it translates into.
 - **Translating again.** **Translate again** drops this article's translations and translates it again with the current provider and settings. It is in the ⋯ menu once any paragraph is translated, and also in the toolbar once all of them are. Articles with more than 50 translated paragraphs ask you to confirm. It is unavailable while this article's translation is running.
@@ -561,7 +563,7 @@ Besides switching lists, the commands include:
 - **Language shown: mixed** (add a number such as `70` to set the share too), **Language shown: original** and **Language shown: translated**
 - **Translate this article (queues a job)**
 - **Open today's review**, **Open vocabulary**, **Open jobs**, **Open chat**, **Manage feeds** and **Open settings**
-- **Bulk import**, **Import Markdown** and **Import a PDF (paper)**
+- **Bulk import**, **Import Markdown** and **Import a PDF or EPUB**
 - **Retry all failed jobs**
 - The actions keys perform (**Split pane right** and so on). Vim names such as `split` `vsplit` `tabnew` `tabnext` `tabprev` `close` `zoom` `only` `tabclose` find them too.
 
