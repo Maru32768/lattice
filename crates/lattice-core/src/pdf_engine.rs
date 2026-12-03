@@ -1002,16 +1002,21 @@ mod tests {
         assert_eq!(sizes, [8.0]);
     }
 
-    /// Most of `First`'s letters are narrower than 0.4 em, so steps down by a full letter would not make it a column.
+    /// A sideways line steps down by its letters' widths: under 0.4 em for most of `First`, 0.17 em from `i` to `t` in
+    /// `Fit`, and 0.32 em from that `t` to the `あ` below it. Steps by a full letter would make neither a column.
     #[test]
-    fn a_short_word_set_sideways_alone_reads_down_its_column() {
-        let page = PdfEngine::open(&vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", 0, "BT /F2 1 Tf 0 -8 8 0 300 700 Tm (First) Tj ET\n"))
-            .expect("open")
-            .extract_page(0)
-            .expect("extract page");
-        let assembled = crate::pdf_assemble::assemble(&[page], &[Vec::new()], &PdfMetadata::default(), None, "0000000000000000").expect("assemble");
-        let text: Vec<&str> = assembled.ir.blocks.iter().map(|b| b.text.as_str()).collect();
-        assert_eq!(text, ["First"]);
+    fn short_words_set_sideways_read_down_their_column() {
+        let cases = [
+            ("BT /F2 1 Tf 0 -8 8 0 300 700 Tm (First) Tj ET\n", "First"),
+            ("BT /F2 1 Tf 0 -8 8 0 300 700 Tm (Fit) Tj ET\nBT /F1 1 Tf 8 0 0 8 303 691.112 Tm <034B> Tj ET\n", "Fitあ"),
+        ];
+        for (stream, expected) in cases {
+            let page =
+                PdfEngine::open(&vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", 0, stream)).expect("open").extract_page(0).expect("extract page");
+            let assembled = crate::pdf_assemble::assemble(&[page], &[Vec::new()], &PdfMetadata::default(), None, "0000000000000000").expect("assemble");
+            let text: Vec<&str> = assembled.ir.blocks.iter().map(|b| b.text.as_str()).collect();
+            assert_eq!(text, [expected]);
+        }
     }
 
     #[test]
