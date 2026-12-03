@@ -81,6 +81,9 @@ pub(crate) fn is_image(src: &str) -> bool {
 
 /// Title: the book's `dc:title`, else `fallback`, else the first line of text.
 pub fn to_ir(bytes: &[u8], fallback: Option<&str>) -> Result<ArticleIr, String> {
+    if too_many_ends(bytes) {
+        return Err(unreadable());
+    }
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| unreadable())?;
     let container = read_text(&mut zip, "META-INF/container.xml")?;
     let opf = values(&container, "rootfile", "full-path")?.into_iter().next().and_then(|p| in_book(&p)).ok_or_else(unreadable)?;
@@ -123,6 +126,13 @@ pub fn to_ir(bytes: &[u8], fallback: Option<&str>) -> Result<ArticleIr, String> 
     let first_line = || blocks.iter().find(|b| !b.text.is_empty()).map(|b| b.text.chars().take(80).collect::<String>());
     let title = package.meta.title.or_else(|| fallback.and_then(non_empty)).or_else(first_line);
     Ok(ArticleIr { meta: ArticleMeta { title, ..package.meta }, blocks })
+}
+
+/// The zip crate tries every end-of-central-directory record in the file, last first, and reads the directory each
+/// names before giving up on it: thousands of false ones take hours to open. A book has one, or a few when a file it
+/// stores happens to hold the signature.
+fn too_many_ends(bytes: &[u8]) -> bool {
+    bytes.windows(4).filter(|w| matches!(w, [b'P', b'K', 5 | 6, 6])).nth(16).is_some()
 }
 
 /// A path inside the book as a URL (`epub:/OEBPS/content.opf`), against which the book's relative hrefs resolve.
@@ -467,6 +477,24 @@ pub(crate) mod tests {
         ch.extend("<html><body><p>日本語の本文。</p></body></html>".encode_utf16().flat_map(u16::to_le_bytes));
         let bytes = book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", &ch)]);
         assert_eq!(kinds(&to_ir(&bytes, None).unwrap()), [("paragraph", "日本語の本文。")]);
+    }
+
+    /// A book whose end-of-central-directory record is followed by `fakes` copies that each claim one more file than it has.
+    fn with_false_ends(mut bytes: Vec<u8>, fakes: usize) -> Vec<u8> {
+        let mut end = bytes[bytes.len() - 22..].to_vec();
+        let files = u16::from_le_bytes([end[10], end[11]]) + 1;
+        end[8..10].copy_from_slice(&files.to_le_bytes());
+        end[10..12].copy_from_slice(&files.to_le_bytes());
+        for _ in 0..fakes {
+            bytes.extend_from_slice(&end);
+        }
+        bytes
+    }
+
+    #[test]
+    fn refuses_a_zip_of_more_end_records_than_a_book_has() {
+        assert!(to_ir(&with_false_ends(two_chapters(), 15), None).is_ok(), "the zip crate passes over a few");
+        assert_eq!(to_ir(&with_false_ends(two_chapters(), 16), None).err(), Some(msg!("epub.unreadable")));
     }
 
     #[test]
