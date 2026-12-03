@@ -409,6 +409,7 @@ pub(crate) mod tests {
         let a = s.article_row(id).unwrap().unwrap();
         assert!(a.original_url.starts_with(URL_PREFIX) && a.domain.is_empty());
         assert_eq!((a.title.as_deref(), a.extraction_status.as_str(), a.thin, a.pdf), (Some("Designing & Data"), "ok", false, false));
+        assert_eq!(s.active_jobs(images::JOB_TYPE).unwrap().len(), 1, "its images are stored now, not at the next start");
         let ids: Vec<i64> = s.get_article(id, "ja").unwrap().unwrap().blocks.iter().map(|b| b.id).collect();
         assert_eq!(crate::ingest::reextract(&s, id).unwrap(), id);
         let v = s.get_article(id, "ja").unwrap().unwrap();
