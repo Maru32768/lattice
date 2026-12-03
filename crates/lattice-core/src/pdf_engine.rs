@@ -519,7 +519,7 @@ pub fn encode_rgb_png(img: &RgbImage) -> Result<Vec<u8>, String> {
 }
 
 /// A book bound on the right, as vertical Japanese books are, declares `/Direction /R2L`, and PDFium then reads each
-/// text line right to left: the punctuation that ends a line comes back mirrored and in its compatibility form, so a
+/// text line right to left: the punctuation that ends a line comes back mirrored and compatibility-decomposed, so a
 /// closing bracket reads as an opening one and a full-width question mark as `?`. Nothing here needs that order, so the
 /// entry is rewritten to `/L2R` in place, which keeps every byte offset.
 /// shortcut: the scan finds only the plain `/Direction /R2L` in raw bytes, so any other spelling (a string, an escaped name,
