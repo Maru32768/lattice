@@ -842,7 +842,8 @@ addEventListener("keydown", (e) => {
   // composedPath: the overlay's find field is in a shadow root.
   const target = e.composedPath()[0];
   const typing = target instanceof Element && target.closest("input, textarea, select, nav, [contenteditable]:not([contenteditable=false])");
-  if (!paged() || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || typing) {
+  // Zoomed in, as with the wheel, the keys move through the page.
+  if (!paged() || zoom > 1 || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || typing) {
     return;
   }
   const dir = turnOf(e.key, e.shiftKey, rtl);
