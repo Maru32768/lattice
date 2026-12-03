@@ -397,6 +397,13 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_chapter_keeps_its_footer_and_leaves_out_its_navigation() {
+        let ch = "<html><body><nav><p>Contents</p></nav><p>Text.</p><footer><p>Notes for this chapter.</p></footer></body></html>";
+        let ir = to_ir(&book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", ch.as_bytes())]), None).unwrap();
+        assert_eq!(kinds(&ir), [("paragraph", "Text."), ("paragraph", "Notes for this chapter.")]);
+    }
+
+    #[test]
     fn title_falls_back_to_the_name_then_the_first_line() {
         let opf = OPF.replace("<dc:title>Designing &amp; Data</dc:title>", "");
         let bytes = book(&[("OEBPS/content.opf", opf.as_bytes()), ("OEBPS/Text/ch2.xhtml", CH2.as_bytes())]);

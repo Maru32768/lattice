@@ -63,12 +63,13 @@ pub fn extract(html: &str, url: &str) -> Result<ArticleIr, ExtractError> {
     })
 }
 
-/// A document's own markup in blocks, without Readability: an EPUB chapter is all content, its footnote asides too.
+/// A document's own markup in blocks, without Readability: an EPUB chapter is all content, its footnote asides and
+/// footers too.
 pub(crate) fn body_blocks(html: &str, base: &Url) -> Vec<Block> {
     let doc = Document::from(html);
     cut_deep(&doc);
-    for aside in doc.select("body aside").nodes() {
-        aside.rename("div");
+    for node in doc.select("body aside, body footer").nodes() {
+        node.rename("div");
     }
     let mut w = Walker { base: base.clone(), blocks: Vec::new(), para: Vec::new() };
     if let Some(body) = doc.select("body").nodes().first() {
