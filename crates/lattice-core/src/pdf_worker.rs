@@ -675,14 +675,22 @@ mod tests {
 
     #[test]
     fn a_worker_stuck_after_a_page_is_stopped_the_time_of_one_page_later() {
-        // 3.9 s after the frame that finished the first page, so before the reply at 5 s, and not the 6.9 s of two pages or the
-        // 3 s of `PAGE_TIME` alone.
+        stopped_a_page_after(ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done: 1, total: 1000 });
+    }
+
+    #[test]
+    fn a_worker_stuck_after_its_last_page_is_stopped_the_time_of_one_page_later() {
+        stopped_a_page_after(ExtractProgress { phase: crate::pdf::ExtractPhase::Assemble, done: 1000, total: 1000 });
+    }
+
+    /// A worker that sends `last`, having done some pages, and then nothing is stopped the time of one page, 3.9 s, after it:
+    /// before the reply at 5 s, and not after the 6.9 s of two pages or the 3 s of `PAGE_TIME` alone.
+    fn stopped_a_page_after(last: ExtractProgress) {
         let mut session = worker(SMALL, Duration::from_millis(900)).start(&Request::Figures, &quorum()).unwrap();
         let (tx, rx) = mpsc::channel();
         session.replies = rx;
-        let page = serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done: 1, total: 1000 })).unwrap();
         let done = serde_json::to_vec(&Reply::Done(Ok(()))).unwrap();
-        let _ = tx.send(Ok(page));
+        let _ = tx.send(Ok(serde_json::to_vec(&Reply::<()>::Progress(last)).unwrap()));
         let begun = Instant::now();
         let feeder = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(5));
