@@ -60,6 +60,10 @@ test("saving a page while a group's list is open puts it in that group too", asy
   await shell.addInitScript((l) => localStorage.setItem("lattice.layout", l), JSON.stringify(LAYOUT));
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  // The restored page loads again; saving waits for that.
+  await shell.evaluate(() =>
+    window.__e2e.emit("browser-page", { tab: "k1", url: "https://example.com/p", loading: false, can_go_back: false, can_go_forward: false }),
+  );
   const group = GROUPS[0];
   await navItem(shell, group.name).click();
   const save = shell.getByRole("button", { name: "ライブラリに保存" });
@@ -90,6 +94,7 @@ test("a page that fails to open is not opened again and again", async ({ shell }
   await shell.evaluate(() => window.__e2e.emit("browser-new-tab", { tab: "k1", url: "https://example.com/q" }));
   await shell.getByRole("tab").nth(1).click();
   await expect(shell.getByRole("alert")).toContainText("1455");
+  await expect(shell.locator(".page-progress.on"), "nothing loads").toHaveCount(0);
   await shell.waitForTimeout(1500);
   expect((await callsOf(shell, "browser_open")).length - before, "not a loop of opens").toBeLessThan(4);
 });
@@ -108,4 +113,36 @@ test("a window that reloads with a layout that lost a Page tab asks the backend 
   await expect(app.getByRole("tab", { name: "Q" })).toBeVisible({ timeout: 30_000 });
   await expect.poll(kept).toContainEqual(["k2"]);
   expect((await kept()).flat(), "k1 is no tab of this window now").not.toContain("k1");
+});
+
+test("a page its webview already shows, in a window just opened, is not left loading though its report came before the window listened", async ({ shell }) => {
+  await shell.addInitScript((l) => {
+    localStorage.setItem("lattice.layout", l);
+    window.__e2eShowing = ["k1"];
+  }, JSON.stringify(LAYOUT));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => (await callsOf(shell, "browser_open")).length).toBeGreaterThan(0);
+  await expect(shell.getByRole("button", { name: "ライブラリに保存" })).toBeEnabled();
+  await expect(shell.locator(".page-progress.on")).toHaveCount(0);
+});
+
+test("a page saved while it moves to an anchor shows as saved", async ({ shell }) => {
+  const url = "https://example.com/page";
+  const layout = { root: { kind: "pane", id: 1, tabs: [{ kind: "page", id: 3, key: "k1", url, title: "P" }], active: 3 }, focused: 1 };
+  await shell.addInitScript((l) => {
+    localStorage.setItem("lattice.layout", l);
+    window.__e2eHold = ["save_page"];
+  }, JSON.stringify(layout));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  const report = (to: string) =>
+    shell.evaluate((p) => window.__e2e.emit("browser-page", p), { tab: "k1", url: to, loading: false, can_go_back: false, can_go_forward: false });
+  await report(url);
+  await shell.getByRole("button", { name: "ライブラリに保存" }).click();
+  await expect.poll(async () => (await callsOf(shell, "save_page")).length).toBe(1);
+  await report(`${url}#part`);
+  await expect(shell.locator(".docbar .url-pill")).toHaveAttribute("title", `${url}#part`);
+  await shell.evaluate(() => window.__e2e.release("save_page"));
+  await expect(shell.locator(".docbar .indexed")).toHaveCount(1);
 });

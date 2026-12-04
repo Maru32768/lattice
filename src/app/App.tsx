@@ -643,7 +643,11 @@ export default function App() {
     await api
       .savePage(t.key)
       .then((id) => (group == null ? undefined : api.groupAdd(group, [id])))
-      .then(() => Promise.all([refresh(), refreshSaved(t.id, t.url)]))
+      .then(() => {
+        // The page may have moved within the document while it was being saved: look up where it is now.
+        const now = tabById(layoutRef.current, t.id)?.tab;
+        return Promise.all([refresh(), now?.kind === "page" && refreshSaved(now.id, now.url)]);
+      })
       .catch(fail);
     setSaving(null);
   }
@@ -1290,6 +1294,8 @@ export default function App() {
           summaryRequest={summaryRequest?.tab === tab.id ? summaryRequest.seq : 0}
           onReader={() => saved && openReader(saved.id, undefined, "active", pane.id)}
           onError={fail}
+          // A tab restored, popped out or evicted while hidden says it is loaded: its new webview's load, redirects included, is still its first.
+          onLoading={(loading) => setLayout((l) => update(l, tab.id, { loading }))}
         />
       );
     }

@@ -24,6 +24,10 @@ declare global {
     __e2eLate?: string[];
     /** Set by an init script: commands that fail, as a broken read would. */
     __e2eFail?: string[];
+    /** Tabs (by key) whose webview the backend closed (evicted while hidden), until one is opened for them again. */
+    __e2eNoWebview?: string[];
+    /** Set by an init script: tabs (by key) whose webview already shows their page, as after a pop-out or a reload of the UI. */
+    __e2eShowing?: string[];
   }
 }
 

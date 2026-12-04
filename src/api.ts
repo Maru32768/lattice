@@ -333,9 +333,10 @@ export const browser = {
   /**
    * `focusText`: a passage to centre once loaded, which loads the page again; else `place`, where its article was left, once
    * loaded. `fromReader`: the page comes back in the webview its Reader kept, which goes to `place` (or its top) with no load.
+   * True when the page loads; false when the webview already shows it.
    */
   open: (tab: string, url: string, bounds: Bounds, focusText?: string, place?: { text: string; at: number }, fromReader = false) =>
-    invoke<void>("browser_open", { tab, url, bounds, focusText: focusText ?? null, place: place ?? null, fromReader }),
+    invoke<boolean>("browser_open", { tab, url, bounds, focusText: focusText ?? null, place: place ?? null, fromReader }),
   /** Also shows the webview, in the calling window. False when the tab has none (evicted or restored): open it again. */
   setBounds: (tab: string, bounds: Bounds) => invoke<boolean>("browser_set_bounds", { tab, bounds }),
   /** Mutes the page too, unless `covered`: an app overlay lies over the tab, which shows a still of the page meanwhile. */

@@ -840,7 +840,8 @@ export const handlers = {
   set_ui_prefs: ({ prefs }: { prefs: Record<string, string> }) => void Object.assign(store.uiPrefs, prefs),
   article_for_url: ({ url }: { url: string }): ArticleRow | null => {
     const pdf = /^http:\/\/lattice-pdf\.localhost\/(\d+)$/.exec(url);
-    return articles.find((a) => (pdf ? a.id === Number(pdf[1]) : a.original_url === url)) ?? null;
+    // The backend looks the URL up without its fragment.
+    return articles.find((a) => (pdf ? a.id === Number(pdf[1]) : a.original_url === url.split("#")[0])) ?? null;
   },
   list_genres: (): TagCount[] => {
     const used = counts(articles.map((a) => a.genre));
@@ -1112,8 +1113,11 @@ export const handlers = {
   cancel_job: (): boolean => true,
   export_json: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-20261020.jsonl.gz",
   export_shortcuts: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-shortcuts-20261020T030000Z.json",
-  browser_open: none,
-  browser_set_bounds: (): boolean => true,
+  browser_open: ({ tab }: { tab: string }): boolean => {
+    window.__e2eNoWebview = window.__e2eNoWebview?.filter((k) => k !== tab);
+    return !window.__e2eShowing?.includes(tab);
+  },
+  browser_set_bounds: ({ tab }: { tab: string }): boolean => !window.__e2eNoWebview?.includes(tab),
   browser_hide: none,
   browser_close: none,
   browser_retain: none,

@@ -164,6 +164,7 @@ export function BrowserView({
   onSave,
   onReader,
   onError,
+  onLoading,
 }: {
   tab: PageTab;
   /** Its pane is out of sight, another being zoomed: the view stays mounted, so the webview follows by this. */
@@ -185,6 +186,8 @@ export function BrowserView({
   onSave: () => void;
   onReader: () => void;
   onError: (e: string) => void;
+  /** The tab's page loads (the view opens it), or does not after all: the webview already showed it, or none could be made. */
+  onLoading: (loading: boolean) => void;
 }) {
   const t = useT();
   const id = tab.key;
@@ -248,13 +251,20 @@ export function BrowserView({
   const open = useEffectEvent((b: Bounds, focus?: string) => {
     opening.current = true;
     opened.set(id, tab.seq);
+    onLoading(true);
     // A saved article's page opens where it was last read, in the Reader or here.
     const place = tab.saved == null ? undefined : readingPlaces.get(String(tab.saved));
     return browser
       .open(id, tab.url, b, focus, place && (place.page ?? { text: place.text, at: place.at }), tab.fromReader)
       .then(
-        () => true,
+        (loads) => {
+          if (!loads) {
+            onLoading(false);
+          }
+          return true;
+        },
         (e: unknown) => {
+          onLoading(false);
           onError(String(e));
           return false;
         },
@@ -274,7 +284,7 @@ export function BrowserView({
       }
       sent.current = JSON.stringify(b);
       const exists = await browser.setBounds(id, b).catch(() => true); // also re-shows it
-      // Evicted while hidden, or restored from the saved layout: the tab reopens its URL.
+      // Evicted while hidden: the tab reopens its URL.
       if (exists || opening.current || !(await open(b))) {
         return;
       }
