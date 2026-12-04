@@ -248,8 +248,18 @@ function showLayoutChoice(labels: Labels) {
   select.addEventListener("pointerdown", () => {
     pointer = true;
   });
-  select.addEventListener("keydown", () => {
-    pointer = false;
+  // Closed with Esc, or on the same choice, it has no change to let go on: the next key that turns a page does.
+  select.addEventListener("keydown", (e) => {
+    const dir = pointer && !e.ctrlKey && !e.altKey && !e.metaKey ? turnOf(e.key, e.shiftKey, rtl) : null;
+    if (dir) {
+      e.preventDefault();
+      select.blur();
+      if (paged()) {
+        turnPage(dir);
+      }
+    } else if (e.key !== "Escape") {
+      pointer = false;
+    }
   });
   select.addEventListener("blur", () => {
     pointer = false;
