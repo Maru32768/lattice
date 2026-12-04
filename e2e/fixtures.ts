@@ -275,9 +275,9 @@ export const FOLDERS: FolderRow[] = [];
 
 /** User-made groups (G53); `count` is filled from the memberships below. */
 export const GROUPS: GroupRow[] = [
-  { id: 1, name: "MVCC調査", created_at: daysAgo(10), count: 0 },
-  { id: 2, name: "Rust勉強会", created_at: daysAgo(5), count: 0 },
-  { id: 3, name: "空のグループ", created_at: daysAgo(1), count: 0 },
+  { id: 1, name: "MVCC調査", created_at: daysAgo(10), count: 0, description: null },
+  { id: 2, name: "Rust勉強会", created_at: daysAgo(5), count: 0, description: null },
+  { id: 3, name: "空のグループ", created_at: daysAgo(1), count: 0, description: null },
 ];
 const MEMBERS: Record<number, number[]> = { 1: [1, 2, 31, 36], 2: [20, 21, 22, 32] };
 for (const [g, ids] of Object.entries(MEMBERS)) {

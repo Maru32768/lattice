@@ -250,6 +250,8 @@ export default function App() {
   const [paneNumbers, setPaneNumbers] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("provider");
   const [organizeTab, setOrganizeTab] = useState<OrganizeTab>("groups");
+  /** The group whose description the Organize screen focuses once. */
+  const [describing, setDescribing] = useState<number | null>(null);
   const [importTab, setImportTab] = useState<ImportTab>("urls");
   const [feedsUrl, setFeedsUrl] = useState<string | undefined>(undefined);
   /** The article waiting for delete confirmation, and the view that asked. */
@@ -1161,8 +1163,9 @@ export default function App() {
         onScope={setScope}
         onScreen={setScreen}
         onChat={win.toggleChat}
-        onOrganize={(tab) => {
+        onOrganize={(tab, group) => {
           setOrganizeTab(tab);
+          setDescribing(group ?? null);
           setScreen("organize");
         }}
         onCreateGroup={(name) =>
@@ -1421,6 +1424,9 @@ export default function App() {
                       groups={groupRows}
                       onCreateGroup={createGroup}
                       onRenameGroup={(id, name) => api.renameGroup(id, name).then(refresh)}
+                      onDescribeGroup={(id, description) => api.setGroupDescription(id, description).then(refresh)}
+                      describing={describing}
+                      onDescribed={() => setDescribing(null)}
                       onDeleteGroup={deleteGroup}
                       onChanged={refresh}
                     />

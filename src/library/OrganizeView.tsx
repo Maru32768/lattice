@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { GroupRow } from "../api";
 import { GenreSettings } from "./GenreSettings";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -6,6 +6,9 @@ import { useT, type PlainKey } from "../i18n";
 import "../ui/manage.css";
 
 export type OrganizeTab = "groups" | "genres";
+
+/** `MAX_DESCRIPTION_CHARS` in groups.rs. */
+const GROUP_DESCRIPTION_MAX = 2000;
 
 const TABS: [OrganizeTab, PlainKey, PlainKey][] = [
   ["groups", "nav.groups", "organizeView.groupsLead"],
@@ -19,7 +22,10 @@ export function OrganizeView({
   groups,
   onCreateGroup,
   onRenameGroup,
+  onDescribeGroup,
   onDeleteGroup,
+  describing,
+  onDescribed,
   onChanged,
 }: {
   tab: OrganizeTab;
@@ -27,7 +33,11 @@ export function OrganizeView({
   groups: GroupRow[];
   onCreateGroup: (name: string) => Promise<unknown>;
   onRenameGroup: (id: number, name: string) => Promise<unknown>;
+  onDescribeGroup: (id: number, description: string | null) => Promise<unknown>;
   onDeleteGroup: (id: number) => Promise<void>;
+  /** A group whose description field takes focus, then `onDescribed`. */
+  describing: number | null;
+  onDescribed: () => void;
   onChanged: () => void;
 }) {
   const t = useT();
@@ -50,7 +60,15 @@ export function OrganizeView({
         </header>
         <p className="sub organize-lead">{t(lead)}</p>
         {tab === "groups" ? (
-          <Groups groups={groups} onCreate={onCreateGroup} onRename={onRenameGroup} onDelete={onDeleteGroup} />
+          <Groups
+            groups={groups}
+            onCreate={onCreateGroup}
+            onRename={onRenameGroup}
+            onDescribe={onDescribeGroup}
+            onDelete={onDeleteGroup}
+            describing={describing}
+            onDescribed={onDescribed}
+          />
         ) : (
           <GenreSettings onChanged={onChanged} />
         )}
@@ -59,20 +77,33 @@ export function OrganizeView({
   );
 }
 
-/** Groups with counts: create, rename, delete (the articles stay). Laid out like the genres. */
+/** Groups with counts: create, rename, describe, delete (the articles stay). Laid out like the genres. */
 function Groups({
   groups,
   onCreate,
   onRename,
+  onDescribe,
   onDelete,
+  describing,
+  onDescribed,
 }: {
   groups: GroupRow[];
   onCreate: (name: string) => Promise<unknown>;
   onRename: (id: number, name: string) => Promise<unknown>;
+  onDescribe: (id: number, description: string | null) => Promise<unknown>;
   onDelete: (id: number) => Promise<void>;
+  describing: number | null;
+  onDescribed: () => void;
 }) {
   const t = useT();
   const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [about, setAbout] = useState<Record<number, string>>({});
+  useEffect(() => {
+    if (describing != null) {
+      document.getElementById(`group-desc-${describing}`)?.focus();
+      onDescribed();
+    }
+  }, [describing, onDescribed]);
   const [adding, setAdding] = useState("");
   const [deleting, setDeleting] = useState<GroupRow | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -86,6 +117,7 @@ function Groups({
       await task;
       setStatus(done);
       setDrafts({});
+      setAbout({});
     } catch (e) {
       setError(String(e));
     }
@@ -95,6 +127,9 @@ function Groups({
     const to = (drafts[g.id] ?? g.name).trim();
     const clash = taken(to, g.id);
     const changed = to !== "" && to !== g.name && !clash;
+    const description = (about[g.id] ?? g.description ?? "").trim();
+    const described = description !== (g.description ?? "");
+    const label = t("organizeView.description", { name: g.name });
     return (
       <form
         key={g.id}
@@ -124,6 +159,26 @@ function Groups({
           </button>
           <button type="button" className="btn ghost" onClick={() => setDeleting(g)} aria-label={t("genreSettings.deleteLabel", { name: g.name })}>
             {t("common.delete")}
+          </button>
+        </div>
+        <div className="about">
+          <textarea
+            id={`group-desc-${g.id}`}
+            className="input"
+            rows={2}
+            maxLength={GROUP_DESCRIPTION_MAX}
+            value={about[g.id] ?? g.description ?? ""}
+            placeholder={t("organizeView.descriptionPlaceholder")}
+            aria-label={label}
+            onChange={(e) => setAbout((d) => ({ ...d, [g.id]: e.target.value }))}
+          />
+          <button
+            type="button"
+            className="btn"
+            disabled={!described}
+            onClick={() => void act(onDescribe(g.id, description || null), t("organizeView.descriptionSaved", { name: g.name }))}
+          >
+            {t("organizeView.saveDescription")}
           </button>
         </div>
       </form>

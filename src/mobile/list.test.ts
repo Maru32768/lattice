@@ -27,7 +27,7 @@ test("the phone keeps a group's list, and leaves it when the PC deletes the grou
   const view: ListView = { ...FIRST_VIEW, scope: { kind: "group", id: 7 }, shown: 2 * PAGE };
   storeView(view);
   assert.deepEqual(storedView(), view);
-  const group = { id: 7, name: "DDIA", created_at: "2026-11-01T00:00:00Z", count: 0 };
+  const group = { id: 7, name: "DDIA", created_at: "2026-11-01T00:00:00Z", count: 0, description: null };
   assert.equal(withoutGoneGroup(view, [group]), view, "an empty group is still there");
   assert.deepEqual(withoutGoneGroup(view, []), { ...view, scope: { kind: "all" }, shown: PAGE });
   assert.equal(withoutGoneGroup(FIRST_VIEW, []), FIRST_VIEW);

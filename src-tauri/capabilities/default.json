@@ -121,6 +121,7 @@
     "allow-list-groups",
     "allow-create-group",
     "allow-rename-group",
+    "allow-set-group-description",
     "allow-delete-group",
     "allow-group-add",
     "allow-group-remove",

@@ -127,7 +127,8 @@ export function Nav({
   onScreen: (s: Screen) => void;
   onChat: () => void;
   /** Opens the 分類の管理 screen at a tab: each section's 管理 link. */
-  onOrganize: (tab: OrganizeTab) => void;
+  /** `group`: the group whose description to edit. */
+  onOrganize: (tab: OrganizeTab, group?: number) => void;
   onCreateGroup: (name: string) => void;
   onRenameGroup: (id: number, name: string) => void;
   onDeleteGroup: (id: number) => void;
@@ -192,6 +193,7 @@ export function Nav({
           onManage={() => onOrganize("groups")}
           onMenu={onMenu}
           onCopy={onCopy}
+          onDescribe={(id) => onOrganize("groups", id)}
         />
 
         <div className="sec">
