@@ -56,6 +56,8 @@ const RENDER_MARGIN = "1500px";
 const MIN_DENSITY = 2;
 /** A page's canvas at most: at 400% it would take hundreds of MB, each. */
 const MAX_DRAWN_WIDTH = 4096;
+/** How long after its last turn WebView2 ends a wheel's scroll, with a margin: measured at 400-500 ms. */
+const WHEEL_END_MS = 600;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 1.1;
@@ -260,6 +262,25 @@ function showLayoutChoice(labels: Labels) {
       }
     } else if (!["Escape", "Shift", "Control", "Alt", "Meta"].includes(e.key)) {
       pointer = false;
+    }
+  });
+  // WebView2 ends a wheel's scroll half a second after its last turn, which shuts a list opened in between: one
+  // pressed open then opens once the wheel has ended.
+  let wheeled = -Infinity;
+  addEventListener("wheel", (e) => (wheeled = e.timeStamp), { capture: true, passive: true });
+  const openOnceStill = () => {
+    const wait = wheeled + WHEEL_END_MS - performance.now();
+    if (wait > 0) {
+      setTimeout(openOnceStill, wait);
+    } else if (document.activeElement === select) {
+      select.showPicker();
+    }
+  };
+  select.addEventListener("mousedown", (e) => {
+    if (e.button === 0 && e.timeStamp < wheeled + WHEEL_END_MS) {
+      e.preventDefault();
+      select.focus();
+      openOnceStill();
     }
   });
   select.addEventListener("blur", () => {
