@@ -11,8 +11,8 @@ export type OrganizeTab = "groups" | "genres";
 const GROUP_DESCRIPTION_MAX = 2000;
 
 /** Drops the row's draft once saved, unless it was typed on since: that text is not saved yet. */
-const dropSaved = (drafts: Record<number, string>, id: number, sent: string) =>
-  drafts[id]?.trim() === sent ? Object.fromEntries(Object.entries(drafts).filter(([k]) => Number(k) !== id)) : drafts;
+const dropSaved = (drafts: Record<string, string>, id: string, sent: string) =>
+  drafts[id]?.trim() === sent ? Object.fromEntries(Object.entries(drafts).filter(([k]) => k !== id)) : drafts;
 
 const TABS: [OrganizeTab, PlainKey, PlainKey][] = [
   ["groups", "nav.groups", "organizeView.groupsLead"],
@@ -100,17 +100,8 @@ function Groups({
   onDescribed: () => void;
 }) {
   const t = useT();
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
-  const [about, setAbout] = useState<Record<number, string>>({});
-  // A deleted group's drafts go with it: SQLite gives its id to the next group made.
-  const present = groups.map((g) => g.id).join();
-  const [seen, setSeen] = useState(present);
-  if (seen !== present) {
-    setSeen(present);
-    const kept = (drafts: Record<number, string>) => Object.fromEntries(Object.entries(drafts).filter(([id]) => groups.some((g) => g.id === Number(id))));
-    setDrafts(kept);
-    setAbout(kept);
-  }
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [about, setAbout] = useState<Record<string, string>>({});
   useEffect(() => {
     if (describing != null) {
       document.getElementById(`group-desc-${describing}`)?.focus();
@@ -141,10 +132,11 @@ function Groups({
   }
 
   function row(g: GroupRow) {
-    const to = (drafts[g.id] ?? g.name).trim();
+    const k = `${g.id}@${g.created_at}`;
+    const to = (drafts[k] ?? g.name).trim();
     const clash = taken(to, g.id);
     const changed = to !== "" && to !== g.name && !clash;
-    const description = (about[g.id] ?? g.description ?? "").trim();
+    const description = (about[k] ?? g.description ?? "").trim();
     const described = description !== (g.description ?? "");
     const label = t("organizeView.description", { name: g.name });
     return (
@@ -154,16 +146,16 @@ function Groups({
         onSubmit={(e) => {
           e.preventDefault();
           if (changed) {
-            void act(onRename(g.id, to), t("genreSettings.renamed", { name: g.name, to }), () => setDrafts((d) => dropSaved(d, g.id, to)));
+            void act(onRename(g.id, to), t("genreSettings.renamed", { name: g.name, to }), () => setDrafts((d) => dropSaved(d, k, to)));
           }
         }}
       >
         <div className="h">
           <input
             className="input sm"
-            value={drafts[g.id] ?? g.name}
+            value={drafts[k] ?? g.name}
             aria-label={t("genreSettings.newName", { name: g.name })}
-            onChange={(e) => setDrafts((d) => ({ ...d, [g.id]: e.target.value }))}
+            onChange={(e) => setDrafts((d) => ({ ...d, [k]: e.target.value }))}
           />
         </div>
         <div className="d">
@@ -184,19 +176,17 @@ function Groups({
             className="input"
             rows={2}
             maxLength={GROUP_DESCRIPTION_MAX}
-            value={about[g.id] ?? g.description ?? ""}
+            value={about[k] ?? g.description ?? ""}
             placeholder={t("organizeView.descriptionPlaceholder")}
             aria-label={label}
-            onChange={(e) => setAbout((d) => ({ ...d, [g.id]: e.target.value }))}
+            onChange={(e) => setAbout((d) => ({ ...d, [k]: e.target.value }))}
           />
           <button
             type="button"
             className="btn"
             disabled={!described}
             onClick={() =>
-              void act(onDescribe(g.id, description), t("organizeView.descriptionSaved", { name: g.name }), () =>
-                setAbout((d) => dropSaved(d, g.id, description)),
-              )
+              void act(onDescribe(g.id, description), t("organizeView.descriptionSaved", { name: g.name }), () => setAbout((d) => dropSaved(d, k, description)))
             }
           >
             {t("organizeView.saveDescription")}

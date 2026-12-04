@@ -518,7 +518,7 @@ export const handlers = {
       reject("groups.exists", { name: n });
     }
     const id = Math.max(0, ...groups.map((g) => g.id)) + 1;
-    groups.push({ id, name: n, created_at: new Date(NOW).toISOString(), count: 0, description: null });
+    groups.push({ id, name: n, created_at: new Date().toISOString(), count: 0, description: null });
     return id;
   },
   rename_group: ({ id, name }: { id: number; name: string }) => {

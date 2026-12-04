@@ -153,3 +153,20 @@ test("a deleted group's unsaved drafts do not come back on the next group, which
   await expect(screen(app).getByRole("textbox", { name: "新規の新しい名前" })).toHaveValue("新規");
   await expect(screen(app).getByRole("textbox", { name: "新規の説明" })).toHaveValue("");
 });
+
+test("a group deleted and made again by an agent, seen in one refresh, starts blank too", async ({ app }) => {
+  const last = GROUPS.at(-1)!;
+  await manage(app, "グループ").click();
+  await screen(app)
+    .getByRole("textbox", { name: `${last.name}の説明` })
+    .fill("古い説明");
+  await invoke(app, "delete_group", { id: last.id });
+  await invoke(app, "create_group", { name: "新規" });
+  await app.evaluate(() => window.__e2e.emit("article-changed", 0));
+  await expect(navItem(app, "新規")).toBeVisible();
+  expect(
+    ((await invoke(app, "list_groups", {})) as { id: number }[]).find((g) => g.id === last.id),
+    "the id is taken again",
+  ).toBeTruthy();
+  await expect(screen(app).getByRole("textbox", { name: "新規の説明" })).toHaveValue("");
+});
