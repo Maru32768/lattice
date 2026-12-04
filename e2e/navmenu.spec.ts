@@ -49,6 +49,11 @@ test("a feed's menu renames it, back to its own title when blank, marks its arti
   await navItem(app, "Postgres Weekly").click({ button: "right" });
   await menu(app).getByRole("menuitem", { name: "名前を変更" }).click();
   await expect(name).toHaveValue("Postgres Weekly");
+  await name.press("Enter");
+  await expect(navItem(app, "Postgres Weekly")).toBeVisible();
+  expect(await callsOf(app, "rename_feed"), "an unchanged name keeps following the feed's own title").toEqual([]);
+  await navItem(app, "Postgres Weekly").click({ button: "right" });
+  await menu(app).getByRole("menuitem", { name: "名前を変更" }).click();
   await name.fill("PG");
   await name.press("Enter");
   await expect(navItem(app, "PG")).toBeVisible();
@@ -78,15 +83,23 @@ test("a feed's menu renames it, back to its own title when blank, marks its arti
   await expect(menu(app).getByRole("menuitem", { name: "すべて既読にする" })).toBeDisabled();
   await app.keyboard.press("Escape");
 
-  await navItem(app, "Postgres Weekly").click();
-  await expect(list(app).locator("h1")).toHaveText("Postgres Weekly");
+  const remove = async (feed: string) => {
+    await navItem(app, feed).click({ button: "right" });
+    await menu(app).getByRole("menuitem", { name: "削除" }).click();
+    const dialog = app.getByRole("alertdialog", { name: `${feed}を削除しますか？` });
+    await dialog.getByRole("button", { name: "削除", exact: true }).click();
+    await expect(navItem(app, feed)).toHaveCount(0);
+  };
+  await navItem(app, "Netflix TechBlog").click();
+  await expect(list(app).locator("h1")).toHaveText("Netflix TechBlog");
   await navItem(app, "Postgres Weekly").click({ button: "right" });
   await menu(app).getByRole("menuitem", { name: "削除" }).click();
-  const dialog = app.getByRole("alertdialog", { name: "Postgres Weeklyを削除しますか？" });
-  await expect(dialog).toContainText(`記事${pg.article_count}件は削除されず`);
-  await dialog.getByRole("button", { name: "削除", exact: true }).click();
-  await expect(navItem(app, "Postgres Weekly")).toHaveCount(0);
-  await expect(list(app).locator("h1")).toHaveText("すべての記事");
+  await expect(app.getByRole("alertdialog", { name: "Postgres Weeklyを削除しますか？" })).toContainText(`記事${pg.article_count}件は削除されず`);
+  await app.keyboard.press("Escape");
+  await remove("Postgres Weekly");
   expect((await callsOf(app, "remove_feed")).at(-1)).toEqual({ id: pg.id });
+  await expect(list(app).locator("h1"), "deleting another feed keeps the open one").toHaveText("Netflix TechBlog");
+  await remove("Netflix TechBlog");
+  await expect(list(app).locator("h1"), "deleting the open feed goes back to all articles").toHaveText("すべての記事");
   await expect(listCount(app)).toBeVisible();
 });
