@@ -440,6 +440,15 @@ export function ListPane({
     setPicked(null);
     setPicker(null);
   }
+  // A deleted article's id goes to the next article saved (SQLite reuses the largest rowid), which must not arrive picked.
+  const [prevAll, setPrevAll] = useState(all);
+  if (prevAll !== all) {
+    setPrevAll(all);
+    const live = new Set(all.map((a) => a.id));
+    if (picked?.some((id) => !live.has(id))) {
+      setPicked(picked.filter((id) => live.has(id)));
+    }
+  }
   // Esc ends picking before it clears the filters (the shell's Esc); an open popover closes first.
   const picking = picked != null;
   useEffect(() => {
