@@ -70,13 +70,24 @@ test("a group's description is edited on the groups tab, opened from its nav men
   const save = about.locator("xpath=..").getByRole("button", { name: "説明を保存" });
   await expect(save).toBeDisabled();
 
+  const other = screen(app).getByRole("textbox", { name: `${mvcc.name}の説明` });
+  await other.fill("下書き");
   await about.fill("  所有権の章を読む会\n毎週木曜  ");
   await save.click();
   await expect(screen(app).getByRole("status")).toHaveText(`「${rust.name}」の説明を保存しました`);
   expect(await callsOf(app, "set_group_description")).toEqual([{ id: rust.id, description: "所有権の章を読む会\n毎週木曜" }]);
   await expect(about).toHaveValue("所有権の章を読む会\n毎週木曜");
   await expect(save).toBeDisabled();
-  await expect(screen(app).getByRole("textbox", { name: `${mvcc.name}の説明` }), "other groups keep theirs").toHaveValue("");
+  await expect(other, "another row's unsaved draft stays").toHaveValue("下書き");
+  await screen(app)
+    .getByRole("textbox", { name: `${mvcc.name}の新しい名前` })
+    .fill("MVCC");
+  await screen(app)
+    .getByRole("textbox", { name: `${mvcc.name}の新しい名前` })
+    .press("Enter");
+  await expect(screen(app).getByRole("status")).toHaveText(`「${mvcc.name}」を「MVCC」に変更しました`);
+  await expect(screen(app).getByRole("textbox", { name: "MVCCの説明" }), "a rename keeps the row's description draft").toHaveValue("下書き");
+  expect(await callsOf(app, "set_group_description"), "drafts are never saved on their own").toHaveLength(1);
 
   await about.fill("  \n ");
   await save.click();

@@ -10,6 +10,8 @@ export type OrganizeTab = "groups" | "genres";
 /** `MAX_DESCRIPTION_CHARS` in groups.rs. */
 const GROUP_DESCRIPTION_MAX = 2000;
 
+const without = (drafts: Record<number, string>, id: number) => Object.fromEntries(Object.entries(drafts).filter(([k]) => Number(k) !== id));
+
 const TABS: [OrganizeTab, PlainKey, PlainKey][] = [
   ["groups", "nav.groups", "organizeView.groupsLead"],
   ["genres", "organizeView.genres", "organizeView.genresLead"],
@@ -110,16 +112,20 @@ function Groups({
   const [error, setError] = useState<string | null>(null);
   const taken = (name: string, except?: number) => groups.find((g) => g.id !== except && g.name.toLowerCase() === name.toLowerCase());
 
-  async function act(task: Promise<unknown>, done: string) {
+  /** `saved` drops the draft that was saved; the other rows keep theirs. */
+  async function act(task: Promise<unknown>, done: string, saved?: () => void) {
     setError(null);
     setStatus(null);
-    try {
-      await task;
+    const ok = await task.then(
+      () => true,
+      (e: unknown) => {
+        setError(String(e));
+        return false;
+      },
+    );
+    if (ok) {
       setStatus(done);
-      setDrafts({});
-      setAbout({});
-    } catch (e) {
-      setError(String(e));
+      saved?.();
     }
   }
 
@@ -137,7 +143,7 @@ function Groups({
         onSubmit={(e) => {
           e.preventDefault();
           if (changed) {
-            void act(onRename(g.id, to), t("genreSettings.renamed", { name: g.name, to }));
+            void act(onRename(g.id, to), t("genreSettings.renamed", { name: g.name, to }), () => setDrafts((d) => without(d, g.id)));
           }
         }}
       >
@@ -176,7 +182,9 @@ function Groups({
             type="button"
             className="btn"
             disabled={!described}
-            onClick={() => void act(onDescribe(g.id, description), t("organizeView.descriptionSaved", { name: g.name }))}
+            onClick={() =>
+              void act(onDescribe(g.id, description), t("organizeView.descriptionSaved", { name: g.name }), () => setAbout((d) => without(d, g.id)))
+            }
           >
             {t("organizeView.saveDescription")}
           </button>
