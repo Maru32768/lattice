@@ -353,8 +353,7 @@ pub async fn ask<L: LlmProvider, E: EmbeddingProvider>(
     let (input, sent) = input_text(&history, &sources, question, limits.context_chars);
     let mut applied = instructions::load(store)?.for_chat();
     if let Scope::Filter { filter: ArticleFilter::Group { id } } = &scope {
-        let g = groups::get(store, *id)?;
-        applied.group = g.description.map(|d| (g.name, d));
+        applied.group = groups::get(store, *id)?.description;
     }
     let system = applied.system(RULES, UNTRUSTED);
     let c = llm.complete_json(&system, &input, &schema()).await.map_err(|e| e.to_string())?;
@@ -631,12 +630,13 @@ mod tests {
         groups::add(&s, g, &[a]).unwrap();
         let group = || Scope::Filter { filter: ArticleFilter::Group { id: g } };
         ask(&s, &llm, None, &Letters, None, "WALとは？", group()).await.unwrap();
-        assert!(!llm.systems.lock().unwrap().last().unwrap().contains("the user's group"), "no description, no group context");
+        assert!(!llm.systems.lock().unwrap().last().unwrap().contains("group of articles"), "no description, no group context");
         groups::set_description(&s, g, "PostgreSQL 16への移行の下調べ").unwrap();
         ask(&s, &llm, None, &Letters, None, "WALとは？", group()).await.unwrap();
         let system = llm.systems.lock().unwrap().last().unwrap().clone();
         let at = |x: &str| system.find(x).unwrap_or_else(|| panic!("{x} missing: {system}"));
-        assert!(at("結論から書く") < at("\"移行\"") && at("\"移行\"") < at("PostgreSQL 16への移行の下調べ"), "{system}");
+        assert!(at("結論から書く") < at("PostgreSQL 16への移行の下調べ"), "{system}");
+        assert!(!system.contains("移行\""), "the name, which agents can set, stays out: {system}");
         assert!(system.ends_with(UNTRUSTED));
         ask(&s, &llm, None, &Letters, None, "WALとは？", Scope::Article { id: a }).await.unwrap();
         assert!(!llm.systems.lock().unwrap().last().unwrap().contains("PostgreSQL 16"), "only a group scope carries it");
