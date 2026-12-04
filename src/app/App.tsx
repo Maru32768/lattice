@@ -253,8 +253,8 @@ export default function App() {
   /** The article waiting for delete confirmation, and the view that asked. */
   const [deleting, setDeleting] = useState<{ article: ArticleRow; page: boolean } | null>(null);
   /** The unread articles of the shown list that 既読にする asks about. */
-  /** Unread articles to mark read once confirmed, and the list they are in. */
-  const [marking, setMarking] = useState<{ ids: number[]; title: string } | null>(null);
+  /** Unread articles to mark read once confirmed, and what the dialog says they are. */
+  const [marking, setMarking] = useState<{ ids: number[]; desc: string } | null>(null);
   /** The items of the right-click menu, set by the row or tab it opens on. */
   const [ctxItems, setCtxItems] = useState<(MenuItem | string)[]>([]);
   /** グループに追加… from a context menu: the picker under the row or tab. */
@@ -600,7 +600,9 @@ export default function App() {
   function markFeedRead(f: FeedRow) {
     api
       .listArticles({ kind: "feed", id: f.id })
-      .then((rows) => setMarking({ ids: rows.filter((a) => a.read_status === "unread").map((a) => a.id), title: feedName(f) }))
+      .then((rows) =>
+        setMarking({ ids: rows.filter((a) => a.read_status === "unread").map((a) => a.id), desc: t("app.markFeedReadDesc", { title: feedName(f) }) }),
+      )
       .catch(fail);
   }
   async function deleteFolder(id: number) {
@@ -1500,7 +1502,9 @@ export default function App() {
                       : undefined
                   }
                   noProfile={relevance != null && !relevance.has_profile}
-                  onMarkRead={() => setMarking({ ids: shown.filter((a) => a.read_status === "unread").map((a) => a.id), title })}
+                  onMarkRead={() =>
+                    setMarking({ ids: shown.filter((a) => a.read_status === "unread").map((a) => a.id), desc: t("app.markReadDesc", { title }) })
+                  }
                 />
               ) : (
                 <ListRail onOpen={() => setListOpen(true)} />
@@ -1581,7 +1585,7 @@ export default function App() {
                 }}
                 onCancel={() => setMarking(null)}
               >
-                <p>{t("app.markReadDesc", { title: marking.title })}</p>
+                <p>{marking.desc}</p>
               </ConfirmDialog>
             )}
             {keySeq.hint && <PrefixHint first={keySeq.hint.first} scope={keySeq.hint.scope} />}

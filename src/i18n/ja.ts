@@ -1132,6 +1132,7 @@ export const ja = {
   "app.confirmDelete": "記事を削除しますか？",
   "app.confirmMarkRead": "未読の{n}件を既読にしますか？",
   "app.markReadDesc": "「{title}」に表示している未読の記事をすべて既読にします。未読に戻すときは記事ごとに戻します。",
+  "app.markFeedReadDesc": "「{title}」の未読の記事をすべて既読にします。未読に戻すときは記事ごとに戻します。",
   "app.deleteWhat": "「{x}」を削除します。",
   "app.deleteDesc":
     "保存したHTML・本文・この記事だけの訳文・要約・メモ・付箋・タグ付け・画像・検索indexも削除され、元に戻せません。対話の回答に残る引用は消えません。",

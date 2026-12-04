@@ -71,7 +71,7 @@ test("a feed's menu renames it, back to its own title when blank, marks its arti
   await navItem(app, "Postgres Weekly").click({ button: "right" });
   await menu(app).getByRole("menuitem", { name: "すべて既読にする" }).click();
   const mark = app.getByRole("alertdialog", { name: `未読の${unread.length}件を既読にしますか？` });
-  await expect(mark).toContainText("「Postgres Weekly」に表示している未読の記事");
+  await expect(mark).toContainText("「Postgres Weekly」の未読の記事をすべて既読にします");
   await mark.getByRole("button", { name: "すべて既読にする" }).click();
   expect((await callsOf(app, "mark_read")).at(-1)).toEqual({ ids: unread });
   await navItem(app, "Postgres Weekly").click({ button: "right" });

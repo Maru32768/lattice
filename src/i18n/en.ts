@@ -1147,6 +1147,7 @@ export const en = {
   "app.confirmDelete": "Delete the article?",
   "app.confirmMarkRead": (p) => `Mark ${plural(p.n, "unread article", "unread articles")} as read?`,
   "app.markReadDesc": "Marks every unread article shown in “{title}” as read. To make one unread again, do it article by article.",
+  "app.markFeedReadDesc": "Marks every unread article from “{title}” as read. To make one unread again, do it article by article.",
   "app.deleteWhat": "Deletes “{x}”.",
   "app.deleteDesc":
     "Its saved HTML, text, the translations only it uses, summaries, notes, stickies, tags, images and search index entries are deleted too, and this cannot be undone. Citations in chat answers stay.",
