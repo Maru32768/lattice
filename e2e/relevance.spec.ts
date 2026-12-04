@@ -97,6 +97,17 @@ test("without a profile nothing is rated and settings say why; with one, scores 
   expect((await callsOf(app, "rescore_relevance")).at(-1)).toEqual({ ids: [low.id] });
 });
 
+test("saving a profile and going straight back to the list offers rating the picked articles", async ({ app }) => {
+  await openSettings(app, "自分について");
+  await app.getByLabel("自分について").fill("PostgreSQLの運用をしている");
+  await app.getByRole("button", { name: "保存", exact: true }).click();
+  await app.getByRole("button", { name: "ライブラリに戻る" }).click();
+  await list(app).getByRole("button", { name: "選択", exact: true }).click();
+  await list(app).locator(".row", { hasText: low.title! }).click();
+  await list(app).getByRole("button", { name: "重要度を付け直す" }).click();
+  expect((await callsOf(app, "rescore_relevance")).at(-1)).toEqual({ ids: [low.id] });
+});
+
 test("picking an importance by hand overrides the AI's, until it is left to AI again", async ({ app }) => {
   await list(app).locator(".row", { hasText: low.title! }).click();
   const pick = app.getByRole("combobox", { name: "重要度", exact: true });

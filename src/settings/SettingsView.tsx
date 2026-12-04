@@ -35,7 +35,8 @@ function Body({ id, onChanged, onOpenUrl, onFeeds }: { id: SettingsSection; onCh
     case "translation":
       return <TranslationSettings />;
     case "profile":
-      return <InstructionSettings fields={["profile"]} />;
+      // The library reads whether there is a profile to rate importance against.
+      return <InstructionSettings fields={["profile"]} onSaved={onChanged} />;
     case "instructions":
       return (
         <>
