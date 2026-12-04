@@ -53,15 +53,15 @@ export function InstructionSettings({ fields, onSaved }: { fields: (keyof Custom
     for (const key of fields) {
       trimmed[key] = value[key].trim();
     }
-    try {
-      await api.setCustomInstructions(trimmed);
-      setValue(trimmed);
-      setSaved(trimmed);
-      setStatus(t("common.saved"));
-      onSaved?.();
-    } catch (e) {
-      setError(String(e));
-    }
+    await api.setCustomInstructions(trimmed).then(
+      () => {
+        setValue(trimmed);
+        setSaved(trimmed);
+        setStatus(t("common.saved"));
+        onSaved?.();
+      },
+      (e: unknown) => setError(String(e)),
+    );
   }
 
   const shown = FIELDS.filter(({ key }) => fields.includes(key));
