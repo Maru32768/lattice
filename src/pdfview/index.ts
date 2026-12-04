@@ -98,7 +98,7 @@ async function placeOf(doc: PDFDocumentProxy, target: Target): Promise<{ page: n
 
 /** By page, and how far down it as a share of its height: a zoom or another layout moves every page. */
 function whereNow() {
-  const page = pageAt();
+  const page = paged() ? readNow() : pageAt();
   const r = places[page]?.host.getBoundingClientRect();
   return { page, y: r ? -r.top / r.height : 0 };
 }
@@ -152,10 +152,16 @@ const paged = () => layout !== "scroll";
 /** Where to scroll to have a page's top a gap below the window's. */
 const scrollTopOf = (host: HTMLElement) => host.getBoundingClientRect().top + scrollY - PAD;
 
-/** The page being read: the first that reaches past the top 15% of the window, where the overlay puts a found place. */
+/**
+ * The page being read: the first that reaches past the top 15% of the window, where the overlay puts a found place.
+ * In a paged layout its row does: a wide page in a narrow window can end above that line.
+ */
 function pageAt() {
   const line = innerHeight * 0.15;
-  const n = places.findIndex(({ host }) => host.getBoundingClientRect().bottom > line);
+  const n = places.findIndex(({ host }) => {
+    const r = host.getBoundingClientRect();
+    return (paged() ? Math.max(r.bottom, r.top + innerHeight - 2 * PAD) : r.bottom) > line;
+  });
   return n < 0 ? Math.max(0, places.length - 1) : n;
 }
 
