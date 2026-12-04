@@ -27,7 +27,7 @@ pdf_failed: string,
 /**
  * The PDF viewer's choice of layout and its four layouts.
  */
-pdf_layout: string, pdf_scroll: string, pdf_single: string, pdf_spread: string, pdf_cover: string, 
+pdf_layout: string, pdf_scroll: string, pdf_single: string, pdf_spread: string, pdf_cover: string, pdf_spread_rtl: string, pdf_cover_rtl: string, 
 /**
  * The find bar's name, for screen readers.
  */

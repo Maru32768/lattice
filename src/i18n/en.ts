@@ -915,6 +915,8 @@ export const en = {
   "browserView.pdfSingle": "One page",
   "browserView.pdfSpread": "Two pages",
   "browserView.pdfCover": "Two pages, first page alone",
+  "browserView.pdfSpreadRtl": "Two pages, right to left",
+  "browserView.pdfCoverRtl": "Two pages, right to left, first page alone",
   "browserView.summaryHint": "Show this article's summary above the page",
   "browserView.favorite": "Favorite",
   "browserView.more": "More (copy the URL)",

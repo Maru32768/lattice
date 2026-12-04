@@ -83,6 +83,8 @@ export const overlayLabels = (t: T): OverlayLabels => ({
   pdf_single: t("browserView.pdfSingle"),
   pdf_spread: t("browserView.pdfSpread"),
   pdf_cover: t("browserView.pdfCover"),
+  pdf_spread_rtl: t("browserView.pdfSpreadRtl"),
+  pdf_cover_rtl: t("browserView.pdfCoverRtl"),
   find: t("keys.docFind"),
 });
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { layoutOf, slotOf, turn, turnOf, wheelTurn } from "./paging.ts";
+import { layoutOf, rightBound, slotOf, turn, turnOf, wheelTurn } from "./paging.ts";
 
 test("turn goes to the next or previous row and stops at the ends", () => {
   const rows = [0, 1000, 2000];
@@ -40,6 +40,7 @@ test("turnOf turns forward on →, ↓, PageDown and Space, back on the others, 
 
 test("layoutOf falls back to scrolling for a missing or unknown choice", () => {
   assert.equal(layoutOf("spread"), "spread");
+  assert.equal(layoutOf("cover-rtl"), "cover-rtl");
   assert.equal(layoutOf(null), "scroll");
   assert.equal(layoutOf("book"), "scroll");
 });
@@ -67,32 +68,39 @@ test("wheelTurn turns once for a swipe of many events, and again after a pause",
   );
 });
 
-test("slotOf pairs pages 1-2, 3-4 in spreads, 2-3, 4-5 after a lone first page, and mirrors a right-to-left book", () => {
-  const slots = (layout: Parameters<typeof slotOf>[1], rtl: boolean) => [0, 1, 2, 6].map((i) => slotOf(i, layout, rtl));
-  assert.deepEqual(slots("spread", false), [
+test("slotOf pairs pages 1-2, 3-4 in spreads, 2-3, 4-5 after a lone first page, and mirrors a right-bound book", () => {
+  const slots = (layout: Parameters<typeof slotOf>[1]) => [0, 1, 2, 6].map((i) => slotOf(i, layout));
+  assert.deepEqual(slots("spread"), [
     { row: 1, col: 1 },
     { row: 1, col: 2 },
     { row: 2, col: 1 },
     { row: 4, col: 1 },
   ]);
-  assert.deepEqual(slots("cover", false), [
+  assert.deepEqual(slots("cover"), [
     { row: 1, col: 2 },
     { row: 2, col: 1 },
     { row: 2, col: 2 },
     { row: 4, col: 2 },
   ]);
-  assert.deepEqual(slots("spread", true), [
+  assert.deepEqual(slots("spread-rtl"), [
     { row: 1, col: 2 },
     { row: 1, col: 1 },
     { row: 2, col: 2 },
     { row: 4, col: 2 },
   ]);
-  assert.deepEqual(slots("cover", true), [
+  assert.deepEqual(slots("cover-rtl"), [
     { row: 1, col: 1 },
     { row: 2, col: 2 },
     { row: 2, col: 1 },
     { row: 4, col: 1 },
   ]);
-  assert.equal(slotOf(0, "single", false), null);
-  assert.equal(slotOf(0, "scroll", true), null);
+  assert.equal(slotOf(0, "single"), null);
+  assert.equal(slotOf(0, "scroll"), null);
+});
+
+test("rightBound holds for the right-bound spreads only", () => {
+  assert.deepEqual(
+    (["scroll", "single", "spread", "cover", "spread-rtl", "cover-rtl"] as const).filter(rightBound),
+    ["spread-rtl", "cover-rtl"],
+  );
 });

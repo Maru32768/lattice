@@ -8,7 +8,7 @@
 import { GlobalWorkerOptions, getDocument, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import { bookmarkTree, headingTree, topOf, webLink, type Entry, type Target } from "./outline.ts";
 import { pageAction } from "./pageAction.ts";
-import { LAYOUTS, layoutOf, slotOf, turn, turnOf, wheelTurn, type Layout } from "./paging.ts";
+import { LAYOUTS, layoutOf, rightBound, slotOf, turn, turnOf, wheelTurn, type Layout } from "./paging.ts";
 import { paperColor, pixelsUnder } from "./paper.ts";
 import { onViewport } from "./regionBox.ts";
 import { widen } from "./widen.ts";
@@ -142,8 +142,6 @@ addEventListener("popstate", (e) => {
 // ---- pages to a screen --------------------------------------------------------------------------
 
 let layout: Layout = "scroll";
-/** A right-to-left book: its spreads read from the right, and ← turns forward. */
-let rtl = false;
 /**
  * The page being read in a paged layout, kept to a resize or another layout, which move every row.
  * Kept while it is in the row being read: a spread's right page would otherwise give way to its left one at each switch.
@@ -206,9 +204,9 @@ function turnPage(dir: 1 | -1) {
   }
 }
 
-/** Its row and column in a two-page layout, from the script: grid placement by itself would not mirror a right-to-left book's spreads. */
+/** Its row and column in a two-page layout, from the script: grid placement by itself would not mirror a right-bound book's spreads. */
 function placeSpread(host: HTMLElement, index: number) {
-  const slot = slotOf(index, layout, rtl);
+  const slot = slotOf(index, layout);
   host.style.gridArea = slot ? `${slot.row} / ${slot.col}` : "";
   host.dataset.col = slot ? String(slot.col) : "";
 }
@@ -253,7 +251,7 @@ function showLayoutChoice(labels: Labels) {
   // Opened with the pointer and closed without a change, it keeps the focus with no change to let go on: the next key
   // that turns a page does. Another Esc or a modifier on its own leaves that so.
   select.addEventListener("keydown", (e) => {
-    const dir = pointer && !e.ctrlKey && !e.altKey && !e.metaKey ? turnOf(e.key, e.shiftKey, rtl) : null;
+    const dir = pointer && !e.ctrlKey && !e.altKey && !e.metaKey ? turnOf(e.key, e.shiftKey, rightBound(layout)) : null;
     if (dir) {
       e.preventDefault();
       select.blur();
@@ -446,6 +444,8 @@ async function viewerLabels() {
     single: l?.pdf_single || "One page",
     spread: l?.pdf_spread || "Two pages",
     cover: l?.pdf_cover || "Two pages, first page alone",
+    "spread-rtl": l?.pdf_spread_rtl || "Two pages, right to left",
+    "cover-rtl": l?.pdf_cover_rtl || "Two pages, right to left, first page alone",
   };
 }
 type Labels = Awaited<ReturnType<typeof viewerLabels>>;
@@ -777,7 +777,6 @@ function pageButton(host: Element) {
 
 async function open(doc: PDFDocumentProxy, regions: Region[]) {
   const labels = await viewerLabels();
-  rtl = (await doc.getViewerPreferences().catch(() => null))?.get("Direction") === "R2L";
   // Before the pages: a long PDF takes a while to lay out, and the choice applies to the pages placed so far.
   showLayoutChoice(labels);
   const pages = document.getElementById("pages")!;
@@ -934,7 +933,7 @@ addEventListener("keydown", (e) => {
   if (!paged() || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || typing) {
     return;
   }
-  const dir = turnOf(e.key, e.shiftKey, rtl);
+  const dir = turnOf(e.key, e.shiftKey, rightBound(layout));
   if (dir) {
     e.preventDefault();
     turnPage(dir);

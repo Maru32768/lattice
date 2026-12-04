@@ -242,12 +242,12 @@
         :root:not([data-layout="scroll"]) .page {
           width: min(100cqw, (100vh - 16px) * var(--aspect));
         }
-        :root[data-layout="spread"] #pages,
-        :root[data-layout="cover"] #pages {
+        :root[data-layout^="spread"] #pages,
+        :root[data-layout^="cover"] #pages {
           grid-template-columns: repeat(2, 1fr);
         }
-        :root[data-layout="spread"] .page,
-        :root[data-layout="cover"] .page {
+        :root[data-layout^="spread"] .page,
+        :root[data-layout^="cover"] .page {
           width: min((100cqw - 4px) / 2, (100vh - 16px) * var(--aspect));
         }
         /* The two pages of a spread meet in the middle; `placeSpread` sets the column. */

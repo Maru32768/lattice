@@ -903,6 +903,8 @@ export const ja = {
   "browserView.pdfSingle": "1ページ",
   "browserView.pdfSpread": "見開き",
   "browserView.pdfCover": "見開き(1ページ目を単独)",
+  "browserView.pdfSpreadRtl": "見開き(右綴じ)",
+  "browserView.pdfCoverRtl": "見開き(右綴じ、1ページ目を単独)",
   "browserView.summaryHint": "この記事の要約をページの上に表示",
   "browserView.favorite": "お気に入り",
   "browserView.more": "その他(URLをコピー)",
