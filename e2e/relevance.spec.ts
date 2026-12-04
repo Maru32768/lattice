@@ -95,6 +95,12 @@ test("without a profile nothing is rated and settings say why; with one, scores 
   await list(app).locator(".row", { hasText: low.title! }).click();
   await rescore.click();
   expect((await callsOf(app, "rescore_relevance")).at(-1)).toEqual({ ids: [low.id] });
+  await expect(tools.getByRole("status")).toHaveText("1件を判定キューに追加しました");
+  await app.keyboard.press("Escape");
+  await list(app)
+    .locator(".row", { hasText: low.title! })
+    .click({ modifiers: ["Shift"] });
+  await expect(tools.getByRole("status"), "so does one started with Shift+click").toHaveCount(0);
 });
 
 test("saving a profile and going straight back to the list offers rating the picked articles", async ({ app }) => {
