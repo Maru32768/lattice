@@ -82,8 +82,8 @@ pub fn rename(store: &Store, id: i64, name: &str) -> Result<(), String> {
 }
 
 /// A blank description removes it.
-pub fn set_description(store: &Store, id: i64, description: Option<&str>) -> Result<(), String> {
-    let description = description.map(str::trim).filter(|d| !d.is_empty());
+pub fn set_description(store: &Store, id: i64, description: &str) -> Result<(), String> {
+    let description = Some(description.trim()).filter(|d| !d.is_empty());
     if description.is_some_and(|d| d.chars().count() > MAX_DESCRIPTION_CHARS) {
         return Err(msg!("groups.descriptionTooLong", max = MAX_DESCRIPTION_CHARS));
     }
@@ -185,19 +185,16 @@ mod tests {
         let s = library(0);
         let id = create(&s, "Paper").unwrap();
         assert_eq!(get(&s, id).unwrap().description, None);
-        set_description(&s, id, Some("  Postgres internals for the migration  ")).unwrap();
+        set_description(&s, id, "  Postgres internals for the migration  ").unwrap();
         assert_eq!(get(&s, id).unwrap().description.as_deref(), Some("Postgres internals for the migration"));
         assert_eq!(list(&s).unwrap()[0].description.as_deref(), Some("Postgres internals for the migration"));
-        set_description(&s, id, Some(" \n ")).unwrap();
-        assert_eq!(get(&s, id).unwrap().description, None);
-        set_description(&s, id, Some("x")).unwrap();
-        set_description(&s, id, None).unwrap();
+        set_description(&s, id, " \n ").unwrap();
         assert_eq!(get(&s, id).unwrap().description, None);
 
         let code = |r: Result<(), String>| serde_json::from_str::<serde_json::Value>(&r.unwrap_err()).unwrap()["code"].clone();
-        set_description(&s, id, Some(&"あ".repeat(MAX_DESCRIPTION_CHARS))).unwrap();
-        assert_eq!(code(set_description(&s, id, Some(&"あ".repeat(MAX_DESCRIPTION_CHARS + 1)))), "groups.descriptionTooLong");
-        assert_eq!(code(set_description(&s, 999, Some("x"))), "groups.notFound");
+        set_description(&s, id, &"あ".repeat(MAX_DESCRIPTION_CHARS)).unwrap();
+        assert_eq!(code(set_description(&s, id, &"あ".repeat(MAX_DESCRIPTION_CHARS + 1))), "groups.descriptionTooLong");
+        assert_eq!(code(set_description(&s, 999, "x")), "groups.notFound");
         assert_eq!(serde_json::from_str::<serde_json::Value>(&get(&s, 999).unwrap_err()).unwrap()["code"], "groups.notFound");
     }
 

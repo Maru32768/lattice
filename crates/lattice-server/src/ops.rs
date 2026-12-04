@@ -1380,7 +1380,7 @@ pub(crate) mod tests {
         run(&ctx, Op::AddToGroup { group: g, article: id }).await.unwrap();
         let rows = groups::list(s).unwrap();
         assert_eq!((rows[0].name.as_str(), rows[0].count), ("Later", 1));
-        groups::set_description(s, g, Some("Read before the move.\nSkip the benchmarks.")).unwrap();
+        groups::set_description(s, g, "Read before the move.\nSkip the benchmarks.").unwrap();
         let out = run(&ctx, Op::Groups {}).await.unwrap();
         assert_eq!(
             out.text,

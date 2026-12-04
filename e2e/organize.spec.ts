@@ -80,7 +80,7 @@ test("a group's description is edited on the groups tab, opened from its nav men
 
   await about.fill("  \n ");
   await save.click();
-  expect((await callsOf(app, "set_group_description")).at(-1)).toEqual({ id: rust.id, description: null });
+  expect((await callsOf(app, "set_group_description")).at(-1)).toEqual({ id: rust.id, description: "" });
   await expect(about).toHaveValue("");
 
   await app.keyboard.press("Escape");

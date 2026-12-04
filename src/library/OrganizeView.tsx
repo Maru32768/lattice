@@ -33,7 +33,7 @@ export function OrganizeView({
   groups: GroupRow[];
   onCreateGroup: (name: string) => Promise<unknown>;
   onRenameGroup: (id: number, name: string) => Promise<unknown>;
-  onDescribeGroup: (id: number, description: string | null) => Promise<unknown>;
+  onDescribeGroup: (id: number, description: string) => Promise<unknown>;
   onDeleteGroup: (id: number) => Promise<void>;
   /** A group whose description field takes focus, then `onDescribed`. */
   describing: number | null;
@@ -90,7 +90,7 @@ function Groups({
   groups: GroupRow[];
   onCreate: (name: string) => Promise<unknown>;
   onRename: (id: number, name: string) => Promise<unknown>;
-  onDescribe: (id: number, description: string | null) => Promise<unknown>;
+  onDescribe: (id: number, description: string) => Promise<unknown>;
   onDelete: (id: number) => Promise<void>;
   describing: number | null;
   onDescribed: () => void;
@@ -176,7 +176,7 @@ function Groups({
             type="button"
             className="btn"
             disabled={!described}
-            onClick={() => void act(onDescribe(g.id, description || null), t("organizeView.descriptionSaved", { name: g.name }))}
+            onClick={() => void act(onDescribe(g.id, description), t("organizeView.descriptionSaved", { name: g.name }))}
           >
             {t("organizeView.saveDescription")}
           </button>

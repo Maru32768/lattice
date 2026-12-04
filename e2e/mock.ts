@@ -528,12 +528,12 @@ export const handlers = {
     }
     groups.find((g) => g.id === id)!.name = n;
   },
-  set_group_description: ({ id, description }: { id: number; description: string | null }) => {
+  set_group_description: ({ id, description }: { id: number; description: string }) => {
     const g = groups.find((g) => g.id === id);
     if (!g) {
       reject("groups.notFound");
     }
-    g.description = description?.trim() || null;
+    g.description = description.trim() || null;
   },
   delete_group: ({ id }: { id: number }) => {
     groups.splice(

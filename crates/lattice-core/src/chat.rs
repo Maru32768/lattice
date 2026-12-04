@@ -632,7 +632,7 @@ mod tests {
         let group = || Scope::Filter { filter: ArticleFilter::Group { id: g } };
         ask(&s, &llm, None, &Letters, None, "WALとは？", group()).await.unwrap();
         assert!(!llm.systems.lock().unwrap().last().unwrap().contains("the user's group"), "no description, no group context");
-        groups::set_description(&s, g, Some("PostgreSQL 16への移行の下調べ")).unwrap();
+        groups::set_description(&s, g, "PostgreSQL 16への移行の下調べ").unwrap();
         ask(&s, &llm, None, &Letters, None, "WALとは？", group()).await.unwrap();
         let system = llm.systems.lock().unwrap().last().unwrap().clone();
         let at = |x: &str| system.find(x).unwrap_or_else(|| panic!("{x} missing: {system}"));

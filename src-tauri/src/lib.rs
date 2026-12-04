@@ -767,8 +767,8 @@ fn rename_group(app: State<'_, App>, id: i64, name: String) -> Result<(), String
 }
 
 #[tauri::command(async)]
-fn set_group_description(app: State<'_, App>, id: i64, description: Option<String>) -> Result<(), String> {
-    groups::set_description(&app.store, id, description.as_deref())
+fn set_group_description(app: State<'_, App>, id: i64, description: String) -> Result<(), String> {
+    groups::set_description(&app.store, id, &description)
 }
 
 #[tauri::command(async)]

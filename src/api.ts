@@ -116,7 +116,7 @@ export const api = {
   createGroup: (name: string) => invoke<number>("create_group", { name }),
   renameGroup: (id: number, name: string) => invoke<void>("rename_group", { id, name }),
   /** A blank description removes it. */
-  setGroupDescription: (id: number, description: string | null) => invoke<void>("set_group_description", { id, description }),
+  setGroupDescription: (id: number, description: string) => invoke<void>("set_group_description", { id, description }),
   /** The group's articles stay in the library. */
   deleteGroup: (id: number) => invoke<void>("delete_group", { id }),
   groupAdd: (id: number, articles: number[]) => invoke<void>("group_add", { id, articles }),
