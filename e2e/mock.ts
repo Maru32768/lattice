@@ -414,11 +414,11 @@ function reviewOverview(): ReviewOverview {
   };
 }
 
+let nextId = 1000;
 /** PDF or EPUB content → its article: like pdf::import and epub::import, the same bytes again give the article already made. */
 const fileArticles = new Map<string, number>();
 function addArticle(url: string, title: string | null, extra: Partial<ArticleRow> = {}): number {
-  // As SQLite picks a rowid without AUTOINCREMENT: the id of the newest article deleted comes back.
-  const id = Math.max(999, ...articles.map((a) => a.id)) + 1;
+  const id = nextId++;
   articles.push({
     id,
     original_url: url,

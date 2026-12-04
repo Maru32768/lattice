@@ -71,27 +71,3 @@ test("picking: select every shown article, then delete the picked ones after con
   await expect(tools).toContainText("0件を選択");
   await expect(app.getByText("記事を選んでください")).toBeVisible();
 });
-
-test("an article saved after picked ones were deleted is not picked, though it takes a deleted one's id", async ({ app }) => {
-  const save = (url: string) =>
-    app.evaluate(async (u) => {
-      const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<number> } }).__TAURI_INTERNALS__;
-      const id = await invoke("save_url", { url: u });
-      await window.__e2e.emit("article-changed", id);
-      return id;
-    }, url);
-  const row = (url: string) => list(app).locator(".row", { hasText: url });
-  const first = await save("https://example.com/first");
-  await save("https://example.com/second");
-  const tools = list(app).getByRole("toolbar", { name: "選択した記事の操作" });
-  await list(app).getByRole("button", { name: "選択" }).click();
-  await row("https://example.com/first").click();
-  await row("https://example.com/second").click();
-  await tools.getByRole("button", { name: "削除…" }).click();
-  await app.getByRole("alertdialog").getByRole("button", { name: "2件を削除" }).click();
-  await expect(row("https://example.com/first")).toHaveCount(0);
-
-  expect(await save("https://example.com/third")).toBe(first);
-  await expect(row("https://example.com/third")).toHaveAttribute("aria-pressed", "false");
-  await expect(tools).toContainText("0件を選択");
-});

@@ -433,15 +433,6 @@ export function ListPane({
   const [picked, setPicked] = useState<number[] | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [picker, setPicker] = useState<HTMLElement | null>(null);
-  // A deleted article's id goes to the next article saved (SQLite reuses the largest rowid), which must not arrive picked.
-  const [prevAll, setPrevAll] = useState(all);
-  if (prevAll !== all) {
-    setPrevAll(all);
-    const live = new Set(all.map((a) => a.id));
-    if (picked?.some((id) => !live.has(id))) {
-      setPicked(picked.filter((id) => live.has(id)));
-    }
-  }
   // Another list (its title) ends picking.
   const [prevTitle, setPrevTitle] = useState(title);
   if (prevTitle !== title) {
