@@ -50,10 +50,27 @@ export function dragWindow(e: React.MouseEvent) {
 /** Told when F11 switches: a maximized window can take the whole screen with no change of size to report. */
 const FULLSCREEN_CHANGED = "lattice-fullscreen";
 
-/** The window over the whole screen with no title bar, as a browser's F11; again to come back. */
+/** Whether the window was maximized when it went full screen, to be again when it comes back. */
+let maximizedBefore = false;
+
+/**
+ * The window over the whole screen with no title bar, as a browser's F11; again to come back. A maximized window leaves
+ * that first: tao keeps a maximized frameless window's page off the taskbar, full screen too, which leaves a black band.
+ */
 export async function toggleFullscreen() {
   const w = getCurrentWindow();
-  await w.setFullscreen(!(await w.isFullscreen()));
+  if (await w.isFullscreen()) {
+    await w.setFullscreen(false);
+    if (maximizedBefore && !(await w.isMaximized())) {
+      await w.toggleMaximize();
+    }
+  } else {
+    maximizedBefore = await w.isMaximized();
+    if (maximizedBefore) {
+      await w.toggleMaximize();
+    }
+    await w.setFullscreen(true);
+  }
   dispatchEvent(new Event(FULLSCREEN_CHANGED));
 }
 
