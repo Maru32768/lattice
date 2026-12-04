@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { GroupRow } from "../api";
 import { GenreSettings } from "./GenreSettings";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -6,6 +6,13 @@ import { useT, type PlainKey } from "../i18n";
 import "../ui/manage.css";
 
 export type OrganizeTab = "groups" | "genres";
+
+/** `MAX_DESCRIPTION_CHARS` in groups.rs. */
+const GROUP_DESCRIPTION_MAX = 2000;
+
+/** Drops the row's draft once saved, unless it was typed on since: that text is not saved yet. */
+const dropSaved = (drafts: Record<string, string>, id: string, sent: string) =>
+  drafts[id]?.trim() === sent ? Object.fromEntries(Object.entries(drafts).filter(([k]) => k !== id)) : drafts;
 
 const TABS: [OrganizeTab, PlainKey, PlainKey][] = [
   ["groups", "nav.groups", "organizeView.groupsLead"],
@@ -19,7 +26,10 @@ export function OrganizeView({
   groups,
   onCreateGroup,
   onRenameGroup,
+  onDescribeGroup,
   onDeleteGroup,
+  describing,
+  onDescribed,
   onChanged,
 }: {
   tab: OrganizeTab;
@@ -27,7 +37,11 @@ export function OrganizeView({
   groups: GroupRow[];
   onCreateGroup: (name: string) => Promise<unknown>;
   onRenameGroup: (id: number, name: string) => Promise<unknown>;
+  onDescribeGroup: (id: number, description: string) => Promise<unknown>;
   onDeleteGroup: (id: number) => Promise<void>;
+  /** A group whose description field takes focus, then `onDescribed`. */
+  describing: number | null;
+  onDescribed: () => void;
   onChanged: () => void;
 }) {
   const t = useT();
@@ -50,7 +64,15 @@ export function OrganizeView({
         </header>
         <p className="sub organize-lead">{t(lead)}</p>
         {tab === "groups" ? (
-          <Groups groups={groups} onCreate={onCreateGroup} onRename={onRenameGroup} onDelete={onDeleteGroup} />
+          <Groups
+            groups={groups}
+            onCreate={onCreateGroup}
+            onRename={onRenameGroup}
+            onDescribe={onDescribeGroup}
+            onDelete={onDeleteGroup}
+            describing={describing}
+            onDescribed={onDescribed}
+          />
         ) : (
           <GenreSettings onChanged={onChanged} />
         )}
@@ -59,42 +81,64 @@ export function OrganizeView({
   );
 }
 
-/** Groups with counts: create, rename, delete (the articles stay). Laid out like the genres. */
+/** Groups with counts: create, rename, describe, delete (the articles stay). Laid out like the genres. */
 function Groups({
   groups,
   onCreate,
   onRename,
+  onDescribe,
   onDelete,
+  describing,
+  onDescribed,
 }: {
   groups: GroupRow[];
   onCreate: (name: string) => Promise<unknown>;
   onRename: (id: number, name: string) => Promise<unknown>;
+  onDescribe: (id: number, description: string) => Promise<unknown>;
   onDelete: (id: number) => Promise<void>;
+  describing: number | null;
+  onDescribed: () => void;
 }) {
   const t = useT();
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [about, setAbout] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (describing != null) {
+      document.getElementById(`group-desc-${describing}`)?.focus();
+      onDescribed();
+    }
+  }, [describing, onDescribed]);
   const [adding, setAdding] = useState("");
   const [deleting, setDeleting] = useState<GroupRow | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const taken = (name: string, except?: number) => groups.find((g) => g.id !== except && g.name.toLowerCase() === name.toLowerCase());
 
-  async function act(task: Promise<unknown>, done: string) {
+  /** `saved` drops the draft that was saved; the other rows keep theirs. */
+  async function act(task: Promise<unknown>, done: string, saved?: () => void) {
     setError(null);
     setStatus(null);
-    try {
-      await task;
+    const ok = await task.then(
+      () => true,
+      (e: unknown) => {
+        setError(String(e));
+        return false;
+      },
+    );
+    if (ok) {
       setStatus(done);
-      setDrafts({});
-    } catch (e) {
-      setError(String(e));
+      saved?.();
     }
   }
 
   function row(g: GroupRow) {
-    const to = (drafts[g.id] ?? g.name).trim();
+    const k = `${g.id}@${g.created_at}`;
+    const to = (drafts[k] ?? g.name).trim();
     const clash = taken(to, g.id);
     const changed = to !== "" && to !== g.name && !clash;
+    const description = (about[k] ?? g.description ?? "").trim();
+    const described = description !== (g.description ?? "");
+    const label = t("organizeView.description", { name: g.name });
     return (
       <form
         key={g.id}
@@ -102,16 +146,16 @@ function Groups({
         onSubmit={(e) => {
           e.preventDefault();
           if (changed) {
-            void act(onRename(g.id, to), t("genreSettings.renamed", { name: g.name, to }));
+            void act(onRename(g.id, to), t("genreSettings.renamed", { name: g.name, to }), () => setDrafts((d) => dropSaved(d, k, to)));
           }
         }}
       >
         <div className="h">
           <input
             className="input sm"
-            value={drafts[g.id] ?? g.name}
+            value={drafts[k] ?? g.name}
             aria-label={t("genreSettings.newName", { name: g.name })}
-            onChange={(e) => setDrafts((d) => ({ ...d, [g.id]: e.target.value }))}
+            onChange={(e) => setDrafts((d) => ({ ...d, [k]: e.target.value }))}
           />
         </div>
         <div className="d">
@@ -124,6 +168,28 @@ function Groups({
           </button>
           <button type="button" className="btn ghost" onClick={() => setDeleting(g)} aria-label={t("genreSettings.deleteLabel", { name: g.name })}>
             {t("common.delete")}
+          </button>
+        </div>
+        <div className="about">
+          <textarea
+            id={`group-desc-${g.id}`}
+            className="input"
+            rows={2}
+            maxLength={GROUP_DESCRIPTION_MAX}
+            value={about[k] ?? g.description ?? ""}
+            placeholder={t("organizeView.descriptionPlaceholder")}
+            aria-label={label}
+            onChange={(e) => setAbout((d) => ({ ...d, [k]: e.target.value }))}
+          />
+          <button
+            type="button"
+            className="btn"
+            disabled={!described}
+            onClick={() =>
+              void act(onDescribe(g.id, description), t("organizeView.descriptionSaved", { name: g.name }), () => setAbout((d) => dropSaved(d, k, description)))
+            }
+          >
+            {t("organizeView.saveDescription")}
           </button>
         </div>
       </form>

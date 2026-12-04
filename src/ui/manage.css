@@ -140,6 +140,9 @@
 :is(.stg, .organize) .set .ctl { grid-column: 2; grid-row: 1; display: flex; gap: 6px; align-items: center; }
 :is(.stg, .organize) .set:has(> .d) .ctl { grid-row: 1 / span 2; }
 :is(.stg, .organize) .set .input { width: 240px; }
+/* A group's description, under its name across the row. */
+.organize .set .about { grid-column: 1 / -1; display: flex; gap: 8px; align-items: flex-end; }
+.organize .set .about textarea.input { flex: 1; width: auto; height: auto; padding: 6px 8px; line-height: 1.5; resize: vertical; }
 .stg .set .keys-ctl { flex-wrap: wrap; justify-content: flex-end; max-width: 460px; }
 .stg .set .input.num { width: 80px; }
 .stg .set .input.fit { width: auto; }

@@ -66,7 +66,7 @@ pub struct Question {
 
 /// The profile only: quizzes follow 「自分について」 but not the summary's extra instructions.
 fn applied(store: &Store) -> Result<Applied, String> {
-    Ok(Applied { profile: instructions::load(store)?.profile.trim().into(), extra: String::new() })
+    Ok(Applied { profile: instructions::load(store)?.profile.trim().into(), extra: String::new(), group: None })
 }
 
 fn schema() -> Value {

@@ -84,7 +84,7 @@ pub enum Op {
     Genres {},
     /// Subscribed feeds
     Feeds {},
-    /// Groups with their ids and article counts (for --scope group:ID)
+    /// Groups with their ids, article counts and descriptions (for --scope group:ID)
     Groups {},
     /// Queued, running and failed background jobs
     Jobs {},
@@ -218,7 +218,7 @@ impl Op {
                 Deletion::Article { title: a.title, url: a.original_url }
             }
             Op::DeleteGroup { id } => {
-                let g = group(store, *id)?;
+                let g = groups::get(store, *id)?;
                 Deletion::Group { name: g.name, articles: g.count }
             }
             Op::RemoveFeed { id } => {
@@ -498,11 +498,11 @@ fn genres_out(store: &Store) -> Result<Out, String> {
 
 fn groups_out(store: &Store) -> Result<Out, String> {
     let groups = groups::list(store)?;
-    Ok(Out { text: lines(&groups, |g| format!("{:>4}  {}  {} articles", g.id, g.name, g.count)), json: json!(groups) })
-}
-
-fn group(store: &Store, id: i64) -> Result<groups::GroupRow, String> {
-    groups::list(store)?.into_iter().find(|g| g.id == id).ok_or_else(|| msg!("groups.notFound"))
+    let line = |g: &groups::GroupRow| {
+        let about = g.description.as_ref().map(|d| format!("\n      {}", d.replace('\n', "\n      "))).unwrap_or_default();
+        format!("{:>4}  {}  {} articles{about}", g.id, g.name, g.count)
+    };
+    Ok(Out { text: lines(&groups, line), json: json!(groups) })
 }
 
 fn feed_line(f: &feeds::FeedRow) -> String {
@@ -772,7 +772,7 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
         }
         Op::CreateGroup { name } => {
             let id = groups::create(store, &name)?;
-            let g = group(store, id)?;
+            let g = groups::get(store, id)?;
             Ok(Out { text: format!("{:>4}  {}", g.id, g.name), json: json!(g) })
         }
         Op::RenameGroup { id, name } => {
@@ -785,7 +785,7 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             groups_out(store)
         }
         Op::RemoveFromGroup { group: id, article: a } => {
-            group(store, id)?;
+            groups::get(store, id)?;
             article(store, a)?;
             groups::remove(store, id, &[a])?;
             groups_out(store)
@@ -819,7 +819,7 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             Ok(Out { text: format!("deleted {}", row_line(&a)), json: json!({ "article_id": id, "deleted": true }) })
         }
         Op::DeleteGroup { id } => {
-            group(store, id)?;
+            groups::get(store, id)?;
             groups::delete(store, id)?;
             groups_out(store)
         }
@@ -1380,6 +1380,14 @@ pub(crate) mod tests {
         run(&ctx, Op::AddToGroup { group: g, article: id }).await.unwrap();
         let rows = groups::list(s).unwrap();
         assert_eq!((rows[0].name.as_str(), rows[0].count), ("Later", 1));
+        groups::set_description(s, g, "Read before the move.\nSkip the benchmarks.").unwrap();
+        let out = run(&ctx, Op::Groups {}).await.unwrap();
+        assert_eq!(
+            out.text,
+            format!("{g:>4}  Later  1 articles\n      Read before the move.\n      Skip the benchmarks."),
+            "the description's lines go under the group"
+        );
+        assert_eq!(out.json[0]["description"], "Read before the move.\nSkip the benchmarks.");
         assert!(run(&ctx, Op::AddToGroup { group: g, article: id + 1 }).await.is_err(), "no such article");
         assert!(run(&ctx, Op::AddToGroup { group: g + 1, article: id }).await.is_err(), "no such group");
         assert!(run(&ctx, Op::RemoveFromGroup { group: g + 1, article: id }).await.is_err(), "no such group");

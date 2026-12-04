@@ -95,6 +95,7 @@ const COMMANDS: &[&str] = &[
     "list_groups",
     "create_group",
     "rename_group",
+    "set_group_description",
     "delete_group",
     "group_add",
     "group_remove",

@@ -767,6 +767,11 @@ fn rename_group(app: State<'_, App>, id: i64, name: String) -> Result<(), String
 }
 
 #[tauri::command(async)]
+fn set_group_description(app: State<'_, App>, id: i64, description: String) -> Result<(), String> {
+    groups::set_description(&app.store, id, &description)
+}
+
+#[tauri::command(async)]
 fn delete_group(app: State<'_, App>, id: i64) -> Result<(), String> {
     groups::delete(&app.store, id)
 }
@@ -1889,6 +1894,7 @@ pub fn run() {
             list_groups,
             create_group,
             rename_group,
+            set_group_description,
             delete_group,
             group_add,
             group_remove,

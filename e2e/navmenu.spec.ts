@@ -16,7 +16,7 @@ test.beforeEach(async ({ app }) => {
 test("a group's, a folder's and a feed's menus copy the reference an agent's scope reads", async ({ app }) => {
   const group = GROUPS[1];
   await navItem(app, group.name).click({ button: "right" });
-  await expect(menu(app).getByRole("menuitem")).toHaveText(["名前を変更", "エージェント用にコピー", "削除"]);
+  await expect(menu(app).getByRole("menuitem")).toHaveText(["名前を変更", "説明を編集", "エージェント用にコピー", "削除"]);
   await menu(app).getByRole("menuitem", { name: "エージェント用にコピー" }).click();
   await expect.poll(() => clipboard(app)).toBe(`lattice:group/${group.id}`);
 

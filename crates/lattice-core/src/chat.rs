@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::chain::{self, ChainEntry, LlmChain};
 use crate::embed::EmbeddingProvider;
+use crate::groups;
 use crate::instructions;
 use crate::ir::PROSE_KINDS;
 use crate::llm::LlmProvider;
@@ -350,7 +351,11 @@ pub async fn ask<L: LlmProvider, E: EmbeddingProvider>(
         return store.save_chat_message(thread_id, choice, question, &msg!("chat.noSources"), Vec::new(), scope, "none", None, None).map_err(e);
     }
     let (input, sent) = input_text(&history, &sources, question, limits.context_chars);
-    let system = instructions::load(store)?.for_chat().system(RULES, UNTRUSTED);
+    let mut applied = instructions::load(store)?.for_chat();
+    if let Scope::Filter { filter: ArticleFilter::Group { id } } = &scope {
+        applied.group = groups::get(store, *id)?.description;
+    }
+    let system = applied.system(RULES, UNTRUSTED);
     let c = llm.complete_json(&system, &input, &schema()).await.map_err(|e| e.to_string())?;
     let answer = c.value["answer"].as_str().map(str::trim).filter(|a| !a.is_empty()).ok_or("malformed chat answer")?;
     let citations = citations(store, &c.value, answer, &sources[..sent]).map_err(e)?;
@@ -619,6 +624,22 @@ mod tests {
         let system = llm.systems.lock().unwrap().last().unwrap().clone();
         assert!(system.contains("Postgres の運用担当") && system.contains("結論から書く") && !system.contains("要約だけの指示"), "{system}");
         assert!(system.ends_with(UNTRUSTED));
+
+        // A group scope adds the group's description, between the user's instructions and the untrusted-input rule.
+        let g = groups::create(&s, "WAL班").unwrap();
+        groups::add(&s, g, &[a]).unwrap();
+        let group = || Scope::Filter { filter: ArticleFilter::Group { id: g } };
+        ask(&s, &llm, None, &Letters, None, "WALとは？", group()).await.unwrap();
+        assert_eq!(llm.systems.lock().unwrap().last().unwrap(), &system, "no description: the same prompt as for one article");
+        groups::set_description(&s, g, "PostgreSQL 16への移行の下調べ").unwrap();
+        ask(&s, &llm, None, &Letters, None, "WALとは？", group()).await.unwrap();
+        let system = llm.systems.lock().unwrap().last().unwrap().clone();
+        let at = |x: &str| system.find(x).unwrap_or_else(|| panic!("{x} missing: {system}"));
+        assert!(at("結論から書く") < at("PostgreSQL 16への移行の下調べ"), "{system}");
+        assert!(!system.contains("WAL班"), "the name, which agents can set, stays out: {system}");
+        assert!(system.ends_with(UNTRUSTED));
+        ask(&s, &llm, None, &Letters, None, "WALとは？", Scope::Article { id: a }).await.unwrap();
+        assert!(!llm.systems.lock().unwrap().last().unwrap().contains("PostgreSQL 16"), "only a group scope carries it");
     }
 
     #[tokio::test]

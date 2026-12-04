@@ -19,6 +19,7 @@ export function NavGroups({
   onManage,
   onMenu,
   onCopy,
+  onDescribe,
 }: {
   groups: GroupRow[];
   scope: Scope | null;
@@ -30,6 +31,8 @@ export function NavGroups({
   /** Sets the items of the app's context menu, which opens on the group row's contextmenu event. */
   onMenu: (items: MenuItem[]) => void;
   onCopy: (text: string) => void;
+  /** Opens the group's description on the Organize screen. */
+  onDescribe: (id: number) => void;
 }) {
   const t = useT();
   /** The group being named: `null` id for a new one. */
@@ -75,6 +78,7 @@ export function NavGroups({
             onContextMenu={() =>
               onMenu([
                 { label: t("nav.rename"), onSelect: () => setNaming({ id: g.id }) },
+                { label: t("nav.editDescription"), onSelect: () => onDescribe(g.id) },
                 { label: t("articleMenu.copyRef"), onSelect: () => onCopy(scopeRef("group", g.id)) },
                 { label: t("common.delete"), danger: true, onSelect: () => setDeleting(g) },
               ])
