@@ -96,8 +96,12 @@ async function placeOf(doc: PDFDocumentProxy, target: Target): Promise<{ page: n
   return at ? { page, y: top == null ? 0 : (at.size.convertToViewportPoint(0, top)[1] ?? 0) } : null;
 }
 
-/** As a share of the document, since a zoom moves everything. */
-const whereNow = () => ({ at: scrollY / document.documentElement.scrollHeight });
+/** By page, and how far down it as a share of its height: a zoom or another layout moves every page. */
+function whereNow() {
+  const page = pageAt();
+  const r = places[page]?.host.getBoundingClientRect();
+  return { page, y: r ? -r.top / r.height : 0 };
+}
 
 /** A history entry for each jump: back returns from a reference to the sentence that cited it. */
 function jump(doc: PDFDocumentProxy, target: Target) {
@@ -120,12 +124,16 @@ function jump(doc: PDFDocumentProxy, target: Target) {
 
 history.scrollRestoration = "manual";
 addEventListener("popstate", (e) => {
-  const state = e.state as { at?: number } | null;
-  if (state?.at != null) {
-    scrollTo({ top: state.at * document.documentElement.scrollHeight });
-    if (paged()) {
-      showPage(pageAt());
-    }
+  const state = e.state as ReturnType<typeof whereNow> | null;
+  const host = state && places[state.page]?.host;
+  if (!host) {
+    return;
+  }
+  if (paged()) {
+    showPage(state.page);
+  } else {
+    const r = host.getBoundingClientRect();
+    scrollTo({ top: scrollY + r.top + state.y * r.height });
   }
 });
 
