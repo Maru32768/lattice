@@ -2,7 +2,7 @@
 //! can be in many groups and is never put in one automatically. Lists, search, chat and export
 //! take a group as `ArticleFilter::Group`.
 
-use rusqlite::{ErrorCode, params};
+use rusqlite::{ErrorCode, OptionalExtension, params};
 use serde::Serialize;
 
 use crate::msg;
@@ -10,6 +10,8 @@ use crate::store::Store;
 use ts_rs::TS;
 
 pub const MAX_NAME_CHARS: usize = 100;
+/// The description goes into every chat prompt scoped to the group.
+pub const MAX_DESCRIPTION_CHARS: usize = 2000;
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
@@ -19,6 +21,8 @@ pub struct GroupRow {
     pub created_at: String,
     /// Articles in the group.
     pub count: i64,
+    /// What the group is for, in the user's words: context for agents and chat.
+    pub description: Option<String>,
 }
 
 fn err(e: impl ToString) -> String {
@@ -44,18 +48,20 @@ fn taken(name: &str) -> impl Fn(rusqlite::Error) -> String + '_ {
     }
 }
 
+const SELECT: &str = "SELECT g.id, g.name, g.created_at, (SELECT count(*) FROM group_articles x WHERE x.group_id = g.id), g.description FROM groups g";
+
+fn row(r: &rusqlite::Row) -> rusqlite::Result<GroupRow> {
+    Ok(GroupRow { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, count: r.get(3)?, description: r.get(4)? })
+}
+
 pub fn list(store: &Store) -> Result<Vec<GroupRow>, String> {
     let c = store.conn();
-    let mut st = c
-        .prepare(
-            "SELECT g.id, g.name, g.created_at, (SELECT count(*) FROM group_articles x WHERE x.group_id = g.id)
-             FROM groups g ORDER BY g.name COLLATE NOCASE",
-        )
-        .map_err(err)?;
-    st.query_map([], |r| Ok(GroupRow { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, count: r.get(3)? }))
-        .map_err(err)?
-        .collect::<Result<_, _>>()
-        .map_err(err)
+    let mut st = c.prepare(&format!("{SELECT} ORDER BY g.name COLLATE NOCASE")).map_err(err)?;
+    st.query_map([], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)
+}
+
+pub fn get(store: &Store, id: i64) -> Result<GroupRow, String> {
+    store.conn().query_row(&format!("{SELECT} WHERE g.id = ?1"), [id], row).optional().map_err(err)?.ok_or_else(|| msg!("groups.notFound"))
 }
 
 pub fn create(store: &Store, name: &str) -> Result<i64, String> {
@@ -68,6 +74,20 @@ pub fn create(store: &Store, name: &str) -> Result<i64, String> {
 pub fn rename(store: &Store, id: i64, name: &str) -> Result<(), String> {
     let name = clean(name)?;
     let n = store.conn().execute("UPDATE groups SET name = ?2 WHERE id = ?1", params![id, name]).map_err(taken(name))?;
+    if n == 0 {
+        Err(msg!("groups.notFound"))
+    } else {
+        Ok(())
+    }
+}
+
+/// A blank description removes it.
+pub fn set_description(store: &Store, id: i64, description: &str) -> Result<(), String> {
+    let description = Some(description.trim()).filter(|d| !d.is_empty());
+    if description.is_some_and(|d| d.chars().count() > MAX_DESCRIPTION_CHARS) {
+        return Err(msg!("groups.descriptionTooLong", max = MAX_DESCRIPTION_CHARS));
+    }
+    let n = store.conn().execute("UPDATE groups SET description = ?2 WHERE id = ?1", params![id, description]).map_err(err)?;
     if n == 0 {
         Err(msg!("groups.notFound"))
     } else {
@@ -158,6 +178,24 @@ mod tests {
         assert_eq!(list(&s).unwrap().iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Draft", "papers"]);
         assert!(rename(&s, 999, "x").is_err());
         assert!(add(&s, 999, &[1]).is_err());
+    }
+
+    #[test]
+    fn a_description_is_trimmed_and_a_blank_one_removed() {
+        let s = library(0);
+        let id = create(&s, "Paper").unwrap();
+        assert_eq!(get(&s, id).unwrap().description, None);
+        set_description(&s, id, "  Postgres internals for the migration  ").unwrap();
+        assert_eq!(get(&s, id).unwrap().description.as_deref(), Some("Postgres internals for the migration"));
+        assert_eq!(list(&s).unwrap()[0].description.as_deref(), Some("Postgres internals for the migration"));
+        set_description(&s, id, " \n ").unwrap();
+        assert_eq!(get(&s, id).unwrap().description, None);
+
+        let code = |r: Result<(), String>| serde_json::from_str::<serde_json::Value>(&r.unwrap_err()).unwrap()["code"].clone();
+        set_description(&s, id, &"あ".repeat(MAX_DESCRIPTION_CHARS)).unwrap();
+        assert_eq!(code(set_description(&s, id, &"あ".repeat(MAX_DESCRIPTION_CHARS + 1))), "groups.descriptionTooLong");
+        assert_eq!(code(set_description(&s, 999, "x")), "groups.notFound");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&get(&s, 999).unwrap_err()).unwrap()["code"], "groups.notFound");
     }
 
     #[test]

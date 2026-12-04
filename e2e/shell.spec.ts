@@ -107,7 +107,7 @@ test("the nav's ＋ holds the empty library's ways in, with PDF; the palette kee
   const add = app.locator(".nav-head").getByRole("button", { name: "記事を追加" });
   const menu = app.getByRole("menu", { name: "記事を追加" });
   await add.click();
-  await expect(menu.getByRole("menuitem")).toHaveText([/^URLを貼る/, /^フィードを登録/, /^一括インポート/, /^Markdownを取り込む/, /^PDF\(論文\)を取り込む/]);
+  await expect(menu.getByRole("menuitem")).toHaveText([/^URLを貼る/, /^フィードを登録/, /^一括インポート/, /^Markdownを取り込む/, /^PDF･EPUBを取り込む/]);
   await menu.getByRole("menuitem", { name: /^URLを貼る/ }).click();
   await expect(palette(app)).toBeVisible();
   await app.keyboard.press("Escape");

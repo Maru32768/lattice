@@ -415,8 +415,8 @@ function reviewOverview(): ReviewOverview {
 }
 
 let nextId = 1000;
-/** PDF content → its article: like pdf::import, the same bytes again give the article already made. */
-const pdfArticles = new Map<string, number>();
+/** PDF or EPUB content → its article: like pdf::import and epub::import, the same bytes again give the article already made. */
+const fileArticles = new Map<string, number>();
 function addArticle(url: string, title: string | null, extra: Partial<ArticleRow> = {}): number {
   const id = nextId++;
   articles.push({
@@ -518,7 +518,7 @@ export const handlers = {
       reject("groups.exists", { name: n });
     }
     const id = Math.max(0, ...groups.map((g) => g.id)) + 1;
-    groups.push({ id, name: n, created_at: new Date(NOW).toISOString(), count: 0 });
+    groups.push({ id, name: n, created_at: new Date().toISOString(), count: 0, description: null });
     return id;
   },
   rename_group: ({ id, name }: { id: number; name: string }) => {
@@ -527,6 +527,13 @@ export const handlers = {
       reject("groups.exists", { name: n });
     }
     groups.find((g) => g.id === id)!.name = n;
+  },
+  set_group_description: ({ id, description }: { id: number; description: string }) => {
+    const g = groups.find((g) => g.id === id);
+    if (!g) {
+      reject("groups.notFound");
+    }
+    g.description = description.trim() || null;
   },
   delete_group: ({ id }: { id: number }) => {
     groups.splice(
@@ -799,8 +806,21 @@ export const handlers = {
       return reject("pdf.noText");
     }
     const id =
-      pdfArticles.get(text) ?? addArticle("local:pdf/e2e-bytes", "Dropped Paper", { domain: "", fetch_status: "ok", extraction_status: "ok", pdf: true });
-    pdfArticles.set(text, id);
+      fileArticles.get(text) ?? addArticle("local:pdf/e2e-bytes", "Dropped Paper", { domain: "", fetch_status: "ok", extraction_status: "ok", pdf: true });
+    fileArticles.set(text, id);
+    return id;
+  },
+  // A body starting with drm stands for a book under DRM.
+  import_epub_bytes: (body: unknown): number => {
+    if (!(body instanceof Uint8Array)) {
+      return reject("epub.unreadable");
+    }
+    const text = new TextDecoder().decode(body);
+    if (text.startsWith("drm")) {
+      return reject("epub.drm");
+    }
+    const id = fileArticles.get(text) ?? addArticle("local:epub/e2e-bytes", "Dropped Book", { domain: "", fetch_status: "ok", extraction_status: "ok" });
+    fileArticles.set(text, id);
     return id;
   },
   set_unread_badge: none,
@@ -1236,6 +1256,8 @@ export type Command = keyof typeof handlers;
 /** Tauri's window and webview plugins, as the title bar and the page shortcuts use them. */
 export const pluginHandlers: Record<string, () => unknown> = {
   "plugin:window|is_maximized": () => false,
+  "plugin:window|is_fullscreen": () => false,
+  "plugin:window|set_fullscreen": none,
   "plugin:window|minimize": none,
   "plugin:window|toggle_maximize": none,
   "plugin:window|close": none,

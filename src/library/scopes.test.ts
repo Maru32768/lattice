@@ -38,12 +38,12 @@ test("filter groups: empty genres dropped, 未分類/手動追加 always offered
       ["ソース", ["手動追加", "https://a.dev/feed(2件)"]],
     ],
   );
-  const paper = { id: 4, name: "Paper", created_at: "", count: 0 };
+  const paper = { id: 4, name: "Paper", created_at: "", count: 0, description: null };
   const en = filterGroups([paper], [{ name: "Linux", count: 3 }], [], [{ name: "rust", count: 1 }], translatorFor("en"));
   assert.deepEqual(
     en.map((x) => [x.label, x.options.map((o) => o.label)]),
     [
-      ["Collection", ["Paper (0)"]],
+      ["Group", ["Paper (0)"]],
       ["Genre", ["Linux (3)", "Unclassified"]],
       ["Source", ["Added by hand"]],
       ["Tag", ["#rust (1)"]],

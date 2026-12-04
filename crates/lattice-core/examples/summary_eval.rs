@@ -1095,7 +1095,7 @@ mod tests {
     fn a_cases_file_with_a_user_profile_loads_and_the_profile_applies_nothing() {
         let dir = temp("profile");
         std::fs::write(dir.join("cases.json"), r#"{"user_profile": "Rustを書く", "summary_instructions": "数値を残す", "cases": []}"#).unwrap();
-        assert_eq!(load_cases(&dir).unwrap().applied(), instructions::Applied { profile: String::new(), extra: "数値を残す".into() });
+        assert_eq!(load_cases(&dir).unwrap().applied(), instructions::Applied { profile: String::new(), extra: "数値を残す".into(), group: None });
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -188,11 +188,21 @@ export function listMarkers(blocks: Block[]): (string | undefined)[] {
   });
 }
 
+/** An EPUB image's file name. A book can leave a `%` unencoded (`100%.png`), which does not decode: it stays as written. */
+function epubFileName(src: string): string {
+  const name = src.slice(src.lastIndexOf("/") + 1);
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
 /** What an image block without a stored copy shows: a link, or its name for an imported file's image that could not be read. */
 export function ImageFallback({ block }: { block: Block }) {
   const t = useT();
   const src = block.attrs.src;
-  // A PDF figure's src names an image inside the saved PDF, which tells a reader nothing.
-  const name = block.text || (src?.startsWith("pdf-figure:") ? t("reader.pdfFigure") : src) || "";
+  // A PDF figure's src names an image inside the saved PDF, which tells a reader nothing; an EPUB's names its path in the book.
+  const name = block.text || (src?.startsWith("pdf-figure:") ? t("reader.pdfFigure") : src?.startsWith("epub:") ? epubFileName(src) : src) || "";
   return src && /^https?:/i.test(src) ? <Link href={src}>{t("reader.image", { name })}</Link> : <span className="muted">{t("reader.image", { name })}</span>;
 }

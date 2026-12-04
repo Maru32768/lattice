@@ -57,6 +57,7 @@ pub struct PageGlyph {
     pub is_symbolic: bool,
     pub is_invisible: bool,
     pub is_generated: bool,
+    /// Clockwise rotation on the displayed page, in `[0, 360)`: 90 for Latin set sideways in vertical text.
     pub angle_deg: f32,
 }
 
@@ -250,7 +251,9 @@ pub struct PdfEngine {
 impl PdfEngine {
     pub fn open(bytes: &[u8]) -> Result<Self, String> {
         let lib = pdfium().map_err(|e| msg!("pdf.unreadable", error = e))?;
-        let doc = lib.load_pdf_from_byte_vec(bytes.to_vec(), None).map_err(|e| msg!("pdf.unreadable", error = e.to_string()))?;
+        let mut bytes = bytes.to_vec();
+        read_left_to_right(&mut bytes);
+        let doc = lib.load_pdf_from_byte_vec(bytes, None).map_err(|e| msg!("pdf.unreadable", error = e.to_string()))?;
         Ok(Self { doc })
     }
 
@@ -335,7 +338,10 @@ impl PdfEngine {
                 let baseline_y =
                     ch_obj.origin().map(|(ox, oy)| user_to_display_point(f64::from(ox.value), f64::from(oy.value), view_box, rotation_deg).1).unwrap_or(y1);
                 let font_name = ch_obj.font_name();
-                let font_size = f64::from(ch_obj.scaled_font_size().value);
+                // Not `scaled_font_size`: it scales by the matrix's `d` alone, which is 0 for a glyph set sideways. A PDF
+                // may pair a negative `Tf` with a matrix turned half a turn, which draws upright.
+                let font_size =
+                    (f64::from(ch_obj.unscaled_font_size().value) * ch_obj.matrix().map_or(0.0, |m| f64::from(m.c()).hypot(f64::from(m.d())))).abs();
                 let is_bold = ch_obj.font_weight().is_some_and(|w| {
                     matches!(w, PdfFontWeight::Weight600 | PdfFontWeight::Weight700Bold | PdfFontWeight::Weight800 | PdfFontWeight::Weight900)
                         || matches!(w, PdfFontWeight::Custom(v) if v >= 600)
@@ -346,7 +352,8 @@ impl PdfEngine {
                 let is_monospace = ch_obj.font_is_fixed_pitch() || looks_monospace(&font_name);
                 let is_invisible = matches!(ch_obj.render_mode(), Ok(PdfPageTextRenderMode::Invisible));
                 let is_generated = ch_obj.is_generated().unwrap_or(false);
-                let angle_deg = ch_obj.angle_degrees().unwrap_or(0.0);
+                // PDFium gives the angle clockwise in user space; `/Rotate` turns the page further clockwise.
+                let angle_deg = (ch_obj.angle_degrees().unwrap_or(0.0) + rotation_deg as f32).rem_euclid(360.0);
 
                 glyphs.push(PageGlyph {
                     ch,
@@ -516,6 +523,27 @@ pub fn encode_rgb_png(img: &RgbImage) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// A book bound on the right, as vertical Japanese books are, declares `/Direction /R2L`, and PDFium then reads each
+/// text line right to left: the punctuation that ends a line comes back mirrored and compatibility-decomposed, so a
+/// closing bracket reads as an opening one and a full-width question mark as `?`. Nothing here needs that order, so the
+/// entry is rewritten to `/L2R` in place, which keeps every byte offset.
+/// shortcut: the scan finds only the plain `/Direction /R2L` in raw bytes, so any other spelling (a string, an escaped name,
+/// an indirect object, a comment between) or an entry in a compressed object stream stays R2L, and the same bytes printed
+/// in an uncompressed stream or string are rewritten too; parse the catalog if such a PDF turns up.
+fn read_left_to_right(pdf: &mut [u8]) {
+    const KEY: &[u8] = b"/Direction";
+    const SPACE: &[u8] = b" \t\r\n\x0c\0";
+    let mut at = 0;
+    while let Some(found) = pdf[at..].windows(KEY.len()).position(|w| w == KEY) {
+        at += found + KEY.len();
+        let value = at + pdf[at..].iter().take_while(|b| SPACE.contains(b)).count();
+        let ends = pdf.get(value + 4).is_none_or(|b| SPACE.contains(b) || b"()<>[]{}/%".contains(b));
+        if pdf.get(value..value + 4) == Some(b"/R2L") && ends {
+            pdf[value + 1..value + 4].copy_from_slice(b"L2R");
+        }
+    }
+}
+
 fn looks_monospace(font_name: &str) -> bool {
     let lower = font_name.to_ascii_lowercase();
     ["courier", "mono", "consolas", "menlo", "inconsolata", "cmtt", "txtt", "firacode", "sourcecode", "fixed"].iter().any(|k| lower.contains(k))
@@ -542,43 +570,85 @@ fn parse_pdf_date(raw: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// A PDF of these objects, numbered from 1, whose first is the catalog.
+    fn pdf_of(objects: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        }
+        let xref_pos = out.len();
+        let size = objects.len() + 1;
+        out.extend_from_slice(format!("xref\n0 {size}\n0000000000 65535 f \n").as_bytes());
+        for off in offsets {
+            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n").as_bytes());
+        out
+    }
+
+    fn stream_object(stream: &[u8]) -> Vec<u8> {
+        [format!("<< /Length {} >>\nstream\n", stream.len()).as_bytes(), stream, b"endstream"].concat()
+    }
+
     /// Builds a minimal valid 1-page PDF with Helvetica text and a stroked rectangle.
     fn sample_vector_pdf_opts(rotate: i32, crop_box: Option<&str>, extra_stream: &[u8]) -> Vec<u8> {
         let mut stream = b"BT /F1 12 Tf 72 700 Td (Hello Figure World) Tj ET\n0 0 0 RG 2 w 100 500 200 100 re S\n".to_vec();
         stream.extend_from_slice(extra_stream);
-        let mut out = Vec::new();
-        let mut offsets = vec![0usize];
-        out.extend_from_slice(b"%PDF-1.4\n");
-        let push_obj = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, id: usize, body: &[u8]| {
-            offsets.push(out.len());
-            out.extend_from_slice(format!("{id} 0 obj\n").as_bytes());
-            out.extend_from_slice(body);
-            out.extend_from_slice(b"\nendobj\n");
-        };
-        push_obj(&mut out, &mut offsets, 1, b"<< /Type /Catalog /Pages 2 0 R >>");
-        push_obj(&mut out, &mut offsets, 2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
         let rotate_entry = if rotate == 0 {
             String::new()
         } else {
             format!(" /Rotate {rotate}")
         };
         let crop_entry = crop_box.map(|c| format!(" /CropBox [{c}]")).unwrap_or_default();
-        let page_dict =
-            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]{crop_entry}{rotate_entry} /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>");
-        push_obj(&mut out, &mut offsets, 3, page_dict.as_bytes());
-        push_obj(&mut out, &mut offsets, 4, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-        let mut obj5 = format!("<< /Length {} >>\nstream\n", stream.len()).into_bytes();
-        obj5.extend_from_slice(&stream);
-        obj5.extend_from_slice(b"endstream");
-        push_obj(&mut out, &mut offsets, 5, &obj5);
+        pdf_of(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]{crop_entry}{rotate_entry} /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>")
+                .into_bytes(),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+            stream_object(&stream),
+        ])
+    }
 
-        let xref_pos = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len()).as_bytes());
-        for off in &offsets[1..] {
-            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
-        }
-        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", offsets.len()).as_bytes());
-        out
+    /// A column of Adobe-Japan1 CIDs set vertically, each in its own text object, in a font that gives no ToUnicode,
+    /// as typeset Japanese books embed theirs.
+    fn japanese_column_pdf(catalog: &str, cids: &[u16]) -> Vec<u8> {
+        let stream: String = cids.iter().enumerate().map(|(i, cid)| format!("BT /F1 10 Tf 1 0 0 1 300 {} Tm <{cid:04X}> Tj ET\n", 700 - 12 * i)).collect();
+        vertical_page_pdf(catalog, 0, &stream)
+    }
+
+    /// A page shown turned `rotate` degrees clockwise, whose `/F1` sets Adobe-Japan1 CIDs vertically and whose `/F2` is
+    /// Helvetica.
+    fn vertical_page_pdf(catalog: &str, rotate: i32, stream: &str) -> Vec<u8> {
+        pdf_of(&[
+            catalog.as_bytes().to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Rotate {rotate} /Resources << /Font << /F1 4 0 R /F2 7 0 R >> >> /Contents 6 0 R >>"
+            )
+            .into_bytes(),
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular /Encoding /Identity-V /DescendantFonts [5 0 R] >>".to_vec(),
+            b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPr6N-Regular /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> >>"
+                .to_vec(),
+            stream_object(stream.as_bytes()),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        ])
+    }
+
+    /// Japanese set vertically with Latin turned sideways (`0 -8 8 0` puts the glyph's top to the right), as vertical
+    /// books print English: あいう, then `see (the` and `end) of "it",` in columns of their own, then `ok` and あ sharing one.
+    /// The quotes and the comma ink opposite edges of their line. Every size of 8 comes from the text matrix over
+    /// `1 Tf`, as typesetting software writes it, and う is condensed to 80% across.
+    fn sideways_latin_pdf(rotate: i32) -> Vec<u8> {
+        let stream = "BT /F1 1 Tf 8 0 0 8 300 700 Tm <034B> Tj ET\nBT /F1 1 Tf 8 0 0 8 300 692 Tm <034D> Tj ET\n\
+                      BT /F1 1 Tf 6.4 0 0 8 300 684 Tm <034F> Tj ET\n\
+                      BT /F2 1 Tf 0 -8 8 0 288 700 Tm (see \\(the) Tj ET\nBT /F2 1 Tf 0 -8 8 0 278 700 Tm (end\\) of \"it\",) Tj ET\n\
+                      BT /F2 1 Tf 0 -8 8 0 268 700 Tm (ok) Tj ET\nBT /F1 1 Tf 8 0 0 8 270 690 Tm <034B> Tj ET\n";
+        vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", rotate, stream)
     }
 
     fn sample_vector_pdf_with_rotate(rotate: i32) -> Vec<u8> {
@@ -742,7 +812,13 @@ mod tests {
             let non_ws: Vec<&PageGlyph> = page.glyphs.iter().filter(|g| !g.ch.is_whitespace()).collect();
             assert!(!non_ws.is_empty(), "rot={rot} expected extracted glyphs");
             for g in &non_ws {
-                assert!(g.cell_x0.is_finite() && g.cell_x1.is_finite() && g.cell_x1 > g.cell_x0, "rot={rot} bad advance cell on {:?}: [{}, {}]", g.ch, g.cell_x0, g.cell_x1);
+                assert!(
+                    g.cell_x0.is_finite() && g.cell_x1.is_finite() && g.cell_x1 > g.cell_x0,
+                    "rot={rot} bad advance cell on {:?}: [{}, {}]",
+                    g.ch,
+                    g.cell_x0,
+                    g.cell_x1
+                );
             }
             let rect = page.non_text_boxes[0];
             assert!((rect[0] - expected_rect[0]).abs() < 4.0 && (rect[2] - expected_rect[2]).abs() < 4.0, "rot={rot} rect={rect:?}");
@@ -856,6 +932,127 @@ mod tests {
             "line-end hyphen from PDFium must be mapped to U+00AD: {:?}",
             page.glyphs.iter().map(|g| g.ch).collect::<String>()
         );
+    }
+
+    #[test]
+    fn pdfium_keeps_punctuation_in_a_pdf_declared_right_to_left() {
+        // 「あ」？（い）！ in the vertical forms of the brackets (CIDs 7911, 7912, 7899, 7900) and full-width ？！ (641, 642).
+        let cids = [7911, 843, 7912, 641, 7899, 845, 7900, 642];
+        for catalog in [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /Direction /R2L >> >>",
+            "<</Type/Catalog/Pages 2 0 R/ViewerPreferences<</Direction\n/R2L>>>>",
+        ] {
+            let page = PdfEngine::open(&japanese_column_pdf(catalog, &cids)).expect("open").extract_page(0).expect("extract page");
+            let text: String = page.glyphs.iter().filter(|g| !g.is_generated).map(|g| g.ch).collect();
+            assert_eq!(text, "「あ」？（い）！", "{catalog}");
+        }
+    }
+
+    #[test]
+    fn glyphs_keep_their_size_and_give_their_angle_on_the_displayed_page() {
+        for rotate in [0, 90, 180, 270] {
+            let page = PdfEngine::open(&sample_vector_pdf_with_rotate(rotate)).expect("open").extract_page(0).expect("extract page");
+            let glyphs: Vec<_> = page.glyphs.iter().filter(|g| !g.is_generated).collect();
+            assert!(!glyphs.is_empty());
+            for g in glyphs {
+                assert_eq!(g.font_size, 12.0, "{rotate}: {}", g.ch);
+                assert!((g.angle_deg - rotate as f32).abs() < 0.01, "{rotate}: {} at {}", g.ch, g.angle_deg);
+            }
+        }
+        // `21` is turned counter-clockwise, to read up its line, and `narrow` clockwise and condensed to 80% along its
+        // line, which leaves its size at 8.
+        let other_turns = "BT /F2 1 Tf 0 8 -8 0 100 100 Tm (21) Tj ET\nBT /F2 1 Tf 0 -6.4 8 0 200 700 Tm (narrow) Tj ET\n";
+        for rotate in [0, 90, 180, 270] {
+            let pages = [
+                (sideways_latin_pdf(rotate), r#"あいうsee (theend) of "it",okあ"#),
+                (vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", rotate, other_turns), "21narrow"),
+            ];
+            for (pdf, drawn) in pages {
+                let page = PdfEngine::open(&pdf).expect("open").extract_page(0).expect("extract page");
+                let glyphs: Vec<_> = page.glyphs.iter().filter(|g| !g.is_generated).collect();
+                let mut chars: Vec<char> = glyphs.iter().map(|g| g.ch).collect();
+                let mut expected: Vec<char> = drawn.chars().collect();
+                chars.sort_unstable();
+                expected.sort_unstable();
+                assert_eq!(chars, expected, "{rotate}");
+                for g in glyphs {
+                    let turned = if !g.ch.is_ascii() {
+                        0
+                    } else if g.ch.is_ascii_digit() {
+                        270
+                    } else {
+                        90
+                    };
+                    let angle = ((turned + rotate) % 360) as f32;
+                    assert_eq!(g.font_size, 8.0, "{rotate}: {}", g.ch);
+                    assert!((g.angle_deg - angle).abs() < 0.01, "{rotate}: {} at {}", g.ch, g.angle_deg);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_negative_font_size_under_a_matrix_turned_half_a_turn_gives_a_positive_size() {
+        let page = PdfEngine::open(&vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", 0, "BT /F2 -1 Tf -8 0 0 -8 100 400 Tm (q) Tj ET\n"))
+            .expect("open")
+            .extract_page(0)
+            .expect("extract page");
+        let sizes: Vec<f64> = page.glyphs.iter().filter(|g| !g.is_generated).map(|g| g.font_size).collect();
+        assert_eq!(sizes, [8.0]);
+    }
+
+    /// A sideways line steps down by its letters' widths: under 0.4 em for most of `First`, 0.17 em from `i` to `t` in
+    /// `Fit`, and 0.32 em from that `t` to the `あ` below it. Steps by a full letter would make neither a column.
+    #[test]
+    fn short_words_set_sideways_read_down_their_column() {
+        let cases = [
+            ("BT /F2 1 Tf 0 -8 8 0 300 700 Tm (First) Tj ET\n", "First"),
+            ("BT /F2 1 Tf 0 -8 8 0 300 700 Tm (Fit) Tj ET\nBT /F1 1 Tf 8 0 0 8 303 691.112 Tm <034B> Tj ET\n", "Fitあ"),
+        ];
+        for (stream, expected) in cases {
+            let page =
+                PdfEngine::open(&vertical_page_pdf("<< /Type /Catalog /Pages 2 0 R >>", 0, stream)).expect("open").extract_page(0).expect("extract page");
+            let assembled = crate::pdf_assemble::assemble(&[page], &[Vec::new()], &PdfMetadata::default(), None, "0000000000000000").expect("assemble");
+            let text: Vec<&str> = assembled.ir.blocks.iter().map(|b| b.text.as_str()).collect();
+            assert_eq!(text, [expected]);
+        }
+    }
+
+    #[test]
+    fn latin_set_sideways_in_vertical_text_reads_down_its_columns() {
+        let page = PdfEngine::open(&sideways_latin_pdf(0)).expect("open").extract_page(0).expect("extract page");
+        let assembled = crate::pdf_assemble::assemble(&[page], &[Vec::new()], &PdfMetadata::default(), None, "0000000000000000").expect("assemble");
+        let text: Vec<&str> = assembled.ir.blocks.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(text, [r#"あいう see (the end) of "it", okあ"#]);
+    }
+
+    #[test]
+    fn read_left_to_right_rewrites_only_a_right_to_left_direction_value() {
+        let cases: [(&[u8], &[u8]); 16] = [
+            (b"<</Direction/R2L>>", b"<</Direction/L2R>>"),
+            (b"<</Direction/R2L/HideToolbar true>>", b"<</Direction/L2R/HideToolbar true>>"),
+            (b"<< /Direction  \r\n/R2L /X 1 >>", b"<< /Direction  \r\n/L2R /X 1 >>"),
+            (b"<<\n/Direction\t/R2L\n>>", b"<<\n/Direction\t/L2R\n>>"),
+            (b"<</Direction\x0c/R2L\0>>", b"<</Direction\x0c/L2R\0>>"),
+            (b"<</Direction /R2L%x\n>>", b"<</Direction /L2R%x\n>>"),
+            // An incremental update appends a second catalog, and PDFium reads the last one.
+            (b"1 0 obj<</Direction /R2L>>endobj 9 0 obj<</Direction /R2L>>", b"1 0 obj<</Direction /L2R>>endobj 9 0 obj<</Direction /L2R>>"),
+            (b"1 0 obj<</Direction /L2R>>endobj 9 0 obj<</Direction /R2L>>", b"1 0 obj<</Direction /L2R>>endobj 9 0 obj<</Direction /L2R>>"),
+            (b"/Direction /R2L", b"/Direction /L2R"),
+            (b"/Direction /R2Lx>>", b"/Direction /R2Lx>>"),
+            (b"/Direction /L2R>>", b"/Direction /L2R>>"),
+            (b"/Directions /R2L>>", b"/Directions /R2L>>"),
+            (b"/Direction /R2", b"/Direction /R2"),
+            (b"/Direction", b"/Direction"),
+            (b"/Direction ", b"/Direction "),
+            (b"", b""),
+        ];
+        for (input, expected) in cases {
+            let mut pdf = input.to_vec();
+            read_left_to_right(&mut pdf);
+            assert_eq!(pdf, expected, "{}", String::from_utf8_lossy(input));
+        }
     }
 
     #[test]

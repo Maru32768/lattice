@@ -30,7 +30,7 @@ test("the Reader, jobs, feeds and review screens read in English", async ({ app 
   await expect(app.locator("main.manage .sub")).toContainText(/6 feeds · last checked .* ago/);
   await expect(app.locator("main.manage")).toContainText("HTTP 503 Service Unavailable", { useInnerText: true });
 
-  await app.locator(".nav").getByRole("button", { name: "Manage collections" }).click();
+  await app.locator(".nav").getByRole("button", { name: "Manage groups" }).click();
   await expect(app.locator("main.organize h1")).toHaveText("Organize");
   expect(await app.locator("main.organize").innerText(), "no Japanese on the Organize screen but the fixtures' names").not.toMatch(/分類|グループ|ジャンル|件/);
   await app.getByRole("group", { name: "Kind" }).getByRole("button", { name: "Genres" }).click();

@@ -7,6 +7,9 @@
       <sourceFolder url="file://$MODULE_DIR$/crates/lattice-cli/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/crates/lattice-core/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/src-tauri/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/lattice-core/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/lattice-core/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/lattice-server/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
     </content>
     <orderEntry type="sourceFolder" forTests="false" />

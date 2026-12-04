@@ -164,7 +164,7 @@ pub fn import_opml(store: &Store, xml: &str) -> Result<Vec<OpmlFeed>, String> {
     Ok(out)
 }
 
-fn attr(e: &BytesStart, name: &str) -> Option<String> {
+pub(crate) fn attr(e: &BytesStart, name: &str) -> Option<String> {
     e.attributes()
         .flatten()
         .find(|a| a.key.local_name().as_ref().eq_ignore_ascii_case(name))

@@ -37,6 +37,7 @@ export type ActionId =
   | "splitRight"
   | "splitDown"
   | "focus"
+  | "fullscreen"
   | "newTab"
   | "closeTab"
   | "nextTab"
@@ -176,6 +177,7 @@ export const ACTIONS: ActionDef[] = [
   { id: "speak", group: "article", keys: ["R"] },
   { id: "back", group: "app", keys: ["Alt+ArrowLeft"] },
   { id: "forward", group: "app", keys: ["Alt+ArrowRight"] },
+  { id: "fullscreen", group: "app", keys: ["F11"], inFields: true },
 
   { id: "search", group: "list", keys: ["/"], scope: "list" },
   { id: "next", group: "list", keys: ["J", "ArrowDown"], scope: "list", counted: true },
@@ -386,6 +388,8 @@ export const isModified = (key: string) => /^(Ctrl|Alt)\+/.test(key);
 export const canPrefix = (key: string) => isModified(key) && !key.includes(" ") && !/\+(Enter|Escape)$/.test(key);
 /** A browser pages with these. Bound, they are a shortcut like any key (a Vim leader), and the binding keeps them from paging. */
 export const isSpace = (key: string) => key === "Space" || key === "Shift+Space";
+/** F1-F24: no page reads or types with them. */
+const isFunctionKey = (key: string) => /^(Shift\+)?F\d{1,2}$/.test(key);
 
 function running(action: ActionDef, sequence: string, first: string | null, count: number, now: number): KeyStep {
   const repeat = action.repeat && first ? { first, until: now + REPEAT_MS } : null;
@@ -458,7 +462,7 @@ export function pageKeys(b: Bindings): PageKeys {
     // Enter, Escape and the arrows stay the page's own: it navigates and scrolls with them. A bound Space is a key like any other, as in the app.
     bindings[a.id] = applicable.filter((k) => {
       const first = k.split(" ")[0]!;
-      return isModified(k) || isPrintable(first) || isSpace(first);
+      return isModified(k) || isPrintable(first) || isSpace(first) || isFunctionKey(first);
     });
     for (const k of bindings[a.id]) {
       if (!a.local) {

@@ -539,11 +539,8 @@ fn resolve_page_figures<'a>(
         })
         .collect();
 
-    let mut structural_boxes: Vec<[f64; 4]> = non_figure_regions
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| (!marker_candidates[i]).then_some(clamp_box(r.bbox, page.width, page.height)))
-        .collect();
+    let mut structural_boxes: Vec<[f64; 4]> =
+        non_figure_regions.iter().enumerate().filter_map(|(i, r)| (!marker_candidates[i]).then_some(clamp_box(r.bbox, page.width, page.height))).collect();
     // Standalone `InlineFormula` boxes (promoted to `DisplayFormula` in `assemble_page`) are also obstacles.
     let standalone_formulas: Vec<[f64; 4]> = regions
         .iter()
@@ -589,11 +586,7 @@ fn resolve_page_figures<'a>(
         }
     }
 
-    let remaining_non_figure: Vec<&'a LayoutRegion> = non_figure_regions
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &r)| (!absorbed[i]).then_some(r))
-        .collect();
+    let remaining_non_figure: Vec<&'a LayoutRegion> = non_figure_regions.iter().enumerate().filter_map(|(i, &r)| (!absorbed[i]).then_some(r)).collect();
 
     // Apply safety padding and edge-label snapping while staying clear of remaining non-figure and chrome regions.
     let mut padded_figs: Vec<(usize, [f64; 4])> = Vec::with_capacity(merged.len());
@@ -697,11 +690,8 @@ fn merge_figure_boxes(items: &mut Vec<(usize, [f64; 4])>, mut pred: impl FnMut([
 }
 
 fn region_plain_text(glyphs: &[&PageGlyph], bbox: [f64; 4]) -> String {
-    let mut inside: Vec<&PageGlyph> = glyphs
-        .iter()
-        .copied()
-        .filter(|g| !g.ch.is_whitespace() && point_in_box(0.5 * (g.x0 + g.x1), 0.5 * (g.y0 + g.y1), bbox))
-        .collect();
+    let mut inside: Vec<&PageGlyph> =
+        glyphs.iter().copied().filter(|g| !g.ch.is_whitespace() && point_in_box(0.5 * (g.x0 + g.x1), 0.5 * (g.y0 + g.y1), bbox)).collect();
     inside.sort_by(|a, b| a.cell_x0.total_cmp(&b.cell_x0).then_with(|| a.x0.total_cmp(&b.x0)));
     inside.into_iter().map(|g| g.ch).collect()
 }
@@ -874,8 +864,7 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
 
     // Pass 2: Attach small-font script runs to the nearest established host line with no horizontal glyph collision.
     let bucket_meta: Vec<(f64, f64)> = buckets.iter().zip(&bucket_y).map(|(b, &(fb, fs))| dominant_baseline_and_size(b, fb, fs)).collect();
-    let host_spans: Vec<Vec<(f64, f64)>> =
-        buckets.iter().map(|b| b.iter().filter(|g| !g.ch.is_whitespace()).map(|g| (g.x0, g.x1)).collect()).collect();
+    let host_spans: Vec<Vec<(f64, f64)>> = buckets.iter().map(|b| b.iter().filter(|g| !g.ch.is_whitespace()).map(|g| (g.x0, g.x1)).collect()).collect();
     let host_min_x: Vec<f64> = host_spans.iter().map(|s| s.iter().map(|&(x0, _)| x0).fold(f64::INFINITY, f64::min)).collect();
     let max_line_size = bucket_meta.iter().map(|&(_, s)| s).fold(0.0_f64, f64::max);
     let mut pending_adds: Vec<Vec<&PageGlyph>> = vec![Vec::new(); buckets.len()];
@@ -962,8 +951,7 @@ fn build_horizontal_lines(glyphs: &[&PageGlyph], inline_formula_boxes: &[[f64; 4
                     continue;
                 }
                 let better = best_host.is_none_or(|(_, bc, bd, hd)| {
-                    (!collides && bc)
-                        || (collides == bc && (base_dist + 0.5 < bd || ((base_dist - bd).abs() <= 0.5 && horiz_dist < hd)))
+                    (!collides && bc) || (collides == bc && (base_dist + 0.5 < bd || ((base_dist - bd).abs() <= 0.5 && horiz_dist < hd)))
                 });
                 if better {
                     best_host = Some((h_idx, collides, base_dist, horiz_dist));
@@ -1185,23 +1173,31 @@ fn looks_like_prose_run(run: &[&PageGlyph], run_size: f64) -> bool {
 
 /// Clusters vertical Japanese glyphs into right-to-left columns, sorts top-to-bottom within each
 /// column, drops adjacent ruby/furigana columns, and normalizes vertical CJK punctuation forms.
+/// Latin set sideways keeps the spaces between its words.
 fn build_vertical_lines(glyphs: &[&PageGlyph]) -> Vec<TextLine> {
-    let non_space: Vec<&PageGlyph> = glyphs.iter().copied().filter(|g| !g.ch.is_whitespace()).collect();
-    if non_space.is_empty() {
+    // shortcut: only the spaces a PDF draws separate sideways words, so words it spaces by position alone run together;
+    // infer those from the gaps, as `build_horizontal_lines` does, once such a PDF turns up.
+    let kept: Vec<&PageGlyph> = glyphs.iter().copied().filter(|g| !g.ch.is_whitespace() || (is_sideways(g) && !g.is_generated)).collect();
+    if kept.is_empty() {
         return Vec::new();
     }
 
+    // Sideways Latin centers its line box (the loose cell) on the column, while its ink leans off the center by letter.
+    let column_x = |g: &PageGlyph| {
+        if is_sideways(g) {
+            0.5 * (g.cell_x0 + g.cell_x1)
+        } else {
+            0.5 * (g.x0 + g.x1)
+        }
+    };
+
     // Group into columns by horizontal center proximity, sorted right-to-left.
-    let mut sorted = non_space;
-    sorted.sort_by(|a, b| {
-        let ax = 0.5 * (a.x0 + a.x1);
-        let bx = 0.5 * (b.x0 + b.x1);
-        bx.total_cmp(&ax).then_with(|| a.y0.total_cmp(&b.y0))
-    });
+    let mut sorted = kept;
+    sorted.sort_by(|a, b| column_x(b).total_cmp(&column_x(a)).then_with(|| a.y0.total_cmp(&b.y0)));
 
     let mut cols: Vec<(f64, f64, Vec<&PageGlyph>)> = Vec::new(); // (cx, median_size, glyphs)
     for g in sorted {
-        let gx = 0.5 * (g.x0 + g.x1);
+        let gx = column_x(g);
         let g_size = g.font_size.max(4.0);
         if let Some((_, c_size, c_glyphs)) = cols.iter_mut().find(|(cx, cs, _)| (gx - *cx).abs() <= 0.55 * cs.max(g_size)) {
             c_glyphs.push(g);
@@ -1231,6 +1227,12 @@ fn build_vertical_lines(glyphs: &[&PageGlyph]) -> Vec<TextLine> {
         let mut text = String::new();
         let mut bbox = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
         for g in &col_glyphs {
+            if g.ch.is_whitespace() {
+                if !text.ends_with(' ') {
+                    text.push(' ');
+                }
+                continue;
+            }
             bbox[0] = bbox[0].min(g.x0);
             bbox[1] = bbox[1].min(g.y0);
             bbox[2] = bbox[2].max(g.x1);
@@ -1545,9 +1547,9 @@ fn looks_vertical_glyphs(glyphs: &[&PageGlyph]) -> bool {
     if vertical_punct > 0 {
         return true;
     }
-    // Check if consecutive glyphs predominantly advance downward (`dy > dx`) with CJK characters.
-    let cjk = non_space.iter().filter(|g| joins_without_space(g.ch)).count();
-    if cjk * 2 < non_space.len() {
+    // Check if consecutive glyphs predominantly advance downward (`dy > dx`) with CJK characters or Latin set sideways.
+    let column_glyphs = non_space.iter().filter(|g| joins_without_space(g.ch) || is_sideways(g)).count();
+    if column_glyphs * 2 < non_space.len() {
         return false;
     }
     let mut down_steps = 0usize;
@@ -1556,13 +1558,24 @@ fn looks_vertical_glyphs(glyphs: &[&PageGlyph]) -> bool {
         let dx = (pair[1].x0 - pair[0].x0).abs();
         let dy = pair[1].y0 - pair[0].y0;
         let sz = pair[0].font_size.max(4.0);
-        if dy > 0.4 * sz && dx < 0.5 * sz {
+        // A sideways letter steps down by its width, under 0.4 em for `i`, `l`, `t` or `r`.
+        let min_dy = if is_sideways(pair[0]) {
+            0.0
+        } else {
+            0.4 * sz
+        };
+        if dy > min_dy && dx < 0.5 * sz {
             down_steps += 1;
         } else if (pair[1].x0 - pair[0].x0) > 0.4 * sz && dy.abs() < 0.5 * sz {
             right_steps += 1;
         }
     }
     down_steps > right_steps * 2 && down_steps >= 3
+}
+
+/// Turned a quarter clockwise, as vertical text sets Latin, so that it reads down the column.
+fn is_sideways(g: &PageGlyph) -> bool {
+    (45.0..135.0).contains(&g.angle_deg)
 }
 
 fn make_piece(page_idx: usize, lines: Vec<TextLine>, vertical: bool) -> Option<RegionPiece> {
@@ -2308,7 +2321,8 @@ mod tests {
         // Rightmost column first, then left column, plus a small ruby column beside the first column.
         push_vertical_col(&mut page, "﹁日本語﹂の縦書き︑", 400.0, 80.0, 12.0);
         push_vertical_col(&mut page, "にほんご", 410.0, 92.0, 5.5); // ruby beside rightmost column
-        push_vertical_col(&mut page, "正しく読める︒", 370.0, 80.0, 12.0);
+        // An ideographic space drawn upright is spacing inside the column, not a word space.
+        push_vertical_col(&mut page, "正しく\u{3000}読める︒", 370.0, 80.0, 12.0);
 
         let layouts = vec![vec![lr(LayoutClass::VerticalText, [340.0, 70.0, 430.0, 320.0], 1)]];
         let assembled = assemble(&[page], &layouts, &PdfMetadata::default(), None, "9999888877776666").expect("assemble");
@@ -2952,10 +2966,7 @@ mod tests {
         // Standalone smaller-font footnote line 12pt below Line 2 must NOT be swallowed into Line 2.
         push_text(&mut page, "Note: binary prefix.", 180.0, 103.0, 8.0, "Times", false);
 
-        let layouts = vec![vec![
-            lr(LayoutClass::Text, [175.0, 62.0, 440.0, 94.0], 1),
-            lr(LayoutClass::Text, [175.0, 95.0, 440.0, 110.0], 2),
-        ]];
+        let layouts = vec![vec![lr(LayoutClass::Text, [175.0, 62.0, 440.0, 94.0], 1), lr(LayoutClass::Text, [175.0, 95.0, 440.0, 110.0], 2)]];
         let res = assemble(&[page], &layouts, &PdfMetadata::default(), None, "2222333344445555").expect("assemble");
         assert_eq!(res.ir.blocks.len(), 2);
         let p_text = &res.ir.blocks[0].text;
@@ -2981,9 +2992,14 @@ mod tests {
         let mut p3 = mk_page(0, 540.0, 720.0);
         push_text(&mut p3, "2", 100.0, 100.0, 10.0, "Times", false);
         push_text(&mut p3, "1024", 106.0, 95.5, 6.5, "Times", false);
-        let res3 = assemble(&[p3], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 160.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p3");
+        let res3 =
+            assemble(&[p3], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 160.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p3");
         assert_eq!(res3.ir.blocks[0].text, "2¹⁰²⁴");
-        assert!(res3.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "1024"), "1024 must stay Script::Sup: {:?}", res3.regions[0].runs);
+        assert!(
+            res3.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "1024"),
+            "1024 must stay Script::Sup: {:?}",
+            res3.regions[0].runs
+        );
 
         // Tight leading where Line 2's superscript is slightly closer in baseline to Line 1 (+4.2pt, colliding)
         // than to Line 2 (-4.5pt, non-colliding): collision preference must keep it on Line 2.
@@ -3002,9 +3018,14 @@ mod tests {
         push_text(&mut p5, "lease e", 100.0, 100.0, 10.0, "Times", false);
         let e_x0 = p5.glyphs.last().expect("e").x0;
         push_text(&mut p5, "grant", e_x0 + 2.5, 96.4, 7.0, "Times", false);
-        let res5 = assemble(&[p5], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 220.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p5");
+        let res5 =
+            assemble(&[p5], &[vec![lr(LayoutClass::Text, [95.0, 88.0, 220.0, 108.0], 1)]], &PdfMetadata::default(), None, "2222333344445555").expect("p5");
         assert_eq!(res5.ir.blocks[0].text, "lease egrant");
-        assert!(res5.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "grant"), "tight overhanging script must attach: {:?}", res5.regions[0].runs);
+        assert!(
+            res5.regions[0].runs.iter().any(|r| r.script == Some(Script::Sup) && r.text == "grant"),
+            "tight overhanging script must attach: {:?}",
+            res5.regions[0].runs
+        );
 
         // Multi-word kicker above large title and 2 body lines beside a large drop-cap number must NOT interleave or turn into Script::Sup.
         let mut p6 = mk_page(0, 540.0, 720.0);
@@ -3234,7 +3255,8 @@ mod tests {
         assert!(joined.contains("read-only partition and read-only 64-bit CD-ROMs on FAT-32, option - Bar."), "soft-hyphen handling: {joined}");
         assert!(res.ir.blocks.iter().any(|b| b.kind == BlockKind::Code && b.text.contains("let x = a -")), "code block must restore -: {:?}", res.ir.blocks);
         assert!(
-            res.ir.blocks
+            res.ir
+                .blocks
                 .iter()
                 .any(|b| b.kind == BlockKind::Table && b.attrs.rows.as_ref().is_some_and(|r| r == &[vec!["Col-A", "Val-1"], vec!["Row-2", "Val-2"]])),
             "table cell must restore -: {:?}",

@@ -115,6 +115,8 @@ export const api = {
   listGroups: () => invoke<GroupRow[]>("list_groups"),
   createGroup: (name: string) => invoke<number>("create_group", { name }),
   renameGroup: (id: number, name: string) => invoke<void>("rename_group", { id, name }),
+  /** A blank description removes it. */
+  setGroupDescription: (id: number, description: string) => invoke<void>("set_group_description", { id, description }),
   /** The group's articles stay in the library. */
   deleteGroup: (id: number) => invoke<void>("delete_group", { id }),
   groupAdd: (id: number, articles: number[]) => invoke<void>("group_add", { id, articles }),
@@ -210,6 +212,9 @@ export const api = {
   /** A PDF picked, dropped or pasted: the raw bytes as the body, the name in a header (headers are ASCII). */
   importPdfBytes: (bytes: Uint8Array, name: string, manual = false) =>
     invoke<number>("import_pdf_bytes", bytes, { headers: { "x-file-name": encodeURIComponent(name), "x-translate-manual": String(manual) } }),
+  /** An EPUB, sent as a PDF is. */
+  importEpubBytes: (bytes: Uint8Array, name: string, manual = false) =>
+    invoke<number>("import_epub_bytes", bytes, { headers: { "x-file-name": encodeURIComponent(name), "x-translate-manual": String(manual) } }),
   /** The unread count for the taskbar badge (shown unless switched off). */
   setUnreadBadge: (count: number) => invoke<void>("set_unread_badge", { count }),
   taskbarBadge: () => invoke<boolean>("get_taskbar_badge"),

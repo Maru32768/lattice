@@ -63,10 +63,33 @@ pub fn extract(html: &str, url: &str) -> Result<ArticleIr, ExtractError> {
     })
 }
 
+/// A document's own markup in blocks, without Readability: an EPUB chapter is all content, its footnote asides and
+/// footers too.
+pub(crate) fn body_blocks(html: &str, base: &Url) -> Vec<Block> {
+    let doc = Document::from(html);
+    cut_deep(&doc);
+    for node in doc.select("body aside, body footer").nodes() {
+        node.rename("div");
+    }
+    let mut w = Walker { base: base.clone(), blocks: Vec::new(), para: Vec::new() };
+    if let Some(body) = doc.select("body").nodes().first() {
+        w.walk(body);
+    }
+    w.flush();
+    w.blocks
+}
+
 /// Only http(s) links survive; `javascript:` etc. are untrusted-input hazards.
 fn http_url(base: &Url, href: &str) -> Option<String> {
     let u = base.join(href.trim()).ok()?;
     matches!(u.scheme(), "http" | "https").then(|| u.to_string())
+}
+
+/// An image inside an EPUB (`epub:/OEBPS/a.png`) is read from the stored book; only a chapter's base has that scheme,
+/// so a web page never names one.
+fn image_url(base: &Url, src: &str) -> Option<String> {
+    let u = base.join(src.trim()).ok()?;
+    (matches!(u.scheme(), "http" | "https") || u.scheme() == "epub" && base.scheme() == "epub").then(|| u.to_string())
 }
 
 const INLINE: &[&str] = &[
@@ -227,7 +250,7 @@ impl Walker {
     }
 
     fn image(&mut self, img: &NodeRef) {
-        let Some(src) = img.attr("src").and_then(|s| http_url(&self.base, &s)) else {
+        let Some(src) = img.attr("src").and_then(|s| image_url(&self.base, &s)) else {
             return;
         };
         let alt = collapse(&img.attr("alt").unwrap_or_default()).trim().to_string();

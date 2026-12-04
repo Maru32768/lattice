@@ -388,10 +388,7 @@ test("a deleted group leaves no filters behind, in its own list, in the others, 
   await expect(chips(shell)).toHaveText("グループRust勉強会");
   const remove = async (name: string) => {
     await navItem(shell, name).click();
-    await shell
-      .locator(".nav")
-      .getByRole("button", { name: `${name}の操作` })
-      .click();
+    await navItem(shell, name).click({ button: "right" });
     await shell.getByRole("menuitem", { name: "削除" }).click();
     await shell
       .getByRole("alertdialog", { name: `グループ「${name}」を削除しますか？` })

@@ -75,7 +75,8 @@ mockIPC(
   { shouldMockEvents: true },
 );
 // The event mock swallows events to other windows (G52 requests); record them for the specs.
-// A PDF's name and 自動で翻訳しない travel in headers, which the IPC mock never sees: recorded as "import_pdf_bytes.headers".
+// A PDF's or an EPUB's name and 自動で翻訳しない travel in headers, which the IPC mock never sees: recorded as "import_pdf_bytes.headers"
+// and "import_epub_bytes.headers".
 type Invoke = (cmd: string, args?: unknown, options?: { headers?: Record<string, string> }) => Promise<unknown>;
 const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } }).__TAURI_INTERNALS__;
 const invoke = internals.invoke;
@@ -83,9 +84,9 @@ internals.invoke = (cmd, args, options) => {
   if (cmd === "plugin:event|emit_to") {
     e2e.calls.push({ cmd, args });
   }
-  if (cmd === "import_pdf_bytes") {
+  if (cmd === "import_pdf_bytes" || cmd === "import_epub_bytes") {
     // Real IPC puts these in fetch headers, which take bytes only: a name sent without percent-encoding throws there.
-    e2e.calls.push({ cmd: "import_pdf_bytes.headers", args: Object.fromEntries(new Headers(options?.headers)) });
+    e2e.calls.push({ cmd: `${cmd}.headers`, args: Object.fromEntries(new Headers(options?.headers)) });
   }
   return invoke(cmd, args, options);
 };

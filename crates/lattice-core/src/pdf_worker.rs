@@ -30,12 +30,19 @@ const MARKER: &[u8] = b"\0lattice pdf worker\0";
 /// inference on multi-hundred-page books while capping runaway allocations from malformed PDFs.
 const MEMORY: usize = 2 << 30;
 
-/// How long a worker may take over one reply.
+/// How long a worker may take over one reply. Extracting a PDF (`Extract`, `Regions`) adds `PAGE_TIME` for each of its pages.
 const TIME: Duration = Duration::from_secs(if cfg!(debug_assertions) {
     20 * 60
 } else {
     5 * 60
 });
+
+/// How much longer extracting a PDF may take for each of its pages. The layout model takes about a second a page on 16 cores
+/// and nearly 3 on one, so a book of 300 pages does not fit in `TIME`.
+const PAGE_TIME: Duration = Duration::from_secs(3);
+
+/// The longest extracting a PDF may take, however many pages it has.
+const MOST_TIME: Duration = Duration::from_secs(60 * 60);
 
 /// The largest reply this process takes in.
 const REPLY: usize = 256 << 20;
@@ -163,38 +170,66 @@ impl Session {
 
     /// The worker's next frame. One that comes too late ends the worker.
     pub(crate) fn frame(&mut self) -> Result<Vec<u8>, String> {
-        self.frame_within(self.time)
+        self.frame_within(self.time, too_slow(self.time))
     }
 
-    fn timeout(&mut self) -> String {
+    /// `error`: why the worker was stopped, to tell the user.
+    fn timeout(&mut self, error: String) -> String {
         let _ = self.child.kill();
         // A reply that came meanwhile is for this question; the next one would take it as its own.
         self.replies = mpsc::channel().1;
-        msg!("pdf.tooSlow", minutes = self.time.as_secs().div_ceil(60))
+        error
     }
 
-    fn frame_within(&mut self, timeout: Duration) -> Result<Vec<u8>, String> {
-        match self.replies.recv_timeout(timeout) {
+    fn frame_within(&mut self, wait: Duration, error: String) -> Result<Vec<u8>, String> {
+        match self.replies.recv_timeout(wait) {
             Ok(frame) => frame,
-            Err(RecvTimeoutError::Timeout) => Err(self.timeout()),
+            Err(RecvTimeoutError::Timeout) => Err(self.timeout(error)),
             // Ended by its memory limit, by a crash, or by an earlier `frame`.
             Err(RecvTimeoutError::Disconnected) => Err(msg!("pdf.parseFailed")),
         }
     }
 
-    /// Reads progress frames followed by the terminal `Done` reply, enforcing `self.time` overall.
+    /// Reads progress frames followed by the terminal `Done` reply, within the time for the pages the progress counts, all told,
+    /// and within the time for one page after each frame.
     pub(crate) fn reply_with_progress<T: DeserializeOwned>(&mut self, mut on_progress: impl FnMut(ExtractProgress)) -> Result<T, String> {
-        let deadline = Instant::now() + self.time;
+        let start = Instant::now();
+        let mut time = self.time;
+        // A worker stuck on a page sends nothing more, and the pages after it would otherwise keep it up to `MOST_TIME`.
+        let stall = time_for(self.time, 1);
         loop {
-            let remaining = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| self.timeout())?;
-            let frame = self.frame_within(remaining)?;
+            let remaining = (start + time).checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(|| self.timeout(too_slow(time)))?;
+            let (wait, error) = if remaining > stall {
+                (stall, stalled(stall))
+            } else {
+                (remaining, too_slow(time))
+            };
+            let frame = self.frame_within(wait, error)?;
             let msg: Reply<T> = serde_json::from_slice(&frame).map_err(|_| msg!("pdf.parseFailed"))?;
             match msg {
-                Reply::Progress(p) => on_progress(p),
+                Reply::Progress(p) => {
+                    time = time_for(self.time, p.total);
+                    on_progress(p);
+                }
                 Reply::Done(res) => return res,
             }
         }
     }
+}
+
+fn too_slow(time: Duration) -> String {
+    msg!("pdf.tooSlow", minutes = time.as_secs().div_ceil(60))
+}
+
+/// Rounded down: 5 minutes and 3 s is over 5 minutes, not 6.
+fn stalled(time: Duration) -> String {
+    msg!("pdf.stalled", minutes = time.as_secs() / 60)
+}
+
+/// How long extracting a PDF of `pages` pages may take.
+fn time_for(time: Duration, pages: usize) -> Duration {
+    let pages = u32::try_from(pages).unwrap_or(u32::MAX);
+    time.saturating_add(PAGE_TIME.saturating_mul(pages)).min(MOST_TIME)
 }
 
 impl Drop for Session {
@@ -499,7 +534,7 @@ mod tests {
         let id = crate::pdf::import(&store, &bytes, None).unwrap();
         // A worker that does not start, or one that is ended at its first answer: what reads the PDF here would read it.
         let last = if how == "does not start" {
-            assert!(THIS.set(Worker { program: "no such program".into(), args: Vec::new(), memory: SMALL, time: AMPLE }).is_ok());
+            assert!(THIS.set(Worker { program: "no such program".into(), ..worker(SMALL, AMPLE) }).is_ok());
             let failed = msg!("pdf.workerFailed");
             assert_eq!(crate::pdf::to_ir(&bytes, None), Err(failed.clone()));
             assert_eq!(crate::pdf::regions(&bytes).err(), Some(failed.clone()));
@@ -535,15 +570,14 @@ mod tests {
 
     #[test]
     fn figures_wait_for_a_worker_that_does_not_start() {
-        let missing = Worker { program: "no such program".into(), args: Vec::new(), memory: SMALL, time: AMPLE };
+        let missing = Worker { program: "no such program".into(), ..worker(SMALL, AMPLE) };
         assert_eq!(Figures::read_by(Some(&missing), &quorum()).err(), Some(msg!("pdf.workerFailed")), "not a PDF without figures");
     }
 
     #[test]
     fn a_worker_that_ends_before_it_has_the_pdf_says_nothing_about_it() {
         // This test run with no test to run ends without reading what it is sent, as a worker that cannot set itself up.
-        let ending =
-            Worker { program: std::env::current_exe().unwrap(), args: ["--exact", "no such test"].map(OsString::from).to_vec(), memory: SMALL, time: AMPLE };
+        let ending = Worker { args: ["--exact", "no such test"].map(OsString::from).to_vec(), ..worker(SMALL, AMPLE) };
         // One that fits in the pipe, so is sent whole, and one that does not, so cannot be.
         for pdf in [quorum(), vec![b' '; 1 << 20]] {
             let read = ending.ask::<serde_json::Value>(&Request::Extract { fallback: None, model: None }, &pdf);
@@ -553,34 +587,168 @@ mod tests {
 
     #[test]
     fn reply_with_progress_enforces_deadline_over_streaming_progress() {
-        let progress = serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done: 1, total: 10 })).unwrap();
+        let progress =
+            |done, total| serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done, total })).unwrap();
         let done = serde_json::to_vec(&Reply::Done(Ok(()))).unwrap();
 
         // Already-buffered frames must not bypass an expired deadline.
         let mut expired = worker(SMALL, Duration::ZERO).start(&Request::Figures, &quorum()).unwrap();
         let (tx, rx) = mpsc::channel();
-        let _ = tx.send(Ok(progress.clone()));
-        let _ = tx.send(Ok(done));
+        let _ = tx.send(Ok(progress(1, 10)));
+        let _ = tx.send(Ok(done.clone()));
         expired.replies = rx;
         let mut seen_expired = 0;
         assert_eq!(expired.reply_with_progress::<()>(|_| seen_expired += 1), Err(msg!("pdf.tooSlow", minutes = 0)));
         assert_eq!(seen_expired, 0);
 
-        // Ongoing progress frames must not reset the overall deadline.
+        // Until its first frame a worker has `TIME`, not the 3.08 s of a page.
+        let mut silent = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        let (_tx, rx) = mpsc::channel();
+        silent.replies = rx;
+        let begun = Instant::now();
+        assert_eq!(silent.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 0)));
+        assert!(begun.elapsed() < Duration::from_secs(1), "stopped after {:?}", begun.elapsed());
+
+        // Frames that keep coming until the parent stops taking them must not keep moving the deadline of 80 ms on. In this and
+        // the next case the first frame is waiting before the parent starts, so the limit it sets does not depend on how soon
+        // the thread runs.
         let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
         let (tx, rx) = mpsc::channel();
         session.replies = rx;
+        let _ = tx.send(Ok(progress(0, 0)));
+        let frame = progress(0, 0);
         let feeder = std::thread::spawn(move || {
-            for _ in 0..8 {
-                let _ = tx.send(Ok(progress.clone()));
+            for _ in 0..400 {
                 std::thread::sleep(Duration::from_millis(25));
+                if tx.send(Ok(frame.clone())).is_err() {
+                    return;
+                }
             }
         });
-        let mut seen = 0;
-        let res = session.reply_with_progress::<()>(|_| seen += 1);
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 0)));
         feeder.join().unwrap();
-        assert_eq!(res, Err(msg!("pdf.tooSlow", minutes = 0)));
-        assert!(seen < 8, "expected timeout before stream ended, saw {seen} frames");
+
+        // A page adds `PAGE_TIME` once, and finishing it moves nothing on: a PDF of one page has 3.08 s in all, so a reply at
+        // 4 s, after the page at 2 s, is too late. The error rounds whole seconds up to minutes, so it says 1 where 80 ms says 0.
+        let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let _ = tx.send(Ok(progress(0, 1)));
+        let (page, reply) = (progress(1, 1), done.clone());
+        let feeder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = tx.send(Ok(page));
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = tx.send(Ok(reply));
+        });
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
+        feeder.join().unwrap();
+
+        // A PDF of 10 pages has its time from the first frame, before any page is done, to the last, when all are.
+        let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let _ = tx.send(Ok(progress(0, 10)));
+        let last = progress(10, 10);
+        let feeder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = tx.send(Ok(last));
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = tx.send(Ok(done));
+        });
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Ok(()));
+        feeder.join().unwrap();
+    }
+
+    #[test]
+    fn a_worker_that_keeps_sending_progress_is_stopped_at_the_time_for_its_pages() {
+        // A PDF of 2 pages has 6.08 s in all. Frames at most 2 s apart, well within the 3.08 s of a page, do not move that on, so
+        // the worker is stopped before the reply at 7 s. When the last frame comes 0.58 s are left, and the error names the
+        // 6.08 s, 1 minute, and not those 0.58 s, 0.
+        let mut session = worker(SMALL, Duration::from_millis(80)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let progress = |phase, done| serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase, done, total: 2 })).unwrap();
+        let _ = tx.send(Ok(progress(crate::pdf::ExtractPhase::Pages, 0)));
+        let later = [
+            (2000, progress(crate::pdf::ExtractPhase::Pages, 1)),
+            (2000, progress(crate::pdf::ExtractPhase::Pages, 2)),
+            (1500, progress(crate::pdf::ExtractPhase::Assemble, 2)),
+            (1500, serde_json::to_vec(&Reply::Done(Ok(()))).unwrap()),
+        ];
+        let feeder = std::thread::spawn(move || {
+            for (ms, frame) in later {
+                std::thread::sleep(Duration::from_millis(ms));
+                let _ = tx.send(Ok(frame));
+            }
+        });
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.tooSlow", minutes = 1)));
+        feeder.join().unwrap();
+    }
+
+    #[test]
+    fn a_worker_that_sends_no_more_progress_is_stopped_the_time_of_a_page_after_its_last_frame() {
+        // The time of one page is `TIME` and `PAGE_TIME`, however many pages are left and whatever the last frame says, here
+        // that the model is being prepared: 3.9 s after the frame at 2 s, so before the reply at 7 s, and not 3.9 s after the
+        // first frame or 3 s after the last. The error says the worker stalled, not that `TIME` ran out, and names those 3.9 s
+        // in whole minutes rounded down, 0.
+        let mut session = worker(SMALL, Duration::from_millis(900)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let model = serde_json::to_vec(&Reply::<()>::Progress(ExtractProgress { phase: crate::pdf::ExtractPhase::Model, done: 0, total: 1000 })).unwrap();
+        let done = serde_json::to_vec(&Reply::Done(Ok(()))).unwrap();
+        let _ = tx.send(Ok(model.clone()));
+        let begun = Instant::now();
+        let feeder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = tx.send(Ok(model));
+            std::thread::sleep(Duration::from_secs(5));
+            // Stopping the worker drops what would have taken the reply.
+            tx.send(Ok(done)).is_err()
+        });
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.stalled", minutes = 0)));
+        assert!(begun.elapsed() >= Duration::from_millis(5800), "stopped after {:?}", begun.elapsed());
+        assert!(feeder.join().unwrap(), "stopped only when the reply came");
+    }
+
+    #[test]
+    fn a_worker_stuck_after_a_page_is_stopped_the_time_of_one_page_later() {
+        stopped_a_page_after(ExtractProgress { phase: crate::pdf::ExtractPhase::Pages, done: 1, total: 1000 });
+    }
+
+    #[test]
+    fn a_worker_stuck_after_its_last_page_is_stopped_the_time_of_one_page_later() {
+        stopped_a_page_after(ExtractProgress { phase: crate::pdf::ExtractPhase::Assemble, done: 1000, total: 1000 });
+    }
+
+    /// A worker that sends `last`, having done some pages, and then nothing is stopped the time of one page, 3.9 s, after it:
+    /// before the reply at 5 s, and not after the 6.9 s of two pages or the 3 s of `PAGE_TIME` alone.
+    fn stopped_a_page_after(last: ExtractProgress) {
+        let mut session = worker(SMALL, Duration::from_millis(900)).start(&Request::Figures, &quorum()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        session.replies = rx;
+        let done = serde_json::to_vec(&Reply::Done(Ok(()))).unwrap();
+        let _ = tx.send(Ok(serde_json::to_vec(&Reply::<()>::Progress(last)).unwrap()));
+        let begun = Instant::now();
+        let feeder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(5));
+            let _ = tx.send(Ok(done));
+        });
+        assert_eq!(session.reply_with_progress::<()>(|_| {}), Err(msg!("pdf.stalled", minutes = 0)));
+        assert!(begun.elapsed() >= Duration::from_millis(3800), "stopped after {:?}", begun.elapsed());
+        feeder.join().unwrap();
+    }
+
+    #[test]
+    fn a_stall_names_the_whole_minutes_it_waited() {
+        assert_eq!(stalled(Duration::from_secs(303)), msg!("pdf.stalled", minutes = 5), "the time of a page in a release build");
+    }
+
+    #[test]
+    fn the_time_for_a_pdf_stops_at_an_hour() {
+        assert_eq!(time_for(TIME, 0), TIME);
+        assert_eq!(time_for(TIME, 331), TIME + Duration::from_secs(331 * 3), "the 331-page book");
+        assert_eq!(time_for(TIME, usize::MAX), Duration::from_secs(60 * 60), "however many pages a PDF claims");
     }
 
     #[test]

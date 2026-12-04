@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 
 // The decoders pdf.js fetches at run time, for JPEG 2000 and JBIG2 images and ICC colors.
@@ -14,6 +14,10 @@ export default defineConfig({
       generateBundle() {
         for (const fileName of WASM) {
           this.emitFile({ type: "asset", fileName, source: readFileSync(`node_modules/pdfjs-dist/wasm/${fileName}`) });
+        }
+        // A CJK font with a predefined CMap (vertical text especially) draws nothing without these.
+        for (const name of readdirSync("node_modules/pdfjs-dist/cmaps").filter((n) => n.endsWith(".bcmap"))) {
+          this.emitFile({ type: "asset", fileName: `cmaps/${name}`, source: readFileSync(`node_modules/pdfjs-dist/cmaps/${name}`) });
         }
       },
     },

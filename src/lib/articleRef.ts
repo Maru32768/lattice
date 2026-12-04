@@ -6,3 +6,8 @@ export function articleRef(id: number, blocks?: [number, number]): string {
   const [from, to] = blocks;
   return `lattice:article/${id}#b${from}${from === to ? "" : `-b${to}`}`;
 }
+
+/** A group, feed or folder as the scope of an agent's search, list or ask (`scope_ref` in `crates/lattice-core/src/article_ref.rs`). */
+export function scopeRef(kind: "group" | "feed" | "folder", id: number): string {
+  return `lattice:${kind}/${id}`;
+}

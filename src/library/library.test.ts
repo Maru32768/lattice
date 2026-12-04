@@ -73,9 +73,9 @@ const f = (p: Partial<Facets>): Facets => ({ ...NO_FACETS, ...p });
 
 const [ja, en] = [translatorFor("ja"), translatorFor("en")];
 const groups = [
-  { id: 1, name: "卒論", created_at: "", count: 1 },
-  { id: 2, name: "Paper", created_at: "", count: 2 },
-  { id: 3, name: "Empty", created_at: "", count: 0 },
+  { id: 1, name: "卒論", created_at: "", count: 1, description: null },
+  { id: 2, name: "Paper", created_at: "", count: 2, description: null },
+  { id: 3, name: "Empty", created_at: "", count: 0, description: null },
 ];
 
 test("scopes: recent is the last 7 days; genre/feed null are 未分類/手動追加", () => {

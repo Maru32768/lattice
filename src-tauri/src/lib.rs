@@ -33,7 +33,7 @@ use lattice_core::store::JobRow;
 use lattice_core::store::{ArticleFilter, ArticleRow, ArticleSort, ArticleView, Note, NoteSave, SegmentRow, Store, TagCount};
 use lattice_core::url_norm::normalize;
 use lattice_core::{
-    backup, classify, export, favicons, feed_filter, feed_folders, images, instructions, markdown, pdf, quiz, r2, relevance, render, review, stickies,
+    backup, classify, epub, export, favicons, feed_filter, feed_folders, images, instructions, markdown, pdf, quiz, r2, relevance, render, review, stickies,
     summarize, translate, vocab,
 };
 use tauri::{Emitter, Manager, State, Webview};
@@ -314,9 +314,30 @@ async fn import_pdf_bytes(app: State<'_, App>, handle: tauri::AppHandle, request
     if bytes.len() > pdf::MAX_BYTES {
         return Err(msg!("file.tooLarge", max = pdf::MAX_BYTES / 1024 / 1024));
     }
-    let name = request.headers().get("x-file-name").and_then(|v| percent_encoding::percent_decode(v.as_bytes()).decode_utf8().ok()).map(|s| s.into_owned());
-    let manual = request.headers().get("x-translate-manual").is_some_and(|v| v == "true");
+    let (name, manual) = file_headers(&request);
     import_pdf(&app, &handle, bytes.clone(), name, manual).await
+}
+
+/// An EPUB picked, dropped or pasted on the import screen, sent as a PDF is (`import_pdf_bytes`).
+#[tauri::command]
+async fn import_epub_bytes(app: State<'_, App>, request: tauri::ipc::Request<'_>) -> Result<i64, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(msg!("epub.unreadable"));
+    };
+    if bytes.len() > epub::MAX_BYTES {
+        return Err(msg!("file.tooLarge", max = epub::MAX_BYTES / 1024 / 1024));
+    }
+    let (name, manual) = file_headers(&request);
+    let (store, bytes) = (app.store.clone(), bytes.clone());
+    // A book of many chapters takes a moment of CPU; keep it off the async runtime's threads.
+    let id = tokio::task::spawn_blocking(move || epub::import(&store, &bytes, name.as_deref())).await.map_err(err)??;
+    imported(&app, id, manual)
+}
+
+/// An imported file's name (sent percent-encoded) and whether automatic translation is off for it.
+fn file_headers(request: &tauri::ipc::Request<'_>) -> (Option<String>, bool) {
+    let name = request.headers().get("x-file-name").and_then(|v| percent_encoding::percent_decode(v.as_bytes()).decode_utf8().ok()).map(|s| s.into_owned());
+    (name, request.headers().get("x-translate-manual").is_some_and(|v| v == "true"))
 }
 
 async fn import_pdf(app: &App, handle: &tauri::AppHandle, bytes: Vec<u8>, name: Option<String>, manual: bool) -> Result<i64, String> {
@@ -743,6 +764,11 @@ fn create_group(app: State<'_, App>, name: String) -> Result<i64, String> {
 #[tauri::command(async)]
 fn rename_group(app: State<'_, App>, id: i64, name: String) -> Result<(), String> {
     groups::rename(&app.store, id, &name)
+}
+
+#[tauri::command(async)]
+fn set_group_description(app: State<'_, App>, id: i64, description: String) -> Result<(), String> {
+    groups::set_description(&app.store, id, &description)
 }
 
 #[tauri::command(async)]
@@ -1496,6 +1522,7 @@ const PDF_WORKER_JS: &str = include_str!("../pdfview-dist/pdf.worker.js");
 const PDF_OPENJPEG_WASM: &[u8] = include_bytes!("../pdfview-dist/openjpeg.wasm");
 const PDF_JBIG2_WASM: &[u8] = include_bytes!("../pdfview-dist/jbig2.wasm");
 const PDF_QCMS_WASM: &[u8] = include_bytes!("../pdfview-dist/qcms_bg.wasm");
+include!(concat!(env!("OUT_DIR"), "/pdf_cmaps.rs"));
 /// pdf.js runs here with the PDF's untrusted data: nothing but this origin's scripts and pdf.js's image decoders, and no way out but the overlay's IPC.
 const PDF_VIEWER_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost";
 
@@ -1521,6 +1548,9 @@ fn saved_pdf(handle: &tauri::AppHandle, label: &str, path: &str) -> tauri::http:
         "/assets/wasm/jbig2.wasm" => return ok("application/wasm", PDF_JBIG2_WASM.into()),
         "/assets/wasm/qcms_bg.wasm" => return ok("application/wasm", PDF_QCMS_WASM.into()),
         _ => {}
+    }
+    if let Some(name) = path.strip_prefix("/assets/cmaps/") {
+        return PDF_CMAPS.iter().find(|(n, _)| *n == name).map_or_else(|| status(404), |(_, bytes)| ok("application/octet-stream", bytes.to_vec()));
     }
     let (article, part) = path.rfind('/').filter(|&i| i > 0).map_or((path, ""), |i| path.split_at(i));
     let Some(id) = browser::pdf_path(article) else {
@@ -1789,6 +1819,7 @@ pub fn run() {
             import_markdown,
             import_markdown_file,
             import_pdf_bytes,
+            import_epub_bytes,
             article_image,
             favicon,
             get_image_settings,
@@ -1863,6 +1894,7 @@ pub fn run() {
             list_groups,
             create_group,
             rename_group,
+            set_group_description,
             delete_group,
             group_add,
             group_remove,
@@ -1994,6 +2026,13 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pdf_viewer_has_the_cjk_cmaps() {
+        for name in ["UniJIS-UCS2-V.bcmap", "UniGB-UCS2-H.bcmap", "UniKS-UCS2-V.bcmap", "90ms-RKSJ-V.bcmap"] {
+            assert!(PDF_CMAPS.iter().any(|(n, bytes)| *n == name && !bytes.is_empty()), "{name} is served");
+        }
+    }
 
     #[test]
     fn ui_prefs_reach_only_their_own_rows() {

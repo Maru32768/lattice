@@ -50,6 +50,14 @@ test("a PDF dropped on the PDF tab is sent as bytes and opens in the Reader", as
   expect(await callsOf(app, "import_pdf_bytes")).toHaveLength(1);
 });
 
+test("an EPUB dropped on the PDF tab, though Windows gives it no type, opens in the Reader", async ({ app }) => {
+  await openImport(app, "pdf");
+  expect(await drop(app.getByRole("region", { name: "PDF" }), { name: "本.epub" })).toBe(true);
+  await expect(app.locator("h1.art-title")).toHaveText("Dropped Book");
+  expect(await callsOf(app, "import_epub_bytes")).toHaveLength(1);
+  expect(await callsOf(app, "import_pdf_bytes")).toHaveLength(0);
+});
+
 test("several PDFs dropped together all go in, and a file of another kind among them is left out", async ({ app }) => {
   await openImport(app, "pdf");
   const taken = await app.getByRole("region", { name: "PDF" }).evaluate((el) => {
@@ -61,7 +69,7 @@ test("several PDFs dropped together all go in, and a file of another kind among 
     return !el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
   });
   expect(taken).toBe(true);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
   expect(await callsOf(app, "import_pdf_bytes")).toHaveLength(2);
 
   await drop(app.getByRole("region", { name: "PDF" }), { name: "notes.txt", type: "text/plain" });
@@ -160,6 +168,6 @@ test("two dropped PDFs of one name that both fail are both listed", async ({ app
     el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer }));
     el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
   });
-  await expect(app.getByRole("status")).toHaveText("0件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("0件のファイルを取り込みました");
   await expect(app.getByRole("alert").getByRole("listitem")).toHaveCount(2);
 });

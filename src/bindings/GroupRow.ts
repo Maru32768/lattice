@@ -4,4 +4,8 @@ export type GroupRow = { id: number, name: string, created_at: string,
 /**
  * Articles in the group.
  */
-count: number, };
+count: number, 
+/**
+ * What the group is for, in the user's words: context for agents and chat.
+ */
+description: string | null, };

@@ -1,13 +1,16 @@
+import { writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { test, expect, callsOf, navItem } from "./harness.ts";
 import { GROUPS } from "./fixtures.ts";
 
 /** A PDF whose bytes hold its name, so two files are two articles unless a spec gives them one body. */
 const pdf = (name: string, body = `%PDF-1.7 ${name}`) => ({ name, mimeType: "application/pdf", buffer: Buffer.from(body) });
-/** The PDF tab's hidden file input, which 「PDFファイルを選択…」 opens. */
+/** An EPUB likewise; the mock refuses one whose bytes start with drm as a book under DRM. */
+const epub = (name: string, body = `PK ${name}`) => ({ name, mimeType: "application/epub+zip", buffer: Buffer.from(body) });
+/** The PDF tab's hidden file input, which 「PDF･EPUBファイルを選択…」 opens. */
 const picker = (app: Page) => app.getByRole("region", { name: "PDF" }).locator('input[type="file"]');
 
-/** Holds every PDF import until `releaseImports`, so a spec can look at the screen while a run is surely still on. */
+/** Holds every PDF and EPUB import until `releaseImports`, so a spec can look at the screen while a run is surely still on. */
 const holdImports = (app: Page) =>
   app.evaluate(() => {
     type Invoke = (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>;
@@ -17,7 +20,7 @@ const holdImports = (app: Page) =>
     const held = new Promise<void>((r) => (release = r));
     (window as unknown as { releaseImports: () => void }).releaseImports = () => release();
     internals.invoke = async (cmd, args, options) => {
-      if (cmd === "import_pdf_bytes") {
+      if (cmd === "import_pdf_bytes" || cmd === "import_epub_bytes") {
         await held;
       }
       return invoke(cmd, args, options);
@@ -38,7 +41,7 @@ const failGroupAdd = (app: Page) =>
 async function openPdfTab(app: Page) {
   await app.keyboard.press("Control+p");
   await app.keyboard.type(">pdf");
-  await expect(app.getByRole("dialog", { name: "コマンドパレット" }).getByRole("option")).toHaveText(["PDF(論文)を取り込む"]);
+  await expect(app.getByRole("dialog", { name: "コマンドパレット" }).getByRole("option")).toHaveText(["PDF･EPUBを取り込む"]);
   await app.keyboard.press("Enter");
   await expect(app.getByRole("group", { name: "インポートの種類" }).getByRole("button", { name: "PDF" })).toHaveAttribute("aria-pressed", "true");
 }
@@ -81,7 +84,7 @@ test("a PDF picked on the import screen opens in the Reader, and Page shows the 
 test("several PDFs go in by file name, the screen stays, and one that fails is listed while the rest go in", async ({ app }) => {
   await openPdfTab(app);
   await picker(app).setInputFiles([pdf("10 Ch10.pdf"), pdf("2 scan.pdf", "%no-text"), pdf("1 Ch1.pdf"), pdf("3 第三章.pdf")]);
-  await expect(app.getByRole("status")).toHaveText("3件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("3件のファイルを取り込みました");
   await expect(app.getByRole("alert")).toHaveText(
     "2 scan.pdfを取り込めませんでした: PDFから本文を取り出せませんでした(文字のない画像だけのPDFには対応していません)",
   );
@@ -93,13 +96,53 @@ test("several PDFs go in by file name, the screen stays, and one that fails is l
   await expect(app.locator("h1.art-title")).toHaveCount(0);
 });
 
+test("an EPUB picked on the PDF tab opens in the Reader without the PDF's phases, and offers re-extraction from the saved EPUB", async ({ app }) => {
+  await holdImports(app);
+  await openPdfTab(app);
+  await picker(app).setInputFiles(epub("book.epub"));
+  await expect(app.getByRole("button", { name: "取り込み中…" })).toBeDisabled();
+  await expect(app.getByText("モデルを準備中…"), "an EPUB has no layout model to prepare").toHaveCount(0);
+  await releaseImports(app);
+  await expect(app.locator("h1.art-title")).toHaveText("Dropped Book");
+  expect(await callsOf(app, "import_pdf_bytes")).toHaveLength(0);
+  const [headers] = (await callsOf(app, "import_epub_bytes.headers")) as Record<string, string>[];
+  expect(decodeURIComponent(headers["x-file-name"])).toBe("book");
+
+  await app.getByRole("button", { name: /^その他/ }).click();
+  await expect(app.getByRole("menuitem", { name: "再抽出(保存済みのEPUBから)" })).toBeVisible();
+  await expect(app.getByRole("menuitem", { name: /描画して取り込み直す/ })).toHaveCount(0);
+});
+
+test("PDFs and EPUBs picked together go in by file name, each by its own import, and a book under DRM is listed", async ({ app }) => {
+  await openPdfTab(app);
+  await picker(app).setInputFiles([epub("3 c.epub"), pdf("2 b.pdf"), epub("10 locked.epub", "drm"), epub("1 a.epub")]);
+  await expect(app.getByRole("status")).toHaveText("3件のファイルを取り込みました");
+  await expect(app.getByRole("alert")).toHaveText("10 locked.epubを取り込めませんでした: DRMで保護されたEPUBは取り込めません");
+  const sent = await app.evaluate(() =>
+    window.__e2e.calls
+      .filter((c) => c.cmd.endsWith("_bytes.headers"))
+      .map((c) => `${c.cmd.replace(".headers", "")} ${decodeURIComponent((c.args as Record<string, string>)["x-file-name"])}`),
+  );
+  expect(sent).toEqual(["import_epub_bytes 1 a", "import_pdf_bytes 2 b", "import_epub_bytes 3 c", "import_epub_bytes 10 locked"]);
+});
+
+test("an EPUB over 50 MB is listed as too large and never sent", async ({ app }, testInfo) => {
+  // Playwright passes a buffer of at most 50 MB, so the file goes by path.
+  const big = testInfo.outputPath("big.epub");
+  await writeFile(big, Buffer.alloc(50 * 1024 * 1024 + 1));
+  await openPdfTab(app);
+  await picker(app).setInputFiles(big);
+  await expect(app.getByRole("alert")).toHaveText("ファイルが大きすぎます(50 MBまで)");
+  expect(await callsOf(app, "import_epub_bytes")).toHaveLength(0);
+});
+
 test("the PDF tab's 自動で翻訳しない goes with every file and is still checked at the next import", async ({ app }) => {
   await openPdfTab(app);
   await app.getByRole("checkbox", { name: "自動で翻訳しない" }).check();
-  await picker(app).setInputFiles([pdf("1 a.pdf"), pdf("2 b.pdf")]);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
-  const manual = (await callsOf(app, "import_pdf_bytes.headers")).map((h) => (h as Record<string, string>)["x-translate-manual"]);
-  expect(manual).toEqual(["true", "true"]);
+  await picker(app).setInputFiles([pdf("1 a.pdf"), epub("2 b.epub")]);
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
+  const headers = [...(await callsOf(app, "import_pdf_bytes.headers")), ...(await callsOf(app, "import_epub_bytes.headers"))];
+  expect(headers.map((h) => (h as Record<string, string>)["x-translate-manual"])).toEqual(["true", "true"]);
   expect(await callsOf(app, "set_ui_prefs")).toContainEqual({ prefs: { "lattice.importNoAutoTranslate": "on" } });
 
   await app.locator("nav").getByRole("button", { name: "ソースを管理" }).click();
@@ -121,7 +164,7 @@ test("leaving the PDF tab mid-import and coming back shows the import still runn
   await expect(app.getByRole("checkbox", { name: "自動で翻訳しない" }), "the run keeps the value it started with").toBeDisabled();
   await expect(app.locator(".import-groups").getByRole("button")).toBeDisabled();
   await releaseImports(app);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
   expect(await callsOf(app, "import_pdf_bytes")).toHaveLength(2);
   await expect(app.getByRole("checkbox", { name: "自動で翻訳しない" })).toBeEnabled();
 });
@@ -139,7 +182,7 @@ test("one PDF whose group could not be added to stays on the import screen with 
 test("a file of another kind picked with the PDFs is left out, and one alone is refused over the last result", async ({ app }) => {
   await openPdfTab(app);
   await picker(app).setInputFiles([pdf("1 a.pdf"), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") }, pdf("2 b.pdf")]);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
   expect(await callsOf(app, "import_pdf_bytes")).toHaveLength(2);
   await picker(app).setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
   await expect(app.getByRole("alert")).toHaveText("このファイルは使えません");
@@ -152,7 +195,7 @@ test("several PDFs all go into the group chosen on the import screen", async ({ 
   await openPdfTab(app);
   await expect(app.locator(".import-groups").getByRole("button")).toHaveText(group.name);
   await picker(app).setInputFiles([pdf("1 a.pdf"), pdf("2 scan.pdf", "%no-text"), pdf("3 c.pdf")]);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
   const calls = (await callsOf(app, "group_add")) as { id: number; articles: number[] }[];
   expect(calls).toHaveLength(1);
   expect(calls[0]?.id).toBe(group.id);
@@ -182,7 +225,7 @@ test("a group picker left open when PDFs start going in closes, and stays closed
   });
   await expect(app.getByRole("dialog", { name: "グループ" })).toHaveCount(0);
   await releaseImports(app);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
   await expect(app.getByRole("dialog", { name: "グループ" }), "it stays closed when the run ends").toHaveCount(0);
   await expect(app.locator(".import-groups").getByRole("button")).toHaveAttribute("aria-expanded", "false");
 });
@@ -197,7 +240,7 @@ test("the import screen opened again mid-run shows the groups the run files into
   await openPdfTab(app);
   await expect(app.locator(".import-groups").getByRole("button"), "not the scope it was opened from").toHaveText(first.name);
   await releaseImports(app);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
   expect(((await callsOf(app, "group_add")) as { id: number }[]).map((c) => c.id)).toEqual([first.id]);
 });
 
@@ -207,14 +250,14 @@ test("several PDFs whose group could not be added to show the count and the erro
   await failGroupAdd(app);
   await openPdfTab(app);
   await picker(app).setInputFiles([pdf("1 a.pdf"), pdf("2 b.pdf")]);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
   await expect(app.getByRole("alert")).toHaveText("グループがありません(削除された可能性があります)");
 });
 
 test("a new import clears what the last one left: its count, and an error while the new run goes on", async ({ app }) => {
   await openPdfTab(app);
   await picker(app).setInputFiles([pdf("1 a.pdf"), pdf("2 b.pdf")]);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
   await picker(app).setInputFiles(pdf("scan.pdf", "%no-text"));
   await expect(app.getByRole("alert")).toHaveText("PDFから本文を取り出せませんでした(文字のない画像だけのPDFには対応していません)");
   await expect(app.getByRole("status"), "the count of the batch before goes").toHaveCount(0);
@@ -224,7 +267,7 @@ test("a new import clears what the last one left: its count, and an error while 
   await expect(app.getByRole("button", { name: /^取り込み中…/ })).toBeDisabled();
   await expect(app.getByRole("alert"), "the last error goes as the new run starts").toHaveCount(0);
   await releaseImports(app);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
 });
 
 test("the same PDF twice in a batch counts and files as one article, as the backend keeps one per content", async ({ app }) => {
@@ -232,7 +275,7 @@ test("the same PDF twice in a batch counts and files as one article, as the back
   await navItem(app, group.name).click();
   await openPdfTab(app);
   await picker(app).setInputFiles([pdf("1 a.pdf", "%PDF-1.7 same"), pdf("2 copy.pdf", "%PDF-1.7 same")]);
-  await expect(app.getByRole("status")).toHaveText("1件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("1件のファイルを取り込みました");
   const calls = (await callsOf(app, "group_add")) as { articles: number[] }[];
   expect(calls.map((c) => c.articles.length)).toEqual([1]);
 });
@@ -246,8 +289,8 @@ test("a refused file's message is gone when the PDF tab is opened again, while a
   await expect(app.getByRole("alert")).toHaveCount(0);
 
   await picker(app).setInputFiles([pdf("1 a.pdf"), pdf("2 b.pdf")]);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
   await app.locator("nav").getByRole("button", { name: "ソースを管理" }).click();
   await openPdfTab(app);
-  await expect(app.getByRole("status")).toHaveText("2件のPDFを取り込みました");
+  await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
 });

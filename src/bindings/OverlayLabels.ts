@@ -25,6 +25,10 @@ translate_page: string, retranslate_page: string,
  */
 pdf_failed: string, 
 /**
+ * The PDF viewer's choice of layout and its six layouts.
+ */
+pdf_layout: string, pdf_scroll: string, pdf_single: string, pdf_spread: string, pdf_cover: string, pdf_spread_rtl: string, pdf_cover_rtl: string, 
+/**
  * The find bar's name, for screen readers.
  */
 find: string, };

@@ -504,11 +504,11 @@ fn article_row(r: &rusqlite::Row) -> Result<ArticleRow> {
         feed_id: r.get(18)?,
         feed_title: r.get(19)?,
         folder_id: r.get(28)?,
-        // A short local note is complete, and so is a PDF; only a page can have more text than
+        // A short imported file is complete, and so is a PDF; only a page can have more text than
         // was extracted.
         thin: r.get::<_, String>(11)? == "ok"
             && r.get::<_, Option<i64>>(20)?.unwrap_or(0) < THIN_TEXT_CHARS
-            && !crate::markdown::is_local(&r.get::<_, String>(1)?)
+            && !r.get::<_, String>(1)?.starts_with("local:")
             && snapshot_type.as_deref() != Some(crate::pdf::CONTENT_TYPE),
         from_feed: snapshot_type.as_deref() == Some(FEED_CONTENT_TYPE),
         pdf: snapshot_type.as_deref() == Some(crate::pdf::CONTENT_TYPE),

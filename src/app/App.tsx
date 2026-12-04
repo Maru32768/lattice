@@ -11,6 +11,7 @@ import {
   type ArticleRow,
   type ArticleView,
   type Citation,
+  type FeedRow,
   type SearchHit,
   type VocabContext,
 } from "../api";
@@ -42,6 +43,7 @@ import {
   type Kept,
   type Scope,
 } from "../library/library";
+import { feedName } from "../library/groups";
 import { terms } from "../search/search";
 import { runReextract } from "../lib/pdfProgress";
 import { MATCH_LABEL, SearchPane } from "../search/SearchPane";
@@ -61,7 +63,7 @@ import { paneOf, stepNav } from "../layout/panes";
 import { scrollerIn } from "../docnav/scroll";
 import { Palette, type PaletteActions } from "./Palette";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { TitleBar } from "./TitleBar";
+import { TitleBar, toggleFullscreen } from "./TitleBar";
 import { Splitter, clampWidth, loadWidths, saveWidths, type PaneWidths, type Resizable } from "../layout/Splitter";
 import { DocArea } from "../layout/DocArea";
 import { hostOf as siteOf } from "../ui/Favicon";
@@ -100,6 +102,7 @@ import { articleRef } from "../lib/articleRef";
 import { getPrefix } from "../lib/keys";
 import { syncPrefs } from "../lib/prefs";
 import { placeStore } from "../lib/places";
+import { useLatest } from "../lib/useLatest";
 
 // Screens opened now and then are split out: the reading path (and every pop-out) parses less at start.
 const chunkImport = () => import("../import/ImportView");
@@ -174,6 +177,7 @@ export default function App() {
 
   const { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, genres, groupRows, relevance, sort, setSort, now, refresh, refreshSoon } =
     useLibrary(fail, HOST.kind !== "chat");
+  const articlesRef = useLatest(articles);
   const { jobFailures, reviewDue, loadReview } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
   const { vocab, marksOn, setMarks, marks, loadVocab, saveWordSeq, saveWord } = useVocab(() => void loadReview());
@@ -246,12 +250,15 @@ export default function App() {
   const [paneNumbers, setPaneNumbers] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("provider");
   const [organizeTab, setOrganizeTab] = useState<OrganizeTab>("groups");
+  /** The group whose description the Organize screen focuses once. */
+  const [describing, setDescribing] = useState<number | null>(null);
   const [importTab, setImportTab] = useState<ImportTab>("urls");
   const [feedsUrl, setFeedsUrl] = useState<string | undefined>(undefined);
   /** The article waiting for delete confirmation, and the view that asked. */
   const [deleting, setDeleting] = useState<{ article: ArticleRow; page: boolean } | null>(null);
   /** The unread articles of the shown list that 既読にする asks about. */
-  const [marking, setMarking] = useState<number[] | null>(null);
+  /** Unread articles to mark read once confirmed, and what the dialog says they are. */
+  const [marking, setMarking] = useState<{ ids: number[]; desc: string } | null>(null);
   /** The items of the right-click menu, set by the row or tab it opens on. */
   const [ctxItems, setCtxItems] = useState<(MenuItem | string)[]>([]);
   /** グループに追加… from a context menu: the picker under the row or tab. */
@@ -382,7 +389,7 @@ export default function App() {
 
   /** `article`: the saved article being opened, highlighted right away rather than after the page loads. `pane`: not the focused one. */
   function openPage(url: string, focus?: string, article?: ArticleRow, where: Where = "active", pane?: Id, edit?: boolean) {
-    // An imported Markdown file has no page: it stays in the Reader.
+    // An imported Markdown file or EPUB has no page: it stays in the Reader.
     if (isLocal(url)) {
       return article ? openReader(article.id, undefined, where, pane) : setError(t("reader.pageDisabled"));
     }
@@ -587,6 +594,18 @@ export default function App() {
   function reorderFolders(ids: number[]) {
     setFolders((fs) => ids.flatMap((id) => fs.filter((f) => f.id === id)));
     void act(() => api.reorderFeedFolders(ids));
+  }
+  async function removeFeed(id: number) {
+    await act(() => api.removeFeed(id));
+    if (scope.kind === "feed" && scope.id === id) {
+      setScope({ kind: "all" });
+    }
+  }
+  /** From the library in memory, as the nav counts the feed's unread: the dialog's count is the nav's.
+   * The latest library, not this render's: the menu keeps the render it opened in. */
+  function markFeedRead(f: FeedRow) {
+    const ids = articlesRef.current.filter((a) => a.feed_id === f.id && a.read_status === "unread").map((a) => a.id);
+    setMarking({ ids, desc: t("app.markFeedReadDesc", { title: feedName(f) }) });
   }
   async function deleteFolder(id: number) {
     await act(() => api.deleteFeedFolder(id));
@@ -1057,6 +1076,7 @@ export default function App() {
     },
     back: () => history.step(-1),
     forward: () => history.step(1),
+    fullscreen: () => void toggleFullscreen().catch(() => {}),
     // The focused sidebar row moves itself (NavFolders); nowhere else has rows to move.
     moveUp: none,
     moveDown: none,
@@ -1148,8 +1168,9 @@ export default function App() {
         onScope={setScope}
         onScreen={setScreen}
         onChat={win.toggleChat}
-        onOrganize={(tab) => {
+        onOrganize={(tab, group) => {
           setOrganizeTab(tab);
+          setDescribing(group ?? null);
           setScreen("organize");
         }}
         onCreateGroup={(name) =>
@@ -1161,9 +1182,13 @@ export default function App() {
         onDeleteGroup={deleteGroup}
         onRenameFolder={(id, name) => act(() => api.renameFeedFolder(id, name))}
         onDeleteFolder={deleteFolder}
+        onRenameFeed={(id, name) => act(() => api.renameFeed(id, name))}
+        onRemoveFeed={removeFeed}
+        onMarkFeedRead={markFeedRead}
         onReorderFeeds={reorderFeeds}
         onReorderFolders={reorderFolders}
         onMenu={setCtxItems}
+        onCopy={copyUrl}
         onCollapse={() => setNavOpen(false)}
         importantMin={importantMin}
         add={adds}
@@ -1406,6 +1431,9 @@ export default function App() {
                       groups={groupRows}
                       onCreateGroup={createGroup}
                       onRenameGroup={(id, name) => api.renameGroup(id, name).then(refresh)}
+                      onDescribeGroup={(id, description) => api.setGroupDescription(id, description).then(refresh)}
+                      describing={describing}
+                      onDescribed={() => setDescribing(null)}
                       onDeleteGroup={deleteGroup}
                       onChanged={refresh}
                     />
@@ -1487,7 +1515,9 @@ export default function App() {
                       : undefined
                   }
                   noProfile={relevance != null && !relevance.has_profile}
-                  onMarkRead={() => setMarking(shown.filter((a) => a.read_status === "unread").map((a) => a.id))}
+                  onMarkRead={() =>
+                    setMarking({ ids: shown.filter((a) => a.read_status === "unread").map((a) => a.id), desc: t("app.markReadDesc", { title }) })
+                  }
                 />
               ) : (
                 <ListRail onOpen={() => setListOpen(true)} />
@@ -1560,15 +1590,15 @@ export default function App() {
             )}
             {marking && (
               <ConfirmDialog
-                title={t("app.confirmMarkRead", { n: marking.length })}
+                title={t("app.confirmMarkRead", { n: marking.ids.length })}
                 confirm={t("listPane.markRead")}
                 onConfirm={() => {
                   setMarking(null);
-                  void act(() => api.markRead(marking)).then(() => marking.forEach((id) => viewsRef.current.has(id) && void loadView(id)));
+                  void act(() => api.markRead(marking.ids)).then(() => marking.ids.forEach((id) => viewsRef.current.has(id) && void loadView(id)));
                 }}
                 onCancel={() => setMarking(null)}
               >
-                <p>{t("app.markReadDesc", { title })}</p>
+                <p>{marking.desc}</p>
               </ConfirmDialog>
             )}
             {keySeq.hint && <PrefixHint first={keySeq.hint.first} scope={keySeq.hint.scope} />}

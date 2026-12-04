@@ -31,10 +31,10 @@ struct Cli {
     data_dir: Option<PathBuf>,
     #[arg(long, global = true, value_enum, default_value_t = Format::Json)]
     format: Format,
-    /// Allow saving, tagging, renaming and other changes that delete no article, collection, feed or folder (or set LATTICE_ALLOW_WRITE=1)
+    /// Allow saving, tagging, renaming and other changes that delete no article, group, feed or folder (or set LATTICE_ALLOW_WRITE=1)
     #[arg(long, global = true)]
     allow_write: bool,
-    /// Also allow deleting articles, collections, feeds and folders, and merging genres
+    /// Also allow deleting articles, groups, feeds and folders, and merging genres
     #[arg(long, global = true)]
     allow_delete: bool,
     #[command(subcommand)]

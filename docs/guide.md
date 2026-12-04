@@ -29,7 +29,7 @@ The main window has these areas, from left to right.
 
 | Area | What it holds |
 |---|---|
-| Navigation (the left sidebar) | A ＋ at the top (**Add articles**), the article lists (**Library**, **Collections**, **Genres**, **Source**), and at the bottom **Chat**, **Learn** (**Today's review**, **Vocabulary**), **Jobs** and **Settings** |
+| Navigation (the left sidebar) | A ＋ at the top (**Add articles**), the article lists (**Library**, **Groups**, **Genres**, **Source**), and at the bottom **Chat**, **Learn** (**Today's review**, **Vocabulary**), **Jobs** and **Settings** |
 | Article list | The articles of the list chosen in the navigation, with filters and sorting above them |
 | Document area | Articles and web pages open here in tabs. You can split it into several panes |
 | Chat pane | Opens at the right edge when you click **Chat** in the navigation |
@@ -43,7 +43,7 @@ The title bar at the top has back and forward buttons (‹ ›) for the places y
 
 When the library is empty, the document area shows **Add your first article**. From there you can paste a URL, subscribe to a feed, run a bulk import or import Markdown.
 
-Once the library has articles, the ＋ at the top of the navigation (**Add articles**) leads to the same actions, plus importing a PDF. With the navigation closed, use the ＋ on its thin strip.
+Once the library has articles, the ＋ at the top of the navigation (**Add articles**) leads to the same actions, plus importing a PDF or an EPUB. With the navigation closed, use the ＋ on its thin strip.
 
 ### Set up an AI provider
 
@@ -95,17 +95,17 @@ With a URL pasted, the palette also offers:
 - **Open in Page**: opens the page in the built-in browser without saving it.
 - **Find and add its feed**: looks for the site's feed and subscribes to it.
 - **Open in Reader**: opens the saved article when you have already saved the URL.
-- When the list shows a collection, an item that saves the URL into that collection.
+- When the list shows a group, an item that saves the URL into that group.
 
 Lattice decides whether a URL is already saved after removing tracking parameters such as `utm_source`. A URL that differs only in those parameters opens the existing article instead of saving a new one. Saving the URL of an article whose fetch failed fetches it again.
 
 ### Save the page you are browsing
 
-To save the page you are viewing in the Page view (the built-in browser), click **Save to library** in the toolbar. Lattice saves the page as the browser shows it, so pages built with JavaScript and pages that need a login come in complete. Once saved, the toolbar shows **Saved**, and the Reader, tags, genres and favorites become available. While a collection is open in the navigation, the saved page also goes into that collection.
+To save the page you are viewing in the Page view (the built-in browser), click **Save to library** in the toolbar. Lattice saves the page as the browser shows it, so pages built with JavaScript and pages that need a login come in complete. Once saved, the toolbar shows **Saved**, and the Reader, tags, genres and favorites become available. While a group is open in the navigation, the saved page also goes into that group.
 
 ### Import files
 
-Open **Bulk import** from the ＋ at the top of the navigation (**Add articles**). The screen has three tabs: **URL list**, **Markdown** and **PDF**. Choose a collection in the **Collection** field above the tabs to put the imported articles in it.
+Open **Bulk import** from the ＋ at the top of the navigation (**Add articles**). The screen has three tabs: **URL list**, **Markdown** and **PDF/EPUB**. Choose a group in the **Group** field above the tabs to put the imported articles in it.
 
 **URL list.** Reads any text that contains URLs: a plain list of URLs, bookmarks exported from a browser (HTML), CSV, JSON, or an export from another read-later service. Paste the text or choose a file (you can also drag and drop or paste the file), then click **Import**. Fetching runs in the background, and the screen reports how many URLs were new, already saved or invalid. Pages that fail to fetch do not stop the rest of the import.
 
@@ -119,6 +119,8 @@ Open **Bulk import** from the ＋ at the top of the navigation (**Add articles**
 **PDF.** Turns a PDF, such as a paper or book, into one article. Lattice uses a local layout model (`PP-DocLayoutV3`, downloaded automatically on first use) to read the text and graphics. It rebuilds the reading order for two-column layouts and vertical Japanese, along with headings, lists, code, tables, figure and table captions, and references. Both embedded images and vector diagrams drawn as lines and shapes appear in the Reader as cropped images before their captions, keeping diagram labels out of the prose and translation. Lattice saves them the same way as a web page's images (**Save images**). Tables with or without borders appear as tables in the Reader. A PDF without text data (a scan made only of images) cannot be imported. Besides choosing the file, you can drag and drop or paste it. Choose or drop several PDFs to import them together in file-name order. Numbers in file names sort as numbers, so 2 comes before 10. A single PDF opens as an article. With several, the import screen stays open and shows how many PDFs were imported and which files could not be imported.
 
 A PDF URL such as arXiv's `…/pdf/…` can be saved like any other URL, without this tab. PDFs in feeds are imported too.
+
+**EPUB.** Turns an EPUB book into one article, with its chapters in reading order. Lattice keeps the headings, lists, tables and footnotes, and takes the title, author and language from the book. It saves the images from the book itself, the same way as a web page's images (**Save images**). An EPUB protected by DRM cannot be imported. Choose, drop or paste EPUBs as you do PDFs. EPUBs mixed with PDFs are imported together in file-name order.
 
 ### Subscribe to feeds
 
@@ -144,6 +146,8 @@ In the feed manager, each feed's row shows its status, last update, unread count
 
 Removing a feed keeps the articles it imported. They move to **Added by hand** in the navigation.
 
+In the navigation, right-click a feed to rename it, copy it for an agent, mark all its articles as read or delete it. If you leave the name blank, the feed goes back to its own title.
+
 #### Folders
 
 A folder groups feeds. It helps when one site has many feeds, such as a service with an RSS feed for every channel. A feed can be in only one folder, and folders cannot contain folders.
@@ -151,7 +155,7 @@ A folder groups feeds. It helps when one site has many feeds, such as a service 
 - **Create.** Enter a name in the **Folders** field of the feed manager and click **Create**. You can rename, reorder and delete folders there too.
 - **Put a feed in a folder.** Choose the folder in the feed's row. To move several feeds at once, check them and click **Move to folder…**.
 - **File a feed as you add it.** Before adding it, choose the folder in the folder menu next to the input (it starts at **No folder**). This menu appears only when at least one folder exists.
-- **In the navigation.** A folder is a row you can expand and collapse, and its number is the total unread count of its feeds. Clicking a folder lists the articles of all its feeds. Right-click it or use ⋯ to rename or delete it. Deleting a folder keeps its feeds.
+- **In the navigation.** A folder is a row you can expand and collapse, and its number is the total unread count of its feeds. Clicking a folder lists the articles of all its feeds. Right-click it to rename it, copy it for an agent or delete it. Deleting a folder keeps its feeds.
 
 #### Feed order
 
@@ -223,11 +227,11 @@ A saved article can be read in two views. Switch with **Reader** and **Page** at
 
 An article opens where you last read it, in either view, also after Lattice starts again. Switching between the Reader and the Page view keeps the paragraph you were reading. A search result or a chat citation still opens at its passage. The Page view finds the place by the paragraph's text, so it works on a page that has the same paragraph as the Reader.
 
-Imported Markdown has no original web page, so it has no Page view. The Page view of a PDF shows the saved original. This works offline, for a PDF imported from a file and for one saved from a URL. Here you can check the original layout and equations. **Mixed** and **Translated** draw the translation over the original's paragraphs, except on pages set in vertical Japanese. Formulas are not sent to the AI provider: they go into the translation as the paper sets them. Zoom with `Ctrl`+wheel. `Ctrl`+`+` zooms in and `Ctrl`+`0` zooms back. The ☰ at the top left opens the contents. When a PDF has no bookmarks, Lattice builds them from its headings. Clicking a link inside the PDF goes to its place, and the back button returns. With **Mixed** or **Translated** on, **Translate this page** at the top right of a page translates only that page, including a paragraph that runs on to another page. When the page is done, pointing at it shows **Translate this page again**. If that fails, the old translation stays saved, and the same button shows it again.
+Imported Markdown and EPUBs have no original web page, so they have no Page view. The Page view of a PDF shows the saved original. This works offline, for a PDF imported from a file and for one saved from a URL. Here you can check the original layout and equations. **Mixed** and **Translated** draw the translation over the original's paragraphs, except on pages set in vertical Japanese. Formulas are not sent to the AI provider: they go into the translation as the paper sets them. Zoom with `Ctrl`+wheel. `Ctrl`+`+` zooms in and `Ctrl`+`0` zooms back. The ☰ at the top left opens the contents. When a PDF has no bookmarks, Lattice builds them from its headings. **Page layout** at the top left (below the ☰ when there are contents) chooses how the pages are shown: **Scroll**, **One page**, **Two pages**, **Two pages, first page alone**, **Two pages, right to left** or **Two pages, right to left, first page alone**. Except in **Scroll**, each page or spread fits the height of the Page view and appears alone on the screen. `←`, `→`, `Space`, similar keys and the wheel turn one page or spread at a time. Zooming in switches to **Scroll**. The right-to-left spreads lay their pages out from the right, and `←` turns forward. Clicking a link inside the PDF goes to its place, and the back button returns. With **Mixed** or **Translated** on, **Translate this page** at the top right of a page translates only that page, including a paragraph that runs on to another page. When the page is done, pointing at it shows **Translate this page again**. If that fails, the old translation stays saved, and the same button shows it again.
 
 **The toolbar.** Both views have the same buttons at the right end of the toolbar: **Favorite**, **Mark as read**, **Ask**, **Quiz**, **Note**, focus mode and the ⋯ menu. The ⋯ menu has:
 
-- **Re-extract**: rebuilds the article from the saved HTML, PDF or Markdown without going online. Use it after a Lattice update improves text extraction.
+- **Re-extract**: rebuilds the article from the saved HTML, PDF, EPUB or Markdown without going online. Use it after a Lattice update improves text extraction.
 - The import-again actions (see [Pages that don't extract well](#pages-that-dont-extract-well))
 - **Auto-classify**, **Translate again**, **Turn automatic translation off**, **Summarize**, **Copy URL**, **Copy for agent** and **Remove from library…**
 
@@ -256,7 +260,7 @@ Rest the pointer on a translated sentence and a bubble shows it in the other lan
 The Reader's toolbar shows how far translation has gone (for example, **Translated 12/40**). In the article list, an article being translated or waiting for it is labeled **Translating 12/40** or **Waiting to translate**, whether or not it is open. The label goes away once it is translated.
 
 - **Starting automatically.** With **Translate when I switch the view** on (the default), switching to **Mixed** or **Translated** starts translating an article that is not translated yet.
-- **Turning it off for one article.** **Turn automatic translation off** in the ⋯ menu stops what is queued or running for that article. After that, importing, switching the view and scrolling in the Page view start no translation for it. **Translate** and the other commands still work, and a PDF is translated page by page in its Page view. **Turn automatic translation back on** undoes it. For a new Markdown file or PDF, check **Don't translate automatically** on the import screen. Lattice keeps your choice for the next import.
+- **Turning it off for one article.** **Turn automatic translation off** in the ⋯ menu stops what is queued or running for that article. After that, importing, switching the view and scrolling in the Page view start no translation for it. **Translate** and the other commands still work, and a PDF is translated page by page in its Page view. **Turn automatic translation back on** undoes it. For a new Markdown file, PDF or EPUB, check **Don't translate automatically** on the import screen. Lattice keeps your choice for the next import.
 - **The article on screen goes first.** Translation, the summary and the quiz of the articles you are looking at (the front tab of each pane) start right away, even while jobs for other articles are queued or running.
 - **Starting by hand.** Click **Translate**. On a partly translated article, **Translate the rest** translates the remaining paragraphs. Hold the pointer over the button to see which language it translates into.
 - **Translating again.** **Translate again** drops this article's translations and translates it again with the current provider and settings. It is in the ⋯ menu once any paragraph is translated, and also in the toolbar once all of them are. Articles with more than 50 translated paragraphs ask you to confirm. It is unavailable while this article's translation is running.
@@ -313,6 +317,8 @@ When you open an article from search results, the Reader shows a counter such as
 ### Focus mode
 
 `Ctrl+A z` or the focus mode button shows only the focused pane. The navigation, the article list, the chat and the other panes hide. Press it again to bring them back. A navigation or list you had collapsed stays collapsed. Moving to another pane, splitting, closing, swapping or resizing panes, filtering, searching and opening the chat also end focus mode. With the article list hidden, `Shift+J` and `Shift+K` still move to the next and previous article.
+
+`F11` shows the window over the whole screen, without its title bar and the taskbar. `Ctrl+P` still opens the palette. Press `F11` again to go back.
 
 ### Back and forward
 
@@ -461,16 +467,17 @@ Once you have written [About you](#write-about-you), the AI provider rates each 
 - **Rate again** in **Settings › Importance** rates every unrated article and every article rated by earlier criteria.
 - **Rate again** above the article list rates the articles shown in the list.
 
-### Collections
+### Groups
 
-A collection is a set of articles you pick yourself, such as material for a project or a reading list. An article can be in several collections.
+A group is a set of articles you pick yourself, such as material for a project or a reading list. An article can be in several groups.
 
-- **Manage** next to **Collections** in the navigation opens the **Collections** tab of **Organize**, which lists every collection with its article count. Create, rename and delete collections there. A collection's ⋯ menu in the navigation also renames or deletes it. Deleting a collection keeps its articles.
-- Add the open article with **+ Collection** in the Reader, **Add this article to a collection…** in the palette, or **Add to collection…** in the right-click menu.
-- To add several articles, choose them with **Select** above the list and click **Add to collection**.
-- Articles from a bulk import, and URLs saved while the list shows a collection, can go into that collection as they are saved.
+- **Manage** next to **Groups** in the navigation opens the **Groups** tab of **Organize**, which lists every group with its article count. Create, rename and delete groups there. Right-click a group in the navigation to rename it, edit its description, copy it for an agent or delete it. Deleting a group keeps its articles.
+- Each group on the **Groups** tab has a field for a description of what the group is for. Type the description and click **Save description**. To go to the field, choose **Edit description** from the group's right-click menu. A chat scoped to the group gives the description to the AI as context. Agents get it from `groups`. Saving an empty description removes it.
+- Add the open article with **+ Group** in the Reader, **Add this article to a group…** in the palette, or **Add to group…** in the right-click menu.
+- To add several articles, choose them with **Select** above the list and click **Add to group**.
+- Articles from a bulk import, and URLs saved while the list shows a group, can go into that group as they are saved.
 
-Collections can also be chosen as the scope for search, chat and export.
+Groups can also be chosen as the scope for search, chat and export.
 
 ### Read and favorites
 
@@ -484,9 +491,9 @@ The ✓ button beside the article list’s title (**Mark all as read**) marks ev
 
 The article list shows the list chosen in the navigation, narrowed by the filters.
 
-**Lists in the navigation.** From the top: **Recently added** (saved in the last 7 days), **Unread**, **Favorites**, **All articles** and **Important**, then collections, genres, feed folders, feeds and **Added by hand** (articles not from a feed). Only the first six genres are shown; a link shows the rest.
+**Lists in the navigation.** From the top: **Recently added** (saved in the last 7 days), **Unread**, **Favorites**, **All articles** and **Important**, then groups, genres, feed folders, feeds and **Added by hand** (articles not from a feed). Only the first six genres are shown; a link shows the rest.
 
-**Filters.** The chips above the list add conditions on **Genres**, **Tags**, **Collections**, **Source**, **Difficulty**, **Importance** and **Status**.
+**Filters.** The chips above the list add conditions on **Genres**, **Tags**, **Groups**, **Source**, **Difficulty**, **Importance** and **Status**.
 
 - **Status** has the values **Unread**, **Read**, **Favorites** and **Needs attention**. **Needs attention** covers articles whose fetch or text extraction failed and articles with little text.
 - Choosing several values in one filter shows articles that match any of them (OR). Different filters show articles that match all of them (AND).
@@ -506,13 +513,13 @@ Each list keeps its own filters on this computer. When you choose a list in the 
 
 Right-click an article in the list, or a Reader or Page tab, to open a menu of actions for that article. With the keyboard, press the menu key or `Shift+F10`.
 
-The menu has **Favorite**, **Mark as read**, **Add to collection…**, **Edit tags…**, **Rename…**, **Importance**, **Difficulty**, **Genre**, **Open in a new tab**, **Open in a new window**, **Open in Page**, **Copy URL**, **Copy for agent** and **Remove from library…**. **Importance**, **Difficulty** and **Genre** open a list of values with the current one marked. For the tab of a page you have not saved, only the items that apply to it appear. A title you give with **Rename…** stays when the article is imported again. To go back to the title Lattice gave it, save an empty title or press **Reset**.
+The menu has **Favorite**, **Mark as read**, **Add to group…**, **Edit tags…**, **Rename…**, **Importance**, **Difficulty**, **Genre**, **Open in a new tab**, **Open in a new window**, **Open in Page**, **Copy URL**, **Copy for agent** and **Remove from library…**. **Importance**, **Difficulty** and **Genre** open a list of values with the current one marked. For the tab of a page you have not saved, only the items that apply to it appear. A title you give with **Rename…** stays when the article is imported again. To go back to the title Lattice gave it, save an empty title or press **Reset**.
 
 ### Act on several articles
 
 1. Click **Select** above the list.
 2. Click articles to select them. `Shift`+click selects a range. `Shift`+click also starts selecting without clicking **Select** first.
-3. Right-click the selection to get actions that apply to all of it: favorite, read and unread, **Add to collection…**, **Edit tags…**, importance, difficulty and genre.
+3. Right-click the selection to get actions that apply to all of it: favorite, read and unread, **Add to group…**, **Edit tags…**, importance, difficulty and genre.
 
 **Done** or `Esc` ends the selection.
 
@@ -532,7 +539,7 @@ An article that came from a feed is not imported again from that feed.
 Press `/` to search your saved articles. Lattice's search is a hybrid of full-text search, which finds passages that contain your keywords, and semantic search, which finds passages close in meaning. Semantic search lets a Japanese query find the matching passage in an English article, and the other way around. Both the original text and translations are searched.
 
 - Results list the matching passages, grouped by article. Move with `j` and `k`. `Enter` opens the passage in the Reader, and `Shift+Enter` in the Page view. `Esc` returns to the article list.
-- The scope menu narrows the search to **Recently added**, **Unread**, **Favorites**, **Important**, a collection, a genre, a feed or a folder. The filter chips narrow it further.
+- The scope menu narrows the search to **Recently added**, **Unread**, **Favorites**, **Important**, a group, a genre, a feed or a folder. The filter chips narrow it further.
 - Every search uses both methods. Each result shows whether it matched by **Full text**, **Meaning** or **Full text + meaning**. **Search method** (**All**, **Full text**, **Meaning**) filters the results shown by how they matched.
 - While the search box is empty, up to five recent searches show under it. Click one to search for it again.
 
@@ -561,7 +568,7 @@ Besides switching lists, the commands include:
 - **Language shown: mixed** (add a number such as `70` to set the share too), **Language shown: original** and **Language shown: translated**
 - **Translate this article (queues a job)**
 - **Open today's review**, **Open vocabulary**, **Open jobs**, **Open chat**, **Manage feeds** and **Open settings**
-- **Bulk import**, **Import Markdown** and **Import a PDF (paper)**
+- **Bulk import**, **Import Markdown** and **Import a PDF or EPUB**
 - **Retry all failed jobs**
 - The actions keys perform (**Split pane right** and so on). Vim names such as `split` `vsplit` `tabnew` `tabnext` `tabprev` `close` `zoom` `only` `tabclose` find them too.
 
@@ -573,7 +580,7 @@ Open the chat pane with **Chat** in the navigation, type a question and send it 
 
 - **This article**: the article in the focused tab
 - **All open articles**: the saved articles open in tabs in every window (you can also pick them one by one under it)
-- **All articles**, the current list, a collection, a genre, a feed, a folder or a tag
+- **All articles**, the current list, a group, a genre, a feed, a folder or a tag
 
 **How much is sent.** When the full text of the articles in scope fits, all of it goes to the AI. When it does not fit, Lattice uses search to pick the passages most related to the question. It first takes up to 4 passages per article, from as many articles as possible, and then adds more passages from the same articles while there is room. The answer shows whether it was based on the full text or on excerpts.
 
@@ -851,6 +858,7 @@ These are the default keys. Change them in **Settings › Shortcuts**.
 | Split pane right | `Ctrl+\` |
 | Split pane down | `Ctrl+-` |
 | Open the tab in a new window / move it back to the main window | `Ctrl+Shift+N` |
+| Full screen | `F11` |
 | Pane actions ([keys that follow the prefix](#control-panes-with-the-keyboard)) | `Ctrl+A`, then the next key |
 
 ### Fixed keys
@@ -865,7 +873,7 @@ These keys cannot be changed in **Settings › Shortcuts**.
 | `Ctrl+Enter` | The chat box | Send the question. **Send key** in **Settings › Summaries & chat** can make `Enter` send too |
 | `Tab` | The palette | Add the selected item to the filters |
 | `Ctrl+Enter` | The palette | Search for what you typed, or save a pasted URL |
-| Menu key, `Shift+F10` | A list row, a tab, a feed folder in the navigation | Open the right-click menu |
+| Menu key, `Shift+F10` | A list row, a tab, a group, a feed folder or a feed in the navigation | Open the right-click menu |
 | `Esc` | A tab being dragged | Cancel the drag and put it back |
 | Mouse back and forward buttons | Anywhere | Move through the app history (the page's history over a web page) |
 
@@ -909,7 +917,7 @@ While the PC is on, Lattice can serve your library to a phone's browser. The pho
 2. Scan the QR code with the phone's camera. The phone must be on the same network as the PC. Windows may ask whether to let Lattice through the firewall. Allow it on private networks.
 3. To open the page again quickly, add it to the phone's home screen. On an iPhone the page added there keeps its data apart from the browser's: open it from the icon and tap **Scan the QR code**, or paste the link from the QR code.
 
-The search field at the top finds articles by title or site. Its filter button opens the same filters as the PC's list: what to show (Unread, Recently added, Favorites, All articles or a collection), genre, tag, source, difficulty, importance and status. Tap a translated sentence to see it in the other language. Images the PC has stored show in the text while the phone reads from the PC. Read from the snapshot, they appear as links, and the phone does not load them.
+The search field at the top finds articles by title or site. Its filter button opens the same filters as the PC's list: what to show (Unread, Recently added, Favorites, All articles or a group), genre, tag, source, difficulty, importance and status. Tap a translated sentence to see it in the other language. Images the PC has stored show in the text while the phone reads from the PC. Read from the snapshot, they appear as links, and the phone does not load them.
 
 Opening an article from the list marks it read, as on the PC. On the phone you can also add favorites, mark articles unread, have the PC translate the article and copy its URL from the article's **Menu** (⋯), save a URL, and select an English word to send it to the word book with its sentence. If the PC cannot be reached, these wait on the phone and go the next time it can, and they are given up on after 60 days.
 
@@ -971,7 +979,7 @@ The bucket and Cloudflare can read what is in it. The articles and the list are 
 | `tags` | Tags with article counts. |
 | `genres` | Genres with article counts. |
 | `feeds` | Your feeds and their folders. |
-| `collections` | Collections with their IDs and article counts. |
+| `groups` | Groups with their IDs, article counts and descriptions. |
 | `jobs` | Pending, running and failed jobs. |
 | `ask QUESTION` | Answers from your saved articles, with citations, using the AI provider set up in the app. `--scope`. |
 | `save URL` | Saves a URL. Needs write permission. With `--run`, the CLI fetches it on the spot. |
@@ -982,12 +990,12 @@ The bucket and Cloudflare can read what is in it. The articles and the list are 
 | `rename-article ID TITLE` | Gives an article your own title. An empty title goes back to the one Lattice found. Needs write permission. |
 | `set-genre ID NAME` | Puts an article in a genre, which auto-classification does not overwrite. An empty name takes it out. Needs write permission. |
 | `add-genre NAME`, `rename-genre FROM TO`, `delete-genre NAME` | Add, rename and delete genres. A genre cannot be renamed to one that exists, and only a genre with no articles can be deleted. Need write permission. |
-| `create-collection NAME`, `rename-collection ID NAME` | Create and rename collections. Need write permission. |
-| `collect COLLECTION ARTICLE`, `uncollect COLLECTION ARTICLE` | Add an article to a collection, or take it out. Need write permission. |
+| `create-group NAME`, `rename-group ID NAME` | Create and rename groups. Need write permission. |
+| `add-to-group GROUP ARTICLE`, `remove-from-group GROUP ARTICLE` | Add an article to a group, or take it out. Need write permission. |
 | `add-feed URL` | Subscribes to an RSS or Atom feed, fetching it once to check it. `--folder NAME` puts it in that folder, made if missing. Needs write permission. |
 | `rename-feed ID [NAME]`, `move-feed ID [FOLDER]`, `rename-folder ID NAME` | Rename a feed (without a name, back to its own title), move it into a folder by name (without one, out of any folder) and rename a folder. Need write permission. |
 | `delete-article ID` | Deletes an article with its summary, translation, note, stickies and quiz. Needs delete permission. |
-| `delete-collection ID`, `remove-feed ID`, `delete-folder ID` | Delete a collection, unsubscribe from a feed and delete a folder. Their articles and feeds stay. Need delete permission. |
+| `delete-group ID`, `remove-feed ID`, `delete-folder ID` | Delete a group, unsubscribe from a feed and delete a folder. Their articles and feeds stay. Need delete permission. |
 | `merge-genre FROM INTO` | Moves a genre's articles into another genre and deletes it. Needs delete permission. |
 
 Options for every command:
@@ -1012,11 +1020,12 @@ Options for every command:
 | `genre:NAME` | Articles in that genre (`genre:none` for unclassified articles) |
 | `feed:ID` | Articles from that feed (`feed:none` for articles added by hand) |
 | `folder:ID` | Articles from the feeds in that folder |
-| `collection:ID` | Articles in that collection (`group:ID` also works) |
+| `group:ID` | Articles in that group |
 | `important` or `important:MIN` | Articles rated at least MIN (by default, the value chosen in **Settings › Importance**) |
 | `article:ID` or `article:3,7` | The given articles |
+| `lattice:group/ID`, `lattice:feed/ID` or `lattice:folder/ID` | The same articles as `group:ID`, `feed:ID` or `folder:ID` |
 
-`feeds` shows feed IDs and `collections` shows collection IDs. Folder IDs appear with `--format json`.
+`feeds` shows feed IDs and `groups` shows group IDs. Folder IDs appear with `--format json`.
 
 ### What the CLI does and does not do
 
@@ -1036,6 +1045,8 @@ Agents connect to the MCP server built into Lattice, at `http://127.0.0.1:8788/m
 
 To point an agent at an article, choose **Copy for agent** in the article's menu or the ⋯ menu. Then paste the copied reference, such as `lattice:article/12`, into your message to the agent. **Copy for agent** in the bar that appears for a selected passage copies a reference to the passage's paragraphs: `lattice:article/12#b345` for one paragraph, and `lattice:article/12#b345-b347` for a run of paragraphs. Given such a reference, `get` returns only those paragraphs ([CLI and MCP](#cli-and-mcp)).
 
+To point an agent at a group, a feed or a feed folder, right-click it in the navigation and choose **Copy for agent**. You can use the copied reference, such as `lattice:group/3`, as the scope of `search`, `list` and `ask`.
+
 An agent can also use `current` to ask Lattice for the article that has focus in the window you used last, the passage selected in that article, and the saved articles open in any window. You can then ask the agent about "this article" or "the part I selected" without copying anything.
 
 If Lattice cannot change the agent's settings, it shows why. After **Register** or **Regenerate token**, the registration stays in Lattice, so try again with **Add to Claude Code** or **Add to Codex**, or add the registration by hand with the text copied from it. After **Delete**, the registration is gone from Lattice, so remove it from the agent's settings with the command on the screen. If the agent's settings already have another registration named `lattice`, Lattice leaves that other registration as it is. To register, remove or rename that one first. Lattice also leaves the rest of the agent's settings as they are.
@@ -1044,7 +1055,7 @@ Each registration has its own token, and its role decides what the agent can do:
 
 | Role | What the agent can do |
 |---|---|
-| **Read** | Use `search`, `get`, `list`, `summary`, `tags`, `genres`, `feeds`, `collections`, `jobs`, `ask` and `current` as tools. |
+| **Read** | Use `search`, `get`, `list`, `summary`, `tags`, `genres`, `feeds`, `groups`, `jobs`, `ask` and `current` as tools. |
 | **Edit** | Also use the commands that need write permission. |
 | **Delete** | Also use the commands that need delete permission. Lattice asks you before each deletion ([Approve deletions](#approve-deletions)). |
 
@@ -1094,7 +1105,7 @@ All of Lattice's data is in one SQLite database file: articles, the fetched HTML
 - **Logs** stay in `%LOCALAPPDATA%\Lattice\logs` even when you move the data folder (a portable copy uses `data\logs`).
 - **Development builds** (built from source) use a separate `Lattice Dev` folder. Their data, logs and built-in browser logins are not shared with release builds. Data in folders used by older test builds is not moved automatically.
 
-**Settings stored on this computer only.** These settings are kept outside the database, so they are not in backups and do not carry over to another computer: recent searches, the Page view's summary button, which folders are expanded, whether a PDF's **Contents** is open, each list's filters, where you left each list and article, and each window's tabs and panes. **Start Lattice when Windows starts** and the location of the data folder are also recorded on this computer. The other settings in Settings, including shortcuts and Vim, are saved in the database.
+**Settings stored on this computer only.** These settings are kept outside the database, so they are not in backups and do not carry over to another computer: recent searches, the Page view's summary button, which folders are expanded, whether a PDF's **Contents** is open and how its pages are shown, each list's filters, where you left each list and article, and each window's tabs and panes. **Start Lattice when Windows starts** and the location of the data folder are also recorded on this computer. The other settings in Settings, including shortcuts and Vim, are saved in the database.
 
 ### Unused translations
 
@@ -1150,9 +1161,9 @@ To go back to the database from before the restore, first close every process th
 
 ### Export
 
-**Settings › Export** writes the library's contents as gzip-compressed JSON Lines to the `exports` folder, for using your data in other tools. **What to export** chooses the whole library or one collection.
+**Settings › Export** writes the library's contents as gzip-compressed JSON Lines to the `exports` folder, for using your data in other tools. **What to export** chooses the whole library or one group.
 
-- **Included:** articles, paragraphs, translations, summaries, notes, stickies, tags, genres, feeds and folders, collections, quizzes and chats (an export of one collection leaves the chats out)
+- **Included:** articles, paragraphs, translations, summaries, notes, stickies, tags, genres, feeds and folders, groups, quizzes and chats (an export of one group leaves the chats out)
 - **Not included:** API keys and other settings, saved words, the fetched HTML, images and search vectors
 
 To keep what is not included, use a [backup](#backup). Saved words can also be exported with **Export CSV** in Vocabulary.
