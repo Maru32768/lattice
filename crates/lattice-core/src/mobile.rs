@@ -495,7 +495,7 @@ mod tests {
         let group = groups::create(&s, "Later").unwrap();
         let index = index(&s).unwrap();
         assert_eq!(index.articles.iter().map(|a| a.id).collect::<Vec<_>>(), [id]);
-        assert_eq!(index.groups.unwrap().iter().map(|g| (g.id, g.name.as_str())).collect::<Vec<_>>(), [(group, "Later")], "the filter names collections");
+        assert_eq!(index.groups.unwrap().iter().map(|g| (g.id, g.name.as_str())).collect::<Vec<_>>(), [(group, "Later")], "the filter names groups");
         assert!(index.generated_at > 0);
         let doc = article(&s, id).unwrap().unwrap();
         assert_eq!(doc.article.original_url, "https://example.com/a");

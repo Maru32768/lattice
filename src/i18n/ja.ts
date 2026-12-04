@@ -1495,7 +1495,7 @@ export const ja = {
   "mcpApproval.who": "登録「{name}」のエージェントが、MCPで次を削除しようとしています。",
   "mcpApproval.into": "統合先",
   "mcpApproval.url": "URL",
-  "mcpApproval.collectionDesc": "中の記事{count}件はライブラリに残ります。",
+  "mcpApproval.groupDesc": "中の記事{count}件はライブラリに残ります。",
   "mcpApproval.folderDesc": "中のフィード{count}件は残り、フォルダなしになります。",
   "mcpApproval.genreDesc": "記事{count}件を統合先のジャンルに移し、このジャンルを削除します。",
   "mcpApproval.left": "答えなければ、{seconds}秒後に拒否します。",

@@ -168,7 +168,7 @@ test("the click that brings the window forward, outside the dialog, denies nothi
 test("each kind of deletion says what goes and what stays, and the time left counts down", async ({ app }) => {
   const by = (id: number, deletion: McpApproval["deletion"]): McpApproval => ({ id, registration: "Research", deletion, deadline_ms: NOW + 90_000 });
   await ask(app, [
-    by(1, { kind: "collection", name: "Reading", articles: 2 }),
+    by(1, { kind: "group", name: "Reading", articles: 2 }),
     by(2, { kind: "feed", title: "Example feed", url: "https://example.com/feed.xml", articles: 5 }),
     by(3, { kind: "folder", name: "Tech", feeds: 3 }),
     by(4, { kind: "genre", from: "Databases", into: "Storage", articles: 4 }),

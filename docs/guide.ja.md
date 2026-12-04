@@ -973,7 +973,7 @@ bucketの中の記事と一覧は暗号化されないので、Cloudflareから�
 | `tags` | タグと記事数を出します。 |
 | `genres` | ジャンルと記事数を出します。 |
 | `feeds` | 登録したフィードと、そのフォルダを出します。 |
-| `collections` | グループと、そのID・記事数を出します。 |
+| `groups` | グループと、そのID・記事数を出します。 |
 | `jobs` | 待機中・実行中・失敗したジョブを出します。 |
 | `ask 質問` | 保存した記事をもとに、引用付きで回答します。アプリで設定したAIプロバイダを使います。`--scope`。 |
 | `save URL` | URLを保存します。書き込みの許可が必要です。`--run`を付けると、CLIがその場で取得します。 |
@@ -984,12 +984,12 @@ bucketの中の記事と一覧は暗号化されないので、Cloudflareから�
 | `rename-article ID タイトル` | 記事に自分でタイトルを付けます。空にすると、Latticeが見つけたタイトルに戻ります。書き込みの許可が必要です。 |
 | `set-genre ID 名前` | 記事をジャンルに入れます。このジャンルは自動分類で上書きされません。空にすると、ジャンルから外します。書き込みの許可が必要です。 |
 | `add-genre 名前`・`rename-genre 元の名前 新しい名前`・`delete-genre 名前` | ジャンルを追加・名前の変更・削除します。既にあるジャンルの名前には変えられず、削除できるのは記事のないジャンルだけです。書き込みの許可が必要です。 |
-| `create-collection 名前`・`rename-collection ID 名前` | グループを作り、名前を変えます。書き込みの許可が必要です。 |
-| `collect グループ 記事`・`uncollect グループ 記事` | 記事をグループに入れ、または外します。書き込みの許可が必要です。 |
+| `create-group 名前`・`rename-group ID 名前` | グループを作り、名前を変えます。書き込みの許可が必要です。 |
+| `add-to-group グループ 記事`・`remove-from-group グループ 記事` | 記事をグループに入れ、または外します。書き込みの許可が必要です。 |
 | `add-feed URL` | RSSかAtomのフィードを登録します。確かめるために1回取得します。`--folder 名前`でそのフォルダに入れます(無ければ作ります)。書き込みの許可が必要です。 |
 | `rename-feed ID [名前]`・`move-feed ID [フォルダ]`・`rename-folder ID 名前` | フィードの名前を変え(名前を省くとフィード自身のタイトルに戻ります)、フィードを名前で指定したフォルダに移し(省くとフォルダから出します)、フォルダの名前を変えます。書き込みの許可が必要です。 |
 | `delete-article ID` | 記事を、要約・訳文・メモ・付箋・理解度チェックと一緒に削除します。削除の許可が必要です。 |
-| `delete-collection ID`・`remove-feed ID`・`delete-folder ID` | グループを削除し、フィードの登録をやめ、フォルダを削除します。中の記事とフィードは残ります。削除の許可が必要です。 |
+| `delete-group ID`・`remove-feed ID`・`delete-folder ID` | グループを削除し、フィードの登録をやめ、フォルダを削除します。中の記事とフィードは残ります。削除の許可が必要です。 |
 | `merge-genre 元の名前 移し先` | ジャンルの記事を別のジャンルに移し、元のジャンルを削除します。削除の許可が必要です。 |
 
 どのコマンドにも付けられるオプション:
@@ -1014,11 +1014,12 @@ bucketの中の記事と一覧は暗号化されないので、Cloudflareから�
 | `genre:名前` | そのジャンルの記事(`genre:none`で未分類の記事) |
 | `feed:ID` | そのフィードの記事(`feed:none`で手動で追加した記事) |
 | `folder:ID` | そのフォルダに入っているフィードの記事 |
-| `collection:ID` | そのグループの記事(`group:ID`とも書けます) |
+| `group:ID` | そのグループの記事 |
 | `important`か`important:下限` | 重要度が下限以上の記事(下限の既定は「設定 › 重要度」で選んだ値) |
 | `article:ID`か`article:3,7` | 指定した記事 |
+| `lattice:group/ID`、`lattice:feed/ID`、`lattice:folder/ID` | `group:ID`、`feed:ID`、`folder:ID`と同じ記事 |
 
-フィードのIDは`feeds`で、グループのIDは`collections`で分かります。フォルダのIDは、`--format json`のときに出ます。
+フィードのIDは`feeds`で、グループのIDは`groups`で分かります。フォルダのIDは、`--format json`のときに出ます。
 
 ### CLIでできること・できないこと
 
@@ -1046,7 +1047,7 @@ Latticeがエージェントの設定を書き換えられないと、理由が�
 
 | ロール | エージェントにできること |
 |---|---|
-| 「読み取り」 | `search`・`get`・`list`・`summary`・`tags`・`genres`・`feeds`・`collections`・`jobs`・`ask`・`current`をtoolとして使えます。 |
+| 「読み取り」 | `search`・`get`・`list`・`summary`・`tags`・`genres`・`feeds`・`groups`・`jobs`・`ask`・`current`をtoolとして使えます。 |
 | 「編集」 | 書き込みの許可が必要なコマンドも使えます。 |
 | 「削除」 | 削除の許可が必要なコマンドも使えます。削除のたびに、Latticeが確認を求めます([削除を承認する](#削除を承認する))。 |
 
