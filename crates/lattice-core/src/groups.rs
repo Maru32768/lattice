@@ -188,8 +188,7 @@ mod tests {
         set_description(&s, id, Some("  Postgres internals for the migration  ")).unwrap();
         assert_eq!(get(&s, id).unwrap().description.as_deref(), Some("Postgres internals for the migration"));
         assert_eq!(list(&s).unwrap()[0].description.as_deref(), Some("Postgres internals for the migration"));
-        set_description(&s, id, Some(" 
- ")).unwrap();
+        set_description(&s, id, Some(" \n ")).unwrap();
         assert_eq!(get(&s, id).unwrap().description, None);
         set_description(&s, id, Some("x")).unwrap();
         set_description(&s, id, None).unwrap();

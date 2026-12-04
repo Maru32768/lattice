@@ -1386,7 +1386,11 @@ pub(crate) mod tests {
         assert_eq!((rows[0].name.as_str(), rows[0].count), ("Later", 1));
         groups::set_description(s, g, Some("Read before the move.\nSkip the benchmarks.")).unwrap();
         let out = run(&ctx, Op::Groups {}).await.unwrap();
-        assert_eq!(out.text, format!("{g:>4}  Later  1 articles\n      Read before the move.\n      Skip the benchmarks."), "the description's lines go under the group");
+        assert_eq!(
+            out.text,
+            format!("{g:>4}  Later  1 articles\n      Read before the move.\n      Skip the benchmarks."),
+            "the description's lines go under the group"
+        );
         assert_eq!(out.json[0]["description"], "Read before the move.\nSkip the benchmarks.");
         assert!(run(&ctx, Op::AddToGroup { group: g, article: id + 1 }).await.is_err(), "no such article");
         assert!(run(&ctx, Op::AddToGroup { group: g + 1, article: id }).await.is_err(), "no such group");

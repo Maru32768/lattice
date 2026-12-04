@@ -77,7 +77,13 @@ fn all_tools() -> Vec<(Role, Value)> {
         tool(Read, "tags", "Tags with their article counts.", json!({}), &[]),
         tool(Read, "genres", "Genres (automatic classification) with their article counts.", json!({}), &[]),
         tool(Read, "feeds", "Subscribed RSS/Atom feeds, each with its folder (folder_id, folder).", json!({}), &[]),
-        tool(Read, "groups", "The user's groups (id, name, article count, and the user's description of what the group is for), for the scope group:ID.", json!({}), &[]),
+        tool(
+            Read,
+            "groups",
+            "The user's groups (id, name, article count, and the user's description of what the group is for), for the scope group:ID.",
+            json!({}),
+            &[],
+        ),
         tool(Read, "jobs", "Background jobs (fetching, indexing, translation...) that are queued, running or failed.", json!({}), &[]),
         tool(
             Read,
