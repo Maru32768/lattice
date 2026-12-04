@@ -129,9 +129,25 @@ test("typing in a description while its save is on its way keeps the newer text"
   await expect(screen(shell).getByRole("textbox", { name: "Rustの新しい名前" }), "and so does a name").toHaveValue("Rust本");
 });
 
+/** Unsaved drafts on a row that stays: deleting or making another group must not take them. */
+async function keptDrafts(app: Page, name: string) {
+  await screen(app)
+    .getByRole("textbox", { name: `${name}の新しい名前` })
+    .fill("残る名前");
+  await screen(app)
+    .getByRole("textbox", { name: `${name}の説明` })
+    .fill("残る説明");
+}
+
+async function expectKeptDrafts(app: Page, name: string) {
+  await expect(screen(app).getByRole("textbox", { name: `${name}の新しい名前` }), "another row's unsaved name stays").toHaveValue("残る名前");
+  await expect(screen(app).getByRole("textbox", { name: `${name}の説明` }), "and its unsaved description").toHaveValue("残る説明");
+}
+
 test("a deleted group's unsaved drafts do not come back on the next group, which can take its id", async ({ app }) => {
-  const last = GROUPS.at(-1)!;
+  const [, kept, last] = GROUPS;
   await manage(app, "グループ").click();
+  await keptDrafts(app, kept.name);
   await screen(app)
     .getByRole("textbox", { name: `${last.name}の新しい名前` })
     .fill("古い名前");
@@ -152,11 +168,13 @@ test("a deleted group's unsaved drafts do not come back on the next group, which
   ).toBeTruthy();
   await expect(screen(app).getByRole("textbox", { name: "新規の新しい名前" })).toHaveValue("新規");
   await expect(screen(app).getByRole("textbox", { name: "新規の説明" })).toHaveValue("");
+  await expectKeptDrafts(app, kept.name);
 });
 
 test("a group deleted and made again by an agent, seen in one refresh, starts blank too", async ({ app }) => {
-  const last = GROUPS.at(-1)!;
+  const [, kept, last] = GROUPS;
   await manage(app, "グループ").click();
+  await keptDrafts(app, kept.name);
   await screen(app)
     .getByRole("textbox", { name: `${last.name}の説明` })
     .fill("古い説明");
@@ -169,4 +187,5 @@ test("a group deleted and made again by an agent, seen in one refresh, starts bl
     "the id is taken again",
   ).toBeTruthy();
   await expect(screen(app).getByRole("textbox", { name: "新規の説明" })).toHaveValue("");
+  await expectKeptDrafts(app, kept.name);
 });
