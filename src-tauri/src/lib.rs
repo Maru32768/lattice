@@ -496,7 +496,7 @@ fn set_relevance_threshold(app: State<'_, App>, min: i64) -> Result<(), String> 
     relevance::set_threshold(&app.store, min)
 }
 
-/// 「重要度を付け直す」: the shown articles (`ids`), or every article with a missing or stale score.
+/// 「重要度を付け直す」: the picked articles (`ids`), or every article with a missing or stale score.
 #[tauri::command(async)]
 fn rescore_relevance(app: State<'_, App>, ids: Option<Vec<i64>>) -> Result<usize, String> {
     let n = relevance::rescore(&app.store, ids.as_deref())?;

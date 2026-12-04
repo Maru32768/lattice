@@ -417,7 +417,7 @@ export function ListPane({
   /** Asks to delete the picked articles. */
   onDelete: (rows: ArticleRow[]) => void;
   onCollapse: () => void;
-  /** 「重要度を付け直す」 for the shown articles, resolving to how many were queued; absent when importance is not in view or there is no profile. */
+  /** 「重要度を付け直す」 for the picked articles, resolving to how many were queued; absent when there is no profile to rate against. */
   onRescore?: (ids: number[]) => Promise<number>;
   /** Asks to mark every unread article shown as read. */
   onMarkRead: () => void;

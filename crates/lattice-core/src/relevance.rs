@@ -163,7 +163,7 @@ pub fn enqueue_if_auto(store: &Store, article_id: i64) -> Result<(), String> {
     enqueue(store, Some(&[article_id]), false).map(drop)
 }
 
-/// 「重要度を付け直す」: `ids` (the articles shown) are rated again whatever their score; without
+/// 「重要度を付け直す」: `ids` (the articles picked in the list) are rated again whatever their score; without
 /// `ids`, every article whose score is missing or stale. Returns how many were queued.
 pub fn rescore(store: &Store, ids: Option<&[i64]>) -> Result<usize, String> {
     if current_profile(store)?.is_none() {
