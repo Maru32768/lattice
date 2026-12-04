@@ -102,6 +102,7 @@ import { articleRef } from "../lib/articleRef";
 import { getPrefix } from "../lib/keys";
 import { syncPrefs } from "../lib/prefs";
 import { placeStore } from "../lib/places";
+import { useLatest } from "../lib/useLatest";
 
 // Screens opened now and then are split out: the reading path (and every pop-out) parses less at start.
 const chunkImport = () => import("../import/ImportView");
@@ -176,6 +177,7 @@ export default function App() {
 
   const { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, genres, groupRows, relevance, sort, setSort, now, refresh, refreshSoon } =
     useLibrary(fail, HOST.kind !== "chat");
+  const articlesRef = useLatest(articles);
   const { jobFailures, reviewDue, loadReview } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
   const { vocab, marksOn, setMarks, marks, loadVocab, saveWordSeq, saveWord } = useVocab(() => void loadReview());
@@ -597,9 +599,10 @@ export default function App() {
       setScope({ kind: "all" });
     }
   }
-  /** From the library in memory, as the nav counts the feed's unread: the dialog's count is the nav's. */
+  /** From the library in memory, as the nav counts the feed's unread: the dialog's count is the nav's.
+   * The latest library, not this render's: the menu keeps the render it opened in. */
   function markFeedRead(f: FeedRow) {
-    const ids = articles.filter((a) => a.feed_id === f.id && a.read_status === "unread").map((a) => a.id);
+    const ids = articlesRef.current.filter((a) => a.feed_id === f.id && a.read_status === "unread").map((a) => a.id);
     setMarking({ ids, desc: t("app.markFeedReadDesc", { title: feedName(f) }) });
   }
   async function deleteFolder(id: number) {

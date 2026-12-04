@@ -71,14 +71,20 @@ test("a feed's menu renames it, back to its own title when blank, marks its arti
   await expect(navItem(app, "Postgres Weekly")).toBeVisible();
   expect((await callsOf(app, "rename_feed")).at(-1)).toEqual({ id: pg.id, name: null });
 
-  const unread = unreadOf(pg.id);
-  expect(unread.length).toBeGreaterThan(0);
+  const read = ARTICLES.find((a) => a.feed_id === pg.id && a.read_status !== "unread")!;
+  const unread = [...unreadOf(pg.id), read.id];
   await navItem(app, "Postgres Weekly").click({ button: "right" });
+  await app.evaluate(async (id) => {
+    const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    await invoke("set_read", { id, read: false });
+    await window.__e2e.emit("article-changed", id);
+  }, read.id);
+  await expect(navItem(app, "Postgres Weekly"), "an article marked unread while the menu is open").toContainText(String(unread.length));
   await menu(app).getByRole("menuitem", { name: "すべて既読にする" }).click();
   const mark = app.getByRole("alertdialog", { name: `未読の${unread.length}件を既読にしますか？` });
   await expect(mark).toContainText("「Postgres Weekly」の未読の記事をすべて既読にします");
   await mark.getByRole("button", { name: "すべて既読にする" }).click();
-  expect((await callsOf(app, "mark_read")).at(-1)).toEqual({ ids: unread });
+  expect((await callsOf(app, "mark_read")).at(-1)?.ids.toSorted()).toEqual(unread.toSorted());
   await navItem(app, "Postgres Weekly").click({ button: "right" });
   await expect(menu(app).getByRole("menuitem", { name: "すべて既読にする" })).toBeDisabled();
   await app.keyboard.press("Escape");
