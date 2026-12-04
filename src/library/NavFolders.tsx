@@ -40,14 +40,14 @@ function useRow(r: NavRow) {
 }
 type Drag = ReturnType<typeof useRow>["listeners"];
 
-/** A sidebar row's name being edited: Enter commits, Escape or leaving the field cancels. */
-function NameField({ name, label, onCommit, onCancel }: { name: string; label: string; onCommit: (value: string) => void; onCancel: () => void }) {
+/** A sidebar row's name being edited: Enter commits the trimmed name, Escape or leaving the field cancels. */
+export function NameField({ name, label, onCommit, onCancel }: { name?: string; label: string; onCommit: (value: string) => void; onCancel: () => void }) {
   return (
     <form
       className="ni-edit"
       onSubmit={(e) => {
         e.preventDefault();
-        onCommit(new FormData(e.currentTarget).get("name") as string);
+        onCommit((new FormData(e.currentTarget).get("name") as string).trim());
       }}
     >
       <input
@@ -56,6 +56,7 @@ function NameField({ name, label, onCommit, onCancel }: { name: string; label: s
         defaultValue={name}
         autoFocus
         aria-label={label}
+        placeholder={label}
         onBlur={onCancel}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -291,9 +292,8 @@ export function NavFolders({
       onMenu={() => onMenu(feedMenu(f))}
       onName={(value) => {
         setNamingFeed(null);
-        const name = value?.trim();
-        if (value != null && name !== feedName(f)) {
-          onRenameFeed(f.id, name || null);
+        if (value != null && value !== feedName(f)) {
+          onRenameFeed(f.id, value || null);
         }
       }}
     />
@@ -315,8 +315,8 @@ export function NavFolders({
           if (naming === f.id) {
             const commit = (value: string) => {
               setNaming(null);
-              if (value.trim() && value.trim() !== f.name) {
-                onRename(f.id, value.trim());
+              if (value && value !== f.name) {
+                onRename(f.id, value);
               }
             };
             return (

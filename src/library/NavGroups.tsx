@@ -5,6 +5,7 @@ import type { MenuItem } from "../ui/Popover";
 import { scopeRef } from "../lib/articleRef";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { NameField } from "./NavFolders";
 import { useT } from "../i18n";
 
 /** The sidebar's グループ section: each group is a scope; its context menu renames, copies or deletes it, 管理 opens the screen that lists them all. */
@@ -36,9 +37,8 @@ export function NavGroups({
   const [deleting, setDeleting] = useState<GroupRow | null>(null);
 
   const nameField = (g: GroupRow | null) => {
-    const commit = (value: string) => {
+    const commit = (name: string) => {
       setNaming(null);
-      const name = value.trim();
       if (!name || name === g?.name) {
         return;
       }
@@ -48,33 +48,7 @@ export function NavGroups({
         onCreate(name);
       }
     };
-    return (
-      <form
-        key={g?.id ?? "new"}
-        className="ni-edit"
-        onSubmit={(e) => {
-          e.preventDefault();
-          commit(new FormData(e.currentTarget).get("name") as string);
-        }}
-      >
-        <input
-          name="name"
-          className="input sm"
-          defaultValue={g?.name}
-          autoFocus
-          aria-label={t("nav.groupName")}
-          placeholder={t("nav.groupName")}
-          onBlur={() => setNaming(null)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              setNaming(null);
-            }
-          }}
-        />
-      </form>
-    );
+    return <NameField key={g?.id ?? "new"} name={g?.name} label={t("nav.groupName")} onCommit={commit} onCancel={() => setNaming(null)} />;
   };
 
   return (
