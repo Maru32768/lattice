@@ -393,7 +393,7 @@ fn parse_scope(store: &Store, scope: Option<&str>) -> Result<Scope, String> {
         _ => {
             return Err(format!(
                 "unknown scope {:?}: use all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...] \
-                 or a reference to a group, feed or folder: lattice:group/ID, lattice:feed/ID, lattice:folder/ID",
+                 or a reference copied in Lattice: lattice:group/ID, lattice:feed/ID, lattice:folder/ID",
                 scope.unwrap_or_default()
             ));
         }
