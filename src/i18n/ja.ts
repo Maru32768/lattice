@@ -1372,7 +1372,7 @@ export const ja = {
   "listPane.rescore": "重要度を付け直す",
   "listPane.markRead": "すべて既読にする",
   "listPane.markReadHint": "表示中の未読の記事をすべて既読にします",
-  "listPane.rescoreHint": "表示中の記事の重要度を、今の「自分について」で判定し直します",
+  "listPane.rescoreHint": "選んだ記事の重要度を、今の「自分について」で判定し直します",
   "listPane.rescoreQueued": "{n}件を判定キューに追加しました",
   "listPane.noProfile": "「自分について」がないため重要度は判定していません",
   "reader.relevance": "重要度{score}/5",

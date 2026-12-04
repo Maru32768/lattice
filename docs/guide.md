@@ -465,7 +465,7 @@ Once you have written [About you](#write-about-you), the AI provider rates each 
 **Rating again.** When you change About you, or when an update changes how articles are rated, earlier ratings are marked **(rated by earlier criteria)**. They are not rated again on their own, and their scores are still used until they are. There are two ways to rate again:
 
 - **Rate again** in **Settings › Importance** rates every unrated article and every article rated by earlier criteria.
-- **Rate again** above the article list rates the articles shown in the list.
+- **Rate again** while selecting in the article list rates the selected articles. It works in any list.
 
 ### Groups
 

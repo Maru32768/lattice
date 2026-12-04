@@ -56,6 +56,9 @@ test("sorting and filtering by importance; the Reader shows the reason", async (
 });
 
 test("without a profile nothing is rated and settings say why; with one, scores can be redone", async ({ app }) => {
+  await list(app).getByRole("button", { name: "選択", exact: true }).click();
+  await expect(list(app).getByRole("button", { name: "重要度を付け直す" }), "nothing to rate against").toHaveCount(0);
+  await app.keyboard.press("Escape");
   await openSettings(app, "重要度");
   await expect(app.getByRole("note")).toContainText("「自分について」が空なので");
   await expect(app.getByRole("button", { name: "重要度を付け直す" })).toBeDisabled();
@@ -74,11 +77,24 @@ test("without a profile nothing is rated and settings say why; with one, scores 
   await app.getByRole("button", { name: "ライブラリに戻る" }).click();
   await expect(navItem(app, "重要").locator(".n")).toHaveText("1");
 
-  // The shown articles can be rated again from the list.
+  // Picked articles can be rated again from any list, and only while picking.
+  const tools = list(app).getByRole("toolbar", { name: "選択した記事の操作" });
+  const rescore = list(app).getByRole("button", { name: "重要度を付け直す" });
   await navItem(app, "重要").click();
-  await list(app).getByRole("button", { name: "重要度を付け直す" }).click();
-  await expect(list(app).getByRole("status")).toHaveText("1件を判定キューに追加しました");
+  await expect(rescore).toHaveCount(0);
+  await list(app).getByRole("button", { name: "選択", exact: true }).click();
+  await expect(rescore).toBeDisabled();
+  await tools.getByRole("button", { name: "すべて選択" }).click();
+  await rescore.click();
+  await expect(tools.getByRole("status")).toHaveText("1件を判定キューに追加しました");
   expect((await callsOf(app, "rescore_relevance")).at(-1)).toEqual({ ids: [top.id] });
+
+  await navItem(app, "すべての記事").click();
+  await list(app).getByRole("button", { name: "選択", exact: true }).click();
+  await expect(tools.getByRole("status"), "a new picking starts without the last one's note").toHaveCount(0);
+  await list(app).locator(".row", { hasText: low.title! }).click();
+  await rescore.click();
+  expect((await callsOf(app, "rescore_relevance")).at(-1)).toEqual({ ids: [low.id] });
 });
 
 test("picking an importance by hand overrides the AI's, until it is left to AI again", async ({ app }) => {

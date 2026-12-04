@@ -1387,7 +1387,7 @@ export const en = {
   "listPane.rescore": "Rate again",
   "listPane.markRead": "Mark all as read",
   "listPane.markReadHint": "Marks every unread article shown as read",
-  "listPane.rescoreHint": "Rates the shown articles again against your current “About you”",
+  "listPane.rescoreHint": "Rates the selected articles again against your current “About you”",
   "listPane.rescoreQueued": (p) => `Queued ${plural(p.n, "article", "articles")} for rating`,
   "listPane.noProfile": "Not rated: “About you” is empty",
   "reader.relevance": "Importance {score}/5",

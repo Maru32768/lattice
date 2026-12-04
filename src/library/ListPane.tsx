@@ -418,7 +418,7 @@ export function ListPane({
   onDelete: (rows: ArticleRow[]) => void;
   onCollapse: () => void;
   /** 「重要度を付け直す」 for the shown articles, resolving to how many were queued; absent when importance is not in view or there is no profile. */
-  onRescore?: () => Promise<number>;
+  onRescore?: (ids: number[]) => Promise<number>;
   /** Asks to mark every unread article shown as read. */
   onMarkRead: () => void;
   /** No 「自分について」 profile: nothing is rated, which the list says when sorted by importance. */
@@ -465,6 +465,9 @@ export function ListPane({
   const pickedRows = order.filter((a) => pickedSet?.has(a.id));
   const ids = pickedRows.map((a) => a.id);
   const onPick = (id: number) => (range: boolean) => {
+    if (!picked) {
+      setRescored(null);
+    }
     setPicked((p) =>
       p
         ? pick(
@@ -478,8 +481,8 @@ export function ListPane({
     );
     setAnchor(id);
   };
-  const rescore = (run: () => Promise<number>) =>
-    run().then(
+  const rescore = (run: (ids: number[]) => Promise<number>) =>
+    run(ids).then(
       (n) => setRescored(t("listPane.rescoreQueued", { n })),
       (e: unknown) => setRescored(t.msg(String(e))),
     );
@@ -552,6 +555,11 @@ export function ListPane({
               <Icon name="folder" size="sm" />
               {t("listPane.addToGroup")}
             </button>
+            {onRescore && (
+              <button className="btn sm" disabled={ids.length === 0} onClick={() => rescore(onRescore)} title={t("listPane.rescoreHint")}>
+                {t("listPane.rescore")}
+              </button>
+            )}
             <button className="btn sm danger" disabled={ids.length === 0} onClick={() => onDelete(pickedRows)}>
               {t("listPane.deletePicked")}
             </button>
@@ -565,20 +573,15 @@ export function ListPane({
               {t("listPane.endPicking")}
               <ActionKey id="escape" />
             </button>
-          </div>
-        ) : (
-          <div className="list-tools">
-            <SortMenu sort={sort} onSort={onSort} group={group} onGroup={onGroup} />
-            {onRescore && (
-              <button className="tb" onClick={() => rescore(onRescore)} disabled={count === 0} title={t("listPane.rescoreHint")}>
-                {t("listPane.rescore")}
-              </button>
-            )}
-            {onRescore && rescored && (
+            {rescored && (
               <span className="muted list-note" role="status" title={rescored}>
                 {rescored}
               </span>
             )}
+          </div>
+        ) : (
+          <div className="list-tools">
+            <SortMenu sort={sort} onSort={onSort} group={group} onGroup={onGroup} />
             {noProfile && sort === "relevance_desc" && (
               <span className="muted list-note" title={t("listPane.noProfile")}>
                 {t("listPane.noProfile")}
@@ -589,6 +592,7 @@ export function ListPane({
               onClick={() => {
                 setPicked([]);
                 setAnchor(null);
+                setRescored(null);
               }}
               title={t("listPane.pickHint")}
             >

@@ -1511,11 +1511,7 @@ export default function App() {
                   onRowMenu={openRowMenu}
                   onDelete={(rows) => setDeleting({ articles: rows, page: false })}
                   onCollapse={() => setListOpen(false)}
-                  onRescore={
-                    relevance?.has_profile && (sort === "relevance_desc" || scope.kind === "important" || facets.relevance.length > 0)
-                      ? () => api.rescoreRelevance(shown.map((a) => a.id))
-                      : undefined
-                  }
+                  onRescore={relevance?.has_profile ? (ids) => api.rescoreRelevance(ids) : undefined}
                   noProfile={relevance != null && !relevance.has_profile}
                   onMarkRead={() =>
                     setMarking({ ids: shown.filter((a) => a.read_status === "unread").map((a) => a.id), desc: t("app.markReadDesc", { title }) })
