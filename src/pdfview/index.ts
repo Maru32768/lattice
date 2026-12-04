@@ -194,7 +194,7 @@ function rows() {
 
 /**
  * The next or previous row whole, from wherever the view is.
- * shortcut: a jump the overlay makes (a find, the Reader's place) lands between rows, and the next turn squares it up; align those too if it bothers.
+ * shortcut: a jump the overlay makes (a find, the Reader's place, the app's scroll keys) lands between rows, and the next turn squares it up; align those too if it bothers.
  */
 function turnPage(dir: 1 | -1) {
   const top = turn(rows(), scrollY, dir);
