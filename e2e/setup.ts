@@ -11,7 +11,7 @@ declare global {
       unmocked: string[];
       emit: typeof emit;
       fromPage: typeof emit;
-      deleteArticle: typeof api.deleteArticle;
+      deleteArticles: typeof api.deleteArticles;
       mcpActivity: typeof mcpActivity;
       mcpAgentError: typeof mcpAgentError;
       mcpApprovals: typeof mcpApprovals;
@@ -41,7 +41,7 @@ function release(cmd: string, n = Infinity) {
     go();
   }
 }
-const e2e: Window["__e2e"] = { calls: [], unmocked: [], emit, fromPage, deleteArticle: api.deleteArticle, mcpActivity, mcpAgentError, mcpApprovals, release };
+const e2e: Window["__e2e"] = { calls: [], unmocked: [], emit, fromPage, deleteArticles: api.deleteArticles, mcpActivity, mcpAgentError, mcpApprovals, release };
 window.__e2e = e2e;
 // `?window=<label>` starts the page as that window (a pop-out, G52); the app reads its label.
 mockWindows(new URLSearchParams(location.search).get("window") ?? "main");

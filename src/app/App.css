@@ -112,6 +112,7 @@
 .chip-body { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; }
 .list-tools { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink3); white-space: nowrap; }
 /* A note gives way first, to one line with its full text on hover. */
+.list-tools[role="toolbar"] { flex-wrap: wrap; row-gap: 6px; }
 .list-tools .list-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .list-tools .tb.sort { padding: 0 6px; margin-left: -6px; }
 .list-tools .clear { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font-size: 12px; color: var(--ink3); }
@@ -234,6 +235,8 @@
 .dlg h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .dlg-body { font-size: 13px; line-height: 1.7; color: var(--ink2); }
 .dlg-body p { margin: 0 0 6px; }
+.delete-list { margin: 0 0 6px; padding-left: 1.2em; }
+.delete-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-target { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 8px; }
 .mcp-target dt { color: var(--ink3); }
 .mcp-target dd { max-height: 3lh; margin: 0; overflow-y: auto; color: var(--ink); overflow-wrap: anywhere; }

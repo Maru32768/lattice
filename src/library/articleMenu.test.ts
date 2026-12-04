@@ -28,7 +28,7 @@ const row = (id: number, extra: Partial<ArticleRow> = {}) =>
   ({ id, favorite: false, read_status: "unread", original_url: `https://example.com/${id}`, ...extra }) as ArticleRow;
 const labels = (items: (MenuItem | string)[]) => items.map((i) => (typeof i === "string" ? i : i.label));
 
-test("one article gets every action; picked ones only those that apply to all at once", () => {
+test("one article gets every action; picked ones only those that apply to all at once, and deleting", () => {
   assert.deepEqual(labels(articleMenu([row(1)], actions, t)), [
     "articleMenu.favorite",
     "reader.markRead",
@@ -58,6 +58,8 @@ test("one article gets every action; picked ones only those that apply to all at
     "common.relevance",
     "common.difficulty",
     "common.genre",
+    "-",
+    "browserView.remove",
   ]);
 });
 

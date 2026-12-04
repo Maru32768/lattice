@@ -128,7 +128,7 @@
     "allow-group-remove",
     "allow-remove-tag",
     "allow-get-article",
-    "allow-delete-article",
+    "allow-delete-articles",
     "allow-article-for-url",
     "allow-translate-article",
     "allow-translation-status",

@@ -39,7 +39,7 @@ test("right-click on a row: favorite, read state, a new tab, and delete with con
   await menu(app).getByRole("menuitem", { name: "ライブラリから削除…" }).click();
   await expect(app.getByRole("alertdialog")).toBeVisible();
   await app.getByRole("alertdialog").getByRole("button", { name: "キャンセル" }).click();
-  expect(await callsOf(app, "delete_article")).toEqual([]);
+  expect(await callsOf(app, "delete_articles")).toEqual([]);
 });
 
 test("right-click on a row sets the importance, difficulty and genre from submenus, and edits tags", async ({ app }) => {
@@ -163,7 +163,7 @@ test("with rows picked, the menu applies the bulk actions to all of them", async
   await row(app, b.title!).click({ button: "right" });
   const m = menu(app);
   await expect(m).toContainText("2件");
-  await expect(m.getByRole("menuitem")).toHaveCount(7);
+  await expect(m.getByRole("menuitem")).toHaveCount(8);
   await m.getByRole("menuitem", { name: "グループに追加…" }).click();
   await expect(app.getByRole("dialog")).toBeVisible();
   await app.keyboard.press("Escape");

@@ -101,7 +101,7 @@ const COMMANDS: &[&str] = &[
     "group_remove",
     "remove_tag",
     "get_article",
-    "delete_article",
+    "delete_articles",
     "article_for_url",
     "translate_article",
     "translation_status",

@@ -633,6 +633,10 @@ export const en = {
   "listPane.picking": "Actions for the picked articles",
   "listPane.picked": "{n} picked",
   "listPane.addToGroup": "Add to group",
+  "listPane.pickAll": "Select all",
+  "listPane.pickAllHint": "Selects every article shown, including those scrolled out of view",
+  "listPane.unpickAll": "Clear selection",
+  "listPane.deletePicked": "Delete…",
   "listPane.endPicking": "Done",
   "listPane.noMatch": "No articles match these filters",
   "listPane.empty": "No articles yet",
@@ -1163,6 +1167,11 @@ export const en = {
   "app.deleteWhat": "Deletes “{x}”.",
   "app.deleteDesc":
     "Its saved HTML, text, the translations only it uses, summaries, notes, stickies, tags, images and search index entries are deleted too, and this cannot be undone. Citations in chat answers stay.",
+  "app.confirmDeleteMany": (p) => `Delete ${plural(p.n, "article", "articles")}?`,
+  "app.deleteMany": "Delete {n}",
+  "app.deleteManyMore": "and {n} more",
+  "app.deleteManyDesc":
+    "For each, its saved HTML, text, the translations only it uses, summaries, notes, stickies, tags, images and search index entries are deleted too, and this cannot be undone. Citations in chat answers stay.",
   "app.localFeatures": "Saving, reading and full-text search work without configuring AI.",
   "app.needsProvider": "By default, AI features use Claude CLI. Install Claude CLI and sign in, or choose another provider in {link}.",
   "app.aiPrivacy": "AI features, including automatic classification, send article text to your configured AI providers.",

@@ -203,7 +203,7 @@ test("a page whose article was deleted keeps no place for it", async ({ shell })
   await shell.getByRole("button", { name: /^その他/ }).click();
   await shell.getByRole("menuitem", { name: "ライブラリから削除…" }).click();
   await shell.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
-  await expect.poll(() => callsOf(shell, "delete_article")).toEqual([{ id: ARTICLES[1].id }]);
+  await expect.poll(() => callsOf(shell, "delete_articles")).toEqual([{ ids: [ARTICLES[1].id] }]);
   // Its id may come back for the next article saved: the page, no longer saved, writes nothing under it.
   await place("Paragraph 9 of the long");
   await shell.waitForTimeout(300);

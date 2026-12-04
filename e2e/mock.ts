@@ -559,13 +559,16 @@ export const handlers = {
     }
   },
   get_article: ({ id }: { id: number }): ArticleView | null => view(id),
-  delete_article: ({ id }: { id: number }): boolean => {
-    const i = articles.findIndex((a) => a.id === id);
-    if (i >= 0) {
-      articles.splice(i, 1);
-      notes.delete(id);
+  delete_articles: ({ ids }: { ids: number[] }): number => {
+    const before = articles.length;
+    for (const id of ids) {
+      const i = articles.findIndex((a) => a.id === id);
+      if (i >= 0) {
+        articles.splice(i, 1);
+        notes.delete(id);
+      }
     }
-    return i >= 0;
+    return before - articles.length;
   },
   translate_article: ({ id }: { id: number }) => void translating.add(id),
   set_translate_manual: ({ id, on }: { id: number; on: boolean }) => void (article(id).translate_manual = on),

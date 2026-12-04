@@ -6,6 +6,7 @@ All notable changes to Lattice are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- **Select and delete articles together.** While selecting in the article list, **Select all** selects every article in the list. **Delete…** above the list or **Remove from library…** in the right-click menu deletes the selection after you confirm.
 - **Read a PDF one page or one spread at a time.** In a PDF's Page view, choose **One page**, **Two pages**, **Two pages, first page alone**, **Two pages, right to left** or **Two pages, right to left, first page alone** with **Page layout** at the top left. Each page or spread then fits the height of the Page view, one to a screen. `←`, `→`, `Space` and the wheel move by one page or spread. The right-to-left spreads lay their pages out from the right.
 - **Full screen.** `F11` shows the window over the whole screen, without its title bar and the taskbar. Press it again to go back.
 - **Keep Lattice running in the tray.** When **Settings › Startup & taskbar › Keep running in the tray when the window closes** is on, closing the main window leaves Lattice in the notification area, where jobs, feed updates and the server for reading on a phone keep running. Click the icon to bring the windows back, or quit from its menu. If Lattice is also set to start when Windows starts, it starts in the tray, without a window.

@@ -518,8 +518,8 @@ The menu has **Favorite**, **Mark as read**, **Add to group…**, **Edit tags…
 ### Act on several articles
 
 1. Click **Select** above the list.
-2. Click articles to select them. `Shift`+click selects a range. `Shift`+click also starts selecting without clicking **Select** first.
-3. Right-click the selection to get actions that apply to all of it: favorite, read and unread, **Add to group…**, **Edit tags…**, importance, difficulty and genre.
+2. Click articles to select them. `Shift`+click selects a range. `Shift`+click also starts selecting without clicking **Select** first. **Select all** selects every article in the list, including those scrolled out of view.
+3. Right-click the selection to get actions that apply to all of it: favorite, read and unread, **Add to group…**, **Edit tags…**, importance, difficulty, genre and **Remove from library…**. **Add to group** and **Delete…** above the list also add the selection to a group or delete it.
 
 **Done** or `Esc` ends the selection.
 

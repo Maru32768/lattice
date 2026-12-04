@@ -123,7 +123,7 @@ export const api = {
   groupRemove: (id: number, articles: number[]) => invoke<void>("group_remove", { id, articles }),
   getArticle: (id: number) => invoke<ArticleView | null>("get_article", { id }),
   /** Removes the article with its HTML, blocks, translations only it uses, summaries, images and jobs. */
-  deleteArticle: (id: number) => invoke<boolean>("delete_article", { id }),
+  deleteArticles: (ids: number[]) => invoke<number>("delete_articles", { ids }),
   translateArticle: (id: number) => invoke<void>("translate_article", { id }),
   /** Articles with a translate job queued or running, for the list's label. */
   translationStatus: () => invoke<Progress[]>("translation_status"),

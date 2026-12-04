@@ -97,9 +97,7 @@ test("Vocabulary reads in English", async ({ app }) => {
 test("the empty library explains AI defaults and data sharing in English", async ({ app }) => {
   await app.evaluate(
     async (ids) => {
-      for (const id of ids) {
-        await window.__e2e.deleteArticle(id);
-      }
+      await window.__e2e.deleteArticles(ids);
       await window.__e2e.emit("article-changed", 0);
     },
     ARTICLES.map((article) => article.id),

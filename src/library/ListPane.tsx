@@ -380,6 +380,7 @@ export function ListPane({
   onGroupMembers,
   onCreateGroup,
   onRowMenu,
+  onDelete,
   onCollapse,
   onRescore,
   onMarkRead,
@@ -413,6 +414,8 @@ export function ListPane({
   onCreateGroup: (name: string) => Promise<number>;
   /** A row's context menu, for that row or, when it is one of the picked rows, for all of them. */
   onRowMenu: (rows: ArticleRow[], from: HTMLElement) => void;
+  /** Asks to delete the picked articles. */
+  onDelete: (rows: ArticleRow[]) => void;
   onCollapse: () => void;
   /** 「重要度を付け直す」 for the shown articles, resolving to how many were queued; absent when importance is not in view or there is no profile. */
   onRescore?: () => Promise<number>;
@@ -529,6 +532,14 @@ export function ListPane({
           <div className="list-tools" role="toolbar" aria-label={t("listPane.picking")}>
             <span className="mono">{t("listPane.picked", { n: ids.length })}</span>
             <button
+              className="btn sm ghost"
+              disabled={order.length === 0}
+              title={t("listPane.pickAllHint")}
+              onClick={() => setPicked(ids.length === order.length ? [] : order.map((a) => a.id))}
+            >
+              {ids.length > 0 && ids.length === order.length ? t("listPane.unpickAll") : t("listPane.pickAll")}
+            </button>
+            <button
               className="btn sm"
               disabled={ids.length === 0}
               aria-haspopup="dialog"
@@ -540,6 +551,9 @@ export function ListPane({
             >
               <Icon name="folder" size="sm" />
               {t("listPane.addToGroup")}
+            </button>
+            <button className="btn sm danger" disabled={ids.length === 0} onClick={() => onDelete(pickedRows)}>
+              {t("listPane.deletePicked")}
             </button>
             <button
               className="btn sm ghost push"

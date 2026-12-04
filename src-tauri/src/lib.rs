@@ -834,12 +834,16 @@ fn get_article(app: State<'_, App>, id: i64) -> Result<Option<ArticleView>, Stri
     translate::article_view(&app.store, id)
 }
 
-/// Removes the article and everything derived from it (`Store::delete_article`).
+/// Removes the articles and everything derived from them (`Store::delete_article`), returning how many there were.
+/// One transaction each, so a long list never holds the store from the job runners.
 #[tauri::command(async)]
-fn delete_article(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<bool, String> {
-    let deleted = app.store.delete_article(id).map_err(err)?;
-    // The other windows drop it from their lists and close its tabs.
-    let _ = handle.emit("article-changed", id);
+fn delete_articles(handle: tauri::AppHandle, app: State<'_, App>, ids: Vec<i64>) -> Result<usize, String> {
+    let mut deleted = 0;
+    for id in ids {
+        deleted += usize::from(app.store.delete_article(id).map_err(err)?);
+        // The other windows drop it from their lists and close its tabs.
+        let _ = handle.emit("article-changed", id);
+    }
     Ok(deleted)
 }
 
@@ -1900,7 +1904,7 @@ pub fn run() {
             group_remove,
             remove_tag,
             get_article,
-            delete_article,
+            delete_articles,
             article_for_url,
             translate_article,
             set_translate_manual,

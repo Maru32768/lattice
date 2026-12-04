@@ -623,6 +623,10 @@ export const ja = {
   "listPane.picking": "選択した記事の操作",
   "listPane.picked": "{n}件を選択",
   "listPane.addToGroup": "グループに追加",
+  "listPane.pickAll": "すべて選択",
+  "listPane.pickAllHint": "表示中の記事をすべて選択します(スクロールの外の記事も含みます)",
+  "listPane.unpickAll": "選択を解除",
+  "listPane.deletePicked": "削除…",
   "listPane.endPicking": "選択を終了",
   "listPane.noMatch": "この条件の記事はありません",
   "listPane.empty": "記事はまだありません",
@@ -1148,6 +1152,11 @@ export const ja = {
   "app.deleteWhat": "「{x}」を削除します。",
   "app.deleteDesc":
     "保存したHTML・本文・この記事だけの訳文・要約・メモ・付箋・タグ付け・画像・検索indexも削除され、元に戻せません。対話の回答に残る引用は消えません。",
+  "app.confirmDeleteMany": "{n}件の記事を削除しますか？",
+  "app.deleteMany": "{n}件を削除",
+  "app.deleteManyMore": "ほか{n}件",
+  "app.deleteManyDesc":
+    "記事ごとに、保存したHTML・本文・その記事だけの訳文・要約・メモ・付箋・タグ付け・画像・検索indexも削除され、元に戻せません。対話の回答に残る引用は消えません。",
   "app.localFeatures": "記事の保存・閲覧・全文検索は、AIを設定せずに使えます。",
   "app.needsProvider": "初期設定では、AI機能にClaude CLIを使います。Claude CLIをインストールしてログインするか、{link}から別のプロバイダを選んでください。",
   "app.aiPrivacy": "自動分類を含むAI機能は、記事の本文を設定したAIプロバイダに送信します。",

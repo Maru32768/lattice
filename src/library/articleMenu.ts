@@ -1,5 +1,5 @@
 // The context menu of an article (a list row, a Reader tab, a saved Page tab). Several picked rows
-// get only what applies to all of them at once.
+// get only what applies to all of them at once, and deleting them.
 import type { ArticleRow } from "../api";
 import type { MenuItem } from "../ui/Popover";
 import type { T } from "../i18n";
@@ -29,7 +29,7 @@ export interface ArticleActions {
   copyUrl: (a: ArticleRow) => void;
   copyRef: (a: ArticleRow) => void;
   /** Asks for confirmation first. */
-  remove: (a: ArticleRow) => void;
+  remove: (rows: ArticleRow[]) => void;
 }
 
 /** A choice is checked when every article has it, so a mixed selection checks none. */
@@ -87,9 +87,9 @@ export function articleMenu(rows: ArticleRow[], act: ArticleActions, t: T): (Men
           { label: t("articleMenu.openPage"), onSelect: () => act.page(one), disabled: local && !one.pdf },
           { label: t("articleMenu.copyUrl"), onSelect: () => act.copyUrl(one), disabled: local },
           { label: t("articleMenu.copyRef"), onSelect: () => act.copyRef(one) },
-          "-",
-          { label: t("browserView.remove"), onSelect: () => act.remove(one), danger: true },
         ]
       : []),
+    "-",
+    { label: t("browserView.remove"), onSelect: () => act.remove(rows), danger: true },
   ];
 }

@@ -16,13 +16,48 @@ test("deleting an article asks first; Esc keeps it, 削除 removes it", async ({
   await app.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(app.locator(".art-title")).toHaveText(a.title!);
-  expect(await callsOf(app, "delete_article")).toEqual([]);
+  expect(await callsOf(app, "delete_articles")).toEqual([]);
 
   await more.click();
   await app.getByRole("menuitem", { name: "ライブラリから削除…" }).click();
   await dialog.getByRole("button", { name: "削除", exact: true }).click();
-  await expect.poll(() => callsOf(app, "delete_article")).toEqual([{ id: a.id }]);
+  await expect.poll(() => callsOf(app, "delete_articles")).toEqual([{ ids: [a.id] }]);
   await expect(app.getByText("記事を選んでください")).toBeVisible();
   await expect(listCount(app)).toHaveText(`${all - 1} / ${all - 1}`);
   await expect(list(app).locator(".row", { hasText: a.title! })).toHaveCount(0);
+});
+
+test("picking: select every shown article, then delete the picked ones after confirming", async ({ app }) => {
+  const [a, b] = ARTICLES.filter((x) => x.title);
+  const all = ARTICLES.length;
+  await list(app).locator(".row", { hasText: a.title! }).click();
+  await expect(app.locator(".art-title")).toHaveText(a.title!);
+
+  const tools = list(app).getByRole("toolbar", { name: "選択した記事の操作" });
+  await list(app).getByRole("button", { name: "選択" }).click();
+  await expect(tools.getByRole("button", { name: "削除…" })).toBeDisabled();
+  // Rows scrolled out of view are picked too.
+  await tools.getByRole("button", { name: "すべて選択" }).click();
+  await expect(tools).toContainText(`${all}件を選択`);
+  await tools.getByRole("button", { name: "選択を解除" }).click();
+  await expect(tools).toContainText("0件を選択");
+
+  await list(app).locator(".row", { hasText: a.title! }).click();
+  await list(app).locator(".row", { hasText: b.title! }).click();
+  await tools.getByRole("button", { name: "削除…" }).click();
+  const dialog = app.getByRole("alertdialog", { name: "2件の記事を削除しますか？" });
+  await expect(dialog.getByRole("listitem")).toHaveCount(2);
+  await expect(dialog).toContainText(a.title!);
+  await expect(dialog).toContainText(b.title!);
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  expect(await callsOf(app, "delete_articles")).toEqual([]);
+
+  await tools.getByRole("button", { name: "削除…" }).click();
+  await dialog.getByRole("button", { name: "2件を削除" }).click();
+  await expect
+    .poll(async () => (await callsOf(app, "delete_articles")).map((c) => (c as { ids: number[] }).ids.toSorted((x, y) => x - y)))
+    .toEqual([[a.id, b.id].toSorted((x, y) => x - y)]);
+  await expect(listCount(app)).toHaveText(`${all - 2} / ${all - 2}`);
+  await expect(tools).toContainText("0件を選択");
+  await expect(app.getByText("記事を選んでください")).toBeVisible();
 });

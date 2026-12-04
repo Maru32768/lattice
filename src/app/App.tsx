@@ -147,6 +147,9 @@ import { MENU_TARGETS, focusApp, useKeySeq, usePaneFocus, useShortcuts, type Act
 import { useDocNav } from "./useDocNav";
 import "./App.css";
 
+/** How many titles the confirmation lists when deleting several articles. */
+const DELETE_LISTED = 5;
+
 const clampIndex = (i: number, n: number) => Math.max(0, Math.min(n - 1, i));
 /** How far a key moves a border: between documents as a share of their split, beside them in pixels. */
 const GROW_SHARE = 0.04;
@@ -254,8 +257,9 @@ export default function App() {
   const [describing, setDescribing] = useState<number | null>(null);
   const [importTab, setImportTab] = useState<ImportTab>("urls");
   const [feedsUrl, setFeedsUrl] = useState<string | undefined>(undefined);
-  /** The article waiting for delete confirmation, and the view that asked. */
-  const [deleting, setDeleting] = useState<{ article: ArticleRow; page: boolean } | null>(null);
+  /** The articles waiting for delete confirmation, and whether a Page view asked. */
+  const [deleting, setDeleting] = useState<{ articles: ArticleRow[]; page: boolean } | null>(null);
+  const deletingMany = (deleting?.articles.length ?? 0) > 1;
   /** The unread articles of the shown list that 既読にする asks about. */
   /** Unread articles to mark read once confirmed, and what the dialog says they are. */
   const [marking, setMarking] = useState<{ ids: number[]; desc: string } | null>(null);
@@ -538,7 +542,7 @@ export default function App() {
     page: (a) => openPage(pageUrl(a), undefined, a),
     copyUrl: (a) => copyUrl(a.original_url),
     copyRef: (a) => copyUrl(articleRef(a.id)),
-    remove: (a) => setDeleting({ article: a, page: false }),
+    remove: (rows) => setDeleting({ articles: rows, page: false }),
   });
   const openRowMenu = (rows: ArticleRow[], from: HTMLElement) => setCtxItems(articleMenu(rows, articleActions(from), t));
 
@@ -614,20 +618,17 @@ export default function App() {
     }
   }
 
-  async function deleteArticle(a: ArticleRow) {
+  async function deleteArticles(rows: ArticleRow[]) {
     setDeleting(null);
+    const gone = new Set(rows.map((a) => a.id));
     await api
-      .deleteArticle(a.id)
+      .deleteArticles([...gone])
       .then(() => {
-        setViews((m) => {
-          const n = new Map(m);
-          n.delete(a.id);
-          return n;
-        });
+        setViews((m) => new Map([...m].filter(([id]) => !gone.has(id))));
         setLayout((l) => {
-          const kept = closeWhere(l, (t) => t.kind === "reader" && t.articleId === a.id);
+          const kept = closeWhere(l, (t) => t.kind === "reader" && gone.has(t.articleId));
           return allTabs(kept)
-            .filter((t) => t.kind === "page" && t.saved === a.id)
+            .filter((t) => t.kind === "page" && t.saved != null && gone.has(t.saved))
             .reduce((acc, t) => update(acc, t.id, { saved: null }), kept);
         });
         return refresh();
@@ -1264,7 +1265,7 @@ export default function App() {
         onSummarize: vAct(api.summarizeArticle),
         onCopyUrl: () => copyUrl(a.original_url),
         onCopyRef: () => copyUrl(articleRef(a.id)),
-        onDelete: () => setDeleting({ article: a, page }),
+        onDelete: () => setDeleting({ articles: [a], page }),
         onReviewChanged: () => void loadReview(),
         onFocusBlock: (block, from) =>
           openReader(a.id, { block, label: t(`reader.${from}Source`), terms: [], tone: "cite", summary: from === "summary" }, "active", pane.id),
@@ -1502,6 +1503,7 @@ export default function App() {
                   onGroupMembers={groupMembers}
                   onCreateGroup={createGroup}
                   onRowMenu={openRowMenu}
+                  onDelete={(rows) => setDeleting({ articles: rows, page: false })}
                   onCollapse={() => setListOpen(false)}
                   onRescore={
                     relevance?.has_profile && (sort === "relevance_desc" || scope.kind === "important" || facets.relevance.length > 0)
@@ -1573,13 +1575,26 @@ export default function App() {
             )}
             {deleting && (
               <ConfirmDialog
-                title={deleting.page ? t("app.confirmRemove") : t("app.confirmDelete")}
-                confirm={t("common.delete")}
-                onConfirm={() => deleteArticle(deleting.article)}
+                title={
+                  deleting.page ? t("app.confirmRemove") : deletingMany ? t("app.confirmDeleteMany", { n: deleting.articles.length }) : t("app.confirmDelete")
+                }
+                confirm={deletingMany ? t("app.deleteMany", { n: deleting.articles.length }) : t("common.delete")}
+                onConfirm={() => deleteArticles(deleting.articles)}
                 onCancel={() => setDeleting(null)}
               >
-                <p>{t.rich("app.deleteWhat", { x: deleting.article.title ?? deleting.article.original_url })}</p>
-                <p>{t("app.deleteDesc")}</p>
+                {deletingMany ? (
+                  <ul className="delete-list">
+                    {deleting.articles.slice(0, DELETE_LISTED).map((a) => (
+                      <li key={a.id}>{a.title ?? a.original_url}</li>
+                    ))}
+                    {deleting.articles.length > DELETE_LISTED && (
+                      <li className="muted">{t("app.deleteManyMore", { n: deleting.articles.length - DELETE_LISTED })}</li>
+                    )}
+                  </ul>
+                ) : (
+                  deleting.articles.map((a) => <p key={a.id}>{t.rich("app.deleteWhat", { x: a.title ?? a.original_url })}</p>)
+                )}
+                <p>{deletingMany ? t("app.deleteManyDesc") : t("app.deleteDesc")}</p>
               </ConfirmDialog>
             )}
             {marking && (
