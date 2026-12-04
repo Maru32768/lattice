@@ -124,6 +124,8 @@
         width: 272px;
         padding: 64px 4px 12px;
         overflow: auto;
+        /* The wheel over the contents leaves the pages where they are: in One page or Two pages they would stop between rows. */
+        overscroll-behavior: contain;
         background: #f6f5f1;
         border-right: 1px solid #d2cfc6;
         font: 12.5px/1.45 system-ui, "Segoe UI", "Yu Gothic UI", sans-serif;
