@@ -597,13 +597,10 @@ export default function App() {
       setScope({ kind: "all" });
     }
   }
+  /** From the library in memory, as the nav counts the feed's unread: the dialog's count is the nav's. */
   function markFeedRead(f: FeedRow) {
-    api
-      .listArticles({ kind: "feed", id: f.id })
-      .then((rows) =>
-        setMarking({ ids: rows.filter((a) => a.read_status === "unread").map((a) => a.id), desc: t("app.markFeedReadDesc", { title: feedName(f) }) }),
-      )
-      .catch(fail);
+    const ids = articles.filter((a) => a.feed_id === f.id && a.read_status === "unread").map((a) => a.id);
+    setMarking({ ids, desc: t("app.markFeedReadDesc", { title: feedName(f) }) });
   }
   async function deleteFolder(id: number) {
     await act(() => api.deleteFeedFolder(id));
