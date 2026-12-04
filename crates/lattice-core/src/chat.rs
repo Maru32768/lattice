@@ -626,17 +626,17 @@ mod tests {
         assert!(system.ends_with(UNTRUSTED));
 
         // A group scope adds the group's description, between the user's instructions and the untrusted-input rule.
-        let g = groups::create(&s, "移行").unwrap();
+        let g = groups::create(&s, "WAL班").unwrap();
         groups::add(&s, g, &[a]).unwrap();
         let group = || Scope::Filter { filter: ArticleFilter::Group { id: g } };
         ask(&s, &llm, None, &Letters, None, "WALとは？", group()).await.unwrap();
-        assert!(!llm.systems.lock().unwrap().last().unwrap().contains("group of articles"), "no description, no group context");
+        assert_eq!(llm.systems.lock().unwrap().last().unwrap(), &system, "no description: the same prompt as for one article");
         groups::set_description(&s, g, "PostgreSQL 16への移行の下調べ").unwrap();
         ask(&s, &llm, None, &Letters, None, "WALとは？", group()).await.unwrap();
         let system = llm.systems.lock().unwrap().last().unwrap().clone();
         let at = |x: &str| system.find(x).unwrap_or_else(|| panic!("{x} missing: {system}"));
         assert!(at("結論から書く") < at("PostgreSQL 16への移行の下調べ"), "{system}");
-        assert!(!system.contains("移行\""), "the name, which agents can set, stays out: {system}");
+        assert!(!system.contains("WAL班"), "the name, which agents can set, stays out: {system}");
         assert!(system.ends_with(UNTRUSTED));
         ask(&s, &llm, None, &Letters, None, "WALとは？", Scope::Article { id: a }).await.unwrap();
         assert!(!llm.systems.lock().unwrap().last().unwrap().contains("PostgreSQL 16"), "only a group scope carries it");
