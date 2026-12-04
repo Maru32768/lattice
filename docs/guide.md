@@ -146,7 +146,7 @@ In the feed manager, each feed's row shows its status, last update, unread count
 
 Removing a feed keeps the articles it imported. They move to **Added by hand** in the navigation.
 
-In the navigation, right-click a feed to rename it, copy it for an agent, mark all its articles as read or delete it. A blank name goes back to the feed's own title.
+In the navigation, right-click a feed to rename it, copy it for an agent, mark all its articles as read or delete it. If you leave the name blank, the feed goes back to its own title.
 
 #### Folders
 
@@ -1041,7 +1041,7 @@ Agents connect to the MCP server built into Lattice, at `http://127.0.0.1:8788/m
 
 To point an agent at an article, choose **Copy for agent** in the article's menu or the ⋯ menu. Then paste the copied reference, such as `lattice:article/12`, into your message to the agent. **Copy for agent** in the bar that appears for a selected passage copies a reference to the passage's paragraphs: `lattice:article/12#b345` for one paragraph, and `lattice:article/12#b345-b347` for a run of paragraphs. Given such a reference, `get` returns only those paragraphs ([CLI and MCP](#cli-and-mcp)).
 
-To point an agent at a group, a feed or a feed folder, choose **Copy for agent** in its right-click menu in the navigation. The copied reference, such as `lattice:group/3`, works as the scope of `search`, `list` and `ask`.
+To point an agent at a group, a feed or a feed folder, right-click it in the navigation and choose **Copy for agent**. You can use the copied reference, such as `lattice:group/3`, as the scope of `search`, `list` and `ask`.
 
 An agent can also use `current` to ask Lattice for the article that has focus in the window you used last, the passage selected in that article, and the saved articles open in any window. You can then ask the agent about "this article" or "the part I selected" without copying anything.
 
