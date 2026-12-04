@@ -1,4 +1,4 @@
-import { test, expect, navItem, callsOf } from "./harness.ts";
+import { test, expect, navItem, callsOf, invoke } from "./harness.ts";
 import type { Page } from "@playwright/test";
 import { GROUPS } from "./fixtures.ts";
 
@@ -127,4 +127,29 @@ test("typing in a description while its save is on its way keeps the newer text"
   await shell.evaluate(() => window.__e2e.release("rename_group"));
   await expect(screen(shell).getByRole("status")).toHaveText(`「${rust.name}」を「Rust」に変更しました`);
   await expect(screen(shell).getByRole("textbox", { name: "Rustの新しい名前" }), "and so does a name").toHaveValue("Rust本");
+});
+
+test("a deleted group's unsaved drafts do not come back on the next group, which can take its id", async ({ app }) => {
+  const last = GROUPS.at(-1)!;
+  await manage(app, "グループ").click();
+  await screen(app)
+    .getByRole("textbox", { name: `${last.name}の新しい名前` })
+    .fill("古い名前");
+  await screen(app)
+    .getByRole("textbox", { name: `${last.name}の説明` })
+    .fill("古い説明");
+  await screen(app)
+    .getByRole("button", { name: `${last.name}を削除` })
+    .click();
+  await app.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
+  await expect(navItem(app, last.name)).toHaveCount(0);
+  await screen(app).getByRole("textbox", { name: "グループを作成" }).fill("新規");
+  await screen(app).getByRole("button", { name: "追加" }).click();
+  await expect(navItem(app, "新規")).toBeVisible();
+  expect(
+    ((await invoke(app, "list_groups", {})) as { id: number }[]).find((g) => g.id === last.id),
+    "the id is taken again",
+  ).toBeTruthy();
+  await expect(screen(app).getByRole("textbox", { name: "新規の新しい名前" })).toHaveValue("新規");
+  await expect(screen(app).getByRole("textbox", { name: "新規の説明" })).toHaveValue("");
 });

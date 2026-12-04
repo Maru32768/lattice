@@ -102,6 +102,15 @@ function Groups({
   const t = useT();
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [about, setAbout] = useState<Record<number, string>>({});
+  // A deleted group's drafts go with it: SQLite gives its id to the next group made.
+  const present = groups.map((g) => g.id).join();
+  const [seen, setSeen] = useState(present);
+  if (seen !== present) {
+    setSeen(present);
+    const kept = (drafts: Record<number, string>) => Object.fromEntries(Object.entries(drafts).filter(([id]) => groups.some((g) => g.id === Number(id))));
+    setDrafts(kept);
+    setAbout(kept);
+  }
   useEffect(() => {
     if (describing != null) {
       document.getElementById(`group-desc-${describing}`)?.focus();
