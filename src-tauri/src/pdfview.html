@@ -224,29 +224,27 @@
       @media screen {
         /*
          * Each row is at least the window's height, so a narrow window shows none of the next. The columns share the width
-         * evenly, so spreads meet in the middle, and grow to a wider page and are centred safely: zoomed in, a page runs off
-         * to the right, where it can be scrolled to.
+         * evenly, so spreads meet in the middle. Zooming switches to scrolling, so a page here always fits.
          */
         :root:not([data-layout="scroll"]) #pages {
           container-type: inline-size;
           display: grid;
-          grid-template-columns: minmax(max-content, 1fr);
+          grid-template-columns: 1fr;
           grid-auto-rows: minmax(calc(100vh - 16px), auto);
-          justify-content: safe center;
           justify-items: center;
           align-items: start;
           column-gap: 4px;
         }
         :root:not([data-layout="scroll"]) .page {
-          width: calc(min(100cqw, (100vh - 16px) * var(--aspect)) * var(--zoom, 1));
+          width: min(100cqw, (100vh - 16px) * var(--aspect));
         }
         :root[data-layout="spread"] #pages,
         :root[data-layout="cover"] #pages {
-          grid-template-columns: repeat(2, minmax(max-content, 1fr));
+          grid-template-columns: repeat(2, 1fr);
         }
         :root[data-layout="spread"] .page,
         :root[data-layout="cover"] .page {
-          width: calc(min((100cqw - 4px) / 2, (100vh - 16px) * var(--aspect)) * var(--zoom, 1));
+          width: min((100cqw - 4px) / 2, (100vh - 16px) * var(--aspect));
         }
         /* The two pages of a spread meet in the middle; `placeSpread` sets the column. */
         .page[data-col="1"] {

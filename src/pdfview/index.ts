@@ -135,7 +135,7 @@ let layout: Layout = "scroll";
 /** A right-to-left book: its spreads read from the right, and ← turns forward. */
 let rtl = false;
 /**
- * The page being read in a paged layout, kept to a resize, a zoom or another layout, which move every row.
+ * The page being read in a paged layout, kept to a resize or another layout, which move every row.
  * Kept while it is in the row being read: a spread's right page would otherwise give way to its left one at each switch.
  */
 let shown = 0;
@@ -197,16 +197,20 @@ function placeSpread(host: HTMLElement, index: number) {
   host.dataset.col = slot ? String(slot.col) : "";
 }
 
+/** Pages to a screen are never zoomed: they fit, and zooming in switches to scrolling. */
 function setLayout(next: Layout) {
   const at = paged() ? readNow() : pageAt();
   layout = next;
   document.documentElement.dataset.layout = next;
+  if (paged()) {
+    zoom = 1;
+    document.documentElement.style.setProperty("--zoom", "1");
+  }
   places.forEach(({ host }, i) => placeSpread(host, i));
   showPage(at);
-  try {
-    localStorage.setItem(LAYOUT_KEY, next);
-  } catch {
-    /* the choice lasts for this view only */
+  const select = document.querySelector<HTMLSelectElement>("#layout");
+  if (select) {
+    select.value = next;
   }
 }
 
@@ -238,6 +242,12 @@ function showLayoutChoice(labels: Labels) {
   });
   select.addEventListener("change", () => {
     setLayout(layoutOf(select.value));
+    // Only a choice made here is kept: a switch to scrolling to zoom is for this PDF.
+    try {
+      localStorage.setItem(LAYOUT_KEY, layout);
+    } catch {
+      /* the choice lasts for this view only */
+    }
     if (pointer) {
       select.blur();
     }
@@ -828,14 +838,17 @@ async function showFailure(e: unknown) {
 let zoom = 1;
 /** The view stays at the same point of the page being read: the pages above it grow too, and would carry it pages back. */
 function setZoom(next: number) {
-  const at = paged() ? readNow() : pageAt();
-  const host = places[at]?.host;
+  if (paged()) {
+    if (next <= zoom) {
+      return;
+    }
+    setLayout("scroll");
+  }
+  const host = places[pageAt()]?.host;
   const before = host?.getBoundingClientRect();
   zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
   document.documentElement.style.setProperty("--zoom", String(zoom));
-  if (paged() && zoom <= 1) {
-    showPage(at);
-  } else if (host && before) {
+  if (host && before) {
     const after = host.getBoundingClientRect();
     scrollTo({ top: scrollY + after.top - (before.top / before.height) * after.height });
   }
@@ -849,8 +862,7 @@ addEventListener(
       setZoom(zoom * (e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP));
       return;
     }
-    // Zoomed in, a page is taller than the window, and the wheel moves through it.
-    if (!paged() || zoom > 1 || e.defaultPrevented || (e.target instanceof Element && e.target.closest("nav"))) {
+    if (!paged() || e.defaultPrevented || (e.target instanceof Element && e.target.closest("nav"))) {
       return;
     }
     e.preventDefault();
@@ -873,8 +885,7 @@ addEventListener("keydown", (e) => {
   // composedPath: the overlay's find field is in a shadow root.
   const target = e.composedPath()[0];
   const typing = target instanceof Element && target.closest("input, textarea, select, nav, [contenteditable]:not([contenteditable=false])");
-  // Zoomed in, as with the wheel, the keys move through the page.
-  if (!paged() || zoom > 1 || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || typing) {
+  if (!paged() || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || typing) {
     return;
   }
   const dir = turnOf(e.key, e.shiftKey, rtl);
