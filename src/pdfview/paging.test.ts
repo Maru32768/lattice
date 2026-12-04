@@ -99,8 +99,5 @@ test("slotOf pairs pages 1-2, 3-4 in spreads, 2-3, 4-5 after a lone first page, 
 });
 
 test("rightBound holds for the right-bound spreads only", () => {
-  assert.deepEqual(
-    (["scroll", "single", "spread", "cover", "spread-rtl", "cover-rtl"] as const).filter(rightBound),
-    ["spread-rtl", "cover-rtl"],
-  );
+  assert.deepEqual((["scroll", "single", "spread", "cover", "spread-rtl", "cover-rtl"] as const).filter(rightBound), ["spread-rtl", "cover-rtl"]);
 });
