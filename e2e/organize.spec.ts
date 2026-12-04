@@ -61,9 +61,12 @@ test("the groups tab creates, renames and deletes groups, like the genres tab", 
 
 test("a group's description is edited on the groups tab, opened from its nav menu; blank removes it", async ({ app }) => {
   const [mvcc, rust] = GROUPS;
+  const kind = screen(app).getByRole("group", { name: "分類の種類" });
+  await manage(app, "ジャンル").click();
+  await expect(kind.getByRole("button", { name: "ジャンル" })).toHaveAttribute("aria-pressed", "true");
   await navItem(app, rust.name).click({ button: "right" });
   await app.getByRole("menu").getByRole("menuitem", { name: "説明を編集" }).click();
-  await expect(screen(app).getByRole("group", { name: "分類の種類" }).getByRole("button", { name: "グループ" })).toHaveAttribute("aria-pressed", "true");
+  await expect(kind.getByRole("button", { name: "グループ" }), "from the genres tab too").toHaveAttribute("aria-pressed", "true");
   const about = screen(app).getByRole("textbox", { name: `${rust.name}の説明` });
   await expect(about, "the menu's group, not the first").toBeFocused();
   await expect(about).toHaveValue("");
@@ -71,20 +74,18 @@ test("a group's description is edited on the groups tab, opened from its nav men
   await expect(save).toBeDisabled();
 
   const other = screen(app).getByRole("textbox", { name: `${mvcc.name}の説明` });
+  const otherName = screen(app).getByRole("textbox", { name: `${mvcc.name}の新しい名前` });
   await other.fill("下書き");
+  await otherName.fill("MVCC");
   await about.fill("  所有権の章を読む会\n毎週木曜  ");
   await save.click();
   await expect(screen(app).getByRole("status")).toHaveText(`「${rust.name}」の説明を保存しました`);
   expect(await callsOf(app, "set_group_description")).toEqual([{ id: rust.id, description: "所有権の章を読む会\n毎週木曜" }]);
   await expect(about).toHaveValue("所有権の章を読む会\n毎週木曜");
   await expect(save).toBeDisabled();
-  await expect(other, "another row's unsaved draft stays").toHaveValue("下書き");
-  await screen(app)
-    .getByRole("textbox", { name: `${mvcc.name}の新しい名前` })
-    .fill("MVCC");
-  await screen(app)
-    .getByRole("textbox", { name: `${mvcc.name}の新しい名前` })
-    .press("Enter");
+  await expect(other, "another row's unsaved description stays").toHaveValue("下書き");
+  await expect(otherName, "and its unsaved name").toHaveValue("MVCC");
+  await otherName.press("Enter");
   await expect(screen(app).getByRole("status")).toHaveText(`「${mvcc.name}」を「MVCC」に変更しました`);
   await expect(screen(app).getByRole("textbox", { name: "MVCCの説明" }), "a rename keeps the row's description draft").toHaveValue("下書き");
   expect(await callsOf(app, "set_group_description"), "drafts are never saved on their own").toHaveLength(1);
@@ -97,4 +98,7 @@ test("a group's description is edited on the groups tab, opened from its nav men
   await app.keyboard.press("Escape");
   await manage(app, "グループ").click();
   await expect(screen(app).getByRole("textbox", { name: `${rust.name}の説明` }), "管理 opens the tab without taking the focus").not.toBeFocused();
+  await kind.getByRole("button", { name: "ジャンル" }).click();
+  await kind.getByRole("button", { name: "グループ" }).click();
+  await expect(screen(app).getByRole("textbox", { name: `${rust.name}の説明` }), "the menu's focus is taken once").not.toBeFocused();
 });
