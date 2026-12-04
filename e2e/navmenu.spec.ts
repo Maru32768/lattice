@@ -73,6 +73,8 @@ test("a feed's menu renames it, back to its own title when blank, marks its arti
 
   const read = ARTICLES.find((a) => a.feed_id === pg.id && a.read_status !== "unread")!;
   const unread = [...unreadOf(pg.id), read.id];
+  await navItem(app, "Netflix TechBlog").click();
+  await expect(list(app).locator("h1"), "marks the feed's unread, not the open list's").toHaveText("Netflix TechBlog");
   await navItem(app, "Postgres Weekly").click({ button: "right" });
   await app.evaluate(async (id) => {
     const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
