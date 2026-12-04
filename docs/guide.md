@@ -470,7 +470,7 @@ Once you have written [About you](#write-about-you), the AI provider rates each 
 A group is a set of articles you pick yourself, such as material for a project or a reading list. An article can be in several groups.
 
 - **Manage** next to **Groups** in the navigation opens the **Groups** tab of **Organize**, which lists every group with its article count. Create, rename and delete groups there. Right-click a group in the navigation to rename it, edit its description, copy it for an agent or delete it. Deleting a group keeps its articles.
-- Each group on the **Groups** tab has a field for its description: what the group is for. Write it and click **Save description**, or choose **Edit description** from the group's right-click menu to go to the field. A chat whose scope is the group gives the description to the AI as context, and agents get it from `groups`. Saving an empty description removes it.
+- Each group on the **Groups** tab has a field for a description of what the group is for. Type the description and click **Save description**. To go to the field, choose **Edit description** from the group's right-click menu. A chat scoped to the group gives the description to the AI as context. Agents get it from `groups`. Saving an empty description removes it.
 - Add the open article with **+ Group** in the Reader, **Add this article to a group…** in the palette, or **Add to group…** in the right-click menu.
 - To add several articles, choose them with **Select** above the list and click **Add to group**.
 - Articles from a bulk import, and URLs saved while the list shows a group, can go into that group as they are saved.
