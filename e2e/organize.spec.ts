@@ -72,6 +72,9 @@ test("a group's description is edited on the groups tab, opened from its nav men
   await expect(about).toHaveValue("");
   const save = about.locator("xpath=..").getByRole("button", { name: "説明を保存" });
   await expect(save).toBeDisabled();
+  await kind.getByRole("button", { name: "ジャンル" }).click();
+  await kind.getByRole("button", { name: "グループ" }).click();
+  await expect(about, "the menu's focus is taken once, not on every return to the tab").not.toBeFocused();
 
   const other = screen(app).getByRole("textbox", { name: `${mvcc.name}の説明` });
   const otherName = screen(app).getByRole("textbox", { name: `${mvcc.name}の新しい名前` });
@@ -98,7 +101,4 @@ test("a group's description is edited on the groups tab, opened from its nav men
   await app.keyboard.press("Escape");
   await manage(app, "グループ").click();
   await expect(screen(app).getByRole("textbox", { name: `${rust.name}の説明` }), "管理 opens the tab without taking the focus").not.toBeFocused();
-  await kind.getByRole("button", { name: "ジャンル" }).click();
-  await kind.getByRole("button", { name: "グループ" }).click();
-  await expect(screen(app).getByRole("textbox", { name: `${rust.name}の説明` }), "the menu's focus is taken once").not.toBeFocused();
 });
