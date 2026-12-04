@@ -102,3 +102,29 @@ test("a group's description is edited on the groups tab, opened from its nav men
   await manage(app, "グループ").click();
   await expect(screen(app).getByRole("textbox", { name: `${rust.name}の説明` }), "管理 opens the tab without taking the focus").not.toBeFocused();
 });
+
+test("typing in a description while its save is on its way keeps the newer text", async ({ shell }) => {
+  const rust = GROUPS[1];
+  await shell.addInitScript(() => void (window.__e2eHold = ["set_group_description", "rename_group"]));
+  await shell.goto("/");
+  await manage(shell, "グループ").click();
+  const about = screen(shell).getByRole("textbox", { name: `${rust.name}の説明` });
+  const save = about.locator("xpath=..").getByRole("button", { name: "説明を保存" });
+  await about.fill("first");
+  await save.click();
+  await expect.poll(async () => (await callsOf(shell, "set_group_description")).length).toBe(1);
+  await about.fill("second");
+  await shell.evaluate(() => window.__e2e.release("set_group_description"));
+  await expect(screen(shell).getByRole("status")).toHaveText(`「${rust.name}」の説明を保存しました`);
+  await expect(about).toHaveValue("second");
+  await expect(save, "the newer text is still unsaved").toBeEnabled();
+
+  const name = screen(shell).getByRole("textbox", { name: `${rust.name}の新しい名前` });
+  await name.fill("Rust");
+  await name.press("Enter");
+  await expect.poll(async () => (await callsOf(shell, "rename_group")).length).toBe(1);
+  await name.fill("Rust本");
+  await shell.evaluate(() => window.__e2e.release("rename_group"));
+  await expect(screen(shell).getByRole("status")).toHaveText(`「${rust.name}」を「Rust」に変更しました`);
+  await expect(screen(shell).getByRole("textbox", { name: "Rustの新しい名前" }), "and so does a name").toHaveValue("Rust本");
+});

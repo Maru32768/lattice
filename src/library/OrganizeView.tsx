@@ -10,7 +10,9 @@ export type OrganizeTab = "groups" | "genres";
 /** `MAX_DESCRIPTION_CHARS` in groups.rs. */
 const GROUP_DESCRIPTION_MAX = 2000;
 
-const without = (drafts: Record<number, string>, id: number) => Object.fromEntries(Object.entries(drafts).filter(([k]) => Number(k) !== id));
+/** Drops the row's draft once saved, unless it was typed on since: that text is not saved yet. */
+const dropSaved = (drafts: Record<number, string>, id: number, sent: string) =>
+  drafts[id]?.trim() === sent ? Object.fromEntries(Object.entries(drafts).filter(([k]) => Number(k) !== id)) : drafts;
 
 const TABS: [OrganizeTab, PlainKey, PlainKey][] = [
   ["groups", "nav.groups", "organizeView.groupsLead"],
@@ -143,7 +145,7 @@ function Groups({
         onSubmit={(e) => {
           e.preventDefault();
           if (changed) {
-            void act(onRename(g.id, to), t("genreSettings.renamed", { name: g.name, to }), () => setDrafts((d) => without(d, g.id)));
+            void act(onRename(g.id, to), t("genreSettings.renamed", { name: g.name, to }), () => setDrafts((d) => dropSaved(d, g.id, to)));
           }
         }}
       >
@@ -183,7 +185,9 @@ function Groups({
             className="btn"
             disabled={!described}
             onClick={() =>
-              void act(onDescribe(g.id, description), t("organizeView.descriptionSaved", { name: g.name }), () => setAbout((d) => without(d, g.id)))
+              void act(onDescribe(g.id, description), t("organizeView.descriptionSaved", { name: g.name }), () =>
+                setAbout((d) => dropSaved(d, g.id, description)),
+              )
             }
           >
             {t("organizeView.saveDescription")}
