@@ -218,7 +218,7 @@ impl Op {
                 Deletion::Article { title: a.title, url: a.original_url }
             }
             Op::DeleteGroup { id } => {
-                let g = group(store, *id)?;
+                let g = groups::get(store, *id)?;
                 Deletion::Group { name: g.name, articles: g.count }
             }
             Op::RemoveFeed { id } => {
@@ -505,10 +505,6 @@ fn groups_out(store: &Store) -> Result<Out, String> {
     Ok(Out { text: lines(&groups, line), json: json!(groups) })
 }
 
-fn group(store: &Store, id: i64) -> Result<groups::GroupRow, String> {
-    groups::get(store, id)
-}
-
 fn feed_line(f: &feeds::FeedRow) -> String {
     let folder = f.folder.as_ref().map(|n| format!("  [{n}]")).unwrap_or_default();
     format!("{:>4}  {}  <{}>  {} articles{folder}", f.id, f.custom_title.as_ref().or(f.title.as_ref()).unwrap_or(&f.url), f.url, f.article_count)
@@ -776,7 +772,7 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
         }
         Op::CreateGroup { name } => {
             let id = groups::create(store, &name)?;
-            let g = group(store, id)?;
+            let g = groups::get(store, id)?;
             Ok(Out { text: format!("{:>4}  {}", g.id, g.name), json: json!(g) })
         }
         Op::RenameGroup { id, name } => {
@@ -789,7 +785,7 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             groups_out(store)
         }
         Op::RemoveFromGroup { group: id, article: a } => {
-            group(store, id)?;
+            groups::get(store, id)?;
             article(store, a)?;
             groups::remove(store, id, &[a])?;
             groups_out(store)
@@ -823,7 +819,7 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             Ok(Out { text: format!("deleted {}", row_line(&a)), json: json!({ "article_id": id, "deleted": true }) })
         }
         Op::DeleteGroup { id } => {
-            group(store, id)?;
+            groups::get(store, id)?;
             groups::delete(store, id)?;
             groups_out(store)
         }
