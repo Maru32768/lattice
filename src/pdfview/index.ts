@@ -8,6 +8,7 @@
 import { GlobalWorkerOptions, getDocument, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import { bookmarkTree, headingTree, topOf, webLink, type Entry, type Target } from "./outline.ts";
 import { pageAction } from "./pageAction.ts";
+import { LAYOUTS, layoutOf, slotOf, turn, turnOf, wheelTurn, type Layout } from "./paging.ts";
 import { paperColor, pixelsUnder } from "./paper.ts";
 import { onViewport } from "./regionBox.ts";
 import { widen } from "./widen.ts";
@@ -61,6 +62,9 @@ const ZOOM_STEP = 1.1;
 /** Bookmarks open down to this depth; a long PDF's whole tree would bury the top level. */
 const OPEN_DEPTH = 1;
 const OUTLINE_KEY = "lattice.pdfOutline";
+const LAYOUT_KEY = "lattice.pdfLayout";
+/** `#pages`' padding and the gap between its rows: a turned-to row sits this far below the top. */
+const PAD = 8;
 
 const percent = (v: number, of: number) => `${(v / of) * 100}%`;
 
@@ -92,8 +96,12 @@ async function placeOf(doc: PDFDocumentProxy, target: Target): Promise<{ page: n
   return at ? { page, y: top == null ? 0 : (at.size.convertToViewportPoint(0, top)[1] ?? 0) } : null;
 }
 
-/** As a share of the document, since a zoom moves everything. */
-const whereNow = () => ({ at: scrollY / document.documentElement.scrollHeight });
+/** By page, and how far the view is below the gap above it, as a share of its height: a zoom or another layout moves every page. */
+function whereNow() {
+  const page = paged() ? readNow() : pageAt();
+  const r = places[page]?.host.getBoundingClientRect();
+  return { page, y: r ? (PAD - r.top) / r.height : 0 };
+}
 
 /** A history entry for each jump: back returns from a reference to the sentence that cited it. */
 function jump(doc: PDFDocumentProxy, target: Target) {
@@ -104,7 +112,11 @@ function jump(doc: PDFDocumentProxy, target: Target) {
       }
       const { host, size } = places[place.page]!;
       history.replaceState(whereNow(), "");
-      scrollTo({ top: host.getBoundingClientRect().top + scrollY + (place.y / size.height) * host.clientHeight - 8 });
+      if (paged()) {
+        showPage(place.page);
+      } else {
+        scrollTo({ top: scrollTopOf(host) + (place.y / size.height) * host.clientHeight });
+      }
       history.pushState(whereNow(), "");
     })
     .catch((e: unknown) => console.warn("[lattice] following a link in the PDF", e));
@@ -112,9 +124,172 @@ function jump(doc: PDFDocumentProxy, target: Target) {
 
 history.scrollRestoration = "manual";
 addEventListener("popstate", (e) => {
-  const state = e.state as { at?: number } | null;
-  if (state?.at != null) {
-    scrollTo({ top: state.at * document.documentElement.scrollHeight });
+  const state = e.state as ReturnType<typeof whereNow> | null;
+  const host = state && places[state.page]?.host;
+  if (!host) {
+    return;
+  }
+  if (paged()) {
+    showPage(state.page);
+  } else {
+    const r = host.getBoundingClientRect();
+    scrollTo({ top: scrollY + r.top - PAD + state.y * r.height });
+  }
+});
+
+// ---- pages to a screen --------------------------------------------------------------------------
+
+let layout: Layout = "scroll";
+/** A right-to-left book: its spreads read from the right, and ← turns forward. */
+let rtl = false;
+/**
+ * The page being read in a paged layout, kept to a resize or another layout, which move every row.
+ * Kept while it is in the row being read: a spread's right page would otherwise give way to its left one at each switch.
+ */
+let shown = 0;
+const paged = () => layout !== "scroll";
+
+/** Where to scroll to have a page's top a gap below the window's. */
+const scrollTopOf = (host: HTMLElement) => host.getBoundingClientRect().top + scrollY - PAD;
+
+/**
+ * The page being read: the first that reaches past the top 15% of the window, where the overlay puts a found place.
+ * In a paged layout its row does: a wide page in a narrow window can end above that line.
+ */
+function pageAt() {
+  const line = innerHeight * 0.15;
+  const n = places.findIndex(({ host }) => {
+    const r = host.getBoundingClientRect();
+    return (paged() ? Math.max(r.bottom, r.top + innerHeight - 2 * PAD) : r.bottom) > line;
+  });
+  return n < 0 ? Math.max(0, places.length - 1) : n;
+}
+
+/** `shown`, while it shares a row with the page being read. */
+function readNow() {
+  const at = pageAt();
+  const top = (n: number) => places[n]?.host.getBoundingClientRect().top;
+  return Math.abs((top(shown) ?? Infinity) - (top(at) ?? 0)) <= 1 ? shown : at;
+}
+
+function showPage(n: number) {
+  const at = places[n];
+  if (at) {
+    scrollTo({ top: scrollTopOf(at.host) });
+    shown = n;
+  }
+}
+
+/** Pages side by side share a row, and so a scroll position. */
+function rows() {
+  const tops: number[] = [];
+  for (const { host } of places) {
+    const top = scrollTopOf(host);
+    if (!tops.length || top > tops.at(-1)! + 1) {
+      tops.push(top);
+    }
+  }
+  return tops;
+}
+
+/**
+ * The next or previous row whole, from wherever the view is.
+ * shortcut: a jump the overlay makes (a find, the Reader's place, the app's scroll keys) lands between rows, and the next turn squares it up; align those too if it bothers.
+ */
+function turnPage(dir: 1 | -1) {
+  const top = turn(rows(), scrollY, dir);
+  if (top != null) {
+    scrollTo({ top });
+    shown = pageAt();
+  }
+}
+
+/** Its row and column in a two-page layout, from the script: grid placement by itself would not mirror a right-to-left book's spreads. */
+function placeSpread(host: HTMLElement, index: number) {
+  const slot = slotOf(index, layout, rtl);
+  host.style.gridArea = slot ? `${slot.row} / ${slot.col}` : "";
+  host.dataset.col = slot ? String(slot.col) : "";
+}
+
+/** Pages to a screen are never zoomed: they fit, and zooming in switches to scrolling. */
+function setLayout(next: Layout) {
+  const at = paged() ? readNow() : pageAt();
+  layout = next;
+  document.documentElement.dataset.layout = next;
+  if (paged()) {
+    zoom = 1;
+    document.documentElement.style.setProperty("--zoom", "1");
+  }
+  places.forEach(({ host }, i) => placeSpread(host, i));
+  showPage(at);
+  const select = document.querySelector<HTMLSelectElement>("#layout");
+  if (select) {
+    select.value = next;
+  }
+}
+
+try {
+  layout = layoutOf(localStorage.getItem(LAYOUT_KEY));
+} catch {
+  /* scrolling */
+}
+document.documentElement.dataset.layout = layout;
+
+function showLayoutChoice(labels: Labels) {
+  const select = document.createElement("select");
+  select.id = "layout";
+  select.ariaLabel = labels.layout;
+  select.title = labels.layout;
+  for (const l of LAYOUTS) {
+    select.append(new Option(labels[l], l, false, l === layout));
+  }
+  // Chosen with the pointer, it lets go of the keys, which would otherwise change the layout instead of turning the page.
+  let pointer = false;
+  select.addEventListener("pointerdown", () => {
+    pointer = true;
+  });
+  // Opened with the pointer and closed without a change, it keeps the focus with no change to let go on: the next key
+  // that turns a page does. Another Esc or a modifier on its own leaves that so.
+  select.addEventListener("keydown", (e) => {
+    const dir = pointer && !e.ctrlKey && !e.altKey && !e.metaKey ? turnOf(e.key, e.shiftKey, rtl) : null;
+    if (dir) {
+      e.preventDefault();
+      select.blur();
+      if (paged()) {
+        turnPage(dir);
+      }
+    } else if (!["Escape", "Shift", "Control", "Alt", "Meta"].includes(e.key)) {
+      pointer = false;
+    }
+  });
+  select.addEventListener("blur", () => {
+    pointer = false;
+  });
+  select.addEventListener("change", () => {
+    setLayout(layoutOf(select.value));
+    // Only a choice made here is kept: a switch to scrolling to zoom is for this PDF.
+    try {
+      localStorage.setItem(LAYOUT_KEY, layout);
+    } catch {
+      /* the choice lasts for this view only */
+    }
+    if (pointer) {
+      select.blur();
+    }
+  });
+  // The overlay leaves it alone, as the outline.
+  select.dataset.latticeUi = "1";
+  document.body.prepend(select);
+}
+
+addEventListener("scrollend", () => {
+  if (paged()) {
+    shown = readNow();
+  }
+});
+addEventListener("resize", () => {
+  if (paged()) {
+    showPage(shown);
   }
 });
 
@@ -168,7 +343,15 @@ function outlineList(doc: PDFDocumentProxy, entries: Entry[], depth: number) {
     item.textContent = e.title;
     item.title = e.title;
     item.disabled = !e.target;
-    item.addEventListener("click", () => e.target && jump(doc, e.target));
+    item.addEventListener("click", (click) => {
+      if (e.target) {
+        jump(doc, e.target);
+      }
+      // A click by the pointer hands the keys back to the pages, to turn them from there; Enter, Space and a screen reader keep the focus here.
+      if (click instanceof PointerEvent && click.pointerType !== "") {
+        item.blur();
+      }
+    });
     if (e.items.length) {
       const sub = outlineList(doc, e.items, depth + 1);
       const fold = document.createElement("button");
@@ -237,6 +420,11 @@ async function viewerLabels() {
     retranslate_page: l?.retranslate_page || "Translate this page again",
     translating: l?.translating || "Translating…",
     pdf_failed: l?.pdf_failed || "This PDF cannot be opened.",
+    layout: l?.pdf_layout || "Page layout",
+    scroll: l?.pdf_scroll || "Scroll",
+    single: l?.pdf_single || "One page",
+    spread: l?.pdf_spread || "Two pages",
+    cover: l?.pdf_cover || "Two pages, first page alone",
   };
 }
 type Labels = Awaited<ReturnType<typeof viewerLabels>>;
@@ -568,6 +756,9 @@ function pageButton(host: Element) {
 
 async function open(doc: PDFDocumentProxy, regions: Region[]) {
   const labels = await viewerLabels();
+  rtl = (await doc.getViewerPreferences().catch(() => null))?.get("Direction") === "R2L";
+  // Before the pages: a long PDF takes a while to lay out, and the choice applies to the pages placed so far.
+  showLayoutChoice(labels);
   const pages = document.getElementById("pages")!;
   const drawOn = new Map<Element, () => void>();
   const pageWidths = new Map<Element, number>();
@@ -619,6 +810,7 @@ async function open(doc: PDFDocumentProxy, regions: Region[]) {
     });
     pageWidths.set(host, width);
     places.push({ page, host, size: viewport });
+    placeSpread(host, n - 1);
     pages.append(host);
     visible.observe(host);
     resized.observe(host);
@@ -669,16 +861,40 @@ async function showFailure(e: unknown) {
 
 /** Pages are as wide as the window, so the browser's own zoom would change nothing on screen. */
 let zoom = 1;
+/** The view stays at the same point of the page being read: the pages above it grow too, and would carry it pages back. */
 function setZoom(next: number) {
+  if (paged()) {
+    if (next <= zoom) {
+      return;
+    }
+    setLayout("scroll");
+  }
+  const host = places[pageAt()]?.host;
+  const before = host?.getBoundingClientRect();
   zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
   document.documentElement.style.setProperty("--zoom", String(zoom));
+  if (host && before) {
+    const after = host.getBoundingClientRect();
+    scrollTo({ top: scrollY + after.top - (before.top / before.height) * after.height });
+  }
 }
+let lastWheel = -Infinity;
 addEventListener(
   "wheel",
   (e) => {
     if (e.ctrlKey) {
       e.preventDefault();
       setZoom(zoom * (e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP));
+      return;
+    }
+    if (!paged() || e.defaultPrevented || (e.target instanceof Element && e.target.closest("nav"))) {
+      return;
+    }
+    e.preventDefault();
+    const wheel = wheelTurn(lastWheel, e.timeStamp, e.deltaX, e.deltaY);
+    lastWheel = wheel.last;
+    if (wheel.dir) {
+      turnPage(wheel.dir);
     }
   },
   { passive: false },
@@ -689,13 +905,25 @@ addEventListener("keydown", (e) => {
   if (next != null) {
     e.preventDefault();
     setZoom(next);
+    return;
+  }
+  // composedPath: the overlay's find field is in a shadow root.
+  const target = e.composedPath()[0];
+  const typing = target instanceof Element && target.closest("input, textarea, select, nav, [contenteditable]:not([contenteditable=false])");
+  if (!paged() || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || typing) {
+    return;
+  }
+  const dir = turnOf(e.key, e.shiftKey, rtl);
+  if (dir) {
+    e.preventDefault();
+    turnPage(dir);
   }
 });
 
 printAllPages();
 
 const here = location.pathname;
-const layout = fetch(`${here}/layout`).then((r): Promise<Region[]> => (r.ok ? (r.json() as Promise<Region[]>) : Promise.resolve([])));
+const regionsFetch = fetch(`${here}/layout`).then((r): Promise<Region[]> => (r.ok ? (r.json() as Promise<Region[]>) : Promise.resolve([])));
 getDocument({
   url: `${here}/file`,
   disableRange: true,
@@ -704,6 +932,6 @@ getDocument({
   cMapUrl: new URL("/assets/cmaps/", location.href).href,
   cMapPacked: true,
 })
-  .promise.then(async (doc) => open(doc, await layout))
+  .promise.then(async (doc) => open(doc, await regionsFetch))
   .catch(showFailure)
   .finally(allPlaced);

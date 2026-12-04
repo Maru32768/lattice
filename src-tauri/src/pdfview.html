@@ -71,13 +71,15 @@
       .links a:hover {
         background: rgba(47, 93, 138, 0.12);
       }
-      .has-outline #pages {
+      /* The rail of controls: the layout, and the outline's button above it. */
+      #pages {
         margin-left: 32px;
       }
       .outline-open #pages {
         margin-left: 280px;
       }
-      #outline-toggle {
+      #outline-toggle,
+      #layout {
         position: fixed;
         z-index: 3;
         top: 0;
@@ -85,13 +87,31 @@
         width: 32px;
         height: 32px;
         border: 0;
+        cursor: pointer;
+      }
+      #outline-toggle:hover,
+      #layout:hover {
+        background-color: rgba(30, 28, 24, 0.1);
+      }
+      #outline-toggle {
         font-size: 15px;
         color: #45474c;
         background: transparent;
-        cursor: pointer;
       }
-      #outline-toggle:hover {
-        background: rgba(30, 28, 24, 0.1);
+      #layout {
+        padding: 0;
+        appearance: none;
+        color: transparent;
+        background: transparent
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 16' fill='none' stroke='%2345474c' stroke-width='1.3' stroke-linejoin='round'%3E%3Cpath d='M1 2.5h5.5A2.5 2.5 0 0 1 9 5v9.5A2 2 0 0 0 7 12.5H1zM17 2.5h-5.5A2.5 2.5 0 0 0 9 5v9.5a2 2 0 0 1 2-2h6z'/%3E%3C/svg%3E")
+          center / 16px no-repeat;
+      }
+      .has-outline #layout {
+        top: 32px;
+      }
+      #layout option {
+        color: #2c2d30;
+        background: #fff;
       }
       nav {
         position: fixed;
@@ -102,7 +122,7 @@
         bottom: 0;
         left: 0;
         width: 272px;
-        padding: 32px 4px 12px;
+        padding: 64px 4px 12px;
         overflow: auto;
         background: #f6f5f1;
         border-right: 1px solid #d2cfc6;
@@ -200,6 +220,44 @@
         font: 14px system-ui, "Segoe UI", "Yu Gothic UI", sans-serif;
         color: #5a5650;
       }
+      /* A page, or two side by side, fills the window's height: a turn brings the next whole. */
+      @media screen {
+        /*
+         * Each row is at least the window's height, so a narrow window shows none of the next. The columns share the width
+         * evenly, so spreads meet in the middle. Zooming switches to scrolling, so a page here always fits.
+         */
+        :root:not([data-layout="scroll"]) #pages {
+          container-type: inline-size;
+          display: grid;
+          grid-template-columns: 1fr;
+          grid-auto-rows: minmax(calc(100vh - 16px), auto);
+          justify-items: center;
+          align-items: start;
+          column-gap: 4px;
+        }
+        /* The wheel over the contents leaves the pages where they are, which would stop between rows. */
+        :root:not([data-layout="scroll"]) nav {
+          overscroll-behavior: contain;
+        }
+        :root:not([data-layout="scroll"]) .page {
+          width: min(100cqw, (100vh - 16px) * var(--aspect));
+        }
+        :root[data-layout="spread"] #pages,
+        :root[data-layout="cover"] #pages {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        :root[data-layout="spread"] .page,
+        :root[data-layout="cover"] .page {
+          width: min((100cqw - 4px) / 2, (100vh - 16px) * var(--aspect));
+        }
+        /* The two pages of a spread meet in the middle; `placeSpread` sets the column. */
+        .page[data-col="1"] {
+          justify-self: end;
+        }
+        .page[data-col="2"] {
+          justify-self: start;
+        }
+      }
       @media print {
         #pages {
           padding: 0;
@@ -220,10 +278,12 @@
         }
         nav,
         #outline-toggle,
+        #layout,
         .page-act {
           display: none !important;
         }
-        .has-outline #pages {
+        #pages,
+        .outline-open #pages {
           margin-left: 0;
         }
       }
