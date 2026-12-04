@@ -248,7 +248,8 @@ function showLayoutChoice(labels: Labels) {
   select.addEventListener("pointerdown", () => {
     pointer = true;
   });
-  // Closed with Esc, or on the same choice, it has no change to let go on: the next key that turns a page does.
+  // Opened with the pointer and closed without a change, it keeps the focus with no change to let go on: the next key
+  // that turns a page does. Another Esc or a modifier on its own leaves that so.
   select.addEventListener("keydown", (e) => {
     const dir = pointer && !e.ctrlKey && !e.altKey && !e.metaKey ? turnOf(e.key, e.shiftKey, rtl) : null;
     if (dir) {
