@@ -32,13 +32,23 @@ test("picking: select every shown article, then delete the picked ones after con
   const all = ARTICLES.length;
   await list(app).locator(".row", { hasText: a.title! }).click();
   await expect(app.locator(".art-title")).toHaveText(a.title!);
+  await list(app)
+    .locator(".row", { hasText: b.title! })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await expect(app.locator(".dpane").first().getByRole("tab")).toHaveCount(2);
 
   const tools = list(app).getByRole("toolbar", { name: "選択した記事の操作" });
   await list(app).getByRole("button", { name: "選択" }).click();
   await expect(tools.getByRole("button", { name: "削除…" })).toBeDisabled();
-  // Rows scrolled out of view are picked too.
+  // With some picked it still picks all, rows scrolled out of view too.
+  await list(app).locator(".row", { hasText: b.title! }).click();
   await tools.getByRole("button", { name: "すべて選択" }).click();
   await expect(tools).toContainText(`${all}件を選択`);
+  await tools.getByRole("button", { name: "削除…" }).click();
+  const everything = app.getByRole("alertdialog", { name: `${all}件の記事を削除しますか？` });
+  await expect(everything.getByRole("listitem")).toHaveCount(6);
+  await expect(everything.getByRole("listitem").last()).toHaveText(`ほか${all - 5}件`);
+  await everything.getByRole("button", { name: "キャンセル" }).click();
   await tools.getByRole("button", { name: "選択を解除" }).click();
   await expect(tools).toContainText("0件を選択");
 

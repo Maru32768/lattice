@@ -111,3 +111,10 @@ test("an imported file has no page and no URL to copy; a pop-out has no new wind
     false,
   );
 });
+
+test("deleting from the menu of picked rows deletes all of them", () => {
+  let removed: number[] = [];
+  const menu = articleMenu([row(1), row(2)], { ...actions, remove: (rows) => (removed = rows.map((a) => a.id)) }, t);
+  (menu.find((i) => typeof i !== "string" && i.label === "browserView.remove") as MenuItem).onSelect();
+  assert.deepEqual(removed, [1, 2]);
+});
