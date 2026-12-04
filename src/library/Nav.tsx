@@ -101,9 +101,13 @@ export function Nav({
   onDeleteGroup,
   onRenameFolder,
   onDeleteFolder,
+  onRenameFeed,
+  onRemoveFeed,
+  onMarkFeedRead,
   onReorderFeeds,
   onReorderFolders,
   onMenu,
+  onCopy,
   onCollapse,
   importantMin,
   add,
@@ -129,10 +133,16 @@ export function Nav({
   onDeleteGroup: (id: number) => void;
   onRenameFolder: (id: number, name: string) => void;
   onDeleteFolder: (id: number) => void;
+  /** null goes back to the feed's own title. */
+  onRenameFeed: (id: number, name: string | null) => void;
+  onRemoveFeed: (id: number) => void;
+  onMarkFeedRead: (f: FeedRow) => void;
   onReorderFeeds: (order: FeedOrder) => void;
   onReorderFolders: (ids: number[]) => void;
-  /** Sets the app's context menu items (a folder row's menu). */
+  /** Sets the app's context menu items (a group's, folder's or feed's menu). */
   onMenu: (items: MenuItem[]) => void;
+  /** Puts a reference for an agent on the clipboard. */
+  onCopy: (text: string) => void;
   onCollapse: () => void;
   /** The lowest score in 重要; null hides it (no 「自分について」 profile and nothing scored). */
   importantMin: number | null;
@@ -180,6 +190,8 @@ export function Nav({
           onRename={onRenameGroup}
           onDelete={onDeleteGroup}
           onManage={() => onOrganize("groups")}
+          onMenu={onMenu}
+          onCopy={onCopy}
         />
 
         <div className="sec">
@@ -219,7 +231,11 @@ export function Nav({
               onScope={onScope}
               onRename={onRenameFolder}
               onDelete={onDeleteFolder}
+              onRenameFeed={onRenameFeed}
+              onRemoveFeed={onRemoveFeed}
+              onMarkFeedRead={onMarkFeedRead}
               onMenu={onMenu}
+              onCopy={onCopy}
               onReorderFeeds={onReorderFeeds}
               onReorderFolders={onReorderFolders}
             />

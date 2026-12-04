@@ -11,6 +11,7 @@ import {
   type ArticleRow,
   type ArticleView,
   type Citation,
+  type FeedRow,
   type SearchHit,
   type VocabContext,
 } from "../api";
@@ -42,6 +43,7 @@ import {
   type Kept,
   type Scope,
 } from "../library/library";
+import { feedName } from "../library/groups";
 import { terms } from "../search/search";
 import { runReextract } from "../lib/pdfProgress";
 import { MATCH_LABEL, SearchPane } from "../search/SearchPane";
@@ -251,7 +253,8 @@ export default function App() {
   /** The article waiting for delete confirmation, and the view that asked. */
   const [deleting, setDeleting] = useState<{ article: ArticleRow; page: boolean } | null>(null);
   /** The unread articles of the shown list that 既読にする asks about. */
-  const [marking, setMarking] = useState<number[] | null>(null);
+  /** Unread articles to mark read once confirmed, and the list they are in. */
+  const [marking, setMarking] = useState<{ ids: number[]; title: string } | null>(null);
   /** The items of the right-click menu, set by the row or tab it opens on. */
   const [ctxItems, setCtxItems] = useState<(MenuItem | string)[]>([]);
   /** グループに追加… from a context menu: the picker under the row or tab. */
@@ -587,6 +590,18 @@ export default function App() {
   function reorderFolders(ids: number[]) {
     setFolders((fs) => ids.flatMap((id) => fs.filter((f) => f.id === id)));
     void act(() => api.reorderFeedFolders(ids));
+  }
+  async function removeFeed(id: number) {
+    await act(() => api.removeFeed(id));
+    if (scope.kind === "feed" && scope.id === id) {
+      setScope({ kind: "all" });
+    }
+  }
+  function markFeedRead(f: FeedRow) {
+    api
+      .listArticles({ kind: "feed", id: f.id })
+      .then((rows) => setMarking({ ids: rows.filter((a) => a.read_status === "unread").map((a) => a.id), title: feedName(f) }))
+      .catch(fail);
   }
   async function deleteFolder(id: number) {
     await act(() => api.deleteFeedFolder(id));
@@ -1157,9 +1172,13 @@ export default function App() {
         onDeleteGroup={deleteGroup}
         onRenameFolder={(id, name) => act(() => api.renameFeedFolder(id, name))}
         onDeleteFolder={deleteFolder}
+        onRenameFeed={(id, name) => act(() => api.renameFeed(id, name))}
+        onRemoveFeed={removeFeed}
+        onMarkFeedRead={markFeedRead}
         onReorderFeeds={reorderFeeds}
         onReorderFolders={reorderFolders}
         onMenu={setCtxItems}
+        onCopy={copyUrl}
         onCollapse={() => setNavOpen(false)}
         importantMin={importantMin}
         add={adds}
@@ -1481,7 +1500,7 @@ export default function App() {
                       : undefined
                   }
                   noProfile={relevance != null && !relevance.has_profile}
-                  onMarkRead={() => setMarking(shown.filter((a) => a.read_status === "unread").map((a) => a.id))}
+                  onMarkRead={() => setMarking({ ids: shown.filter((a) => a.read_status === "unread").map((a) => a.id), title })}
                 />
               ) : (
                 <ListRail onOpen={() => setListOpen(true)} />
@@ -1554,15 +1573,15 @@ export default function App() {
             )}
             {marking && (
               <ConfirmDialog
-                title={t("app.confirmMarkRead", { n: marking.length })}
+                title={t("app.confirmMarkRead", { n: marking.ids.length })}
                 confirm={t("listPane.markRead")}
                 onConfirm={() => {
                   setMarking(null);
-                  void act(() => api.markRead(marking)).then(() => marking.forEach((id) => viewsRef.current.has(id) && void loadView(id)));
+                  void act(() => api.markRead(marking.ids)).then(() => marking.ids.forEach((id) => viewsRef.current.has(id) && void loadView(id)));
                 }}
                 onCancel={() => setMarking(null)}
               >
-                <p>{t("app.markReadDesc", { title })}</p>
+                <p>{t("app.markReadDesc", { title: marking.title })}</p>
               </ConfirmDialog>
             )}
             {keySeq.hint && <PrefixHint first={keySeq.hint.first} scope={keySeq.hint.scope} />}

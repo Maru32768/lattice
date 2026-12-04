@@ -8,7 +8,8 @@ import { feedDrop, feedGroups, feedStep, folderDrop, folderTree, loadCollapsed, 
 import { useBindings } from "../lib/keys";
 import { keyOf } from "../lib/keymap";
 import { sameScope, type Scope } from "./library";
-import { Menu, type MenuItem } from "../ui/Popover";
+import type { MenuItem } from "../ui/Popover";
+import { scopeRef } from "../lib/articleRef";
 import { Icon } from "../ui/Icon";
 import { Favicon, hostOf } from "../ui/Favicon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -39,8 +40,64 @@ function useRow(r: NavRow) {
 }
 type Drag = ReturnType<typeof useRow>["listeners"];
 
-function FeedItem({ f, on, unread, onScope, onKey }: { f: FeedRow; on: boolean; unread: number; onScope: () => void; onKey: (e: KeyboardEvent) => void }) {
+/** A sidebar row's name being edited: Enter commits, Escape or leaving the field cancels. */
+function NameField({ name, label, onCommit, onCancel }: { name: string; label: string; onCommit: (value: string) => void; onCancel: () => void }) {
+  return (
+    <form
+      className="ni-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onCommit(new FormData(e.currentTarget).get("name") as string);
+      }}
+    >
+      <input
+        name="name"
+        className="input sm"
+        defaultValue={name}
+        autoFocus
+        aria-label={label}
+        onBlur={onCancel}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            onCancel();
+          }
+        }}
+      />
+    </form>
+  );
+}
+
+function FeedItem({
+  f,
+  on,
+  unread,
+  naming,
+  onScope,
+  onKey,
+  onMenu,
+  onName,
+}: {
+  f: FeedRow;
+  on: boolean;
+  unread: number;
+  naming: boolean;
+  onScope: () => void;
+  onKey: (e: KeyboardEvent) => void;
+  onMenu: () => void;
+  /** The name typed while `naming`, or null when cancelled. */
+  onName: (value: string | null) => void;
+}) {
+  const t = useT();
   const { ref, style, listeners, cls } = useRow({ kind: "feed", id: f.id, folder: f.folder_id });
+  if (naming) {
+    return (
+      <div ref={ref} style={style} className="ni-row sub">
+        <NameField name={feedName(f)} label={t("nav.feedName")} onCommit={onName} onCancel={() => onName(null)} />
+      </div>
+    );
+  }
   return (
     <button
       ref={ref}
@@ -49,6 +106,7 @@ function FeedItem({ f, on, unread, onScope, onKey }: { f: FeedRow; on: boolean; 
       className={`ni sub${on ? " on" : ""}${cls}`}
       onClick={onScope}
       onKeyDown={onKey}
+      onContextMenu={onMenu}
       aria-current={on ? "page" : undefined}
       data-feed={f.id}
     >
@@ -80,7 +138,7 @@ function LooseTarget() {
 
 /**
  * The sidebar's feeds (H25): each folder a collapsible scope summing its feeds' unread articles,
- * its feeds under it, then the feeds in no folder. ⋯ and the context menu rename or delete a folder.
+ * its feeds under it, then the feeds in no folder. A folder's or a feed's context menu renames, copies or deletes it.
  */
 export function NavFolders({
   feeds,
@@ -90,7 +148,11 @@ export function NavFolders({
   onScope,
   onRename,
   onDelete,
+  onRenameFeed,
+  onRemoveFeed,
+  onMarkFeedRead,
   onMenu,
+  onCopy,
   onReorderFeeds,
   onReorderFolders,
 }: {
@@ -101,8 +163,13 @@ export function NavFolders({
   onScope: (s: Scope) => void;
   onRename: (id: number, name: string) => void;
   onDelete: (id: number) => void;
-  /** Sets the items of the app's context menu, which opens on the folder row's contextmenu event. */
+  /** null goes back to the feed's own title. */
+  onRenameFeed: (id: number, name: string | null) => void;
+  onRemoveFeed: (id: number) => void;
+  onMarkFeedRead: (f: FeedRow) => void;
+  /** Sets the items of the app's context menu, which opens on a folder's or a feed's contextmenu event. */
   onMenu: (items: MenuItem[]) => void;
+  onCopy: (text: string) => void;
   /** A feed dragged or moved with Alt+↑ / ↓ (H26): its group's new order. */
   onReorderFeeds: (order: FeedOrder) => void;
   onReorderFolders: (ids: number[]) => void;
@@ -112,6 +179,8 @@ export function NavFolders({
   const [allFeeds, setAllFeeds] = useState(false);
   const [naming, setNaming] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<FolderRow | null>(null);
+  const [namingFeed, setNamingFeed] = useState<number | null>(null);
+  const [removing, setRemoving] = useState<FeedRow | null>(null);
   const [draggingFeed, setDraggingFeed] = useState(false);
   const bindings = useBindings();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
@@ -199,8 +268,15 @@ export function NavFolders({
   };
 
   const menu = (f: FolderRow): MenuItem[] => [
-    { label: t("nav.renameFolder"), onSelect: () => setNaming(f.id) },
+    { label: t("nav.rename"), onSelect: () => setNaming(f.id) },
+    { label: t("articleMenu.copyRef"), onSelect: () => onCopy(scopeRef("folder", f.id)) },
     { label: t("common.delete"), danger: true, onSelect: () => setDeleting(f) },
+  ];
+  const feedMenu = (f: FeedRow): MenuItem[] => [
+    { label: t("nav.rename"), onSelect: () => setNamingFeed(f.id) },
+    { label: t("articleMenu.copyRef"), onSelect: () => onCopy(scopeRef("feed", f.id)) },
+    { label: t("listPane.markRead"), disabled: !unread.get(f.id), onSelect: () => onMarkFeedRead(f) },
+    { label: t("common.delete"), danger: true, onSelect: () => setRemoving(f) },
   ];
   const isOn = (s: Scope) => !!scope && sameScope(scope, s);
   const feedItem = (f: FeedRow) => (
@@ -209,8 +285,17 @@ export function NavFolders({
       f={f}
       on={isOn({ kind: "feed", id: f.id })}
       unread={unread.get(f.id) ?? 0}
+      naming={namingFeed === f.id}
       onScope={() => onScope({ kind: "feed", id: f.id })}
       onKey={stepFeed(f)}
+      onMenu={() => onMenu(feedMenu(f))}
+      onName={(value) => {
+        setNamingFeed(null);
+        const name = value?.trim();
+        if (value != null && name !== feedName(f)) {
+          onRenameFeed(f.id, name || null);
+        }
+      }}
     />
   );
 
@@ -236,31 +321,7 @@ export function NavFolders({
             };
             return (
               <FolderHeader key={f.id} id={f.id}>
-                {() => (
-                  <form
-                    className="ni-edit"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      commit(new FormData(e.currentTarget).get("name") as string);
-                    }}
-                  >
-                    <input
-                      name="name"
-                      className="input sm"
-                      defaultValue={f.name}
-                      autoFocus
-                      aria-label={t("nav.folderName")}
-                      onBlur={() => setNaming(null)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape") {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setNaming(null);
-                        }
-                      }}
-                    />
-                  </form>
-                )}
+                {() => <NameField name={f.name} label={t("nav.folderName")} onCommit={commit} onCancel={() => setNaming(null)} />}
               </FolderHeader>
             );
           }
@@ -287,13 +348,6 @@ export function NavFolders({
                       <span className="label">{f.name}</span>
                       <span className="n">{n.toLocaleString()}</span>
                     </button>
-                    <Menu
-                      className="ib ni-menu"
-                      label={t("nav.folderMenu", { name: f.name })}
-                      inPane={false}
-                      trigger={<Icon name="more" size="sm" />}
-                      items={menu(f)}
-                    />
                   </>
                 )}
               </FolderHeader>
@@ -320,6 +374,19 @@ export function NavFolders({
           onCancel={() => setDeleting(null)}
         >
           <p>{t("nav.deleteFolderDesc")}</p>
+        </ConfirmDialog>
+      )}
+      {removing && (
+        <ConfirmDialog
+          title={t("feedsView.confirmDelete", { feedName: feedName(removing) })}
+          confirm={t("common.delete")}
+          onConfirm={() => {
+            onRemoveFeed(removing.id);
+            setRemoving(null);
+          }}
+          onCancel={() => setRemoving(null)}
+        >
+          <p>{t("feedsView.deleteDesc", { article_count: removing.article_count })}</p>
         </ConfirmDialog>
       )}
     </DndContext>

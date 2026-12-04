@@ -28,21 +28,19 @@ test("a sidebar group is a scope; groups are renamed and deleted there (articles
   await expect(listCount(app)).toHaveText("0 / 0");
   const name = nav(app).getByLabel("グループ名");
 
-  await nav(app).getByRole("button", { name: "論文の操作" }).click();
+  await navItem(app, "論文").click({ button: "right" });
   await app.getByRole("menuitem", { name: "名前を変更" }).click();
   await name.fill(rust.name);
   await name.press("Enter");
   await expect(app.getByRole("alert")).toContainText(`グループ「${rust.name}」はすでにあります`);
-  await nav(app).getByRole("button", { name: "論文の操作" }).click();
+  await navItem(app, "論文").click({ button: "right" });
   await app.getByRole("menuitem", { name: "名前を変更" }).click();
   await name.fill("論文2026");
   await name.press("Enter");
   await expect(list(app).locator("h1")).toHaveText("論文2026");
 
   await navItem(app, mvcc.name).click();
-  await nav(app)
-    .getByRole("button", { name: `${mvcc.name}の操作` })
-    .click();
+  await navItem(app, mvcc.name).click({ button: "right" });
   await app.getByRole("menuitem", { name: "削除" }).click();
   const dialog = app.getByRole("alertdialog", { name: `グループ「${mvcc.name}」を削除しますか？` });
   await dialog.getByRole("button", { name: "削除", exact: true }).click();

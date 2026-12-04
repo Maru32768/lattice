@@ -1,12 +1,13 @@
 import { useState } from "react";
 import type { GroupRow } from "../api";
 import { sameScope, type Scope } from "./library";
-import { Menu } from "../ui/Popover";
+import type { MenuItem } from "../ui/Popover";
+import { scopeRef } from "../lib/articleRef";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { useT } from "../i18n";
 
-/** The sidebar's グループ section: each group is a scope; ⋯ renames or deletes it, 管理 opens the screen that lists them all. */
+/** The sidebar's グループ section: each group is a scope; its context menu renames, copies or deletes it, 管理 opens the screen that lists them all. */
 export function NavGroups({
   groups,
   scope,
@@ -15,6 +16,8 @@ export function NavGroups({
   onRename,
   onDelete,
   onManage,
+  onMenu,
+  onCopy,
 }: {
   groups: GroupRow[];
   scope: Scope | null;
@@ -23,6 +26,9 @@ export function NavGroups({
   onRename: (id: number, name: string) => void;
   onDelete: (id: number) => void;
   onManage: () => void;
+  /** Sets the items of the app's context menu, which opens on the group row's contextmenu event. */
+  onMenu: (items: MenuItem[]) => void;
+  onCopy: (text: string) => void;
 }) {
   const t = useT();
   /** The group being named: `null` id for a new one. */
@@ -86,23 +92,24 @@ export function NavGroups({
         const s: Scope = { kind: "group", id: g.id };
         const on = !!scope && sameScope(scope, s);
         return (
-          <div key={g.id} className="ni-row">
-            <button className={`ni${on ? " on" : ""}`} onClick={() => onScope(s)} aria-current={on ? "page" : undefined}>
-              <Icon name="folder" />
-              <span className="label">{g.name}</span>
-              <span className="n">{g.count.toLocaleString()}</span>
-            </button>
-            <Menu
-              className="ib ni-menu"
-              label={t("nav.groupMenu", { name: g.name })}
-              inPane={false}
-              trigger={<Icon name="more" size="sm" />}
-              items={[
-                { label: t("nav.renameGroup"), onSelect: () => setNaming({ id: g.id }) },
-                { label: <span className="error-text">{t("common.delete")}</span>, onSelect: () => setDeleting(g) },
-              ]}
-            />
-          </div>
+          <button
+            key={g.id}
+            className={`ni${on ? " on" : ""}`}
+            onClick={() => onScope(s)}
+            aria-current={on ? "page" : undefined}
+            data-group={g.id}
+            onContextMenu={() =>
+              onMenu([
+                { label: t("nav.rename"), onSelect: () => setNaming({ id: g.id }) },
+                { label: t("articleMenu.copyRef"), onSelect: () => onCopy(scopeRef("group", g.id)) },
+                { label: t("common.delete"), danger: true, onSelect: () => setDeleting(g) },
+              ])
+            }
+          >
+            <Icon name="folder" />
+            <span className="label">{g.name}</span>
+            <span className="n">{g.count.toLocaleString()}</span>
+          </button>
         );
       })}
       {naming?.id === null && nameField(null)}

@@ -146,6 +146,8 @@ In the feed manager, each feed's row shows its status, last update, unread count
 
 Removing a feed keeps the articles it imported. They move to **Added by hand** in the navigation.
 
+In the navigation, right-click a feed to rename it, copy it for an agent, mark all its articles as read or delete it. A blank name goes back to the feed's own title.
+
 #### Folders
 
 A folder groups feeds. It helps when one site has many feeds, such as a service with an RSS feed for every channel. A feed can be in only one folder, and folders cannot contain folders.
@@ -153,7 +155,7 @@ A folder groups feeds. It helps when one site has many feeds, such as a service 
 - **Create.** Enter a name in the **Folders** field of the feed manager and click **Create**. You can rename, reorder and delete folders there too.
 - **Put a feed in a folder.** Choose the folder in the feed's row. To move several feeds at once, check them and click **Move to folder…**.
 - **File a feed as you add it.** Before adding it, choose the folder in the folder menu next to the input (it starts at **No folder**). This menu appears only when at least one folder exists.
-- **In the navigation.** A folder is a row you can expand and collapse, and its number is the total unread count of its feeds. Clicking a folder lists the articles of all its feeds. Right-click it or use ⋯ to rename or delete it. Deleting a folder keeps its feeds.
+- **In the navigation.** A folder is a row you can expand and collapse, and its number is the total unread count of its feeds. Clicking a folder lists the articles of all its feeds. Right-click it to rename it, copy it for an agent or delete it. Deleting a folder keeps its feeds.
 
 #### Feed order
 
@@ -467,7 +469,7 @@ Once you have written [About you](#write-about-you), the AI provider rates each 
 
 A group is a set of articles you pick yourself, such as material for a project or a reading list. An article can be in several groups.
 
-- **Manage** next to **Groups** in the navigation opens the **Groups** tab of **Organize**, which lists every group with its article count. Create, rename and delete groups there. A group's ⋯ menu in the navigation also renames or deletes it. Deleting a group keeps its articles.
+- **Manage** next to **Groups** in the navigation opens the **Groups** tab of **Organize**, which lists every group with its article count. Create, rename and delete groups there. Right-click a group in the navigation to rename it, copy it for an agent or delete it. Deleting a group keeps its articles.
 - Add the open article with **+ Group** in the Reader, **Add this article to a group…** in the palette, or **Add to group…** in the right-click menu.
 - To add several articles, choose them with **Select** above the list and click **Add to group**.
 - Articles from a bulk import, and URLs saved while the list shows a group, can go into that group as they are saved.
@@ -867,7 +869,7 @@ These keys cannot be changed in **Settings › Shortcuts**.
 | `Ctrl+Enter` | The chat box | Send the question. **Send key** in **Settings › Summaries & chat** can make `Enter` send too |
 | `Tab` | The palette | Add the selected item to the filters |
 | `Ctrl+Enter` | The palette | Search for what you typed, or save a pasted URL |
-| Menu key, `Shift+F10` | A list row, a tab, a feed folder in the navigation | Open the right-click menu |
+| Menu key, `Shift+F10` | A list row, a tab, a group, a feed folder or a feed in the navigation | Open the right-click menu |
 | `Esc` | A tab being dragged | Cancel the drag and put it back |
 | Mouse back and forward buttons | Anywhere | Move through the app history (the page's history over a web page) |
 
@@ -1038,6 +1040,8 @@ Agents connect to the MCP server built into Lattice, at `http://127.0.0.1:8788/m
 3. For **One Claude Code project**, press **Copy command** on the registration. Then run the copied command from a terminal in that project's folder. For **Other**, press **Copy settings**. Then paste the copied settings into the agent's MCP settings.
 
 To point an agent at an article, choose **Copy for agent** in the article's menu or the ⋯ menu. Then paste the copied reference, such as `lattice:article/12`, into your message to the agent. **Copy for agent** in the bar that appears for a selected passage copies a reference to the passage's paragraphs: `lattice:article/12#b345` for one paragraph, and `lattice:article/12#b345-b347` for a run of paragraphs. Given such a reference, `get` returns only those paragraphs ([CLI and MCP](#cli-and-mcp)).
+
+To point an agent at a group, a feed or a feed folder, choose **Copy for agent** in its right-click menu in the navigation. The copied reference, such as `lattice:group/3`, works as the scope of `search`, `list` and `ask`.
 
 An agent can also use `current` to ask Lattice for the article that has focus in the window you used last, the passage selected in that article, and the saved articles open in any window. You can then ask the agent about "this article" or "the part I selected" without copying anything.
 
