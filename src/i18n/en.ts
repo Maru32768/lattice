@@ -1325,6 +1325,7 @@ export const en = {
   "keys.saveWord": "Save the selected English word to Vocabulary",
   "keys.back": "Back (in-app history)",
   "keys.forward": "Forward (in-app history)",
+  "keys.fullscreen": "Full screen",
   "keys.moveUp": "Move a feed or folder up (sidebar)",
   "keys.moveDown": "Move a feed or folder down (sidebar)",
   "keys.speak": "Hear the word card again",

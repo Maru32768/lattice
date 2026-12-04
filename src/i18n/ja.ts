@@ -1311,6 +1311,7 @@ export const ja = {
   "keys.popOut": "タブを別ウィンドウで開く / メインウィンドウに戻す",
   "keys.back": "戻る(アプリ内の履歴)",
   "keys.forward": "進む(アプリ内の履歴)",
+  "keys.fullscreen": "全画面表示",
   "keys.moveUp": "フィードやフォルダを上へ移動(サイドバー)",
   "keys.moveDown": "フィードやフォルダを下へ移動(サイドバー)",
   "keys.speak": "単語カードの発音をもう一度聞く",

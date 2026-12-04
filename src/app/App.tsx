@@ -63,7 +63,7 @@ import { paneOf, stepNav } from "../layout/panes";
 import { scrollerIn } from "../docnav/scroll";
 import { Palette, type PaletteActions } from "./Palette";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { TitleBar } from "./TitleBar";
+import { TitleBar, toggleFullscreen } from "./TitleBar";
 import { Splitter, clampWidth, loadWidths, saveWidths, type PaneWidths, type Resizable } from "../layout/Splitter";
 import { DocArea } from "../layout/DocArea";
 import { hostOf as siteOf } from "../ui/Favicon";
@@ -1070,6 +1070,7 @@ export default function App() {
     },
     back: () => history.step(-1),
     forward: () => history.step(1),
+    fullscreen: () => void toggleFullscreen().catch(() => {}),
     // The focused sidebar row moves itself (NavFolders); nowhere else has rows to move.
     moveUp: none,
     moveDown: none,

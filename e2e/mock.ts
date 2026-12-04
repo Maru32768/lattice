@@ -1245,6 +1245,8 @@ export type Command = keyof typeof handlers;
 /** Tauri's window and webview plugins, as the title bar and the page shortcuts use them. */
 export const pluginHandlers: Record<string, () => unknown> = {
   "plugin:window|is_maximized": () => false,
+  "plugin:window|is_fullscreen": () => false,
+  "plugin:window|set_fullscreen": none,
   "plugin:window|minimize": none,
   "plugin:window|toggle_maximize": none,
   "plugin:window|close": none,

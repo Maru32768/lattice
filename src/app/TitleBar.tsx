@@ -47,9 +47,36 @@ export function dragWindow(e: React.MouseEvent) {
   }
 }
 
-/** Minimize, maximize / restore, close. */
+/** Told when F11 switches: a maximized window can take the whole screen with no change of size to report. */
+const FULLSCREEN_CHANGED = "lattice-fullscreen";
+
+/** The window over the whole screen with no title bar, as a browser's F11; again to come back. */
+export async function toggleFullscreen() {
+  const w = getCurrentWindow();
+  await w.setFullscreen(!(await w.isFullscreen()));
+  dispatchEvent(new Event(FULLSCREEN_CHANGED));
+}
+
+function useFullscreen() {
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const w = getCurrentWindow();
+    const sync = () => void w.isFullscreen().then(setFull, () => {});
+    sync();
+    const off = w.onResized(sync);
+    addEventListener(FULLSCREEN_CHANGED, sync);
+    return () => {
+      void off.then((f) => f());
+      removeEventListener(FULLSCREEN_CHANGED, sync);
+    };
+  }, []);
+  return full;
+}
+
+/** Minimize, maximize / restore, close; none in full screen. */
 export function WindowControls() {
   const t = useT();
+  const full = useFullscreen();
   const [maximized, setMaximized] = useState(false);
   useEffect(() => {
     const w = getCurrentWindow();
@@ -67,6 +94,9 @@ export function WindowControls() {
       </svg>
     </button>
   );
+  if (full) {
+    return null;
+  }
   return (
     <span className="caps">
       {caption("min", t("titleBar.minimize"), () => getCurrentWindow().minimize())}
@@ -91,6 +121,10 @@ export function TitleBar({
 }) {
   const t = useT();
   const keyTitle = useKeyTitle();
+  const full = useFullscreen();
+  if (full) {
+    return null;
+  }
   return (
     <header className="titlebar" onMouseDown={dragWindow}>
       <img className="tb-icon" src={logo} alt="" width={16} height={16} draggable={false} />

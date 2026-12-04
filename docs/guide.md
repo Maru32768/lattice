@@ -318,6 +318,8 @@ When you open an article from search results, the Reader shows a counter such as
 
 `Ctrl+A z` or the focus mode button shows only the focused pane. The navigation, the article list, the chat and the other panes hide. Press it again to bring them back. A navigation or list you had collapsed stays collapsed. Moving to another pane, splitting, closing, swapping or resizing panes, filtering, searching and opening the chat also end focus mode. With the article list hidden, `Shift+J` and `Shift+K` still move to the next and previous article.
 
+`F11` shows the window over the whole screen, without its title bar and the taskbar. `Ctrl+P` still opens the palette. Press `F11` again to go back.
+
 ### Back and forward
 
 Lattice keeps a history of the places you visit in the app: the screen, the settings section, the list and the focused tab's document. Move through it with ‹ › in the title bar, `Alt+←` and `Alt+→`, or the mouse's back and forward buttons. The history keeps the last 50 entries.
@@ -855,6 +857,7 @@ These are the default keys. Change them in **Settings › Shortcuts**.
 | Split pane right | `Ctrl+\` |
 | Split pane down | `Ctrl+-` |
 | Open the tab in a new window / move it back to the main window | `Ctrl+Shift+N` |
+| Full screen | `F11` |
 | Pane actions ([keys that follow the prefix](#control-panes-with-the-keyboard)) | `Ctrl+A`, then the next key |
 
 ### Fixed keys

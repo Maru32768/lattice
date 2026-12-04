@@ -336,12 +336,13 @@ test("pageKeys: the page's own keys and the list's are out; the rest stepKeys re
   assert.equal(inPage("W").kind, "none", "the overlay has its own button for a selected word");
   assert.equal(inPage("R").kind, "none");
   assert.deepEqual(ran(inPage("Ctrl+P", IDLE, true)), ["palette", 1, "Ctrl+P"], "even from a page field");
+  assert.deepEqual(ran(inPage("F11", IDLE, true)), ["fullscreen", 1, "F11"], "a function key, also from a page field");
   assert.equal(inPage("J", IDLE, true).kind, "none", "typing in a page field");
 });
 
 test("pageKeys: sequences are the app's actions, first the chords' first keys", () => {
   const k = pageKeys(DEFAULT_BINDINGS);
-  assert.ok(k.sequences.includes("Ctrl+P") && k.sequences.includes("Ctrl+A X") && k.sequences.includes("Shift+J"));
+  assert.ok(k.sequences.includes("Ctrl+P") && k.sequences.includes("Ctrl+A X") && k.sequences.includes("Shift+J") && k.sequences.includes("F11"));
   assert.ok(!k.sequences.includes("J"), "a local action never reaches the app");
   assert.ok(!k.sequences.includes("G G"));
   assert.ok(!k.sequences.includes("Enter") && !k.sequences.includes("Alt+ArrowLeft"));
