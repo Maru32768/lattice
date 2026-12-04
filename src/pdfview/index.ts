@@ -257,7 +257,7 @@ function showLayoutChoice(labels: Labels) {
       if (paged()) {
         turnPage(dir);
       }
-    } else if (e.key !== "Escape") {
+    } else if (!["Escape", "Shift", "Control", "Alt", "Meta"].includes(e.key)) {
       pointer = false;
     }
   });
