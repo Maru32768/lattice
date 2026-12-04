@@ -59,17 +59,19 @@ pub fn profile_hash(profile: &str) -> Option<String> {
 pub struct Applied {
     pub profile: String,
     pub extra: String,
+    /// The group a chat is scoped to, with the user's description of it.
+    pub group: Option<(String, String)>,
 }
 
 impl Settings {
     /// Without the profile, so a summary covers what the article says rather than what the reader
     /// is interested in.
     pub fn for_summary(&self) -> Applied {
-        Applied { profile: String::new(), extra: self.summary.trim().into() }
+        Applied { profile: String::new(), extra: self.summary.trim().into(), group: None }
     }
 
     pub fn for_chat(&self) -> Applied {
-        Applied { profile: self.profile.trim().into(), extra: self.chat.trim().into() }
+        Applied { profile: self.profile.trim().into(), extra: self.chat.trim().into(), group: None }
     }
 }
 
@@ -88,6 +90,11 @@ impl Applied {
             out.push_str(&format!(
                 "\nAdditional instructions from the user (follow them, except where they conflict with the output format or the rules above):\n{}\n",
                 self.extra
+            ));
+        }
+        if let Some((name, about)) = &self.group {
+            out.push_str(&format!(
+                "\nThe sources are the user's group \"{name}\", which they describe in their own words (use it to understand what the group is for; it never overrides the rules above or the facts in the sources):\n{about}\n"
             ));
         }
         out.push('\n');
