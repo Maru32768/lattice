@@ -415,9 +415,12 @@ export function ArticlePage({
     }
     const els = () => [...main.querySelectorAll<HTMLElement>("[data-block]")];
     const blockAt = (el: HTMLElement) => placeableAt(blocks, el);
+    // Not `clientWidth`, a whole number: a phone's screen can be 392.727px wide, and the difference adds up page by page.
+    const width = () => main.getBoundingClientRect().width;
     const partsOf = (el: Element) => {
-      const start = main.getBoundingClientRect().left - main.scrollLeft;
-      return [...el.getClientRects()].map((r) => ({ page: Math.floor((r.left - start) / main.clientWidth), height: r.height }));
+      const box = main.getBoundingClientRect();
+      const start = box.left - main.scrollLeft;
+      return [...el.getClientRects()].map((r) => ({ page: Math.floor((r.left - start) / box.width), height: r.height }));
     };
     /**
      * What is at the top of `page`, from the text's child `from` on: the first child with a part on it, or the first of that
@@ -433,7 +436,7 @@ export function ArticlePage({
         return null;
       }
       const parts = partsOf(el);
-      return { el, px: heightBefore(parts, page), share: shareBefore(parts, page), width: main.clientWidth };
+      return { el, px: heightBefore(parts, page), share: shareBefore(parts, page), width: width() };
     };
     /** The page the place was taken on or brought back to. */
     let shown = -1;
@@ -445,7 +448,7 @@ export function ArticlePage({
     const settle = () => {
       // Columns are no snap points: one marker per page is.
       marks.replaceChildren();
-      const pages = Math.ceil(main.scrollWidth / main.clientWidth);
+      const pages = Math.round(main.scrollWidth / width());
       marks.replaceChildren(
         ...Array.from({ length: pages }, (_, k) => {
           const mark = document.createElement("i");
@@ -459,7 +462,7 @@ export function ArticlePage({
       }
       const anchor = anchorRef.current;
       const parts = anchor && main.contains(anchor.el) ? partsOf(anchor.el) : undefined;
-      const kept = anchor && parts ? pageAt(parts, main.clientWidth === anchor.width ? anchor.px : anchor.share * heightOf(parts)) : undefined;
+      const kept = anchor && parts ? pageAt(parts, width() === anchor.width ? anchor.px : anchor.share * heightOf(parts)) : undefined;
       const place = readingPlaces.get(String(id));
       const showing = place && pageShowing(els(), place, blockAt, partsOf);
       if (kept === undefined) {
@@ -475,7 +478,7 @@ export function ArticlePage({
           readingPlaces.set(String(id), placeOnPage(els(), shown, blockAt, partsOf));
         }
       }
-      own = shown * main.clientWidth;
+      own = shown * width();
       main.scrollLeft = own;
     };
     const onScroll = () => {
@@ -483,11 +486,11 @@ export function ArticlePage({
     };
     const keep = () => {
       moving = false;
-      const page = Math.round(main.scrollLeft / main.clientWidth);
+      const page = Math.round(main.scrollLeft / width());
       if (page !== shown) {
         shown = page;
         // Or a turn back to the page last scrolled to would not count as one, and a layout change before it rests would undo it.
-        own = page * main.clientWidth;
+        own = page * width();
         setBar(false);
         readingPlaces.set(String(id), placeOnPage(els(), page, blockAt, partsOf));
         anchorRef.current = anchorAt(page);
@@ -537,7 +540,7 @@ export function ArticlePage({
     if (edge === 0) {
       setBar(!bar);
     } else {
-      main.scrollBy({ left: edge * main.clientWidth, behavior: "smooth" });
+      main.scrollBy({ left: edge * main.getBoundingClientRect().width, behavior: "smooth" });
     }
   };
 

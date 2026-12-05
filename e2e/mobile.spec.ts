@@ -1995,3 +1995,16 @@ test("paged, a layout change just after turning back to the page before leaves t
   await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces")), "the first page is the place").toBe("[]");
   expect(await shownPage(page)).toBe(0);
 });
+
+test("paged, a screen whose width is not a whole number of px keeps the block that begins a page far on", async ({ page }) => {
+  await openPaged(page, longArticle(900));
+  // A phone with a device pixel ratio of 2.75 is 392.727px wide, which clientWidth gives as 393.
+  await page.addStyleTag({ content: "html { width: 392.727px }" });
+  await expect.poll(() => page.evaluate(() => document.querySelector("main")!.getBoundingClientRect().width)).toBeCloseTo(392.727, 1);
+  await page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    m.scrollLeft = 70 * m.getBoundingClientRect().width;
+  });
+  await expect.poll(() => shownPage(page)).toBeCloseTo(70, 0);
+  await placeKept(page);
+});
