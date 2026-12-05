@@ -1261,9 +1261,13 @@ test("paged, a tap at the top shows the bar over the page, and a second tap or a
   await openPaged(page);
   const bar = page.getByRole("link", { name: "一覧" });
   const before = await firstOnPage(page);
+  const text = () =>
+    page.evaluate(() => ({ top: document.querySelector("main")!.getBoundingClientRect().top, scrolls: document.documentElement.scrollHeight > innerHeight }));
+  expect(await text()).toEqual({ top: 0, scrolls: false });
   await tapTop(page);
   await expect(bar).toBeVisible();
   expect(await firstOnPage(page), "the page does not move under it").toBe(before);
+  expect(await text(), "nor down").toEqual({ top: 0, scrolls: false });
   const below = await page.locator("header").evaluate((e) => e.getBoundingClientRect().bottom + 10);
   expect(below, "still in the top band").toBeLessThan(844 / 8);
   await page.mouse.click(195, below);
