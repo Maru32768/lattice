@@ -763,7 +763,7 @@ export function ArticlePage({
             </span>
           </div>
         ) : (
-          <button className="m-folio mono" aria-label={t("mobile.showBar")} onClick={() => setBar(true)}>
+          <button className="m-folio mono" aria-label={`${folio.at + 1} / ${folio.of}, ${t("mobile.showBar")}`} onClick={() => setBar(true)}>
             {folio.at + 1} / {folio.of}
           </button>
         ))}
