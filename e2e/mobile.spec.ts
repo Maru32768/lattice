@@ -1468,6 +1468,23 @@ test("paged, a sentence shown in its other language leaves the page as it is, in
   expect(await shownPage(page)).toBe(on);
 });
 
+test("paged, after another language the article opens again on the page shown", async ({ page }) => {
+  await openPaged(page, sentencesArticle(30));
+  await tapTop(page);
+  await page.getByRole("button", { name: "混在" }).click();
+  await page.locator("header").dispatchEvent("click");
+  await turnOn(page, 4);
+  await tapTop(page);
+  await page.getByRole("button", { name: "原文" }).click();
+  await expect(page.getByText("ブロック", { exact: false })).toHaveCount(0);
+  await page.waitForTimeout(500);
+  const on = await shownPage(page);
+  await page.reload();
+  await expect(page.getByText("Block 0 sentence 0", { exact: false })).toBeAttached();
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(on);
+});
+
 /**
  * Opens `longArticle(total)` with `count` pictures without alt text (12, 13, …) after its first `n` paragraphs, each as high
  * as a page once it loads, which they do when the returned function is called.
@@ -1566,6 +1583,30 @@ test("paged, a page that a picture without alt text begins is the place in scrol
   await expect(page.locator("[data-block='12'] img")).toHaveJSProperty("complete", true);
   await expect.poll(() => shownPage(page)).toBe(1);
   expect(await firstOnPage(page)).toBe("12");
+});
+
+test("paged, a page that a picture without alt text begins is kept while the article is open without the picture", async ({ page }) => {
+  const release = await openWithPicture(page, 6, 12);
+  release();
+  await expect(page.locator("[data-block='12'] img")).toHaveJSProperty("complete", true);
+  await tapEdge(page, "right");
+  await expect.poll(() => shownPage(page)).toBe(1);
+  expect(await firstOnPage(page), "the picture begins the page").toBe("12");
+  await placeTaken(page);
+  // As when the PC is off: the link in its place fits on the page before.
+  await page.unroute("**/api/images/*");
+  await page.route("**/api/images/*", (route) => route.abort());
+  await page.reload();
+  await expect(page.locator("[data-block='12'] a")).toBeAttached();
+  await page.waitForTimeout(500);
+  expect(await shownPage(page), "the link fits on the first page").toBe(0);
+  await page.unroute("**/api/images/*");
+  const tall = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="1600"><rect width="400" height="1600" fill="#8ab"/></svg>`;
+  await page.route("**/api/images/*", (route) => route.fulfill({ body: tall, headers: { "content-type": "image/svg+xml" } }));
+  await page.reload();
+  await expect(page.locator("[data-block='12'] img")).toHaveJSProperty("complete", true);
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(1);
 });
 
 test("paged, a picture without alt text that begins the page keeps it when it loads after the turn", async ({ page }) => {

@@ -452,15 +452,20 @@ export function ArticlePage({
       }
       const anchor = anchorRef.current;
       const kept = anchor && main.contains(anchor.el) ? pageAt(partsOf(anchor.el), anchor.y) : undefined;
+      const place = readingPlaces.get(String(id));
+      const showing = place && pageShowing(els(), place, blockAt, partsOf);
       if (kept === undefined) {
         // From the place's block on: on a page where a picture has yet to load, what is at the top can come before the
         // place, and stay there when the picture loads and moves on to the next page.
-        const place = readingPlaces.get(String(id));
-        const showing = place && pageShowing(els(), place, blockAt, partsOf);
         shown = showing?.page ?? 0;
         anchorRef.current = anchorAt(shown, showing?.el);
       } else {
         shown = kept;
+        // Reopened, the article shows the page that holds the place, with no sentence flipped: a place taken with one
+        // flipped would open elsewhere. Kept as it is while it holds this page, as when a picture before it cannot load.
+        if (flipped.size === 0 && (showing?.page ?? 0) !== shown) {
+          readingPlaces.set(String(id), placeOnPage(els(), shown, blockAt, partsOf));
+        }
       }
       own = shown * main.clientWidth;
       main.scrollLeft = own;
