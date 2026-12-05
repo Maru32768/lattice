@@ -2048,3 +2048,34 @@ test("paged, a sentence tapped as soon as a turn arrives shows its other languag
   expect(await shownPage(page)).toBe(1);
   expect(await showsBlock(page, tapped.id)).toBe(true);
 });
+
+test("paged, a bigger text size keeps the words that began a page inside a long block without sentences in view", async ({ page }) => {
+  const text = Array.from({ length: 1500 }, (_, i) => `word${i}`).join(" ");
+  await openPaged(page, { ...ARTICLE, blocks: [{ id: 30, ordinal: 0, kind: "paragraph", text, attrs: {}, translation: null }] });
+  await turnOn(page, 5);
+  /** The numbers of the first and last words on the page shown. */
+  const wordsShown = () =>
+    page.evaluate(() => {
+      const m = document.querySelector("main")!;
+      const node = document.createTreeWalker(m.querySelector("[data-block='30']")!, NodeFilter.SHOW_TEXT).nextNode() as Text;
+      const shown = [...node.data.matchAll(/word(\d+)/g)].filter((w) => {
+        const range = document.createRange();
+        range.setStart(node, w.index);
+        range.setEnd(node, w.index + w[0].length);
+        const r = range.getClientRects()[0];
+        return r.left >= 0 && r.left < m.clientWidth;
+      });
+      return [Number(shown[0][1]), Number(shown.at(-1)![1])];
+    });
+  const [top, end] = await wordsShown();
+  expect(top, "well into the block").toBeGreaterThan(100);
+  await page.addStyleTag({ content: ".m-article { font-size: 24px }" });
+  const count = async () => {
+    const [first, last] = await wordsShown();
+    return last - first;
+  };
+  await expect.poll(count, "fewer words fit on a page").toBeLessThan(end - top);
+  const [first, last] = await wordsShown();
+  expect(first).toBeLessThanOrEqual(top);
+  expect(last).toBeGreaterThanOrEqual(top);
+});

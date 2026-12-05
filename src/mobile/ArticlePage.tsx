@@ -195,13 +195,13 @@ export function ArticlePage({
   const marksRef = useRef<HTMLDivElement>(null);
   /**
    * Paged, what is at the top of the page shown while the article stays open, how far down it (px, and as a share of its
-   * height), and the width of the page then: a layout change goes back to the page that holds that point of it. Another
-   * width wraps the element anew, which moves its lines at a px but leaves a share on about the same line. At the same
-   * width the px holds, where a share would not: a sentence that runs on from the page before and is shown in its other
-   * language changes its height, but hardly its part on that page. Kept here, as the effect below runs again for each
-   * sentence shown in its other language.
+   * height), and what its lines were laid out by then (the page's width, the text size, the language): a layout change
+   * goes back to the page that holds that point of it. Another width, text size or language wraps the element anew, which
+   * moves its lines at a px but leaves a share on about the same line. With those the same the px holds, where a share
+   * would not: a sentence that runs on from the page before and is shown in its other language changes its height, but
+   * hardly its part on that page. Kept here, as the effect below runs again for each sentence shown in its other language.
    */
-  const anchorRef = useRef<{ el: Element; px: number; share: number; width: number } | null>(null);
+  const anchorRef = useRef<{ el: Element; px: number; share: number; laidOut: string } | null>(null);
   /** The word selected in one prose block, ready to send. */
   const [word, setWord] = useState<VocabCapture | null>(null);
   /** What just happened, said for a moment at the bottom. An object, so that saying it again keeps it longer. */
@@ -417,6 +417,7 @@ export function ArticlePage({
     const blockAt = (el: HTMLElement) => placeableAt(blocks, el);
     // Not `clientWidth`, a whole number: a phone's screen can be 392.727px wide, and the difference adds up page by page.
     const width = () => main.getBoundingClientRect().width;
+    const laidOut = () => `${width()} ${getComputedStyle(text).fontSize} ${mode} ${percent}`;
     const partsOf = (el: Element) => {
       const box = main.getBoundingClientRect();
       const start = box.left - main.scrollLeft;
@@ -436,7 +437,7 @@ export function ArticlePage({
         return null;
       }
       const parts = partsOf(el);
-      return { el, px: heightBefore(parts, page), share: shareBefore(parts, page), width: width() };
+      return { el, px: heightBefore(parts, page), share: shareBefore(parts, page), laidOut: laidOut() };
     };
     /** The page the place was taken on or brought back to. */
     let shown = -1;
@@ -462,7 +463,7 @@ export function ArticlePage({
       }
       const anchor = anchorRef.current;
       const parts = anchor && main.contains(anchor.el) ? partsOf(anchor.el) : undefined;
-      const kept = anchor && parts ? pageAt(parts, width() === anchor.width ? anchor.px : anchor.share * heightOf(parts)) : undefined;
+      const kept = anchor && parts ? pageAt(parts, laidOut() === anchor.laidOut ? anchor.px : anchor.share * heightOf(parts)) : undefined;
       const place = readingPlaces.get(String(id));
       const showing = place && pageShowing(els(), place, blockAt, partsOf);
       if (kept === undefined) {
