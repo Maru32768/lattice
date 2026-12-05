@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -8,6 +8,9 @@ const ROOT = resolve(import.meta.dirname, "../../../..");
 const CLI_BIN = join(ROOT, "target", "debug", process.platform === "win32" ? "lattice-cli.exe" : "lattice-cli");
 const PDFIUM_DLL = join(ROOT, "target", "pdfium", "pdfium.dll");
 const PDFVIEW_DIST = join(ROOT, "src-tauri", "pdfview-dist");
+const SOURCE_CMAPS_DIR = join(ROOT, "node_modules", "pdfjs-dist", "cmaps");
+const BUILD_TIMEOUT_MS = 600_000;
+const CARGO_JOBS = "4";
 
 interface VerifyStepResult {
   name: string;
@@ -26,31 +29,76 @@ interface IndexPayload {
   groups?: GroupItem[];
 }
 
-function parseArgs(argv: string[]): { mode: string; evidenceDir: string } {
+function parseArgs(argv: string[]): { mode: string; evidenceDir: string; noBuild: boolean } {
   let mode = "all";
   let evidenceDir = "";
+  let noBuild = false;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--mode" && argv[i + 1]) {
       mode = argv[++i]!;
     } else if (argv[i] === "--evidence-dir" && argv[i + 1]) {
       evidenceDir = argv[++i]!;
+    } else if (argv[i] === "--no-build") {
+      noBuild = true;
     }
   }
-  return { mode, evidenceDir: evidenceDir ? resolve(evidenceDir) : "" };
+  return { mode, evidenceDir: evidenceDir ? resolve(evidenceDir) : "", noBuild };
+}
+
+function runBuildStep(name: string, cmd: string, args: string[]): VerifyStepResult {
+  const res = spawnSync(cmd, args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    timeout: BUILD_TIMEOUT_MS,
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  const ok = res.status === 0 && !res.error;
+  return {
+    name,
+    ok,
+    details: {
+      exitCode: res.status,
+      signal: res.signal,
+      error: res.error ? res.error.message : undefined,
+      tail: `${res.stdout ?? ""}\n${res.stderr ?? ""}`.slice(-600),
+    },
+  };
+}
+
+function currentGitHead(): string {
+  const res = spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8", timeout: 10_000 });
+  return res.status === 0 ? (res.stdout?.trim() ?? "") : "";
+}
+
+function cliBinaryMtime(): string | null {
+  if (!existsSync(CLI_BIN)) {
+    return null;
+  }
+  return statSync(CLI_BIN).mtime.toISOString();
 }
 
 function runDoctor(): VerifyStepResult {
+  const expectedCmaps = existsSync(SOURCE_CMAPS_DIR)
+    ? readdirSync(SOURCE_CMAPS_DIR)
+        .filter((f) => f.endsWith(".bcmap"))
+        .sort()
+    : [];
   const cmapsDir = join(PDFVIEW_DIST, "cmaps");
-  const cmaps = existsSync(cmapsDir) ? readdirSync(cmapsDir).filter((f) => f.endsWith(".bcmap")) : [];
+  const actualCmapsSet = new Set(existsSync(cmapsDir) ? readdirSync(cmapsDir).filter((f) => f.endsWith(".bcmap")) : []);
+  const missingCmaps = expectedCmaps.filter((name) => !actualCmapsSet.has(name));
   const wasms = ["openjpeg.wasm", "jbig2.wasm", "qcms_bg.wasm"].map((name) => ({
     name,
     exists: existsSync(join(PDFVIEW_DIST, name)),
   }));
   const checks = {
     cliBinaryExists: existsSync(CLI_BIN),
+    cliBinaryMtime: cliBinaryMtime(),
     pdfiumDllExists: process.platform === "win32" ? existsSync(PDFIUM_DLL) : true,
-    cmapsCount: cmaps.length,
-    cmapsOk: cmaps.length >= 160,
+    expectedCmapsCount: expectedCmaps.length,
+    cmapsCount: actualCmapsSet.size,
+    missingCmapsCount: missingCmaps.length,
+    missingCmapsSample: missingCmaps.slice(0, 10),
+    cmapsOk: expectedCmaps.length > 0 && missingCmaps.length === 0,
     wasmsOk: wasms.every((w) => w.exists),
     wasms,
   };
@@ -217,26 +265,47 @@ function runPdfAssets(): VerifyStepResult {
 }
 
 async function main(): Promise<void> {
-  const { mode, evidenceDir } = parseArgs(process.argv.slice(2));
+  const { mode, evidenceDir, noBuild } = parseArgs(process.argv.slice(2));
   if (evidenceDir) {
     mkdirSync(evidenceDir, { recursive: true });
   }
   const results: VerifyStepResult[] = [];
-  if (mode === "doctor" || mode === "all") {
+  let buildOk = true;
+  if (!noBuild) {
+    const needsOverlay = mode === "mobile-server" || mode === "pdf-assets" || mode === "all";
+    const needsCli = mode === "cli-library" || mode === "mobile-server" || mode === "all";
+    if (needsOverlay) {
+      const overlayRes = runBuildStep("build-overlay", "mise", ["exec", "--", "npm", "run", "build:overlay"]);
+      results.push(overlayRes);
+      if (!overlayRes.ok) {
+        buildOk = false;
+      }
+    }
+    if (buildOk && needsCli) {
+      const cliRes = runBuildStep("build-cli", "mise", ["exec", "--", "cargo", "build", "-p", "lattice-cli", "-j", CARGO_JOBS]);
+      results.push(cliRes);
+      if (!cliRes.ok) {
+        buildOk = false;
+      }
+    }
+  }
+  if (buildOk && (mode === "doctor" || mode === "all")) {
     results.push(runDoctor());
   }
-  if (mode === "cli-library" || mode === "all") {
+  if (buildOk && (mode === "cli-library" || mode === "all")) {
     results.push(runCliLibrary());
   }
-  if (mode === "mobile-server" || mode === "all") {
+  if (buildOk && (mode === "mobile-server" || mode === "all")) {
     results.push(await runMobileServer(evidenceDir));
   }
-  if (mode === "pdf-assets" || mode === "all") {
+  if (buildOk && (mode === "pdf-assets" || mode === "all")) {
     results.push(runPdfAssets());
   }
   const overallOk = results.every((r) => r.ok);
   const report = {
     timestamp: new Date().toISOString(),
+    gitHead: currentGitHead(),
+    cliBinaryMtime: cliBinaryMtime(),
     mode,
     overallOk,
     results,
