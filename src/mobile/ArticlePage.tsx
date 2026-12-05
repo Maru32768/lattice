@@ -194,8 +194,8 @@ export function ArticlePage({
   const [bar, setBar] = useState(false);
   /** Paged, the page shown and how many there are, from 0. */
   const [folio, setFolio] = useState<{ at: number; of: number } | null>(null);
-  /** The slider turned the page: the bar stays for the next move. */
-  const seeking = useRef(false);
+  /** The page the slider goes to: the bar stays there for the next move. */
+  const seeking = useRef<number | null>(null);
   const flick = useRef<{ x: number; y: number } | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
@@ -511,11 +511,11 @@ export function ArticlePage({
       shown = page;
       // Or a turn back to the page last scrolled to would not count as one, and a layout change before it rests would undo it.
       own = page * width();
-      if (seeking.current) {
-        seeking.current = false;
-      } else {
+      // Taken at rest on the last page, which can end short of a whole page: a turn of the reader's can come first.
+      if (seeking.current !== page) {
         setBar(false);
       }
+      seeking.current = null;
       setFolio({ at: page, of: count });
       readingPlaces.set(String(id), placeOnPage(els(), page, blockAt, partsOf));
       anchorRef.current = anchorAt(page);
@@ -615,13 +615,15 @@ export function ArticlePage({
 
   const seek = (page: number) => {
     const main = mainRef.current;
-    if (!main || !folio || page === folio.at) {
+    const left = main ? page * main.getBoundingClientRect().width : 0;
+    // Against the scroller, not `folio`: the slider's input and change can both come before a render.
+    if (!main || !folio || Math.abs(main.scrollLeft - left) < 1) {
       return;
     }
-    seeking.current = true;
+    seeking.current = page;
     // Ahead of the turn, or the slider would spring back to the page shown until the turn arrives.
     setFolio({ ...folio, at: page });
-    main.scrollLeft = page * main.getBoundingClientRect().width;
+    main.scrollLeft = left;
   };
 
   if (doc === "format") {
