@@ -1612,6 +1612,7 @@ export const ja = {
   "mobile.copyUrl": "URLをコピー",
   "mobile.readPaged": "ページ送りで読む",
   "mobile.readScrolled": "スクロールで読む",
+  "mobile.stickies": "付箋を見る",
   "mobile.urlCopied": "URLをコピーしました",
   "mobile.copyFailed": "URLをコピーできませんでした",
   "mobile.translateQueued": "PCに翻訳を頼みました。訳し終えたら開き直すと読めます",

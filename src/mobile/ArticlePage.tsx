@@ -22,6 +22,8 @@ import {
 import { blockOf, heightBefore, heightOf, keepOnRest, pageAt, pageShowing, placeIn, placeOnPage, scrollFor, shareBefore } from "../lib/places";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { Menu } from "./Menu";
+import { cardsOf, type Card } from "../reader/stickies";
+import { StickySheet, cardsAt, markStickies, unmarkStickies, type Mark } from "./Stickies";
 
 type StoredBlock = ArticleDoc["blocks"][number];
 
@@ -202,6 +204,9 @@ export function ArticlePage({
    * hardly its part on that page. Kept here, as the effect below runs again for each sentence shown in its other language.
    */
   const anchorRef = useRef<{ el: Element; px: number; share: number; laidOut: string } | null>(null);
+  /** The stickies' passages on the text shown, and the stickies the sheet shows. */
+  const stickyMarks = useRef<Mark[]>([]);
+  const [sheet, setSheet] = useState<Card[] | null>(null);
   /** The word selected in one prose block, ready to send. */
   const [word, setWord] = useState<VocabCapture | null>(null);
   /** What just happened, said for a moment at the bottom. An object, so that saying it again keeps it longer. */
@@ -234,6 +239,8 @@ export function ArticlePage({
     setFlipped(new Set());
     saveLanguage({ mode: m, percent: p });
   };
+  const shownDoc = typeof doc === "object" && doc != null ? doc : null;
+  const cards = shownDoc ? cardsOf(shownDoc.stickies, [], shownDoc.blocks) : [];
   const known = doc === null ? undefined : (row ?? (typeof doc === "object" ? doc.article : undefined));
   const article = known && withOps(known, ops);
   const progress = writable && typeof doc === "object" && doc != null ? translationProgress(doc.blocks, doc.target_language) : null;
@@ -273,6 +280,7 @@ export function ArticlePage({
             : []),
         ]
       : []),
+    ...(cards.length > 0 ? [{ label: t("mobile.stickies"), onSelect: () => setSheet(cards) }] : []),
     {
       label: paged ? t("mobile.readScrolled") : t("mobile.readPaged"),
       onSelect: () => {
@@ -539,17 +547,33 @@ export function ArticlePage({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another language or a flipped sentence reflows the columns
   }, [id, shownBlocks, paged, mode, percent, flipped]);
 
+  // After every render: a sentence shown in its other language, another language, a reload all draw the text anew.
+  useEffect(() => {
+    const text = textRef.current;
+    stickyMarks.current = text ? markStickies(text, cards) : [];
+  });
+  useEffect(() => unmarkStickies, []);
+
   /** Paged, a tap on the left or right quarter turns back or on, and one at the top in between shows or hides the bar. */
-  const onPagedClick = (e: React.MouseEvent<HTMLElement>) => {
+  // Before a sentence's own tap: one on a sticky's passage opens the sticky, and paged, one at an edge turns the page.
+  const onTap = (e: React.MouseEvent<HTMLElement>) => {
     const main = e.currentTarget;
     const x = e.clientX / window.innerWidth;
-    const edge = x < 0.25 ? -1 : x > 0.75 ? 1 : 0;
+    const edge = paged ? (x < 0.25 ? -1 : x > 0.75 ? 1 : 0) : 0;
     if (
-      (edge === 0 && e.clientY >= window.innerHeight / 8) ||
       (e.target instanceof Element && e.target.closest("a, button, summary")) ||
       // As a tap on a sentence, one that ends a selection does no more.
       window.getSelection()?.isCollapsed === false
     ) {
+      return;
+    }
+    const tapped = edge === 0 ? cardsAt(stickyMarks.current, cards, e.clientX, e.clientY) : [];
+    if (tapped.length > 0) {
+      e.stopPropagation();
+      setSheet(tapped);
+      return;
+    }
+    if (!paged || (edge === 0 && e.clientY >= window.innerHeight / 8)) {
       return;
     }
     e.stopPropagation();
@@ -614,7 +638,7 @@ export function ArticlePage({
   return (
     <>
       {toolbar}
-      <main ref={mainRef} className={paged ? "m-article m-paged" : "m-article"} onClickCapture={paged ? onPagedClick : undefined}>
+      <main ref={mainRef} className={paged ? "m-article m-paged" : "m-article"} onClickCapture={onTap}>
         <div ref={textRef}>
           {typeof loaded === "object" && loaded.saved && (
             <p role="alert" className="m-note">
@@ -660,6 +684,7 @@ export function ArticlePage({
         </div>
         <div ref={marksRef} className="m-pages" aria-hidden="true" />
       </main>
+      <StickySheet cards={sheet} onClose={() => setSheet(null)} />
       {word && (
         <div className="m-word">
           <button

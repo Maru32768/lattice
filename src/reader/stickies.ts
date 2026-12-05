@@ -64,7 +64,7 @@ export function asksLeft(asks: Ask[], gone: Sticky[]): Ask[] {
   });
 }
 
-type Card = {
+export type Card = {
   key: string;
   /** Its root's. */
   blockId: number | null;

@@ -130,3 +130,10 @@ dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
 .blk .image { font-size: 14px; }
 .blk .image img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 4px; }
 .sent.tr { text-decoration: underline dotted var(--tr-dot); text-underline-offset: 4px; }
+
+::highlight(sticky) { text-decoration: underline 2px var(--acc-ink2); text-underline-offset: 3px; }
+.m-sticky { padding: 12px 0; border-bottom: 1px solid var(--line3); }
+.m-sticky-kind { font-size: 12px; color: var(--ink3); }
+.m-sticky blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--acc-ink2); color: var(--ink2); white-space: pre-wrap; }
+.m-sticky-q { margin: 10px 0 4px; font-weight: 600; white-space: pre-wrap; }
+.m-sticky-a { margin: 4px 0; line-height: 1.7; white-space: pre-wrap; }

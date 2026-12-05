@@ -925,6 +925,8 @@ The phone keeps your place. When it loads the page again, as phones do with page
 
 To read an article a page at a time, as in an e-book, choose **Read page by page** in the article's **Menu** (⋯). To turn a page, swipe the screen or tap its left or right edge. The bar at the top stays hidden until you tap the top of the screen. The phone keeps this choice. To switch back, choose **Read by scrolling**.
 
+Stickies made on the PC underline their passages. Tap an underline to see the questions, the answers and the stickies made from those answers in a sheet from the bottom. An underline appears only where the passage is shown in the language it was selected in. To list every sticky, choose **Show stickies** in the article's **Menu** (⋯).
+
 - The QR code contains a token. Anyone with the token and the address can read your library, change what is read and favorite, save URLs, translate articles and add words. Translating and adding words spend your AI provider's usage. Don't show the code to others. **Regenerate the token** makes the old token stop working at once on the PC, and within a few minutes on a snapshot's Worker while the app is running. Then scan the new code. Articles already saved on the old phone stay readable there.
 - Serving to the network is not encrypted, so anyone on the same Wi-Fi may be able to read what is sent, the token included. Use it on a network you trust.
 

@@ -2155,3 +2155,97 @@ test("paged, another language keeps the words that began a page inside a long bl
   expect(first).toBeLessThanOrEqual(top);
   expect(last).toBeGreaterThanOrEqual(top);
 });
+
+const sticky = (id: number, block: number, quote: string, messages: [number, string, string][], more: Record<string, unknown> = {}) => ({
+  id,
+  article_id: 1,
+  block_id: block,
+  parent: null,
+  origin: "text",
+  kind: "question",
+  quote,
+  quote_prefix: null,
+  quote_suffix: null,
+  messages: messages.map(([id, question, answer]) => ({ id, question, answer, citations: [] })),
+  ...more,
+});
+
+const STICKIES = [
+  sticky(1, 11, "二文目", [[501, "なぜ二文目?", "<b>理由</b>は[1]です。"]]),
+  sticky(2, 11, "理由", [[502, "", "わけ。"]], { parent: 501, origin: "answer", kind: "term" }),
+  sticky(3, 10, "A heading", [[503, "", "見出しの説明。"]], { kind: "detail" }),
+];
+
+/** A point of the marked passage on the screen, between `from` and `to` across. */
+const markAt = (page: Page, from = 0, to = 390) =>
+  page.evaluate(
+    ([from, to]) => {
+      const rects = [...CSS.highlights.get("sticky")!].flatMap((r) => [...(r as Range).getClientRects()]);
+      const r = rects.find((r) => r.right > from && r.left < to)!;
+      return { x: (Math.max(r.left, from) + Math.min(r.right, to)) / 2, y: (r.top + r.bottom) / 2 };
+    },
+    [from, to],
+  );
+const marks = (page: Page) => page.evaluate(() => CSS.highlights.get("sticky")?.size ?? 0);
+
+test("a sticky from the PC is marked on its passage, and a tap opens it with what was asked on its answers", async ({ page }) => {
+  await start(page);
+  await page.route("**/api/articles/1", (route) => route.fulfill({ json: { ...ARTICLE, stickies: STICKIES } }));
+  await page.getByRole("link", { name: /First article/ }).click();
+  await expect.poll(() => marks(page), "the heading's passage is not in the translation shown").toBe(1);
+  // A sentence shown in its other language is drawn anew: the mark goes on with it.
+  await page.getByText("一文目。").click();
+  await expect(page.getByText("First sentence.")).toBeVisible();
+  const at = await markAt(page);
+  await page.mouse.click(at.x, at.y);
+  const sheet = page.getByRole("dialog", { name: "付箋" });
+  await expect(sheet.getByText("なぜ二文目?")).toBeVisible();
+  await expect(sheet.getByText("<b>理由</b>は[1]です。"), "the answer is text").toBeVisible();
+  await expect(sheet.getByText("用語(回答から)")).toBeVisible();
+  await expect(sheet.getByText("わけ。")).toBeVisible();
+  await expect(sheet.getByText("見出しの説明。"), "only the stickies at the tap").toHaveCount(0);
+  await sheet.getByRole("button", { name: "閉じる" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText("二文目。"), "the tap opened the sticky, not the sentence's other language").toBeVisible();
+});
+
+test("every sticky is in the menu, one whose passage is not shown too", async ({ page }) => {
+  await start(page);
+  await page.route("**/api/articles/1", (route) => route.fulfill({ json: { ...ARTICLE, stickies: STICKIES } }));
+  await page.getByRole("link", { name: /First article/ }).click();
+  await pickInMenu(page, "付箋を見る");
+  const sheet = page.getByRole("dialog", { name: "付箋" });
+  await expect(sheet.locator(".m-sticky-a")).toHaveText(["見出しの説明。", "<b>理由</b>は[1]です。", "わけ。"]);
+  await sheet.getByRole("button", { name: "閉じる" }).click();
+  await page.getByRole("button", { name: "原文" }).click();
+  await expect.poll(() => marks(page), "now the heading's passage is shown, and the translated one is not").toBe(1);
+  const at = await markAt(page);
+  await page.mouse.click(at.x, at.y);
+  await expect(sheet.locator(".m-sticky-a")).toHaveText(["見出しの説明。"]);
+});
+
+test("an article without stickies offers none", async ({ page }) => {
+  await start(page);
+  await page.getByRole("link", { name: /First article/ }).click();
+  await expect(page.getByText("一文目。")).toBeVisible();
+  await page.getByRole("button", { name: "メニュー" }).click();
+  await expect(page.getByRole("menuitem", { name: /付箋/ })).toHaveCount(0);
+  expect(await marks(page)).toBe(0);
+});
+
+test("paged, a tap on a sticky's passage opens it, and one at an edge still turns the page", async ({ page }) => {
+  const article = longArticle(60);
+  await openPaged(page, { ...article, stickies: [sticky(1, 100, "スマホの画面で2行にわたるほど長く", [[501, "", "長さの説明。"]])] });
+  await expect.poll(() => marks(page)).toBe(1);
+  const at = await markAt(page, 110, 280);
+  await page.mouse.click(at.x, at.y);
+  const sheet = page.getByRole("dialog", { name: "付箋" });
+  await expect(sheet.getByText("長さの説明。")).toBeVisible();
+  expect(await shownPage(page)).toBe(0);
+  await sheet.getByRole("button", { name: "閉じる" }).click();
+  await expect(page.locator(".m-bar")).toBeHidden();
+  const edge = await markAt(page, 293, 390);
+  await page.mouse.click(edge.x, edge.y);
+  await expect.poll(() => shownPage(page)).toBe(1);
+  await expect(sheet).toBeHidden();
+});
