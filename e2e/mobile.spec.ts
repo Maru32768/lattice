@@ -2078,6 +2078,33 @@ test("paged, a sentence tapped as soon as a turn arrives shows its other languag
   expect(await showsBlock(page, tapped.id)).toBe(true);
 });
 
+test("paged, on a screen whose width is not a whole number of px, a sentence tapped as soon as a turn far on arrives stays on its page", async ({ page }) => {
+  await openPaged(page, longArticle(900));
+  await page.addStyleTag({ content: "html { width: 392.727px }" });
+  await expect.poll(() => page.evaluate(() => document.querySelector("main")!.getBoundingClientRect().width)).toBeCloseTo(392.727, 1);
+  const tapped = await page.evaluate(async () => {
+    const m = document.querySelector("main")!;
+    const { width } = m.getBoundingClientRect();
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    m.scrollLeft = 70 * width;
+    await frame();
+    await frame();
+    const sent = [...m.querySelectorAll<HTMLElement>(".sent")].find((s) => {
+      const r = s.getBoundingClientRect();
+      return r.left >= 0 && r.left < width && r.top > innerHeight / 4;
+    })!;
+    sent.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: width / 2, clientY: innerHeight / 2 }));
+    await frame();
+    await frame();
+    return { id: sent.closest<HTMLElement>("[data-block]")!.dataset.block, page: m.scrollLeft / width };
+  });
+  expect(tapped.page, "still on the page turned to").toBeCloseTo(70, 1);
+  await expect(page.locator(`[data-block='${tapped.id}']`)).toContainText("Paragraph");
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBeCloseTo(70, 0);
+  expect(await showsBlock(page, tapped.id)).toBe(true);
+});
+
 test("paged, a bigger text size keeps the words that began a page inside a long block without sentences in view", async ({ page }) => {
   const text = Array.from({ length: 1500 }, (_, i) => `word${i}`).join(" ");
   await openPaged(page, { ...ARTICLE, blocks: [{ id: 30, ordinal: 0, kind: "paragraph", text, attrs: {}, translation: null }] });
