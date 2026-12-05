@@ -2274,3 +2274,17 @@ test("paged, a tap on a sticky's passage at the top of the screen shows the bar,
   await expect(page.locator(".m-bar")).toBeVisible();
   await expect(page.getByRole("dialog", { name: "付箋" })).toHaveCount(0);
 });
+
+test("without highlights, a tap on a sticky's passage shows its sentence in the other language, and the menu still has the sticky", async ({ page }) => {
+  await page.addInitScript(() => {
+    delete (CSS as unknown as Record<string, unknown>).highlights;
+  });
+  await start(page);
+  await page.route("**/api/articles/1", (route) => route.fulfill({ json: { ...ARTICLE, stickies: STICKIES } }));
+  await page.getByRole("link", { name: /First article/ }).click();
+  await page.getByText("二文目。").click();
+  await expect(page.getByText("Second sentence.")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "付箋" })).toHaveCount(0);
+  await pickInMenu(page, "付箋を見る");
+  await expect(page.getByRole("dialog", { name: "付箋" }).getByText("続きの答え。")).toBeVisible();
+});
