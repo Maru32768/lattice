@@ -1222,7 +1222,6 @@ test("a tap at the right or left edge turns one page on or back, and none past t
   expect(await shownPage(page)).toBe(0);
   await page.mouse.click(390 * 0.8, 500);
   await expect.poll(() => shownPage(page), "a quarter of the width").toBe(1);
-  // In between, a tap shows a sentence in its other language instead.
   for (const x of [0.7, 0.3]) {
     await page.mouse.click(390 * x, 500);
     await page.waitForTimeout(500);
@@ -1630,6 +1629,8 @@ test("paged, a page that a picture without alt text begins is the place in scrol
   await expect(page.getByRole("link", { name: "一覧" })).toBeVisible();
   // Long enough for scroll mode to keep the place it opened at.
   await page.waitForTimeout(600);
+  const top = await page.locator("[data-block='12']").evaluate((el) => el.getBoundingClientRect().top);
+  expect(Math.abs(top), "scroll mode opens at the picture").toBeLessThan(2);
   await pickInMenu(page, "ページ送りで読む");
   await expect(page.locator("[data-block='12'] img")).toHaveJSProperty("complete", true);
   await expect.poll(() => shownPage(page)).toBe(1);
