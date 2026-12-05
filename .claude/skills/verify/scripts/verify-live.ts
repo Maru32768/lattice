@@ -29,18 +29,34 @@ interface IndexPayload {
   groups?: GroupItem[];
 }
 
+const VALID_MODES = new Set(["doctor", "cli-library", "mobile-server", "pdf-assets", "all"]);
+
 function parseArgs(argv: string[]): { mode: string; evidenceDir: string; noBuild: boolean } {
   let mode = "all";
   let evidenceDir = "";
   let noBuild = false;
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === "--mode" && argv[i + 1]) {
-      mode = argv[++i]!;
-    } else if (argv[i] === "--evidence-dir" && argv[i + 1]) {
-      evidenceDir = argv[++i]!;
-    } else if (argv[i] === "--no-build") {
+    const arg = argv[i]!;
+    if (arg === "--mode") {
+      const next = argv[++i];
+      if (!next || next.startsWith("--")) {
+        throw new Error("Missing value for --mode. Allowed: doctor, cli-library, mobile-server, pdf-assets, all");
+      }
+      mode = next;
+    } else if (arg === "--evidence-dir") {
+      const next = argv[++i];
+      if (!next || next.startsWith("--")) {
+        throw new Error("Missing value for --evidence-dir");
+      }
+      evidenceDir = next;
+    } else if (arg === "--no-build") {
       noBuild = true;
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
     }
+  }
+  if (!VALID_MODES.has(mode)) {
+    throw new Error(`Unknown --mode "${mode}". Allowed: ${[...VALID_MODES].join(", ")}`);
   }
   return { mode, evidenceDir: evidenceDir ? resolve(evidenceDir) : "", noBuild };
 }
@@ -112,9 +128,16 @@ function makeIsolatedDataDir(): string {
   return dir;
 }
 
+function cleanChildEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env["LATTICE_ALLOW_WRITE"];
+  return env;
+}
+
 function runCli(dataDir: string, extraArgs: string[]): { rc: number; stdout: string; stderr: string } {
   const res = spawnSync(CLI_BIN, ["--data-dir", dataDir, ...extraArgs], {
     cwd: ROOT,
+    env: cleanChildEnv(),
     encoding: "utf8",
     timeout: 30_000,
   });
@@ -125,7 +148,7 @@ function runCliLibrary(): VerifyStepResult {
   const dataDir = makeIsolatedDataDir();
   try {
     const denied = runCli(dataDir, ["create-group", "denied-group"]);
-    const readOnlyBlocked = denied.rc !== 0;
+    const readOnlyBlocked = denied.rc !== 0 && denied.stderr.includes("--allow-write");
 
     const created = runCli(dataDir, ["--allow-write", "create-group", "verify-live-group"]);
     const listed = runCli(dataDir, ["groups"]);
@@ -141,21 +164,23 @@ function runCliLibrary(): VerifyStepResult {
     const matched = groupsJson.find((g) => g.name === "verify-live-group");
     const foundGroup = matched !== undefined;
 
-    const delDenied = matched?.id !== undefined ? runCli(dataDir, ["--allow-write", "delete-group", String(matched.id)]) : { rc: -1 };
-    const deleteGuardOk = matched?.id !== undefined && delDenied.rc !== 0;
+    const delDenied = matched?.id !== undefined ? runCli(dataDir, ["--allow-write", "delete-group", String(matched.id)]) : { rc: -1, stdout: "", stderr: "" };
+    const deleteGuardOk = matched?.id !== undefined && delDenied.rc !== 0 && delDenied.stderr.includes("--allow-delete");
 
     return {
       name: "cli-library",
       ok: readOnlyBlocked && created.rc === 0 && listed.rc === 0 && foundGroup && deleteGuardOk,
       details: {
         readOnlyBlocked,
+        readOnlyStderr: denied.stderr.slice(0, 200),
         createdRc: created.rc,
         foundGroup,
         deleteGuardOk,
+        deleteStderr: delDenied.stderr.slice(0, 200),
       },
     };
   } finally {
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 
@@ -171,6 +196,7 @@ async function runMobileServer(evidenceDir: string): Promise<VerifyStepResult> {
 
     child = spawn(CLI_BIN, ["--data-dir", dataDir, "--allow-write", "serve", "--port", "0"], {
       cwd: ROOT,
+      env: cleanChildEnv(),
       stdio: ["ignore", "pipe", "pipe"],
     });
     const proc = child;
@@ -265,7 +291,14 @@ function runPdfAssets(): VerifyStepResult {
 }
 
 async function main(): Promise<void> {
-  const { mode, evidenceDir, noBuild } = parseArgs(process.argv.slice(2));
+  let parsedArgs: { mode: string; evidenceDir: string; noBuild: boolean };
+  try {
+    parsedArgs = parseArgs(process.argv.slice(2));
+  } catch (err: unknown) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(2);
+  }
+  const { mode, evidenceDir, noBuild } = parsedArgs;
   if (evidenceDir) {
     mkdirSync(evidenceDir, { recursive: true });
   }
@@ -301,7 +334,7 @@ async function main(): Promise<void> {
   if (buildOk && (mode === "pdf-assets" || mode === "all")) {
     results.push(runPdfAssets());
   }
-  const overallOk = results.every((r) => r.ok);
+  const overallOk = results.length > 0 && results.every((r) => r.ok);
   const report = {
     timestamp: new Date().toISOString(),
     gitHead: currentGitHead(),
