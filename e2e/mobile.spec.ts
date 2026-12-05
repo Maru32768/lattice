@@ -1965,3 +1965,14 @@ test("paged, another language keeps the block that began the last page on the pa
   await expect.poll(() => showsBlock(page, first)).toBe(true);
   expect(await page.evaluate(() => localStorage.getItem("lattice.readingPlaces")), "the shorter text is not taken for a turn back").toContain(`"block":`);
 });
+
+test("paged, no empty page follows a last block that ends on a page's last line", async ({ page }) => {
+  await openPaged(page, longArticle(31));
+  const pages = await page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    const end = [...m.querySelector("[data-block='130']")!.getClientRects()].at(-1)!;
+    return { all: m.scrollWidth / m.clientWidth, ofText: Math.floor((end.left + m.scrollLeft) / m.clientWidth) + 1, below: innerHeight - end.bottom };
+  });
+  expect(pages.below, "the last block ends too low for its margin to fit").toBeLessThan(30);
+  expect(pages.all).toBe(pages.ofText);
+});
