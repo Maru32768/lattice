@@ -2171,7 +2171,10 @@ const sticky = (id: number, block: number, quote: string, messages: [number, str
 });
 
 const STICKIES = [
-  sticky(1, 11, "二文目", [[501, "なぜ二文目?", "<b>理由</b>は[1]です。"]]),
+  sticky(1, 11, "二文目", [
+    [501, "なぜ二文目?", "<b>理由</b>は[1]です。"],
+    [504, "続けて聞くと?", "続きの答え。"],
+  ]),
   sticky(2, 11, "理由", [[502, "", "わけ。"]], { parent: 501, origin: "answer", kind: "term" }),
   sticky(3, 10, "A heading", [[503, "", "見出しの説明。"]], { kind: "detail" }),
 ];
@@ -2201,6 +2204,8 @@ test("a sticky from the PC is marked on its passage, and a tap opens it with wha
   const sheet = page.getByRole("dialog", { name: "付箋" });
   await expect(sheet.getByText("なぜ二文目?")).toBeVisible();
   await expect(sheet.getByText("<b>理由</b>は[1]です。"), "the answer is text").toBeVisible();
+  await expect(sheet.getByText("続けて聞くと?"), "a follow-up question").toBeVisible();
+  await expect(sheet.getByText("続きの答え。")).toBeVisible();
   await expect(sheet.getByText("用語(回答から)")).toBeVisible();
   await expect(sheet.getByText("わけ。")).toBeVisible();
   await expect(sheet.getByText("見出しの説明。"), "only the stickies at the tap").toHaveCount(0);
@@ -2215,7 +2220,7 @@ test("every sticky is in the menu, one whose passage is not shown too", async ({
   await page.getByRole("link", { name: /First article/ }).click();
   await pickInMenu(page, "付箋を見る");
   const sheet = page.getByRole("dialog", { name: "付箋" });
-  await expect(sheet.locator(".m-sticky-a")).toHaveText(["見出しの説明。", "<b>理由</b>は[1]です。", "わけ。"]);
+  await expect(sheet.locator(".m-sticky-a")).toHaveText(["見出しの説明。", "<b>理由</b>は[1]です。", "続きの答え。", "わけ。"]);
   await sheet.getByRole("button", { name: "閉じる" }).click();
   await page.getByRole("button", { name: "原文" }).click();
   await expect.poll(() => marks(page), "now the heading's passage is shown, and the translated one is not").toBe(1);
