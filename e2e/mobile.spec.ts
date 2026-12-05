@@ -1188,6 +1188,7 @@ test("an article can be read a page at a time, which this phone keeps, and scrol
     }));
   expect(await layout()).toEqual({ pagesSideBySide: true, scrolls: false });
   const first = await turnOn(page, 3);
+  expect(await showsBlock(page, "145"), "scrolled to below, on a later page").toBe(false);
   await tapTop(page);
   await pickInMenu(page, "スクロールで読む");
   await expect(page.getByRole("link", { name: "一覧" })).toBeVisible();
@@ -1199,10 +1200,10 @@ test("an article can be read a page at a time, which this phone keeps, and scrol
     }, id);
   expect(await onScreen(first), "the place goes along").toBe(true);
 
-  await page.getByText("段落40の文は", { exact: false }).evaluate((el) => el.scrollIntoView({ block: "start" }));
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":140`);
+  await page.getByText("段落45の文は", { exact: false }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":145`);
   await pickInMenu(page, "ページ送りで読む");
-  await expect.poll(() => showsBlock(page, "140")).toBe(true);
+  await expect.poll(() => showsBlock(page, "145")).toBe(true);
 });
 
 test("a tap at the right or left edge turns one page on or back, and none past the first or last", async ({ page }) => {
