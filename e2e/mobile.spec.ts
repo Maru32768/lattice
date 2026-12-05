@@ -1580,39 +1580,90 @@ test("paged, a picture without alt text that begins the page keeps it when it lo
   expect(await shownPage(page)).toBe(1);
 });
 
-test("paged, a page inside a long code block keeps the line that began it in view when the layout changes", async ({ page }) => {
-  const code = Array.from({ length: 70 }, (_, i) => `const line${i} = someFunctionWithAVeryLongName(argumentNumberOne, argumentNumberTwo, ${i});`).join("\n");
-  const body = longArticle(10).blocks;
-  await openPaged(page, {
-    ...ARTICLE,
-    blocks: [
-      ...body.slice(0, 4),
-      { id: 30, ordinal: 4, kind: "code", text: code, attrs: {}, translation: null },
-      ...body.slice(4).map((b, i) => ({ ...b, ordinal: 5 + i })),
-    ],
+test("paged, a picture that loads below the rest of a sentence from the page before leaves that sentence at the top of the page", async ({ page }) => {
+  const words = Array.from({ length: 160 }, (_, i) => `word${i}`).join(" ");
+  const long = {
+    id: 99,
+    ordinal: 1,
+    kind: "paragraph",
+    text: `Long ${words}.`,
+    attrs: {},
+    translation: `長い ${words}。`,
+    units: [{ source: `Long ${words}.`, translation: `長い ${words}。` }],
+  };
+  const body = longArticle(12).blocks;
+  const picture = { id: 12, ordinal: 2, kind: "image", text: "", attrs: { src: "https://example.com/figure.png" }, translation: null };
+  await openPaged(page, { ...ARTICLE, blocks: [body[0], long, picture, ...body.slice(1).map((b, i) => ({ ...b, ordinal: 3 + i }))] });
+  const tall = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="1600"><rect width="400" height="1600" fill="#8ab"/></svg>`;
+  let release = () => {};
+  const loaded = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/images/12", async (route) => {
+    await loaded;
+    await route.fulfill({ body: tall, headers: { "content-type": "image/svg+xml" } });
   });
-  const codePages = await page.evaluate(() => {
-    const m = document.querySelector("main")!;
-    return [...new Set([...document.querySelector("[data-block='30']")!.getClientRects()].map((r) => Math.floor(r.left / m.clientWidth)))];
-  });
-  expect(codePages.length, "over three pages").toBeGreaterThanOrEqual(3);
-  await turnOn(page, codePages[1]);
-  const top = await page.evaluate(() => document.caretPositionFromPoint(40, 22)!.offset);
-  /** Whether that place in the code is on the page shown. */
-  const shown = () =>
-    page.evaluate((offset) => {
+  await page.reload();
+  await expect(page.getByText("段落0の文は", { exact: false })).toBeVisible();
+  await tapEdge(page, "right");
+  await expect.poll(() => shownPage(page)).toBe(1);
+  /** The pages that the long sentence and the picture have parts on. */
+  const pages = () =>
+    page.evaluate(() => {
       const m = document.querySelector("main")!;
-      const range = document.createRange();
-      range.setStart(document.querySelector("[data-block='30'] code")!.firstChild!, offset);
-      const r = range.getClientRects()[0];
-      return r.left >= 0 && r.left < m.clientWidth;
-    }, top);
-  expect(await shown()).toBe(true);
-  await tapTop(page);
-  await page.getByRole("button", { name: "原文" }).click();
-  await expect(page.getByText("Paragraph 0 has a sentence", { exact: false })).toBeAttached();
-  await expect.poll(shown).toBe(true);
+      const on = (id: string) => [
+        ...new Set([...m.querySelector(`[data-block='${id}']`)!.getClientRects()].map((r) => Math.floor((r.left + m.scrollLeft) / m.clientWidth))),
+      ];
+      return { sentence: on("99"), picture: on("12") };
+    });
+  expect(await pages(), "the sentence ends on this page, and the picture's link follows it").toEqual({ sentence: [0, 1], picture: [1] });
+  await placeTaken(page);
+  release();
+  await expect(page.locator("[data-block='12'] img")).toHaveJSProperty("complete", true);
+  await expect.poll(async () => (await pages()).picture, "the picture moved on").toEqual([2]);
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(1);
 });
+
+for (const [from, to, shows] of [
+  ["訳文", "原文", "Paragraph 0 has a sentence"],
+  ["原文", "訳文", "段落0の文は"],
+]) {
+  test(`paged, a page inside a long code block keeps the line that began it in view when the text above it changes from ${from} to ${to}`, async ({ page }) => {
+    const code = Array.from({ length: 70 }, (_, i) => `const line${i} = someFunctionWithAVeryLongName(argumentNumberOne, argumentNumberTwo, ${i});`).join("\n");
+    const body = longArticle(10).blocks;
+    await openPaged(page, {
+      ...ARTICLE,
+      blocks: [
+        ...body.slice(0, 4),
+        { id: 30, ordinal: 4, kind: "code", text: code, attrs: {}, translation: null },
+        ...body.slice(4).map((b, i) => ({ ...b, ordinal: 5 + i })),
+      ],
+    });
+    await tapTop(page);
+    await page.getByRole("button", { name: from }).click();
+    await page.locator("header").dispatchEvent("click");
+    const codePages = await page.evaluate(() => {
+      const m = document.querySelector("main")!;
+      return [...new Set([...document.querySelector("[data-block='30']")!.getClientRects()].map((r) => Math.floor(r.left / m.clientWidth)))];
+    });
+    expect(codePages.length, "over three pages").toBeGreaterThanOrEqual(3);
+    await turnOn(page, codePages[1]);
+    const top = await page.evaluate(() => document.caretPositionFromPoint(40, 22)!.offset);
+    /** Whether that place in the code is on the page shown. */
+    const shown = () =>
+      page.evaluate((offset) => {
+        const m = document.querySelector("main")!;
+        const range = document.createRange();
+        range.setStart(document.querySelector("[data-block='30'] code")!.firstChild!, offset);
+        const r = range.getClientRects()[0];
+        return r.left >= 0 && r.left < m.clientWidth;
+      }, top);
+    expect(await shown()).toBe(true);
+    await tapTop(page);
+    await page.getByRole("button", { name: to }).click();
+    await expect(page.getByText(shows, { exact: false })).toBeAttached();
+    await expect.poll(shown).toBe(true);
+  });
+}
 
 test("paged, a link, button or summary at an edge does what it does instead of turning", async ({ page }) => {
   const body = longArticle(30).blocks;

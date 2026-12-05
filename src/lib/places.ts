@@ -161,8 +161,7 @@ export function placeOnPage(
     const text = b && needle(b.text);
     if (b && text && parts.some((p) => p.page >= page)) {
       const total = parts.reduce((sum, p) => sum + p.height, 0);
-      const before = parts.reduce((sum, p) => sum + (p.page < page ? p.height : 0), 0);
-      return { block: b.id, text, at: total > 0 ? before / total : 0, t: Date.now() };
+      return { block: b.id, text, at: total > 0 ? heightBefore(parts, page) / total : 0, t: Date.now() };
     }
   }
   return null;
@@ -184,16 +183,23 @@ export function pageShowing(
     return undefined;
   }
   const parts = partsOf(el);
-  let y = place.at * parts.reduce((sum, p) => sum + p.height, 0);
+  const page = pageAt(parts, place.at * parts.reduce((sum, p) => sum + p.height, 0));
+  return page === undefined ? undefined : { page, el };
+}
+
+/** How far down an element split into `parts` page `page` begins: the height of its parts on earlier pages. */
+export const heightBefore = (parts: Part[], page: number) => parts.reduce((sum, p) => sum + (p.page < page ? p.height : 0), 0);
+
+/** The page of the part that holds `y` px of an element split into `parts`; past its bottom, the last part's. */
+export function pageAt(parts: Part[], y: number): number | undefined {
   for (const p of parts) {
     // A place taken at a page's start lies on the boundary, where rounding must not tip it onto the page before.
     if (y < p.height - 0.5) {
-      return { page: p.page, el };
+      return p.page;
     }
     y -= p.height;
   }
-  const last = parts.at(-1);
-  return last && { page: last.page, el };
+  return parts.at(-1)?.page;
 }
 
 /**

@@ -19,7 +19,7 @@ import {
   submit,
   withOps,
 } from "./client";
-import { blockOf, keepOnRest, pageShowing, placeIn, placeOnPage, scrollFor } from "../lib/places";
+import { blockOf, heightBefore, keepOnRest, pageAt, pageShowing, placeIn, placeOnPage, scrollFor } from "../lib/places";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { Menu } from "./Menu";
 
@@ -194,10 +194,11 @@ export function ArticlePage({
   const textRef = useRef<HTMLDivElement>(null);
   const marksRef = useRef<HTMLDivElement>(null);
   /**
-   * Paged, what begins the page shown, while the article stays open: a layout change goes back to its page. Kept here, as
-   * the effect below runs again for each sentence shown in its other language.
+   * Paged, what is at the top of the page shown while the article stays open, and how far down it (px): a layout change
+   * goes back to the page that holds that point of it. Kept here, as the effect below runs again for each sentence shown in
+   * its other language.
    */
-  const anchorRef = useRef<Element | null>(null);
+  const anchorRef = useRef<{ el: Element; y: number } | null>(null);
   /** The word selected in one prose block, ready to send. */
   const [word, setWord] = useState<VocabCapture | null>(null);
   /** What just happened, said for a moment at the bottom. An object, so that saying it again keeps it longer. */
@@ -400,7 +401,7 @@ export function ArticlePage({
   }, [id, shownBlocks, paged]);
 
   // Paged, the text runs in columns a screen wide, side by side. The place is taken where a turn comes to rest; when the
-  // layout changes, the view goes back to the page where what began the page now is, else to the page that shows the place.
+  // layout changes, the view goes back to the page where what was at its top now is, else to the page that shows the place.
   useLayoutEffect(() => {
     const blocks = shownBlocks;
     const main = mainRef.current;
@@ -416,22 +417,16 @@ export function ArticlePage({
       return [...el.getClientRects()].map((r) => ({ page: Math.floor((r.left - start) / main.clientWidth), height: r.height }));
     };
     /**
-     * The first of the text's children and sentences, from `from` on, that begins on `page`. A place is a share of a block's
-     * height, which a sentence shown in its other language changes; where a sentence or block begins moves only with what
-     * comes before it. None on a page inside one long block: the place, a share of that block, is kept to.
+     * What is at the top of `page`, from the text's child `from` on: the first child with a part on it, or the first of that
+     * child's sentences with one. A place is a share of a block's height, which a sentence shown in its other language
+     * changes; a sentence's lines, and a block without sentences, change only with their own text.
      */
-    const anchorOn = (page: number, from?: Element) => {
-      const all = [...text.querySelectorAll(":scope > *, .sent")];
-      for (const el of from ? all.slice(all.indexOf(from)) : all) {
-        const begins = partsOf(el)[0]?.page;
-        if (begins === page) {
-          return el;
-        }
-        if (begins !== undefined && begins > page) {
-          return null;
-        }
-      }
-      return null;
+    const anchorAt = (page: number, from?: Element) => {
+      const on = (el: Element) => partsOf(el).some((p) => p.page === page);
+      const all = [...text.children];
+      const block = all.slice(from ? all.indexOf(from) : 0).find(on);
+      const el = block && ([...block.querySelectorAll(".sent")].find(on) ?? block);
+      return el ? { el, y: heightBefore(partsOf(el), page) } : null;
     };
     /** The page the place was taken on or brought back to. */
     let shown = -1;
@@ -456,14 +451,14 @@ export function ArticlePage({
         return;
       }
       const anchor = anchorRef.current;
-      const kept = anchor && main.contains(anchor) ? partsOf(anchor)[0]?.page : undefined;
+      const kept = anchor && main.contains(anchor.el) ? pageAt(partsOf(anchor.el), anchor.y) : undefined;
       if (kept === undefined) {
-        // From the place's block on: on a page where a picture has yet to load, what begins the page can come before the
+        // From the place's block on: on a page where a picture has yet to load, what is at the top can come before the
         // place, and stay there when the picture loads and moves on to the next page.
         const place = readingPlaces.get(String(id));
         const showing = place && pageShowing(els(), place, blockAt, partsOf);
         shown = showing?.page ?? 0;
-        anchorRef.current = anchorOn(shown, showing?.el);
+        anchorRef.current = anchorAt(shown, showing?.el);
       } else {
         shown = kept;
       }
@@ -485,7 +480,7 @@ export function ArticlePage({
         shown = page;
         setBar(false);
         readingPlaces.set(String(id), placeOnPage(els(), page, blockAt, partsOf));
-        anchorRef.current = anchorOn(page);
+        anchorRef.current = anchorAt(page);
       } else if (missed) {
         settle();
       }
