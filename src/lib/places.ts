@@ -135,6 +135,63 @@ export function placeIn(
   return null;
 }
 
+/** A part of a block in a paged view, where CSS columns split it: the page it is on, and its height. */
+export interface Part {
+  page: number;
+  height: number;
+}
+
+/**
+ * The place of page `page` of a paged view, among `els`, its blocks in document order: the first block with text that has a
+ * part on that page or later, `at` being the share of its height on earlier pages. Null on the first page, where the view
+ * opens anyway.
+ */
+export function placeOnPage(
+  els: HTMLElement[],
+  page: number,
+  blockAt: (el: HTMLElement) => { id: number; text: string } | undefined,
+  partsOf: (el: HTMLElement) => Part[],
+): ReadingPlace | null {
+  if (page <= 0) {
+    return null;
+  }
+  for (const el of els) {
+    const parts = partsOf(el);
+    const b = parts.some((p) => p.page >= page) ? blockAt(el) : undefined;
+    const text = b && needle(b.text);
+    if (b && text) {
+      const total = parts.reduce((sum, p) => sum + p.height, 0);
+      const before = parts.reduce((sum, p) => sum + (p.page < page ? p.height : 0), 0);
+      return { block: b.id, text, at: total > 0 ? before / total : 0, t: Date.now() };
+    }
+  }
+  return null;
+}
+
+/** The page of a paged view that shows `place`: that of the part of its block where `at` of the block's height falls. */
+export function pageShowing(
+  els: HTMLElement[],
+  place: ReadingPlace,
+  blockAt: (el: HTMLElement) => { id: number; text: string } | undefined,
+  partsOf: (el: HTMLElement) => Part[],
+): number | undefined {
+  const shown = els.flatMap((el) => {
+    const b = blockAt(el);
+    return b ? [{ id: b.id, text: b.text, el }] : [];
+  });
+  const el = blockOf(shown, place)?.el;
+  const parts = el ? partsOf(el) : [];
+  let y = place.at * parts.reduce((sum, p) => sum + p.height, 0);
+  for (const p of parts) {
+    // A place taken at a page's start lies on the boundary, where rounding must not tip it onto the page before.
+    if (y < p.height - 0.5) {
+      return p.page;
+    }
+    y -= p.height;
+  }
+  return parts.at(-1)?.page;
+}
+
 /**
  * Calls `keep` once `target` has stopped scrolling for a moment, and as the page is hidden, which may be the last chance:
  * a phone drops pages in the background. Returns what stops it.
