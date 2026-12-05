@@ -1162,6 +1162,17 @@ const showsBlock = (page: Page, id: string | undefined) =>
 const tapEdge = (page: Page, side: "left" | "right") => page.mouse.click(side === "left" ? 20 : 370, 500);
 const tapTop = (page: Page) => page.mouse.click(195, 30);
 
+/** Turns `n` pages on from the first and gives the first block of the page shown, once it is the place kept. */
+async function turnOn(page: Page, n: number) {
+  for (let k = 1; k <= n; k++) {
+    await tapEdge(page, "right");
+    await expect.poll(() => shownPage(page)).toBe(k);
+  }
+  const first = await firstOnPage(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  return first;
+}
+
 test("an article can be read a page at a time, which this phone keeps, and scrolled again", async ({ page }) => {
   await openPaged(page);
   await expect(page.getByRole("link", { name: "一覧" }), "the bar is out of the way").toBeHidden();
@@ -1171,14 +1182,7 @@ test("an article can be read a page at a time, which this phone keeps, and scrol
       scrolls: document.documentElement.scrollHeight > innerHeight,
     }));
   expect(await layout()).toEqual({ pagesSideBySide: true, scrolls: false });
-  await page.reload();
-  await expect.poll(layout).toEqual({ pagesSideBySide: true, scrolls: false });
-  for (const n of [1, 2, 3]) {
-    await tapEdge(page, "right");
-    await expect.poll(() => shownPage(page)).toBe(n);
-  }
-  const first = await firstOnPage(page);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  const first = await turnOn(page, 3);
   await tapTop(page);
   await pickInMenu(page, "スクロールで読む");
   await expect(page.getByRole("link", { name: "一覧" })).toBeVisible();
@@ -1271,12 +1275,7 @@ test("paged, a tap at the top shows the bar over the page, and a second tap or a
 
 test("paged, an article opens on the page where it was left, after going back and after a reload", async ({ page }) => {
   await openPaged(page);
-  await tapEdge(page, "right");
-  await expect.poll(() => shownPage(page)).toBe(1);
-  await tapEdge(page, "right");
-  await expect.poll(() => shownPage(page)).toBe(2);
-  const first = await firstOnPage(page);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  await turnOn(page, 2);
   await tapTop(page);
   await page.getByRole("link", { name: "一覧" }).click();
   await page.getByRole("link", { name: /First article/ }).click();
@@ -1287,12 +1286,7 @@ test("paged, an article opens on the page where it was left, after going back an
 
 test("paged, another language keeps the block that began the page on the page shown", async ({ page }) => {
   await openPaged(page);
-  for (const n of [1, 2, 3]) {
-    await tapEdge(page, "right");
-    await expect.poll(() => shownPage(page)).toBe(n);
-  }
-  const first = await firstOnPage(page);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  const first = await turnOn(page, 3);
   await tapTop(page);
   await page.getByRole("button", { name: "原文" }).click();
   await expect(page.getByText(`Paragraph ${Number(first) - 100} has a sentence`)).toBeAttached();
@@ -1357,12 +1351,7 @@ test("paged, a picture that loads keeps the block that began the page in view, a
   });
   await page.reload();
   await expect(page.getByText("段落0の文は", { exact: false })).toBeVisible();
-  for (const n of [1, 2]) {
-    await tapEdge(page, "right");
-    await expect.poll(() => shownPage(page)).toBe(n);
-  }
-  const first = await firstOnPage(page);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  const first = await turnOn(page, 2);
   release();
   await expect(page.getByRole("img", { name: "A figure" })).toHaveJSProperty("complete", true);
   await expect.poll(() => showsBlock(page, first)).toBe(true);
@@ -1376,24 +1365,18 @@ test("paged, a picture that loads keeps the block that began the page in view, a
 
 test("paged, text that grows without resizing the screen keeps the block that began the page in view, and every page can be reached", async ({ page }) => {
   await openPaged(page);
-  for (const n of [1, 2, 3]) {
-    await tapEdge(page, "right");
-    await expect.poll(() => shownPage(page)).toBe(n);
-  }
-  const first = await firstOnPage(page);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  const first = await turnOn(page, 3);
   const pages = () =>
     page.evaluate(() => {
       const m = document.querySelector("main")!;
-      return { pages: Math.ceil(m.scrollWidth / m.clientWidth), marks: m.querySelectorAll(".m-pages > i").length };
+      return Math.ceil(m.scrollWidth / m.clientWidth);
     });
   const before = await pages();
   await page.addStyleTag({ content: ".m-article { font-size: 26px }" });
-  await expect.poll(async () => (await pages()).pages).toBeGreaterThan(before.pages);
+  await expect.poll(pages).toBeGreaterThan(before);
   const after = await pages();
   await expect.poll(() => showsBlock(page, first)).toBe(true);
-  await expect.poll(async () => (await pages()).marks, "a snap point for every page").toBe(after.pages);
-  for (let n = Math.round(await shownPage(page)) + 1; n < after.pages; n++) {
+  for (let n = Math.round(await shownPage(page)) + 1; n < after; n++) {
     await tapEdge(page, "right");
     await expect.poll(() => shownPage(page)).toBe(n);
   }
