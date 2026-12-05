@@ -555,11 +555,13 @@ export function ArticlePage({
   useEffect(() => unmarkStickies, []);
 
   /** Paged, a tap on the left or right quarter turns back or on, and one at the top in between shows or hides the bar. */
-  // Before a sentence's own tap: one on a sticky's passage opens the sticky, and paged, one at an edge turns the page.
+  // Before a sentence's own tap: one on a sticky's passage opens the sticky. Paged, one at an edge turns the page and one at
+  // the top shows the bar whatever is there: on a page full of passages they could not be reached otherwise.
   const onTap = (e: React.MouseEvent<HTMLElement>) => {
     const main = e.currentTarget;
     const x = e.clientX / window.innerWidth;
     const edge = paged ? (x < 0.25 ? -1 : x > 0.75 ? 1 : 0) : 0;
+    const top = paged && e.clientY < window.innerHeight / 8;
     if (
       (e.target instanceof Element && e.target.closest("a, button, summary")) ||
       // As a tap on a sentence, one that ends a selection does no more.
@@ -567,13 +569,13 @@ export function ArticlePage({
     ) {
       return;
     }
-    const tapped = edge === 0 ? cardsAt(stickyMarks.current, cards, e.clientX, e.clientY) : [];
+    const tapped = edge === 0 && !top ? cardsAt(stickyMarks.current, cards, e.clientX, e.clientY) : [];
     if (tapped.length > 0) {
       e.stopPropagation();
       setSheet(tapped);
       return;
     }
-    if (!paged || (edge === 0 && e.clientY >= window.innerHeight / 8)) {
+    if (!paged || (edge === 0 && !top)) {
       return;
     }
     e.stopPropagation();

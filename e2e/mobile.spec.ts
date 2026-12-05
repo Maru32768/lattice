@@ -2254,3 +2254,19 @@ test("paged, a tap on a sticky's passage opens it, and one at an edge still turn
   await expect.poll(() => shownPage(page)).toBe(1);
   await expect(sheet).toBeHidden();
 });
+
+test("paged, a tap on a sticky's passage at the top of the screen shows the bar, as any tap there does", async ({ page }) => {
+  const article = longArticle(60);
+  const stickies = article.blocks.map((b, i) => sticky(i + 1, b.id, "スマホの画面で2行にわたる", [[500 + i, "", "説明。"]]));
+  await openPaged(page, { ...article, stickies });
+  await turnOn(page, 1);
+  const top = await page.evaluate(() => {
+    const band = innerHeight / 8;
+    const rects = [...CSS.highlights.get("sticky")!].flatMap((r) => [...(r as Range).getClientRects()]);
+    const r = rects.find((r) => r.left < 290 && r.right > 110 && r.top >= 0 && r.bottom < band)!;
+    return { x: (Math.max(r.left, 110) + Math.min(r.right, 280)) / 2, y: (r.top + r.bottom) / 2 };
+  });
+  await page.mouse.click(top.x, top.y);
+  await expect(page.locator(".m-bar")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "付箋" })).toHaveCount(0);
+});
