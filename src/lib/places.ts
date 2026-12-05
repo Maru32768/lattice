@@ -143,8 +143,9 @@ export interface Part {
 
 /**
  * The place of page `page` of a paged view, among `els`, its blocks in document order: the first block with text that has a
- * part on that page or later, `at` being the share of its height on earlier pages. Null on the first page, where the view
- * opens anyway.
+ * part on that page or later, `at` being the share of its height on earlier pages. A page that begins with a block without
+ * text (a picture) is the bottom of the block with text before it, `at` 1, so that the picture is not passed over. Null on
+ * the first page, where the view opens anyway.
  */
 export function placeOnPage(
   els: HTMLElement[],
@@ -155,41 +156,61 @@ export function placeOnPage(
   if (page <= 0) {
     return null;
   }
+  let above: { block: number; text: string } | undefined;
   for (const el of els) {
     const parts = partsOf(el);
-    const b = parts.some((p) => p.page >= page) ? blockAt(el) : undefined;
+    const b = blockAt(el);
     const text = b && needle(b.text);
-    if (b && text) {
-      const total = parts.reduce((sum, p) => sum + p.height, 0);
-      const before = parts.reduce((sum, p) => sum + (p.page < page ? p.height : 0), 0);
-      return { block: b.id, text, at: total > 0 ? before / total : 0, t: Date.now() };
+    if (parts.some((p) => p.page >= page)) {
+      if (b && text) {
+        const total = parts.reduce((sum, p) => sum + p.height, 0);
+        const before = parts.reduce((sum, p) => sum + (p.page < page ? p.height : 0), 0);
+        return { block: b.id, text, at: total > 0 ? before / total : 0, t: Date.now() };
+      }
+      if (above) {
+        return { ...above, at: 1, t: Date.now() };
+      }
+    } else if (b && text) {
+      above = { block: b.id, text };
     }
   }
   return null;
 }
 
-/** The page of a paged view that shows `place`: that of the part of its block where `at` of the block's height falls. */
+/**
+ * Where a paged view shows `place`: the page of the part of its block where `at` of the block's height falls, and the block.
+ * At 1, the block's bottom, it is the page where the next block begins, and that block.
+ */
 export function pageShowing(
   els: HTMLElement[],
   place: ReadingPlace,
   blockAt: (el: HTMLElement) => { id: number; text: string } | undefined,
   partsOf: (el: HTMLElement) => Part[],
-): number | undefined {
+): { page: number; el: HTMLElement } | undefined {
   const shown = els.flatMap((el) => {
     const b = blockAt(el);
     return b ? [{ id: b.id, text: b.text, el }] : [];
   });
   const el = blockOf(shown, place)?.el;
-  const parts = el ? partsOf(el) : [];
+  if (!el) {
+    return undefined;
+  }
+  const next = place.at >= 1 ? els[els.indexOf(el) + 1] : undefined;
+  const begins = next && partsOf(next)[0]?.page;
+  if (next && begins !== undefined) {
+    return { page: begins, el: next };
+  }
+  const parts = partsOf(el);
   let y = place.at * parts.reduce((sum, p) => sum + p.height, 0);
   for (const p of parts) {
     // A place taken at a page's start lies on the boundary, where rounding must not tip it onto the page before.
     if (y < p.height - 0.5) {
-      return p.page;
+      return { page: p.page, el };
     }
     y -= p.height;
   }
-  return parts.at(-1)?.page;
+  const last = parts.at(-1);
+  return last && { page: last.page, el };
 }
 
 /**

@@ -147,12 +147,13 @@ const paged = () => {
 
 test("the place of a page is the first block with text on it, with the share of that block on earlier pages", () => {
   const { els, blockAt, partsOf } = paged();
-  const at = (page: number) => {
-    const p = placeOnPage(els, page, blockAt, partsOf);
+  const at = (page: number, of = els) => {
+    const p = placeOnPage(of, page, blockAt, partsOf);
     return p && { block: p.block, at: p.at };
   };
   assert.equal(at(0), null, "the first page: the article's header");
-  assert.deepEqual(at(1), { block: 3, at: 0 }, "past a picture, to the text below it");
+  assert.deepEqual(at(1), { block: 1, at: 1 }, "a picture that begins it: the bottom of the text above");
+  assert.deepEqual(at(1, els.slice(1)), { block: 3, at: 0 }, "no text above the picture: the text below it");
   assert.deepEqual(at(2), { block: 3, at: 205 / 1305 });
   assert.deepEqual(at(3), { block: 3, at: 1005 / 1305 }, "the block's last part, above the next block");
   assert.equal(at(9), null, "past the last page");
@@ -160,15 +161,26 @@ test("the place of a page is the first block with text on it, with the share of 
 
 test("a place is shown on the page that holds that share of its block", () => {
   const { els, blockAt, partsOf } = paged();
-  const page = (block: number, at: number, text = "A long paragraph over three pages") => pageShowing(els, place({ block, text, at }), blockAt, partsOf);
+  const page = (block: number, at: number, text = "A long paragraph over three pages") => pageShowing(els, place({ block, text, at }), blockAt, partsOf)?.page;
   assert.deepEqual(
-    [0, 0.5, 0.95, 1, -0.5].map((at) => page(3, at)),
-    [1, 2, 3, 3, 1],
+    [0, 0.5, 0.95, -0.5].map((at) => page(3, at)),
+    [1, 2, 3, 1],
+  );
+  assert.deepEqual(
+    [1, 1.2].map((at) => page(3, at)),
+    [3, 3],
+    "its bottom: the next block begins on its last page",
   );
   for (const p of [1, 2, 3]) {
-    assert.equal(pageShowing(els, placeOnPage(els, p, blockAt, partsOf)!, blockAt, partsOf), p, `page ${p} back to itself`);
+    assert.equal(pageShowing(els, placeOnPage(els, p, blockAt, partsOf)!, blockAt, partsOf)?.page, p, `page ${p} back to itself`);
   }
   assert.equal(page(1, 0.5, "Intro paragraph"), 0);
+  assert.deepEqual(
+    pageShowing(els, place({ block: 1, text: "Intro paragraph", at: 1 }), blockAt, partsOf),
+    { page: 1, el: els[1] },
+    "its bottom: where the picture after it begins",
+  );
+  assert.equal(page(4, 1, "After it"), 3, "the last block's bottom: its last page");
   assert.equal(page(70, 0.5), 2, "imported again: found by its text");
   assert.equal(page(5, 0.5, "A paragraph no longer in the article"), undefined, "its block is gone");
 });

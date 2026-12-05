@@ -402,12 +402,13 @@ export function ArticlePage({
       return [...el.getClientRects()].map((r) => ({ page: Math.floor((r.left - start) / main.clientWidth), height: r.height }));
     };
     /**
-     * The first of the text's children and sentences that begins on `page`. A place is a share of a block's height, which a
-     * sentence shown in its other language changes; where a sentence or block begins moves only with what comes before it.
-     * None on a page inside one long block: the place, a share of that block, is kept to.
+     * The first of the text's children and sentences, from `from` on, that begins on `page`. A place is a share of a block's
+     * height, which a sentence shown in its other language changes; where a sentence or block begins moves only with what
+     * comes before it. None on a page inside one long block: the place, a share of that block, is kept to.
      */
-    const anchorOn = (page: number) => {
-      for (const el of text.querySelectorAll(":scope > *, .sent")) {
+    const anchorOn = (page: number, from?: Element) => {
+      const all = [...text.querySelectorAll(":scope > *, .sent")];
+      for (const el of from ? all.slice(all.indexOf(from)) : all) {
         const begins = partsOf(el)[0]?.page;
         if (begins === page) {
           return el;
@@ -443,9 +444,12 @@ export function ArticlePage({
       const anchor = anchorRef.current;
       const kept = anchor && main.contains(anchor) ? partsOf(anchor)[0]?.page : undefined;
       if (kept === undefined) {
+        // From the place's block on: on a page where a picture has yet to load, what begins the page can come before the
+        // place, and stay there when the picture loads and moves on to the next page.
         const place = readingPlaces.get(String(id));
-        shown = (place && pageShowing(els(), place, blockAt, partsOf)) ?? 0;
-        anchorRef.current = anchorOn(shown);
+        const showing = place && pageShowing(els(), place, blockAt, partsOf);
+        shown = showing?.page ?? 0;
+        anchorRef.current = anchorOn(shown, showing?.el);
       } else {
         shown = kept;
       }

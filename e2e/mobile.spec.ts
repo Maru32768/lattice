@@ -1443,3 +1443,53 @@ test("paged, a sentence shown in its other language leaves the page as it is, in
   await page.waitForTimeout(500);
   expect(await shownPage(page)).toBe(on);
 });
+
+/**
+ * Opens `longArticle(total)` with a picture without alt text after its first `n` paragraphs, as high as a page once it
+ * loads, which it does when the returned function is called.
+ */
+async function openWithPicture(page: Page, n: number, total: number) {
+  const body = longArticle(total).blocks;
+  const picture = { id: 12, ordinal: n, kind: "image", text: "", attrs: { src: "https://example.com/figure.png" }, translation: null };
+  await openPaged(page, { ...ARTICLE, blocks: [...body.slice(0, n), picture, ...body.slice(n).map((b, i) => ({ ...b, ordinal: n + 1 + i }))] });
+  const tall = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="1600"><rect width="400" height="1600" fill="#8ab"/></svg>`;
+  let release = () => {};
+  const loaded = new Promise<void>((resolve) => (release = resolve));
+  // After start's own routes, which would answer first.
+  await page.route("**/api/images/12", async (route) => {
+    await loaded;
+    await route.fulfill({ body: tall, headers: { "content-type": "image/svg+xml" } });
+  });
+  await page.reload();
+  await expect(page.getByText("段落0の文は", { exact: false })).toBeVisible();
+  return release;
+}
+
+/** Waits until a turn has kept a place. */
+const placeTaken = (page: Page) => expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":`);
+
+test("paged, a page that a picture without alt text begins opens again on that page", async ({ page }) => {
+  const release = await openWithPicture(page, 6, 12);
+  release();
+  await expect(page.locator("[data-block='12'] img")).toHaveJSProperty("complete", true);
+  await tapEdge(page, "right");
+  await expect.poll(() => shownPage(page)).toBe(1);
+  expect(await firstOnPage(page), "the picture begins the page").toBe("12");
+  await placeTaken(page);
+  await page.reload();
+  await expect(page.locator("[data-block='12'] img")).toHaveJSProperty("complete", true);
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(1);
+});
+
+test("paged, a picture without alt text that begins the page keeps it when it loads after the turn", async ({ page }) => {
+  const release = await openWithPicture(page, 9, 20);
+  await tapEdge(page, "right");
+  await expect.poll(() => shownPage(page)).toBe(1);
+  expect(await firstOnPage(page), "the picture's link begins the page").toBe("12");
+  await placeTaken(page);
+  release();
+  await expect(page.locator("[data-block='12'] img")).toHaveJSProperty("complete", true);
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(1);
+});
