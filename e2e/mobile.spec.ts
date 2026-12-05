@@ -1993,7 +1993,11 @@ test("paged, another language keeps the block that began the last page on the pa
   await page.getByRole("button", { name: "訳文" }).click();
   await expect(page.getByText(`段落${Number(first) - 100}の文は`, { exact: false })).toBeAttached();
   await expect.poll(() => showsBlock(page, first)).toBe(true);
-  expect(await page.evaluate(() => localStorage.getItem("lattice.readingPlaces")), "the shorter text is not taken for a turn back").toContain(`"block":`);
+  await page.waitForTimeout(500);
+  expect(await showsBlock(page, first)).toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem("lattice.readingPlaces")), "the shorter text is not taken for a turn back").toContain(
+    `"block":${first}`,
+  );
 });
 
 test("paged, no empty page follows a last block that ends on a page's last line", async ({ page }) => {
