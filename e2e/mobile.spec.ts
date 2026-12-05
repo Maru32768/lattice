@@ -1493,3 +1493,37 @@ test("paged, a picture without alt text that begins the page keeps it when it lo
   await page.waitForTimeout(500);
   expect(await shownPage(page)).toBe(1);
 });
+
+test("paged, a page inside a long code block keeps the line that began it in view when the layout changes", async ({ page }) => {
+  const code = Array.from({ length: 70 }, (_, i) => `const line${i} = someFunctionWithAVeryLongName(argumentNumberOne, argumentNumberTwo, ${i});`).join("\n");
+  const body = longArticle(10).blocks;
+  await openPaged(page, {
+    ...ARTICLE,
+    blocks: [
+      ...body.slice(0, 4),
+      { id: 30, ordinal: 4, kind: "code", text: code, attrs: {}, translation: null },
+      ...body.slice(4).map((b, i) => ({ ...b, ordinal: 5 + i })),
+    ],
+  });
+  const codePages = await page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    return [...new Set([...document.querySelector("[data-block='30']")!.getClientRects()].map((r) => Math.floor(r.left / m.clientWidth)))];
+  });
+  expect(codePages.length, "over three pages").toBeGreaterThanOrEqual(3);
+  await turnOn(page, codePages[1]);
+  const top = await page.evaluate(() => document.caretPositionFromPoint(40, 22)!.offset);
+  /** Whether that place in the code is on the page shown. */
+  const shown = () =>
+    page.evaluate((offset) => {
+      const m = document.querySelector("main")!;
+      const range = document.createRange();
+      range.setStart(document.querySelector("[data-block='30'] code")!.firstChild!, offset);
+      const r = range.getClientRects()[0];
+      return r.left >= 0 && r.left < m.clientWidth;
+    }, top);
+  expect(await shown()).toBe(true);
+  await tapTop(page);
+  await page.getByRole("button", { name: "原文" }).click();
+  await expect(page.getByText("Paragraph 0 has a sentence", { exact: false })).toBeAttached();
+  await expect.poll(shown).toBe(true);
+});
