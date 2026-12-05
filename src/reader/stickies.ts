@@ -1,6 +1,7 @@
 import type { Sticky, StickyKind, StickyOrigin } from "../api";
 import { splitCitations } from "../chat/chat.ts";
 import { bestFits, fitOf, inWord, type QuoteContext } from "../vocab/vocab.ts";
+import type { T } from "../i18n/index.ts";
 
 /** Mirrors stickies.rs: a longer passage is refused. */
 export const MAX_QUOTE = 2000;
@@ -48,6 +49,12 @@ export const isSame = (a: Sticky, b: Sticky) => a.id === b.id && a.quote === b.q
 export function explanationOf({ messages: [first] }: Sticky) {
   const parts = first ? splitCitations(first.answer, new Set(first.citations.map((c) => c.n))) : [];
   return parts.reduce<string>((text, p) => (typeof p === "string" ? text + p : text.trimEnd()), "");
+}
+
+/** What a sticky is: its kind, and whether it was asked on an answer. */
+export function labelOf(t: T, { kind, origin }: { kind: StickyKind; origin: StickyOrigin }) {
+  const label = t(`stickies.${kind}`);
+  return origin === "text" ? label : t("stickies.ofAnswer", { kind: label });
 }
 
 /** The stickies that are gone. */

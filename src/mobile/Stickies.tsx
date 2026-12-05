@@ -1,7 +1,6 @@
-import type { Sticky } from "../bindings";
 import { useT } from "../i18n";
 import { passageIn } from "../reader/passage";
-import type { Card } from "../reader/stickies";
+import { labelOf, type Card } from "../reader/stickies";
 import { Sheet } from "./Sheet";
 
 /** A sticky's passage in the text shown, by the key of its card. */
@@ -15,7 +14,7 @@ const highlights = typeof CSS !== "undefined" && "highlights" in CSS;
  */
 export function markStickies(text: HTMLElement, cards: Card[]): Mark[] {
   const marks = cards.flatMap((c): Mark[] => {
-    if (c.depth > 0 || !("sticky" in c) || c.sticky.origin !== "text") {
+    if (!("sticky" in c) || c.sticky.origin !== "text") {
       return [];
     }
     const block = text.querySelector(`[data-block="${c.sticky.block_id}"]`);
@@ -42,11 +41,6 @@ export function cardsAt(marks: Mark[], cards: Card[], x: number, y: number): Car
   return cards.filter((c) => roots.has(c.root));
 }
 
-function label(t: ReturnType<typeof useT>, { kind, origin }: Sticky) {
-  const name = t(`stickies.${kind}`);
-  return origin === "text" ? name : t("stickies.ofAnswer", { kind: name });
-}
-
 /** The stickies of `cards`, each set in under the one whose answer it was asked on. */
 export function StickySheet({ cards, onClose }: { cards: Card[]; onClose: () => void }) {
   const t = useT();
@@ -56,7 +50,7 @@ export function StickySheet({ cards, onClose }: { cards: Card[]; onClose: () => 
         (c) =>
           "sticky" in c && (
             <section key={c.key} className="m-sticky" style={{ marginInlineStart: Math.min(c.depth, 3) * 16 }}>
-              <span className="m-sticky-kind">{label(t, c.sticky)}</span>
+              <span className="m-sticky-kind">{labelOf(t, c.sticky)}</span>
               <blockquote>{c.sticky.quote}</blockquote>
               {c.sticky.messages.map((m) => (
                 <div key={m.id}>

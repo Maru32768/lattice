@@ -6,7 +6,7 @@ import { sendsOn, useSendKey } from "../chat/sendKey";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { useT } from "../i18n";
-import { GAP, ROOM, cardsOf, isFollowUp, isSame, roomOf, stack, type Ask, type FollowUp, type PassageAsk } from "./stickies";
+import { GAP, ROOM, cardsOf, isFollowUp, labelOf, isSame, roomOf, stack, type Ask, type FollowUp, type PassageAsk } from "./stickies";
 import { passageIn } from "./passage";
 import { deleteSticky, changeAsk, changeDraft, draftNote, dropAsk, dropDraft, foldSticky, openAsk, sendAsk, useStickies, type Draft } from "./useStickies";
 import "./stickies.css";
@@ -502,10 +502,8 @@ interface Spot {
 /** The keyboard goes back to the article from a card that loses what had it, or goes. */
 const leave = (from: HTMLElement | null) => from?.closest<HTMLElement>(".doc-scroll")?.focus({ preventScroll: true });
 
-function useLabel({ kind, origin }: { kind: Sticky["kind"]; origin: Sticky["origin"] }) {
-  const t = useT();
-  const label = t(`stickies.${kind}`);
-  return origin === "text" ? label : t("stickies.ofAnswer", { kind: label });
+function useLabel(of: { kind: Sticky["kind"]; origin: Sticky["origin"] }) {
+  return labelOf(useT(), of);
 }
 
 function Quote({ text }: { text: string }) {
