@@ -1117,3 +1117,259 @@ test("a token the server turns away can be tried again without a new QR code", a
   await page.getByRole("button", { name: "もう一度" }).click();
   await expect(page.getByText("First article")).toBeVisible();
 });
+
+// ---- reading a page at a time ----
+
+/** `n` paragraphs, each one sentence: the English runs over four lines, the Japanese over two. */
+const longArticle = (n: number) => ({
+  ...ARTICLE,
+  blocks: Array.from({ length: n }, (_, i) => {
+    const source = `Paragraph ${i} has a sentence that runs on for a while, long enough to fill four lines of the phone's screen when it is read in English.`;
+    const translation = `段落${i}の文は、スマホの画面で2行にわたるほど長く続きます。`;
+    return { id: 100 + i, ordinal: i, kind: "paragraph", text: source, attrs: {}, translation, units: [{ source, translation }] };
+  }),
+});
+
+async function openPaged(page: Page, article: unknown = longArticle(60)) {
+  await start(page);
+  await page.route("**/api/articles/1", (route) => route.fulfill({ json: article }));
+  await page.getByRole("link", { name: /First article/ }).click();
+  await pickInMenu(page, "ページ送りで読む");
+}
+
+/** Which page is shown: 1.5 while halfway through a turn. */
+const shownPage = (page: Page) =>
+  page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    return m.scrollLeft / m.clientWidth;
+  });
+
+/** The first block with a part on the page shown. */
+const firstOnPage = (page: Page) =>
+  page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    return [...m.querySelectorAll<HTMLElement>("[data-block]")].find((b) => [...b.getClientRects()].some((r) => r.left >= 0 && r.left < m.clientWidth))?.dataset
+      .block;
+  });
+
+/** Whether a part of the block is on the page shown. */
+const showsBlock = (page: Page, id: string | undefined) =>
+  page.evaluate((id) => {
+    const m = document.querySelector("main")!;
+    return [...m.querySelector(`[data-block='${id}']`)!.getClientRects()].some((r) => r.right > 0 && r.left < m.clientWidth);
+  }, id);
+
+const tapEdge = (page: Page, side: "left" | "right") => page.mouse.click(side === "left" ? 20 : 370, 500);
+const tapTop = (page: Page) => page.mouse.click(195, 30);
+
+test("an article can be read a page at a time, which this phone keeps, and scrolled again", async ({ page }) => {
+  await openPaged(page);
+  await expect(page.getByRole("link", { name: "一覧" }), "the bar is out of the way").toBeHidden();
+  const layout = () =>
+    page.evaluate(() => ({
+      pagesSideBySide: document.querySelector("main")!.scrollWidth > innerWidth,
+      scrolls: document.documentElement.scrollHeight > innerHeight,
+    }));
+  expect(await layout()).toEqual({ pagesSideBySide: true, scrolls: false });
+  await page.reload();
+  await expect.poll(layout).toEqual({ pagesSideBySide: true, scrolls: false });
+  for (const n of [1, 2, 3]) {
+    await tapEdge(page, "right");
+    await expect.poll(() => shownPage(page)).toBe(n);
+  }
+  const first = await firstOnPage(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  await tapTop(page);
+  await pickInMenu(page, "スクロールで読む");
+  await expect(page.getByRole("link", { name: "一覧" })).toBeVisible();
+  await expect.poll(layout).toEqual({ pagesSideBySide: false, scrolls: true });
+  const onScreen = (id: string | undefined) =>
+    page.evaluate((id) => {
+      const r = document.querySelector(`[data-block='${id}']`)!.getBoundingClientRect();
+      return r.bottom > 0 && r.top < innerHeight;
+    }, id);
+  expect(await onScreen(first), "the place goes along").toBe(true);
+
+  await page.getByText("段落40の文は", { exact: false }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":140`);
+  await pickInMenu(page, "ページ送りで読む");
+  await expect.poll(() => showsBlock(page, "140")).toBe(true);
+});
+
+test("a tap at the right or left edge turns one page on or back, and none past the first or last", async ({ page }) => {
+  await openPaged(page);
+  await tapEdge(page, "left");
+  await tapEdge(page, "right");
+  await expect.poll(() => shownPage(page)).toBe(1);
+  await tapEdge(page, "right");
+  await expect.poll(() => shownPage(page)).toBe(2);
+  await tapEdge(page, "left");
+  await expect.poll(() => shownPage(page)).toBe(1);
+  await tapEdge(page, "left");
+  await expect.poll(() => shownPage(page)).toBe(0);
+  await tapEdge(page, "left");
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(0);
+
+  await page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    m.scrollLeft = m.scrollWidth;
+  });
+  await expect.poll(() => shownPage(page)).toBeGreaterThan(2);
+  const last = await shownPage(page);
+  expect(Number.isInteger(last), "the last page is a whole page").toBe(true);
+  await tapEdge(page, "right");
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(last);
+});
+
+test("a short article is one page, which a tap does not move", async ({ page }) => {
+  await openPaged(page, ARTICLE);
+  await expect(page.getByText("一文目。")).toBeVisible();
+  await tapEdge(page, "right");
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => [document.querySelector("main")!.scrollLeft, document.querySelector("main")!.scrollWidth])).toEqual([0, 390]);
+});
+
+test("paged, a tap in the middle of a sentence still shows its other language, while one at the edge turns", async ({ page }) => {
+  await openPaged(page);
+  /** The middle of the sentence's first line, and its end. */
+  const lineOf = (text: string) =>
+    page.getByText(text).evaluate((e) => {
+      const r = e.getClientRects()[0];
+      return { y: r.top + r.height / 2, end: r.right - 4 };
+    });
+  await page.mouse.click(195, (await lineOf("段落3の文は、スマホの画面で2行にわたるほど長く続きます。")).y);
+  await expect(page.getByText(/^Paragraph 3 has a sentence/)).toBeVisible();
+  const line = await lineOf("段落4の文は、スマホの画面で2行にわたるほど長く続きます。");
+  expect(line.end, "in the right quarter").toBeGreaterThan(390 * 0.75);
+  await page.mouse.click(line.end, line.y);
+  await expect.poll(() => shownPage(page)).toBe(1);
+  await expect(page.getByText(/^Paragraph 4 has a sentence/), "turned instead").toHaveCount(0);
+});
+
+test("paged, a tap at the top shows the bar over the page, and a second tap or a turn hides it", async ({ page }) => {
+  await openPaged(page);
+  const bar = page.getByRole("link", { name: "一覧" });
+  const before = await firstOnPage(page);
+  await tapTop(page);
+  await expect(bar).toBeVisible();
+  expect(await firstOnPage(page), "the page does not move under it").toBe(before);
+  const below = await page.locator("header").evaluate((e) => e.getBoundingClientRect().bottom + 10);
+  expect(below, "still in the top band").toBeLessThan(844 / 8);
+  await page.mouse.click(195, below);
+  await expect(bar).toBeHidden();
+  await tapTop(page);
+  await page.locator("header").dispatchEvent("click");
+  await expect(bar, "a tap on the bar that is no button").toBeHidden();
+  await tapTop(page);
+  await expect(bar).toBeVisible();
+  await tapEdge(page, "right");
+  await expect(bar).toBeHidden();
+  await expect.poll(() => shownPage(page)).toBe(1);
+});
+
+test("paged, an article opens on the page where it was left, after going back and after a reload", async ({ page }) => {
+  await openPaged(page);
+  await tapEdge(page, "right");
+  await expect.poll(() => shownPage(page)).toBe(1);
+  await tapEdge(page, "right");
+  await expect.poll(() => shownPage(page)).toBe(2);
+  const first = await firstOnPage(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  await tapTop(page);
+  await page.getByRole("link", { name: "一覧" }).click();
+  await page.getByRole("link", { name: /First article/ }).click();
+  await expect.poll(() => shownPage(page)).toBe(2);
+  await page.reload();
+  await expect.poll(() => shownPage(page)).toBe(2);
+});
+
+test("paged, another language keeps the block that began the page on the page shown", async ({ page }) => {
+  await openPaged(page);
+  for (const n of [1, 2, 3]) {
+    await tapEdge(page, "right");
+    await expect.poll(() => shownPage(page)).toBe(n);
+  }
+  const first = await firstOnPage(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  await tapTop(page);
+  await page.getByRole("button", { name: "原文" }).click();
+  await expect(page.getByText(`Paragraph ${Number(first) - 100} has a sentence`)).toBeAttached();
+  await expect.poll(() => showsBlock(page, first)).toBe(true);
+  expect(await shownPage(page), "on a later page: the English is longer").toBeGreaterThan(3);
+  await page.getByRole("button", { name: "訳文" }).click();
+  await expect.poll(() => showsBlock(page, first)).toBe(true);
+  expect(await shownPage(page)).toBe(3);
+});
+
+test("paged, no picture or code is wider or taller than a page, and a wide table scrolls inside itself", async ({ page }) => {
+  const tall = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="1600"><rect width="400" height="1600" fill="#8ab"/></svg>`;
+  const code = Array.from({ length: 70 }, (_, i) => `const line${i} = someFunctionWithAVeryLongName(argumentNumberOne, argumentNumberTwo, ${i});`).join("\n");
+  const rows = Array.from({ length: 50 }, (_, r) => Array.from({ length: 9 }, (_, c) => `r${r}c${c} value`));
+  await openPaged(page, {
+    ...ARTICLE,
+    blocks: [
+      ARTICLE.blocks[2],
+      { id: 30, ordinal: 1, kind: "code", text: code, attrs: {}, translation: null },
+      { id: 31, ordinal: 2, kind: "table", text: "A table", attrs: { rows }, translation: null },
+      ...longArticle(10).blocks.map((b, i) => ({ ...b, ordinal: 3 + i })),
+    ],
+  });
+  // After start's own routes, which would answer first.
+  await page.route("**/api/images/12", (route) => route.fulfill({ body: tall, headers: { "content-type": "image/svg+xml" } }));
+  await page.reload();
+  await expect(page.getByRole("img", { name: "A figure" })).toHaveJSProperty("complete", true);
+  const tooBig = await page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    const s = getComputedStyle(m);
+    const width = m.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    const height = m.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
+    return [...m.querySelectorAll<HTMLElement>("img, .code, .table-wrap")].flatMap((e) =>
+      [...e.getClientRects()].some((r) => r.width > width + 0.5 || r.height > height + 0.5) ||
+      e.scrollWidth > e.clientWidth + (e.matches(".table-wrap") ? 1e9 : 0)
+        ? [e.className || e.tagName]
+        : [],
+    );
+  });
+  expect(tooBig).toEqual([]);
+  const wrap = page.locator(".table-wrap");
+  await wrap.evaluate((e) => {
+    const m = document.querySelector("main")!;
+    m.scrollLeft = Math.floor((e.getBoundingClientRect().left + m.scrollLeft) / m.clientWidth) * m.clientWidth;
+  });
+  const onPage = await shownPage(page);
+  expect(await wrap.evaluate((e) => e.scrollWidth > e.clientWidth), "wider than the page").toBe(true);
+  await wrap.hover();
+  await page.mouse.wheel(200, 0);
+  await expect.poll(() => wrap.evaluate((e) => e.scrollLeft)).toBeGreaterThan(0);
+  expect(await shownPage(page)).toBe(onPage);
+});
+
+test("paged, a picture that loads keeps the block that began the page in view, and a summary opened during a turn does not stop it", async ({ page }) => {
+  await openPaged(page, { ...ARTICLE, blocks: [ARTICLE.blocks[2], ...longArticle(60).blocks] });
+  const tall = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="1600"><rect width="400" height="1600" fill="#8ab"/></svg>`;
+  let release = () => {};
+  const loaded = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/images/12", async (route) => {
+    await loaded;
+    await route.fulfill({ body: tall, headers: { "content-type": "image/svg+xml" } });
+  });
+  await page.reload();
+  await expect(page.getByText("段落0の文は", { exact: false })).toBeVisible();
+  for (const n of [1, 2]) {
+    await tapEdge(page, "right");
+    await expect.poll(() => shownPage(page)).toBe(n);
+  }
+  const first = await firstOnPage(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  release();
+  await expect(page.getByRole("img", { name: "A figure" })).toHaveJSProperty("complete", true);
+  await expect.poll(() => showsBlock(page, first)).toBe(true);
+  const now = await shownPage(page);
+  expect(now, "the picture took a page of its own").toBe(3);
+
+  await tapEdge(page, "right");
+  await page.evaluate(() => (document.querySelector("details")!.open = true));
+  await expect.poll(() => shownPage(page)).toBe(now + 1);
+});

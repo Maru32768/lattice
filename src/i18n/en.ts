@@ -1628,6 +1628,8 @@ export const en = {
   "be.mobile.snapshotIncomplete": "To publish, set the Account ID, bucket, Access Key ID, Secret Access Key and Worker address",
   "mobile.wordTaken": "Word taken",
   "mobile.copyUrl": "Copy URL",
+  "mobile.readPaged": "Read page by page",
+  "mobile.readScrolled": "Read by scrolling",
   "mobile.urlCopied": "URL copied",
   "mobile.copyFailed": "Couldn't copy the URL",
   "mobile.translateQueued": "Translation requested on the PC. Reopen the article once it is done",

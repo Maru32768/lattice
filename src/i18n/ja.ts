@@ -1610,6 +1610,8 @@ export const ja = {
   "be.mobile.snapshotIncomplete": "公開するにはAccount ID・bucket・Access Key ID・Secret Access Key・Workerのアドレスをすべて設定してください",
   "mobile.wordTaken": "単語を受け付けました",
   "mobile.copyUrl": "URLをコピー",
+  "mobile.readPaged": "ページ送りで読む",
+  "mobile.readScrolled": "スクロールで読む",
   "mobile.urlCopied": "URLをコピーしました",
   "mobile.copyFailed": "URLをコピーできませんでした",
   "mobile.translateQueued": "PCに翻訳を頼みました。訳し終えたら開き直すと読めます",

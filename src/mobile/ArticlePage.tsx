@@ -6,8 +6,20 @@ import { BlockView, ImageFallback, OpenLink, Sentences, listMarkers, shownText }
 import { type LanguageMode, type Piece, TRANSLATABLE, blockPieces, nothingToTranslate, translatedSentences, translationProgress } from "../reader/mixed";
 import { captureIn, isWord } from "../vocab/vocab";
 import { Crashed } from "./ErrorBoundary";
-import { FormatMismatch, type LocalOp, Unauthorized, loadArticle, loadImage, savedLanguage, saveLanguage, submit, withOps } from "./client";
-import { blockOf, keepOnRest, placeIn, scrollFor } from "../lib/places";
+import {
+  FormatMismatch,
+  type LocalOp,
+  Unauthorized,
+  loadArticle,
+  loadImage,
+  savedLanguage,
+  saveLanguage,
+  savedPaged,
+  savePaged,
+  submit,
+  withOps,
+} from "./client";
+import { blockOf, keepOnRest, pageShowing, placeIn, placeOnPage, scrollFor } from "../lib/places";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { Menu } from "./Menu";
 
@@ -164,6 +176,11 @@ export function ArticlePage({
   const doc = typeof loaded === "object" ? loaded.doc : loaded;
   const [{ mode, percent }, setLanguage] = useState(savedLanguage);
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
+  const [paged, setPaged] = useState(savedPaged);
+  /** Paged, the bar is hidden until a tap at the top of the screen shows it. */
+  const [bar, setBar] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const marksRef = useRef<HTMLDivElement>(null);
   /** The word selected in one prose block, ready to send. */
   const [word, setWord] = useState<VocabCapture | null>(null);
   /** What just happened, said for a moment at the bottom. An object, so that saying it again keeps it longer. */
@@ -209,33 +226,53 @@ export function ArticlePage({
           },
         }
       : null;
-  const menu = article
-    ? [
-        ...(writable
-          ? [
-              {
-                label: article.favorite ? t("mobile.unfavorite") : t("mobile.favorite"),
-                onSelect: () => submit({ kind: "set_favorite", article_id: article.id, favorite: !article.favorite }),
-              },
-              {
-                label: article.read_status === "read" ? t("mobile.markUnread") : t("mobile.markRead"),
-                onSelect: () => submit({ kind: "set_read", article_id: article.id, read: article.read_status !== "read" }),
-              },
-            ]
-          : []),
-        ...(translate ? [translate] : []),
-        ...(/^https?:/i.test(article.original_url)
-          ? [
-              {
-                label: t("mobile.copyUrl"),
-                onSelect: () => void copyText(article.original_url).then((ok) => say(ok ? "mobile.urlCopied" : "mobile.copyFailed")),
-              },
-            ]
-          : []),
-      ]
-    : [];
+  const menu = [
+    ...(article
+      ? [
+          ...(writable
+            ? [
+                {
+                  label: article.favorite ? t("mobile.unfavorite") : t("mobile.favorite"),
+                  onSelect: () => submit({ kind: "set_favorite", article_id: article.id, favorite: !article.favorite }),
+                },
+                {
+                  label: article.read_status === "read" ? t("mobile.markUnread") : t("mobile.markRead"),
+                  onSelect: () => submit({ kind: "set_read", article_id: article.id, read: article.read_status !== "read" }),
+                },
+              ]
+            : []),
+          ...(translate ? [translate] : []),
+          ...(/^https?:/i.test(article.original_url)
+            ? [
+                {
+                  label: t("mobile.copyUrl"),
+                  onSelect: () => void copyText(article.original_url).then((ok) => say(ok ? "mobile.urlCopied" : "mobile.copyFailed")),
+                },
+              ]
+            : []),
+        ]
+      : []),
+    {
+      label: paged ? t("mobile.readScrolled") : t("mobile.readPaged"),
+      onSelect: () => {
+        setPaged(!paged);
+        savePaged(!paged);
+        setBar(false);
+      },
+    },
+  ];
+  const reading = paged && typeof doc === "object" && doc != null;
   const toolbar = (
-    <header className="m-bar">
+    <header
+      className={reading ? "m-bar m-over" : "m-bar"}
+      hidden={reading && !bar}
+      onClick={(e) => {
+        // Paged, the bar covers the top of the screen that showed it: a tap there that is no button hides it again.
+        if (reading && e.target === e.currentTarget) {
+          setBar(false);
+        }
+      }}
+    >
       <a className="btn" href="#/" onClick={onBack}>
         {t("mobile.back")}
       </a>
@@ -261,7 +298,7 @@ export function ArticlePage({
           </button>
         </div>
       )}
-      {menu.length > 0 && <Menu items={menu} />}
+      <Menu items={menu} />
     </header>
   );
 
@@ -318,7 +355,8 @@ export function ArticlePage({
   const shownBlocks = typeof doc === "object" && doc != null ? doc.blocks : null;
   useLayoutEffect(() => {
     const blocks = shownBlocks;
-    if (!blocks) {
+    const main = mainRef.current;
+    if (!blocks || paged) {
       return;
     }
     const place = readingPlaces.get(String(id));
@@ -329,8 +367,8 @@ export function ArticlePage({
     }
     const keep = () => {
       const els = [...document.querySelectorAll<HTMLElement>("[data-block]")];
-      // No text on screen to measure (not drawn, or gone already): the place kept stays.
-      if (els.length > 0) {
+      // No text on screen to measure (not drawn, or gone already), or the page turned paged as this effect ends: the place kept stays.
+      if (els.length > 0 && !main?.classList.contains("m-paged")) {
         readingPlaces.set(
           String(id),
           placeIn(els, 0, (el) => blocks.find((b) => String(b.id) === el.dataset.block)),
@@ -342,7 +380,108 @@ export function ArticlePage({
       stop();
       keep();
     };
-  }, [id, shownBlocks]);
+  }, [id, shownBlocks, paged]);
+
+  // Paged, the text runs in columns a screen wide, side by side. The place is taken where a turn comes to rest; when the
+  // layout changes, the view goes back to the page that shows it.
+  useLayoutEffect(() => {
+    const blocks = shownBlocks;
+    const main = mainRef.current;
+    const marks = marksRef.current;
+    if (!blocks || !paged || !main || !marks) {
+      return;
+    }
+    const els = () => [...main.querySelectorAll<HTMLElement>("[data-block]")];
+    const blockAt = (el: HTMLElement) => blocks.find((b) => String(b.id) === el.dataset.block);
+    const partsOf = (el: HTMLElement) => {
+      const start = main.getBoundingClientRect().left - main.scrollLeft;
+      return [...el.getClientRects()].map((r) => ({ page: Math.floor((r.left - start) / main.clientWidth), height: r.height }));
+    };
+    /** The page the place was taken on or brought back to. */
+    let shown = -1;
+    /** Where this effect last scrolled to: a scroll that ends elsewhere is the reader's. */
+    let own = 0;
+    let moving = false;
+    /** The layout changed while the reader was turning. */
+    let missed = false;
+    const settle = () => {
+      // Columns are no snap points: one marker per page is.
+      marks.replaceChildren();
+      const pages = Math.ceil(main.scrollWidth / main.clientWidth);
+      marks.replaceChildren(
+        ...Array.from({ length: pages }, (_, k) => {
+          const mark = document.createElement("i");
+          mark.style.left = `${k * 100}%`;
+          return mark;
+        }),
+      );
+      missed = moving;
+      if (moving) {
+        return;
+      }
+      const place = readingPlaces.get(String(id));
+      shown = (place && pageShowing(els(), place, blockAt, partsOf)) ?? 0;
+      own = shown * main.clientWidth;
+      main.scrollLeft = own;
+    };
+    const onScroll = () => {
+      moving = Math.abs(main.scrollLeft - own) >= 1;
+    };
+    const keep = () => {
+      moving = false;
+      // Back to scrolling as this effect ends: these columns are gone.
+      if (!main.classList.contains("m-paged")) {
+        return;
+      }
+      const page = Math.round(main.scrollLeft / main.clientWidth);
+      if (page !== shown) {
+        shown = page;
+        setBar(false);
+        readingPlaces.set(String(id), placeOnPage(els(), page, blockAt, partsOf));
+      } else if (missed) {
+        settle();
+      }
+    };
+    const ro = new ResizeObserver(settle);
+    ro.observe(main);
+    // An image that loads or a summary that opens moves the text without resizing the scroller.
+    main.addEventListener("load", settle, true);
+    main.addEventListener("toggle", settle, true);
+    main.addEventListener("scroll", onScroll, { passive: true });
+    const stop = keepOnRest(main, keep);
+    settle();
+    return () => {
+      ro.disconnect();
+      main.removeEventListener("load", settle, true);
+      main.removeEventListener("toggle", settle, true);
+      main.removeEventListener("scroll", onScroll);
+      stop();
+      keep();
+      marks.replaceChildren();
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another language or a flipped sentence reflows the columns
+  }, [id, shownBlocks, paged, mode, percent, flipped]);
+
+  /** Paged, a tap on the left or right quarter turns back or on, and one at the top in between shows or hides the bar. */
+  const onPagedClick = (e: React.MouseEvent<HTMLElement>) => {
+    const main = e.currentTarget;
+    const x = e.clientX / window.innerWidth;
+    const edge = x < 0.25 ? -1 : x > 0.75 ? 1 : 0;
+    if (
+      (edge === 0 && e.clientY >= window.innerHeight / 8) ||
+      (e.target instanceof Element && e.target.closest("a, button, summary")) ||
+      // As a tap on a sentence, one that ends a selection does no more.
+      window.getSelection()?.isCollapsed === false
+    ) {
+      return;
+    }
+    e.stopPropagation();
+    if (edge === 0) {
+      setBar(!bar);
+    } else {
+      main.scrollBy({ left: edge * main.clientWidth, behavior: "smooth" });
+    }
+  };
 
   if (doc === "format") {
     return <Crashed />;
@@ -398,7 +537,7 @@ export function ArticlePage({
   return (
     <>
       {toolbar}
-      <main className="m-article">
+      <main ref={mainRef} className={paged ? "m-article m-paged" : "m-article"} onClickCapture={paged ? onPagedClick : undefined}>
         {typeof loaded === "object" && loaded.saved && (
           <p role="alert" className="m-note">
             {t("mobile.savedCopy")}
@@ -440,6 +579,7 @@ export function ArticlePage({
             <MobileBlock key={b.id} block={b} pieces={pieces.get(b.id)!} shownKey={shownKey(b)} marker={markers[i]} onFlip={flip} />
           ))}
         </OpenLink.Provider>
+        <div ref={marksRef} className="m-pages" aria-hidden="true" />
       </main>
       {word && (
         <div className="m-word">

@@ -7,6 +7,7 @@ const FORMAT = 1;
 const TOKEN = "lattice.mobile.token";
 const LIBRARY = "lattice.mobile.library";
 const LANGUAGE = "lattice.mobile.language";
+const PAGED = "lattice.mobile.paged";
 const OPS = "lattice.mobile.ops";
 const LIVE = "lattice.mobile.live";
 const DOCS = "lattice-docs";
@@ -509,3 +510,8 @@ export function savedLanguage(): LanguageChoice {
 }
 
 export const saveLanguage = (choice: LanguageChoice) => write(LANGUAGE, JSON.stringify(choice));
+
+/** Per device: whether articles turn a page at a time instead of scrolling. */
+export const savedPaged = () => read(PAGED) === "1";
+
+export const savePaged = (on: boolean) => write(PAGED, on ? "1" : "0");
