@@ -329,15 +329,19 @@ fn article_upload(store: &Store, id: i64) -> Result<Option<(String, Vec<u8>)>, S
     let Some(doc) = mobile::article(store, id)? else {
         return Ok(None);
     };
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "format": doc.format,
         "title": doc.article.title,
         "url": doc.article.original_url,
         "target": doc.target_language,
         "blocks": doc.blocks,
         "summary": doc.summary,
-        "stickies": doc.stickies,
     });
+    // Only where there are any: an article without keeps the hash it had before stickies came, and the whole library does
+    // not go up again after the update.
+    if !doc.stickies.is_empty() {
+        body["stickies"] = serde_json::json!(doc.stickies);
+    }
     let hash = sha256_hex(serde_json::to_vec(&body).map_err(err)?);
     Ok(Some((hash, serde_json::to_vec(&doc).map_err(err)?)))
 }
@@ -765,6 +769,15 @@ mod tests {
         let (store, bucket, id) = setup();
         pass(&store, &bucket).await;
         bucket.take_puts();
+        // As the hash was before articles carried stickies: an update does not send the whole library up again.
+        let doc = mobile::article(&store, id).unwrap().unwrap();
+        let before = serde_json::json!({
+            "format": doc.format, "title": doc.article.title, "url": doc.article.original_url,
+            "target": doc.target_language, "blocks": doc.blocks, "summary": doc.summary,
+        });
+        let recorded: String =
+            store.conn().query_row("SELECT hash FROM mobile_published WHERE key = ?1", [format!("{SCOPE}articles/{id}.json")], |r| r.get(0)).unwrap();
+        assert_eq!(recorded, sha256_hex(serde_json::to_vec(&before).unwrap()));
         let sticky: i64 =
             store.conn().query_row("INSERT INTO stickies (article_id, kind, quote) VALUES (?1, 'term', 'WAL') RETURNING id", [id], |r| r.get(0)).unwrap();
         store
