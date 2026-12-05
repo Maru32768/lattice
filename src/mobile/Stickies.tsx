@@ -10,9 +10,13 @@ const highlights = typeof CSS !== "undefined" && "highlights" in CSS;
 
 /**
  * Underlines the passage of each card on the article's text, as the PC does. One that the text shown no longer has, as in
- * the other language, has none; the menu still lists it.
+ * the other language, has none; the menu still lists it. Without highlights (iOS before 17.2) none has: a passage that
+ * shows nothing would still take the tap that shows its sentence in the other language.
  */
 export function markStickies(text: HTMLElement, cards: Card[]): Mark[] {
+  if (!highlights) {
+    return [];
+  }
   const marks = cards.flatMap((c): Mark[] => {
     if (!("sticky" in c) || c.sticky.origin !== "text") {
       return [];
@@ -21,9 +25,7 @@ export function markStickies(text: HTMLElement, cards: Card[]): Mark[] {
     const range = block && passageIn(block, text, c.sticky.quote, { prefix: c.sticky.quote_prefix, suffix: c.sticky.quote_suffix });
     return range ? [{ root: c.key, range }] : [];
   });
-  if (highlights) {
-    CSS.highlights.set("sticky", new Highlight(...marks.map((m) => m.range)));
-  }
+  CSS.highlights.set("sticky", new Highlight(...marks.map((m) => m.range)));
   return marks;
 }
 
