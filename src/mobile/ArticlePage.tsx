@@ -19,7 +19,7 @@ import {
   submit,
   withOps,
 } from "./client";
-import { blockOf, keepOnRest, pageAt, pageShowing, placeIn, placeOnPage, scrollFor, shareBefore } from "../lib/places";
+import { blockOf, heightBefore, heightOf, keepOnRest, pageAt, pageShowing, placeIn, placeOnPage, scrollFor, shareBefore } from "../lib/places";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { Menu } from "./Menu";
 
@@ -194,12 +194,14 @@ export function ArticlePage({
   const textRef = useRef<HTMLDivElement>(null);
   const marksRef = useRef<HTMLDivElement>(null);
   /**
-   * Paged, what is at the top of the page shown while the article stays open, and how far down it, as a share of its height:
-   * a layout change goes back to the page that holds that point of it. A share stays on about the same line when another
-   * width wraps the element anew or the text above it changes. Kept here, as the effect below runs again for each sentence
-   * shown in its other language.
+   * Paged, what is at the top of the page shown while the article stays open, how far down it (px, and as a share of its
+   * height), and the width of the page then: a layout change goes back to the page that holds that point of it. Another
+   * width wraps the element anew, which moves its lines at a px but leaves a share on about the same line. At the same
+   * width the px holds, where a share would not: a sentence that runs on from the page before and is shown in its other
+   * language changes its height, but hardly its part on that page. Kept here, as the effect below runs again for each
+   * sentence shown in its other language.
    */
-  const anchorRef = useRef<{ el: Element; y: number } | null>(null);
+  const anchorRef = useRef<{ el: Element; px: number; share: number; width: number } | null>(null);
   /** The word selected in one prose block, ready to send. */
   const [word, setWord] = useState<VocabCapture | null>(null);
   /** What just happened, said for a moment at the bottom. An object, so that saying it again keeps it longer. */
@@ -427,7 +429,11 @@ export function ArticlePage({
       const all = [...text.children];
       const block = all.slice(from ? all.indexOf(from) : 0).find(on);
       const el = block && ([...block.querySelectorAll(".sent")].find(on) ?? block);
-      return el ? { el, y: shareBefore(partsOf(el), page) } : null;
+      if (!el) {
+        return null;
+      }
+      const parts = partsOf(el);
+      return { el, px: heightBefore(parts, page), share: shareBefore(parts, page), width: main.clientWidth };
     };
     /** The page the place was taken on or brought back to. */
     let shown = -1;
@@ -452,7 +458,8 @@ export function ArticlePage({
         return;
       }
       const anchor = anchorRef.current;
-      const kept = anchor && main.contains(anchor.el) ? pageAt(partsOf(anchor.el), anchor.y) : undefined;
+      const parts = anchor && main.contains(anchor.el) ? partsOf(anchor.el) : undefined;
+      const kept = anchor && parts ? pageAt(parts, main.clientWidth === anchor.width ? anchor.px : anchor.share * heightOf(parts)) : undefined;
       const place = readingPlaces.get(String(id));
       const showing = place && pageShowing(els(), place, blockAt, partsOf);
       if (kept === undefined) {

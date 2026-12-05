@@ -182,21 +182,23 @@ export function pageShowing(
     return undefined;
   }
   const parts = partsOf(el);
-  const page = pageAt(parts, place.at);
+  const page = pageAt(parts, place.at * heightOf(parts));
   return page === undefined ? undefined : { page, el };
 }
 
-const heightOf = (parts: Part[]) => parts.reduce((sum, p) => sum + p.height, 0);
+export const heightOf = (parts: Part[]) => parts.reduce((sum, p) => sum + p.height, 0);
 
-/** How far down an element split into `parts` page `page` begins: the share of its height on earlier pages. */
+/** How far down an element split into `parts` page `page` begins: the height of its parts on earlier pages. */
+export const heightBefore = (parts: Part[], page: number) => heightOf(parts.filter((p) => p.page < page));
+
+/** `heightBefore` as a share of the element's height. */
 export function shareBefore(parts: Part[], page: number) {
   const total = heightOf(parts);
-  return total > 0 ? heightOf(parts.filter((p) => p.page < page)) / total : 0;
+  return total > 0 ? heightBefore(parts, page) / total : 0;
 }
 
-/** The page of the part that holds `share` of the height of an element split into `parts`; past its bottom, the last part's. */
-export function pageAt(parts: Part[], share: number): number | undefined {
-  let y = share * heightOf(parts);
+/** The page of the part that holds `y` px of an element split into `parts`; past its bottom, the last part's. */
+export function pageAt(parts: Part[], y: number): number | undefined {
   for (const p of parts) {
     // A place taken at a page's start lies on the boundary, where rounding must not tip it onto the page before.
     if (y < p.height - 0.5) {

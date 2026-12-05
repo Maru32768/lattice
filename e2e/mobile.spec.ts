@@ -1483,6 +1483,62 @@ for (const reopened of [false, true]) {
   });
 }
 
+/** `n` paragraphs of three sentences, each English sentence about nine lines long and its Japanese about four. */
+const longSentencesArticle = (n: number) => ({
+  ...ARTICLE,
+  blocks: Array.from({ length: n }, (_, i) => {
+    const units = Array.from({ length: 3 }, (_, s) => ({
+      source: `Block ${i} sentence ${s} is an English sentence that goes on and on for quite a long while, long enough to take about nine lines of the phone's narrow screen, because it keeps adding clause after clause, and then some more words, and yet more words after those, and then it adds a few more clauses that say nothing new at all, just to be longer than the others, until it finally runs out of things to say about itself and stops.`,
+      translation: `ブロック${i}の文${s}は、スマホの狭い画面で4行ほどになる長さの日本語の文で、節を次々に足していき、さらに言葉を重ねて、ようやく言うことがなくなって止まります。`,
+    }));
+    return {
+      id: 100 + i,
+      ordinal: i,
+      kind: "paragraph",
+      text: units.map((u) => u.source).join(" "),
+      attrs: {},
+      translation: units.map((u) => u.translation).join(""),
+      units,
+    };
+  }),
+});
+
+test("paged, the rest of a sentence from the page before shown in its other language leaves the page as it is", async ({ page }) => {
+  await openPaged(page, longSentencesArticle(20));
+  await tapTop(page);
+  await page.getByRole("button", { name: "原文" }).click();
+  await page.locator("header").dispatchEvent("click");
+  /** A line, not its last, of the sentence at the top of the page shown, when it began up to three lines before the page. */
+  const sentence = () =>
+    page.evaluate(() => {
+      const m = document.querySelector("main")!;
+      const s = [...m.querySelectorAll(".sent")].find((s) => [...s.getClientRects()].some((r) => r.right > 0 && r.left < m.clientWidth));
+      const rects = s ? [...s.getClientRects()] : [];
+      const before = rects.filter((r) => r.right <= 0).length;
+      const r = rects
+        .filter((r) => r.left >= 0 && r.left < m.clientWidth)
+        .slice(0, -1)
+        .find((r) => r.top > innerHeight / 8 + 10 && r.right > 195);
+      return before > 0 && before <= 3 && r ? { x: 195, y: r.top + r.height / 2, text: s!.textContent } : null;
+    });
+  let found: Awaited<ReturnType<typeof sentence>> = null;
+  for (let k = 1; k <= 14 && !found; k++) {
+    await tapEdge(page, "right");
+    await expect.poll(() => shownPage(page)).toBe(k);
+    found = await sentence();
+  }
+  if (!found) {
+    throw new Error("no page that begins inside a sentence");
+  }
+  await placeKept(page);
+  const on = await shownPage(page);
+  await page.mouse.click(found.x, found.y);
+  const [, block, n] = /^Block (\d+) sentence (\d+)/.exec(found.text)!;
+  await expect(page.getByText(`ブロック${block}の文${n}は`)).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(on);
+});
+
 test("paged, another language keeps the sentence at the top of the page in view, and going back returns to the page", async ({ page }) => {
   await openPaged(page, sentencesArticle(30));
   const language = async (name: string) => {
