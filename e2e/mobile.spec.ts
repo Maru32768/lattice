@@ -1437,42 +1437,51 @@ const sentencesArticle = (n: number) => ({
   }),
 });
 
-test("paged, a sentence shown in its other language leaves the page as it is, in a block that began on the page before", async ({ page }) => {
-  await openPaged(page, sentencesArticle(30));
-  await tapTop(page);
-  await page.getByRole("button", { name: "原文" }).click();
-  await page.locator("header").dispatchEvent("click");
-  /** The second line of a sentence that begins on the page shown, in a block that began on an earlier page. */
-  const sentence = () =>
-    page.evaluate(() => {
-      const m = document.querySelector("main")!;
-      const block = [...m.querySelectorAll<HTMLElement>("[data-block]")].find((b) =>
-        [...b.getClientRects()].some((r) => r.left >= 0 && r.left < m.clientWidth),
-      );
-      const s = [...block!.querySelectorAll(".sent")].find((s) => {
-        const [first, second] = s.getClientRects();
-        return first.left >= 0 && second?.left >= 0 && second.right <= m.clientWidth && second.top > innerHeight / 8;
+for (const reopened of [false, true]) {
+  test(`paged, a sentence shown in its other language leaves the page as it is, in a block that began on the page before${reopened ? ", right after reopening" : ""}`, async ({
+    page,
+  }) => {
+    await openPaged(page, sentencesArticle(30));
+    await tapTop(page);
+    await page.getByRole("button", { name: "原文" }).click();
+    await page.locator("header").dispatchEvent("click");
+    /** The second line of a sentence that begins on the page shown, in a block that began on an earlier page. */
+    const sentence = () =>
+      page.evaluate(() => {
+        const m = document.querySelector("main")!;
+        const block = [...m.querySelectorAll<HTMLElement>("[data-block]")].find((b) =>
+          [...b.getClientRects()].some((r) => r.left >= 0 && r.left < m.clientWidth),
+        );
+        const s = [...block!.querySelectorAll(".sent")].find((s) => {
+          const [first, second] = s.getClientRects();
+          return first.left >= 0 && second?.left >= 0 && second.right <= m.clientWidth && second.top > innerHeight / 8;
+        });
+        const r = s?.getClientRects()[1];
+        return block!.getClientRects()[0].left < 0 && r ? { x: 195, y: r.top + r.height / 2, text: s.textContent } : null;
       });
-      const r = s?.getClientRects()[1];
-      return block!.getClientRects()[0].left < 0 && r ? { x: 195, y: r.top + r.height / 2, text: s.textContent } : null;
-    });
-  let found: Awaited<ReturnType<typeof sentence>> = null;
-  for (let k = 1; k <= 8 && !found; k++) {
-    await tapEdge(page, "right");
-    await expect.poll(() => shownPage(page)).toBe(k);
-    found = await sentence();
-  }
-  if (!found) {
-    throw new Error("no page whose first block began on the page before");
-  }
-  await placeKept(page);
-  const on = await shownPage(page);
-  await page.mouse.click(found.x, found.y);
-  const [, block, n] = /^Block (\d+) sentence (\d+)/.exec(found.text)!;
-  await expect(page.getByText(`ブロック${block}の文${n}。`)).toBeVisible();
-  await page.waitForTimeout(500);
-  expect(await shownPage(page)).toBe(on);
-});
+    let found: Awaited<ReturnType<typeof sentence>> = null;
+    for (let k = 1; k <= 8 && !found; k++) {
+      await tapEdge(page, "right");
+      await expect.poll(() => shownPage(page)).toBe(k);
+      found = await sentence();
+    }
+    if (!found) {
+      throw new Error("no page whose first block began on the page before");
+    }
+    await placeKept(page);
+    const on = await shownPage(page);
+    if (reopened) {
+      await page.reload();
+      await expect.poll(() => shownPage(page), "reopened on its page").toBe(on);
+      expect((await sentence())?.text).toBe(found.text);
+    }
+    await page.mouse.click(found.x, found.y);
+    const [, block, n] = /^Block (\d+) sentence (\d+)/.exec(found.text)!;
+    await expect(page.getByText(`ブロック${block}の文${n}。`)).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await shownPage(page)).toBe(on);
+  });
+}
 
 test("paged, after another language the article opens again on the page shown", async ({ page }) => {
   await openPaged(page, sentencesArticle(30));
