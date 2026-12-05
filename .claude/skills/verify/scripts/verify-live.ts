@@ -184,14 +184,39 @@ function runCliLibrary(): VerifyStepResult {
   }
 }
 
+async function stopChildAndCleanup(child: ReturnType<typeof spawn> | null, dataDir: string): Promise<string | undefined> {
+  if (child && child.exitCode === null) {
+    const exited = new Promise<void>((resolveExit) => {
+      const timer = setTimeout(resolveExit, 5_000);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolveExit();
+      });
+    });
+    if (!child.killed) {
+      child.kill();
+    }
+    await exited;
+  }
+  try {
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    return undefined;
+  } catch (err: unknown) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
 async function runMobileServer(evidenceDir: string): Promise<VerifyStepResult> {
   const dataDir = makeIsolatedDataDir();
   let child: ReturnType<typeof spawn> | null = null;
   let stderrLog = "";
+  let stepResult: VerifyStepResult = { name: "mobile-server", ok: false, error: "did not finish" };
   try {
     const seeded = runCli(dataDir, ["--allow-write", "create-group", "mobile-verify-group"]);
     if (seeded.rc !== 0) {
-      return { name: "mobile-server", ok: false, error: `seed failed: ${seeded.stderr}` };
+      stderrLog = seeded.stderr;
+      stepResult = { name: "mobile-server", ok: false, error: `seed failed: ${seeded.stderr}` };
+      return stepResult;
     }
 
     child = spawn(CLI_BIN, ["--data-dir", dataDir, "--allow-write", "serve", "--port", "0"], {
@@ -216,6 +241,10 @@ async function runMobileServer(evidenceDir: string): Promise<VerifyStepResult> {
           clearTimeout(timer);
           resolveUrl(buf.slice(0, nl).trim());
         }
+      });
+      proc.once("error", (err) => {
+        clearTimeout(timer);
+        rejectUrl(err);
       });
       proc.once("exit", (code) => {
         clearTimeout(timer);
@@ -244,11 +273,7 @@ async function runMobileServer(evidenceDir: string): Promise<VerifyStepResult> {
     const noStoreOk = idxRes.headers.get("cache-control") === "no-store";
     const groupVisible = Array.isArray(idxJson.groups) && idxJson.groups.some((g) => g.name === "mobile-verify-group");
 
-    if (evidenceDir) {
-      writeFileSync(join(evidenceDir, "server.stderr.log"), stderrLog, "utf8");
-    }
-
-    return {
+    stepResult = {
       name: "mobile-server",
       ok: Boolean(token) && htmlOk && unauthBlocked && pingOk && idxRes.status === 200 && noStoreOk && groupVisible,
       details: {
@@ -262,32 +287,73 @@ async function runMobileServer(evidenceDir: string): Promise<VerifyStepResult> {
         groupVisible,
       },
     };
+  } catch (err: unknown) {
+    stepResult = {
+      name: "mobile-server",
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   } finally {
-    if (child && !child.killed) {
-      child.kill();
+    const cleanupError = await stopChildAndCleanup(child, dataDir);
+    if (evidenceDir) {
+      writeFileSync(join(evidenceDir, "server.stderr.log"), stderrLog, "utf8");
     }
-    await new Promise((r) => setTimeout(r, 300));
-    rmSync(dataDir, { recursive: true, force: true });
+    if (cleanupError) {
+      stepResult = {
+        ...stepResult,
+        details: { ...stepResult.details, cleanupError },
+      };
+    }
   }
+  return stepResult;
 }
 
 function runPdfAssets(): VerifyStepResult {
   const doc = runDoctor();
-  const res = spawnSync("mise", ["exec", "--", "cargo", "test", "-p", "lattice-core", "pdfium_opens_extracts_renders_and_crops_vector_pdf"], {
-    cwd: ROOT,
-    encoding: "utf8",
-    timeout: 120_000,
-  });
+  const res = spawnSync(
+    "mise",
+    [
+      "exec",
+      "--",
+      "cargo",
+      "test",
+      "-p",
+      "lattice-core",
+      "--lib",
+      "-j",
+      CARGO_JOBS,
+      "pdf_engine::tests::pdfium_opens_extracts_renders_and_crops_vector_pdf",
+      "--",
+      "--exact",
+    ],
+    {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: BUILD_TIMEOUT_MS,
+      maxBuffer: 32 * 1024 * 1024,
+    },
+  );
   const c = doc.checks ?? {};
   return {
     name: "pdf-assets",
-    ok: Boolean(c["pdfiumDllExists"]) && Boolean(c["cmapsOk"]) && Boolean(c["wasmsOk"]) && res.status === 0,
+    ok: Boolean(c["pdfiumDllExists"]) && Boolean(c["cmapsOk"]) && Boolean(c["wasmsOk"]) && res.status === 0 && !res.error,
     details: {
       cmapsCount: c["cmapsCount"],
+      missingCmapsCount: c["missingCmapsCount"],
       pdfiumTestRc: res.status,
+      signal: res.signal,
+      error: res.error ? res.error.message : undefined,
       tail: `${res.stdout ?? ""}\n${res.stderr ?? ""}`.slice(-400),
     },
   };
+}
+
+async function runSafe(name: string, fn: () => VerifyStepResult | Promise<VerifyStepResult>): Promise<VerifyStepResult> {
+  try {
+    return await fn();
+  } catch (err: unknown) {
+    return { name, ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 async function main(): Promise<void> {
@@ -323,16 +389,16 @@ async function main(): Promise<void> {
     }
   }
   if (buildOk && (mode === "doctor" || mode === "all")) {
-    results.push(runDoctor());
+    results.push(await runSafe("doctor", () => runDoctor()));
   }
   if (buildOk && (mode === "cli-library" || mode === "all")) {
-    results.push(runCliLibrary());
+    results.push(await runSafe("cli-library", () => runCliLibrary()));
   }
   if (buildOk && (mode === "mobile-server" || mode === "all")) {
-    results.push(await runMobileServer(evidenceDir));
+    results.push(await runSafe("mobile-server", () => runMobileServer(evidenceDir)));
   }
   if (buildOk && (mode === "pdf-assets" || mode === "all")) {
-    results.push(runPdfAssets());
+    results.push(await runSafe("pdf-assets", () => runPdfAssets()));
   }
   const overallOk = results.length > 0 && results.every((r) => r.ok);
   const report = {
