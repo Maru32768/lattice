@@ -336,6 +336,7 @@ fn article_upload(store: &Store, id: i64) -> Result<Option<(String, Vec<u8>)>, S
         "target": doc.target_language,
         "blocks": doc.blocks,
         "summary": doc.summary,
+        "stickies": doc.stickies,
     });
     let hash = sha256_hex(serde_json::to_vec(&body).map_err(err)?);
     Ok(Some((hash, serde_json::to_vec(&doc).map_err(err)?)))
@@ -757,6 +758,27 @@ mod tests {
         pass(&store, &bucket).await;
         assert_eq!(bucket.take_puts(), ["index.json"], "the list carries it; thousands of bodies need not go up again");
         assert_eq!(bucket.json("index.json")["articles"][0]["read_status"], "read");
+    }
+
+    #[tokio::test]
+    async fn a_sticky_made_on_the_pc_goes_up_with_its_article() {
+        let (store, bucket, id) = setup();
+        pass(&store, &bucket).await;
+        bucket.take_puts();
+        let sticky: i64 =
+            store.conn().query_row("INSERT INTO stickies (article_id, kind, quote) VALUES (?1, 'term', 'WAL') RETURNING id", [id], |r| r.get(0)).unwrap();
+        store
+            .conn()
+            .execute(
+                "INSERT INTO sticky_messages (sticky_id, question, answer, citations, prompt_version) VALUES (?1, '', 'Write-ahead log', '[]', 'v')",
+                [sticky],
+            )
+            .unwrap();
+        pass(&store, &bucket).await;
+        assert_eq!(bucket.take_puts(), [format!("articles/{id}.json"), "index.json".into()]);
+        let doc = bucket.json(&format!("articles/{id}.json"));
+        assert_eq!(doc["stickies"][0]["quote"], "WAL");
+        assert_eq!(doc["stickies"][0]["messages"][0]["answer"], "Write-ahead log");
     }
 
     #[tokio::test]

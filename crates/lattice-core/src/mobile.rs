@@ -13,6 +13,7 @@ use crate::favicons;
 use crate::groups::{self, GroupRow};
 use crate::ingest;
 use crate::msg;
+use crate::stickies::{self, Sticky};
 use crate::store::{ArticleFilter, ArticleRow, ArticleSort, Store, StoredBlock, SummaryView, hex, random_hex, sha256_hex};
 use crate::translate;
 use crate::url_norm::normalize;
@@ -77,7 +78,7 @@ pub fn icons(store: &Store) -> Result<MobileIcons, String> {
     Ok(MobileIcons { format: FORMAT, icons: favicons::stored(store)? })
 }
 
-/// An article for reading: `ArticleView` without the job list and the memo, which the page does not show.
+/// An article for reading: `ArticleView` without the job list and the memo, which the page does not show, with its stickies.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct ArticleDoc {
@@ -87,6 +88,7 @@ pub struct ArticleDoc {
     pub target_language: &'static str,
     pub blocks: Vec<StoredBlock>,
     pub summary: Option<SummaryView>,
+    pub stickies: Vec<Sticky>,
 }
 
 pub fn index(store: &Store) -> Result<MobileIndex, String> {
@@ -108,8 +110,11 @@ pub fn index(store: &Store) -> Result<MobileIndex, String> {
 }
 
 pub fn article(store: &Store, id: i64) -> Result<Option<ArticleDoc>, String> {
-    let view = translate::article_view(store, id)?;
-    Ok(view.map(|v| ArticleDoc { format: FORMAT, article: v.article, target_language: v.target_language, blocks: v.blocks, summary: v.summary }))
+    let Some(v) = translate::article_view(store, id)? else {
+        return Ok(None);
+    };
+    let stickies = stickies::list(store, id)?;
+    Ok(Some(ArticleDoc { format: FORMAT, article: v.article, target_language: v.target_language, blocks: v.blocks, summary: v.summary, stickies }))
 }
 
 /// Runs what would hold up the async workers: a store call may wait for its lock behind a job, and compressing takes time.

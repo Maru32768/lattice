@@ -286,7 +286,9 @@ export async function loadImage(blockId: number): Promise<string | null> {
 /** Null when the article is gone, and whether it is the saved copy. */
 export async function loadArticle(id: number): Promise<{ doc: ArticleDoc | null; saved: boolean }> {
   const { doc, saved } = await document(`api/articles/${id}`);
-  return { doc: doc as ArticleDoc | null, saved };
+  const article = doc as ArticleDoc | null;
+  // A copy saved before documents carried stickies, or one from a snapshot not yet published again, has none.
+  return { doc: article && { ...article, stickies: article.stickies ?? [] }, saved };
 }
 
 /** Leaves nothing of the library on this phone. Other tabs follow through `storage`. */
