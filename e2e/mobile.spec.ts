@@ -1551,3 +1551,46 @@ test("paged, a page inside a long code block keeps the line that began it in vie
   await expect(page.getByText("Paragraph 0 has a sentence", { exact: false })).toBeAttached();
   await expect.poll(shown).toBe(true);
 });
+
+test("paged, a link, button or summary at an edge does what it does instead of turning", async ({ page }) => {
+  const body = longArticle(30).blocks;
+  const href = "https://example.com/more";
+  const link = {
+    id: 200,
+    ordinal: 15,
+    kind: "paragraph",
+    text: "A link that runs over a few lines of the phone's screen, so that each of its lines begins at the left edge of the page.",
+    inlines: [
+      { t: "link", v: "A link that runs over a few lines of the phone's screen, so that each of its lines begins at the left edge of the page.", href },
+    ],
+    attrs: {},
+    translation: null,
+  };
+  await openPaged(page, { ...ARTICLE, blocks: [...body.slice(0, 15), link, ...body.slice(15).map((b, i) => ({ ...b, ordinal: 16 + i }))] });
+  await page.route(`${href}*`, (route) => route.fulfill({ body: "elsewhere" }));
+  await page.evaluate(() => {
+    window.open = (url) => {
+      (window as unknown as { opened: unknown }).opened = url;
+      return null;
+    };
+  });
+  const summary = await page.getByText("要約").evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { x: r.right - 10, y: r.top + r.height / 2 };
+  });
+  expect(summary.x, "in the right quarter").toBeGreaterThan(390 * 0.75);
+  await page.mouse.click(summary.x, summary.y);
+  await expect(page.getByText("A short summary.")).toBeVisible();
+  expect(await shownPage(page), "the summary opened instead").toBe(0);
+
+  const on = await page.locator("[data-block='200']").evaluate((e) => Math.floor(e.getClientRects()[0].left / 390));
+  expect(on, "past the first page").toBeGreaterThan(0);
+  await turnOn(page, on);
+  const line = await page.locator("[data-block='200'] a").evaluate((e) => {
+    const r = [...e.getClientRects()].find((r) => r.left >= 0 && r.left < 390 * 0.25)!;
+    return { x: r.left + 10, y: r.top + r.height / 2 };
+  });
+  await page.mouse.click(line.x, line.y);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { opened?: unknown }).opened)).toBe(href);
+  expect(await shownPage(page), "the link opened instead").toBe(on);
+});
