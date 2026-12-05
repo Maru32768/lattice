@@ -2306,3 +2306,24 @@ test("an article opens, stickies and all, in a browser without Map.groupBy and t
     "わけ。",
   ]);
 });
+
+test("paged, a passage scrolled out of sight in a wide table takes no tap on another page", async ({ page }) => {
+  const cells = Array.from({ length: 12 }, (_, c) => `cell${c}-wide-heading-text`);
+  const article = longArticle(30);
+  await openPaged(page, {
+    ...article,
+    blocks: [{ id: 90, ordinal: 0, kind: "table", text: "A table", attrs: { rows: [cells, cells] }, translation: null }, ...article.blocks],
+    stickies: cells.map((c, i) => sticky(i + 1, 90, c, [[500 + i, "", `${c} の説明。`]], { quote_suffix: "cell" })),
+  });
+  await expect.poll(() => marks(page)).toBeGreaterThan(0);
+  await turnOn(page, 1);
+  // A mark of the table on the page before, out of its box, over the text of this one.
+  const hidden = await page.evaluate(() => {
+    const rects = [...CSS.highlights.get("sticky")!].flatMap((r) => [...(r as Range).getClientRects()]);
+    const r = rects.find((r) => r.left > 110 && r.right < 280 && !document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest("table"));
+    return r && { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+  });
+  expect(hidden, "a mark of the table lies over this page").toBeTruthy();
+  await page.mouse.click(hidden!.x, hidden!.y);
+  await expect(page.getByRole("dialog", { name: "付箋" })).toHaveCount(0);
+});

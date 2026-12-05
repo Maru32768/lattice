@@ -35,10 +35,29 @@ export function unmarkStickies() {
   }
 }
 
-/** The cards whose passages are at a point on the screen, each with those on its answers. */
+/** Where in the text a point is, as the browser hits it: cut to the boxes that scroll. */
+function caretAt(x: number, y: number): [Node, number] | null {
+  const p = document.caretPositionFromPoint?.(x, y);
+  if (p) {
+    return [p.offsetNode, p.offset];
+  }
+  // oxlint-disable-next-line typescript/no-deprecated -- Safari before 18.2 has only this
+  const r = document.caretRangeFromPoint?.(x, y);
+  return r ? [r.startContainer, r.startOffset] : null;
+}
+
+/**
+ * The cards whose passages are at a point on the screen, each with those on its answers. A passage's rects are not cut to
+ * a box that scrolls, and of a wide table on the page before they can lie over this page's text: the text at the point
+ * must be the passage's too.
+ */
 export function cardsAt(marks: Mark[], cards: Card[], x: number, y: number): Card[] {
+  const caret = caretAt(x, y);
   const roots = new Set(
-    marks.filter(({ range }) => [...range.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)).map((m) => m.root),
+    marks
+      .filter(({ range }) => [...range.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom))
+      .filter(({ range }) => !caret || range.isPointInRange(...caret))
+      .map((m) => m.root),
   );
   return cards.filter((c) => roots.has(c.root));
 }
