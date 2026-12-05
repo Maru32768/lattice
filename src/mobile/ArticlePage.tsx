@@ -463,9 +463,15 @@ export function ArticlePage({
       if (moving) {
         return;
       }
-      const anchor = anchorRef.current;
+      let anchor = anchorRef.current;
       const parts = anchor && main.contains(anchor.el) ? partsOf(anchor.el) : undefined;
-      const kept = anchor && parts ? pageAt(parts, laidOut() === anchor.laidOut ? anchor.px : anchor.share * heightOf(parts)) : undefined;
+      const now = laidOut();
+      if (anchor && parts && now !== anchor.laidOut) {
+        // The px is kept for the new layout, or a sentence flipped next, with no turn between, would take the share of the
+        // flipped sentence's height. The share stays as taken, so that going back to the first layout returns to its page.
+        anchor = anchorRef.current = { ...anchor, px: anchor.share * heightOf(parts), laidOut: now };
+      }
+      const kept = anchor && parts ? pageAt(parts, anchor.px) : undefined;
       const place = readingPlaces.get(String(id));
       const showing = place && pageShowing(els(), place, blockAt, partsOf);
       if (kept === undefined) {

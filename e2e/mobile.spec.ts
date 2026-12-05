@@ -1503,34 +1503,63 @@ const longSentencesArticle = (n: number) => ({
   }),
 });
 
+/** A line, not its last, of the sentence at the top of the page shown, when it began up to three lines before the page. */
+const restOfSentence = (page: Page) =>
+  page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    const s = [...m.querySelectorAll(".sent")].find((s) => [...s.getClientRects()].some((r) => r.right > 0 && r.left < m.clientWidth));
+    const rects = s ? [...s.getClientRects()] : [];
+    const before = rects.filter((r) => r.right <= 0).length;
+    const r = rects
+      .filter((r) => r.left >= 0 && r.left < m.clientWidth)
+      .slice(0, -1)
+      .find((r) => r.top > innerHeight / 8 + 10 && r.right > 195);
+    return before > 0 && before <= 3 && r ? { x: 195, y: r.top + r.height / 2, text: s!.textContent } : null;
+  });
+
 test("paged, the rest of a sentence from the page before shown in its other language leaves the page as it is", async ({ page }) => {
   await openPaged(page, longSentencesArticle(20));
   await tapTop(page);
   await page.getByRole("button", { name: "原文" }).click();
   await page.locator("header").dispatchEvent("click");
-  /** A line, not its last, of the sentence at the top of the page shown, when it began up to three lines before the page. */
-  const sentence = () =>
-    page.evaluate(() => {
-      const m = document.querySelector("main")!;
-      const s = [...m.querySelectorAll(".sent")].find((s) => [...s.getClientRects()].some((r) => r.right > 0 && r.left < m.clientWidth));
-      const rects = s ? [...s.getClientRects()] : [];
-      const before = rects.filter((r) => r.right <= 0).length;
-      const r = rects
-        .filter((r) => r.left >= 0 && r.left < m.clientWidth)
-        .slice(0, -1)
-        .find((r) => r.top > innerHeight / 8 + 10 && r.right > 195);
-      return before > 0 && before <= 3 && r ? { x: 195, y: r.top + r.height / 2, text: s!.textContent } : null;
-    });
-  let found: Awaited<ReturnType<typeof sentence>> = null;
+  let found: Awaited<ReturnType<typeof restOfSentence>> = null;
   for (let k = 1; k <= 14 && !found; k++) {
     await tapEdge(page, "right");
     await expect.poll(() => shownPage(page)).toBe(k);
-    found = await sentence();
+    found = await restOfSentence(page);
   }
   if (!found) {
     throw new Error("no page that begins inside a sentence");
   }
   await placeKept(page);
+  const on = await shownPage(page);
+  await page.mouse.click(found.x, found.y);
+  const [, block, n] = /^Block (\d+) sentence (\d+)/.exec(found.text)!;
+  await expect(page.getByText(`ブロック${block}の文${n}は`)).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(on);
+});
+
+test("paged, the rest of a sentence from the page before shown in its other language right after another language leaves the page as it is", async ({
+  page,
+}) => {
+  // On a screen this high, the Japanese and the English each begin a page one line into the same sentence.
+  await page.setViewportSize({ width: 390, height: 740 });
+  await openPaged(page, longSentencesArticle(60));
+  await page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    m.scrollLeft = 29 * m.clientWidth;
+  });
+  await expect.poll(() => shownPage(page)).toBe(29);
+  await placeKept(page);
+  await tapTop(page);
+  await page.getByRole("button", { name: "原文" }).click();
+  await page.locator("header").dispatchEvent("click");
+  await expect(page.getByText("ブロック", { exact: false })).toHaveCount(0);
+  const found = await restOfSentence(page);
+  if (!found) {
+    throw new Error("no page that begins inside a sentence");
+  }
   const on = await shownPage(page);
   await page.mouse.click(found.x, found.y);
   const [, block, n] = /^Block (\d+) sentence (\d+)/.exec(found.text)!;
