@@ -2,7 +2,7 @@ import { findPassage, type Passage } from "./stickies";
 import { CONTEXT_CHARS, collapse, type QuoteContext } from "../vocab/vocab";
 
 /** What is not the text that a passage was selected from. */
-export const NOT_SELECTED = "button, textarea, .blk-label, .pop";
+const NOT_SELECTED = "button, textarea, .blk-label, .pop";
 
 /** The text of `within` right before `range` and right after it, the text there being the same as `passageIn` reads. */
 export function contextOf(range: Range, within: Element): Pick<Passage, "quotePrefix" | "quoteSuffix"> {
