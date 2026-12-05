@@ -622,7 +622,7 @@ export function ArticlePage({
     }
     seeking.current = page;
     // Ahead of the turn, or the slider would spring back to the page shown until the turn arrives.
-    setFolio({ ...folio, at: page });
+    setFolio((f) => f && { ...f, at: page });
     main.scrollLeft = left;
   };
 
