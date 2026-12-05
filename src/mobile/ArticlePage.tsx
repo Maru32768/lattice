@@ -486,6 +486,8 @@ export function ArticlePage({
       const page = Math.round(main.scrollLeft / main.clientWidth);
       if (page !== shown) {
         shown = page;
+        // Or a turn back to the page last scrolled to would not count as one, and a layout change before it rests would undo it.
+        own = page * main.clientWidth;
         setBar(false);
         readingPlaces.set(String(id), placeOnPage(els(), page, blockAt, partsOf));
         anchorRef.current = anchorAt(page);

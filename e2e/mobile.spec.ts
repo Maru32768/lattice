@@ -1976,3 +1976,22 @@ test("paged, no empty page follows a last block that ends on a page's last line"
   expect(pages.below, "the last block ends too low for its margin to fit").toBeLessThan(30);
   expect(pages.all).toBe(pages.ofText);
 });
+
+test("paged, a layout change just after turning back to the page before leaves the reader there", async ({ page }) => {
+  await openPaged(page);
+  await turnOn(page, 1);
+  const left = await page.evaluate(async () => {
+    const m = document.querySelector("main")!;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    m.scrollLeft = 0;
+    await frame();
+    await frame();
+    document.querySelector("details")!.open = true;
+    await frame();
+    await frame();
+    return m.scrollLeft;
+  });
+  expect(left, "still on the page turned back to").toBe(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces")), "the first page is the place").toBe("[]");
+  expect(await shownPage(page)).toBe(0);
+});
