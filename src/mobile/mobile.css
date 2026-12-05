@@ -95,7 +95,7 @@ dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
 .m-summary p { margin: 8px 0 0; white-space: pre-wrap; }
 /* Paged: the text runs in columns a screen wide, side by side, in a scroller that snaps to each page. A column and its
    gap are the scroller's width, so the gap is the two side paddings. */
-.m-paged { --pl: max(16px, env(safe-area-inset-left)); --pr: max(16px, env(safe-area-inset-right)); --pt: max(12px, env(safe-area-inset-top)); --pb: max(16px, env(safe-area-inset-bottom)); --page: calc(100dvh - var(--pt) - var(--pb)); position: relative; box-sizing: border-box; height: 100dvh; padding: var(--pt) var(--pr) var(--pb) var(--pl); columns: 1; column-gap: calc(var(--pl) + var(--pr)); overflow: auto hidden; overflow-anchor: none; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.m-paged { --pl: max(16px, env(safe-area-inset-left)); --pr: max(16px, env(safe-area-inset-right)); --pt: max(12px, env(safe-area-inset-top)); --pb: max(24px, env(safe-area-inset-bottom)); --page: calc(100dvh - var(--pt) - var(--pb)); position: relative; box-sizing: border-box; height: 100dvh; padding: var(--pt) var(--pr) var(--pb) var(--pl); columns: 1; column-gap: calc(var(--pl) + var(--pr)); overflow: auto hidden; overflow-anchor: none; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .m-paged::-webkit-scrollbar { display: none; }
 /* Out of the columns' flow: below a last block that ends on a page's last line, even an empty box would begin a page of its own.
    One positioned box for all markers: each one positioned by the columns' own box made a change of layout slower, seconds in a book. */
@@ -110,6 +110,11 @@ dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
 /* Over the page, so that showing it does not move the text. */
 .m-bar.m-over { position: fixed; left: 0; right: 0; }
 .m-bar[hidden] { display: none; }
+/* Paged, the page shown sits in the padding below the text, and a tap on it shows the bars; the bottom one turns to any page. */
+.m-folio { position: fixed; left: 50%; bottom: 0; z-index: 2; min-width: 120px; height: 24px; padding: 0 12px; transform: translateX(-50%); border: 0; background: transparent; color: var(--ink3); font-size: 11px; }
+.m-seek { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 10px 16px max(10px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); font-size: 13px; color: var(--ink3); }
+.m-seek input { flex: 1; min-width: 0; height: 32px; }
+.m-seek ~ .m-word { bottom: 72px; }
 
 .blk { margin: 0 0 14px; }
 .blk p, .blk blockquote, .blk h2, .blk h3, .blk h4, .blk h5, .blk h6, .blk figure { margin: 0; }

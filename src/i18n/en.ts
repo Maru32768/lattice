@@ -1631,6 +1631,8 @@ export const en = {
   "mobile.readPaged": "Read page by page",
   "mobile.readScrolled": "Read by scrolling",
   "mobile.stickies": "Show stickies",
+  "mobile.page": "Page",
+  "mobile.showBar": "Show the bars",
   "mobile.urlCopied": "URL copied",
   "mobile.copyFailed": "Couldn't copy the URL",
   "mobile.translateQueued": "Translation requested on the PC. Reopen the article once it is done",

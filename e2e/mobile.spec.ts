@@ -1292,6 +1292,99 @@ test("paged, a tap at the top shows the bar over the page, and a second tap or a
   await expect.poll(() => shownPage(page)).toBe(1);
 });
 
+/** A one-finger touch on `selector` that starts at `from` and ends at `to`, with no move between. */
+const touchOn = (page: Page, from: [number, number], to: [number, number], selector = "main") =>
+  page.evaluate(
+    ([from, to, selector]) => {
+      const el = document.querySelector(selector)!;
+      const at = ([x, y]: [number, number]) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+      el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(from)], changedTouches: [at(from)] }));
+      el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [at(to)] }));
+    },
+    [from, to, selector] as const,
+  );
+
+test("paged, the bottom says which page of how many, a tap on it shows the bars, and the slider turns to any page", async ({ page }) => {
+  await openPaged(page);
+  const folio = page.getByRole("button", { name: "バーを出す" });
+  const pages = await page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    return Math.round(m.scrollWidth / m.clientWidth);
+  });
+  expect(pages).toBeGreaterThan(5);
+  await expect(folio).toHaveText(`1 / ${pages}`);
+  await tapEdge(page, "right");
+  await expect(folio).toHaveText(`2 / ${pages}`);
+  const box = await folio.boundingBox();
+  expect(box!.y + box!.height, "at the bottom of the screen").toBe(844);
+
+  await folio.click();
+  const bar = page.getByRole("link", { name: "一覧" });
+  const slider = page.getByRole("slider", { name: "ページ" });
+  await expect(bar).toBeVisible();
+  await expect(slider).toHaveValue("2");
+  await slider.fill("5");
+  await expect.poll(() => shownPage(page)).toBe(4);
+  await expect(page.locator(".m-seek")).toContainText(`5 / ${pages}`);
+  await expect(bar, "the bars stay for the next move").toBeVisible();
+  await slider.fill(String(pages));
+  await expect.poll(() => shownPage(page)).toBe(pages - 1);
+  await expect(slider).toHaveValue(String(pages));
+  await expect(bar).toBeVisible();
+  await tapEdge(page, "left");
+  await expect(bar, "a turn of the reader's still hides them").toBeHidden();
+  await expect(folio).toHaveText(`${pages - 1} / ${pages}`);
+
+  await tapTop(page);
+  await pickInMenu(page, "スクロールで読む");
+  await expect(page.getByRole("link", { name: "一覧" })).toBeVisible();
+  await expect(folio, "scrolling has no pages").toHaveCount(0);
+  await expect(slider).toHaveCount(0);
+});
+
+test("paged, a tap where no sentence can show another language shows the bars, and with them out a tap only hides them", async ({ page }) => {
+  const article = longArticle(60);
+  article.blocks[1] = { ...article.blocks[1], translation: null, units: [] };
+  await openPaged(page, article);
+  const bar = page.getByRole("link", { name: "一覧" });
+  const rectOf = (id: string) => page.locator(`[data-block='${id}']`).evaluate((e) => e.getBoundingClientRect().toJSON() as DOMRect);
+  const [a, b] = [await rectOf("100"), await rectOf("101")];
+  expect(b.top - a.bottom, "a gap between the paragraphs").toBeGreaterThan(4);
+  await page.mouse.click(195, (a.bottom + b.top) / 2);
+  await expect(bar).toBeVisible();
+
+  const third = page.getByText("段落2の文は、スマホの画面で2行にわたるほど長く続きます。");
+  await third.click();
+  await expect(bar).toBeHidden();
+  await expect(page.getByText(/^Paragraph 2 has a sentence/), "the tap that hid them shows no other language").toHaveCount(0);
+  await third.click();
+  await expect(page.getByText(/^Paragraph 2 has a sentence/), "with them hidden, a sentence's tap is its own").toBeVisible();
+  await expect(bar).toBeHidden();
+
+  await page.getByText(/^Paragraph 1 has a sentence/).click();
+  await expect(bar, "a sentence with no translation has no other language to show").toBeVisible();
+});
+
+test("paged, a flick up anywhere shows the bars, but not one across, nor one in a table", async ({ page }) => {
+  const rows = Array.from({ length: 30 }, (_, r) => Array.from({ length: 3 }, (_, c) => `r${r}c${c}`));
+  await openPaged(page, {
+    ...ARTICLE,
+    blocks: [
+      { id: 31, ordinal: 0, kind: "table", text: "A table", attrs: { rows }, translation: null },
+      ...longArticle(10).blocks.map((b, i) => ({ ...b, ordinal: 1 + i })),
+    ],
+  });
+  const bar = page.getByRole("link", { name: "一覧" });
+  await expect(page.locator(".table-wrap")).toBeVisible();
+  await touchOn(page, [195, 600], [195, 520], ".table-wrap");
+  await touchOn(page, [100, 600], [300, 520]);
+  await touchOn(page, [195, 600], [195, 570]);
+  await page.waitForTimeout(300);
+  await expect(bar).toBeHidden();
+  await touchOn(page, [195, 600], [215, 520]);
+  await expect(bar).toBeVisible();
+});
+
 test("paged, an article opens on the page where it was left, after going back and after a reload", async ({ page }) => {
   await openPaged(page);
   await turnOn(page, 2);
@@ -2001,13 +2094,20 @@ test("paged, another language keeps the block that began the last page on the pa
 });
 
 test("paged, no empty page follows a last block that ends on a page's last line", async ({ page }) => {
-  await openPaged(page, longArticle(31));
+  // Two lines each, then three of one line: the last ends on a page's last line, with less room below than its margin.
+  const short = [0, 1, 2].map((i) => {
+    const source = `A short paragraph ${i}.`;
+    const translation = `短い段落${i}。`;
+    return { id: 128 + i, ordinal: 28 + i, kind: "paragraph", text: source, attrs: {}, translation, units: [{ source, translation }] };
+  });
+  await openPaged(page, { ...ARTICLE, blocks: [...longArticle(28).blocks, ...short] });
   const pages = await page.evaluate(() => {
     const m = document.querySelector("main")!;
     const end = [...m.querySelector("[data-block='130']")!.getClientRects()].at(-1)!;
     return { all: m.scrollWidth / m.clientWidth, ofText: Math.floor((end.left + m.scrollLeft) / m.clientWidth) + 1, below: innerHeight - end.bottom };
   });
-  expect(pages.below, "the last block ends too low for its margin to fit").toBeLessThan(30);
+  const room = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector("main")!).paddingBottom) + 14);
+  expect(pages.below, "the last block ends too low for its margin to fit").toBeLessThan(room);
   expect(pages.all).toBe(pages.ofText);
 });
 

@@ -190,8 +190,13 @@ export function ArticlePage({
   const [{ mode, percent }, setLanguage] = useState(savedLanguage);
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
   const [paged, setPaged] = useState(savedPaged);
-  /** Paged, the bar is hidden until a tap at the top of the screen shows it. */
+  /** Paged, the bar is hidden until a tap that is no turn and on no sentence, or a flick up, shows it. */
   const [bar, setBar] = useState(false);
+  /** Paged, the page shown and how many there are, from 0. */
+  const [folio, setFolio] = useState<{ at: number; of: number } | null>(null);
+  /** The slider turned the page: the bar stays for the next move. */
+  const seeking = useRef(false);
+  const flick = useRef<{ x: number; y: number } | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const marksRef = useRef<HTMLDivElement>(null);
@@ -451,6 +456,7 @@ export function ArticlePage({
     };
     /** The page the place was taken on or brought back to. */
     let shown = -1;
+    let count = 0;
     /** Where this effect last scrolled to: a scroll that ends elsewhere is the reader's. */
     let own = 0;
     let moving = false;
@@ -460,6 +466,7 @@ export function ArticlePage({
       // Columns are no snap points: one marker per page is.
       marks.replaceChildren();
       const pages = Math.round(main.scrollWidth / width());
+      count = pages;
       marks.replaceChildren(
         ...Array.from({ length: pages }, (_, k) => {
           const mark = document.createElement("i");
@@ -469,6 +476,7 @@ export function ArticlePage({
       );
       missed = moving;
       if (moving) {
+        setFolio({ at: Math.max(shown, 0), of: count });
         return;
       }
       let anchor = anchorRef.current;
@@ -497,12 +505,18 @@ export function ArticlePage({
       }
       own = shown * width();
       main.scrollLeft = own;
+      setFolio({ at: shown, of: count });
     };
     const take = (page: number) => {
       shown = page;
       // Or a turn back to the page last scrolled to would not count as one, and a layout change before it rests would undo it.
       own = page * width();
-      setBar(false);
+      if (seeking.current) {
+        seeking.current = false;
+      } else {
+        setBar(false);
+      }
+      setFolio({ at: page, of: count });
       readingPlaces.set(String(id), placeOnPage(els(), page, blockAt, partsOf));
       anchorRef.current = anchorAt(page);
     };
@@ -554,7 +568,10 @@ export function ArticlePage({
   });
   useEffect(() => unmarkStickies, []);
 
-  /** Paged, a tap on the left or right quarter turns back or on, and one at the top in between shows or hides the bar. */
+  /**
+   * Paged, a tap on the left or right quarter turns back or on, and one at the top in between shows or hides the bar, as
+   * one between does where no sentence can show its other language. With the bar out, one between only hides it.
+   */
   // Before a sentence's own tap: one on a sticky's passage opens the sticky. Paged, one at an edge turns the page and one at
   // the top shows or hides the bar whatever is there: on a page full of passages they could not be reached otherwise.
   const onTap = (e: React.MouseEvent<HTMLElement>) => {
@@ -569,13 +586,23 @@ export function ArticlePage({
     ) {
       return;
     }
+    if (paged && bar && edge === 0 && !top) {
+      e.stopPropagation();
+      setBar(false);
+      return;
+    }
     const tapped = edge === 0 && !top ? cardsAt(stickyMarks.current, cards, e.clientX, e.clientY) : [];
     if (tapped.length > 0) {
       e.stopPropagation();
       setSheet(tapped);
       return;
     }
-    if (!paged || (edge === 0 && !top)) {
+    const block = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-block]") : null;
+    const flips =
+      e.target instanceof Element &&
+      e.target.closest(".sent") != null &&
+      shownDoc?.blocks.find((b) => String(b.id) === block?.dataset.block)?.translation != null;
+    if (!paged || (edge === 0 && !top && flips)) {
       return;
     }
     e.stopPropagation();
@@ -584,6 +611,17 @@ export function ArticlePage({
     } else {
       main.scrollBy({ left: edge * main.getBoundingClientRect().width, behavior: "smooth" });
     }
+  };
+
+  const seek = (page: number) => {
+    const main = mainRef.current;
+    if (!main || !folio || page === folio.at) {
+      return;
+    }
+    seeking.current = true;
+    // Ahead of the turn, or the slider would spring back to the page shown until the turn arrives.
+    setFolio({ ...folio, at: page });
+    main.scrollLeft = page * main.getBoundingClientRect().width;
   };
 
   if (doc === "format") {
@@ -640,7 +678,27 @@ export function ArticlePage({
   return (
     <>
       {toolbar}
-      <main ref={mainRef} className={paged ? "m-article m-paged" : "m-article"} onClickCapture={onTap}>
+      <main
+        ref={mainRef}
+        className={paged ? "m-article m-paged" : "m-article"}
+        onClickCapture={onTap}
+        onTouchStart={(e) => {
+          const target = e.target instanceof Element ? e.target : null;
+          const touch = e.touches.length === 1 ? e.touches[0] : undefined;
+          // A table scrolls up and down in itself.
+          flick.current = paged && touch && !target?.closest(".table-wrap") ? { x: touch.clientX, y: touch.clientY } : null;
+        }}
+        onTouchEnd={(e) => {
+          const from = flick.current;
+          const to = e.changedTouches[0];
+          flick.current = null;
+          const up = from && to ? from.y - to.clientY : 0;
+          // Not a selection's handle dragged up.
+          if (from && to && up > 48 && Math.abs(to.clientX - from.x) * 2 < up && window.getSelection()?.isCollapsed !== false) {
+            setBar(true);
+          }
+        }}
+      >
         <div ref={textRef}>
           {typeof loaded === "object" && loaded.saved && (
             <p role="alert" className="m-note">
@@ -686,6 +744,27 @@ export function ArticlePage({
         </div>
         <div ref={marksRef} className="m-pages" aria-hidden="true" />
       </main>
+      {paged &&
+        folio &&
+        (bar ? (
+          <div className="m-seek">
+            <input
+              type="range"
+              min={1}
+              max={folio.of}
+              value={folio.at + 1}
+              aria-label={t("mobile.page")}
+              onChange={(e) => seek(Number(e.currentTarget.value) - 1)}
+            />
+            <span className="mono">
+              {folio.at + 1} / {folio.of}
+            </span>
+          </div>
+        ) : (
+          <button className="m-folio mono" aria-label={t("mobile.showBar")} onClick={() => setBar(true)}>
+            {folio.at + 1} / {folio.of}
+          </button>
+        ))}
       {sheet && <StickySheet cards={sheet} onClose={() => setSheet(null)} />}
       {word && (
         <div className="m-word">
