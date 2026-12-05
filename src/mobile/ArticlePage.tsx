@@ -182,7 +182,10 @@ export function ArticlePage({
   const mainRef = useRef<HTMLElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const marksRef = useRef<HTMLDivElement>(null);
-  /** Paged, what begins the page shown, while the article stays open: a layout change goes back to its page. */
+  /**
+   * Paged, what begins the page shown, while the article stays open: a layout change goes back to its page. Kept here, as
+   * the effect below runs again for each sentence shown in its other language.
+   */
   const anchorRef = useRef<Element | null>(null);
   /** The word selected in one prose block, ready to send. */
   const [word, setWord] = useState<VocabCapture | null>(null);
