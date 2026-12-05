@@ -2175,7 +2175,8 @@ const STICKIES = [
     [501, "なぜ二文目?", "<b>理由</b>は[1]です。"],
     [504, "続けて聞くと?", "続きの答え。"],
   ]),
-  sticky(2, 11, "理由", [[502, "", "わけ。"]], { parent: 501, origin: "answer", kind: "term" }),
+  // On an answer: the same words in the article's text are not its passage.
+  sticky(2, 11, "一文目", [[502, "", "わけ。"]], { parent: 501, origin: "answer", kind: "term" }),
   sticky(3, 10, "A heading", [[503, "", "見出しの説明。"]], { kind: "detail" }),
 ];
 
@@ -2196,9 +2197,12 @@ test("a sticky from the PC is marked on its passage, and a tap opens it with wha
   await page.route("**/api/articles/1", (route) => route.fulfill({ json: { ...ARTICLE, stickies: STICKIES } }));
   await page.getByRole("link", { name: /First article/ }).click();
   await expect.poll(() => marks(page), "the heading's passage is not in the translation shown").toBe(1);
-  // A sentence shown in its other language is drawn anew: the mark goes on with it.
-  await page.getByText("一文目。").click();
-  await expect(page.getByText("First sentence.")).toBeVisible();
+  // A sentence shown in its other language is drawn anew, and its marks with it. Clicked where no mark is.
+  await page.getByText("二文目。").dispatchEvent("click");
+  await expect(page.getByText("Second sentence.")).toBeVisible();
+  await expect.poll(() => marks(page), "the passage is not in the sentence shown now").toBe(0);
+  await page.getByText("Second sentence.").dispatchEvent("click");
+  await expect.poll(() => marks(page)).toBe(1);
   const at = await markAt(page);
   await page.mouse.click(at.x, at.y);
   const sheet = page.getByRole("dialog", { name: "付箋" });
