@@ -1826,6 +1826,47 @@ test("paged, turning the phone and back keeps the block that began the page in v
   await expect.poll(() => showsBlock(page, first)).toBe(true);
 });
 
+/** `longArticle(10)` with a code block (30) of 70 long lines after its fourth paragraph, which wrap over several pages. */
+const codeArticle = () => {
+  const code = Array.from({ length: 70 }, (_, i) => `const line${i} = someFunctionWithAVeryLongName(argumentNumberOne, argumentNumberTwo, ${i});`).join("\n");
+  const body = longArticle(10).blocks;
+  const block = { id: 30, ordinal: 4, kind: "code", text: code, attrs: {}, translation: null };
+  return { ...ARTICLE, blocks: [...body.slice(0, 4), block, ...body.slice(4).map((b, i) => ({ ...b, ordinal: 5 + i }))] };
+};
+
+/** Whether the character `offset` into the code block is on the page shown. */
+const showsCode = (page: Page, offset: number) =>
+  page.evaluate((offset) => {
+    const m = document.querySelector("main")!;
+    const range = document.createRange();
+    range.setStart(document.querySelector("[data-block='30'] code")!.firstChild!, offset);
+    const r = range.getClientRects()[0];
+    return r.left >= 0 && r.left < m.clientWidth;
+  }, offset);
+
+for (const k of [1, 2]) {
+  test(`paged, turning the phone on page ${k + 1} of a long code block keeps its line at the top of the page in view, and the article opens there again`, async ({
+    page,
+  }) => {
+    await openPaged(page, codeArticle());
+    const pages = await page.evaluate(() => {
+      const m = document.querySelector("main")!;
+      return [...new Set([...document.querySelector("[data-block='30']")!.getClientRects()].map((r) => Math.floor(r.left / m.clientWidth)))];
+    });
+    await turnOn(page, pages[k]);
+    /** Where the code's first line on the page begins. */
+    const top = await page.evaluate(() => document.caretPositionFromPoint(40, 22)!.offset);
+    expect(await showsCode(page, top)).toBe(true);
+    await page.setViewportSize({ width: 844, height: 390 });
+    // Past the page the layout change goes back to, and the place it keeps.
+    await page.waitForTimeout(800);
+    expect(await showsCode(page, top)).toBe(true);
+    await page.reload();
+    await expect(page.locator("[data-block='30']")).toBeAttached();
+    await expect.poll(() => showsCode(page, top)).toBe(true);
+  });
+}
+
 test("paged, a word selected on a later page can be saved, and the page stays", async ({ page }) => {
   const seen = await start(page);
   await page.route("**/api/articles/1", (route) => route.fulfill({ json: longArticle(60) }));

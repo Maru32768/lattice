@@ -19,7 +19,7 @@ import {
   submit,
   withOps,
 } from "./client";
-import { blockOf, heightBefore, keepOnRest, pageAt, pageShowing, placeIn, placeOnPage, scrollFor } from "../lib/places";
+import { blockOf, keepOnRest, pageAt, pageShowing, placeIn, placeOnPage, scrollFor, shareBefore } from "../lib/places";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { Menu } from "./Menu";
 
@@ -194,9 +194,10 @@ export function ArticlePage({
   const textRef = useRef<HTMLDivElement>(null);
   const marksRef = useRef<HTMLDivElement>(null);
   /**
-   * Paged, what is at the top of the page shown while the article stays open, and how far down it (px): a layout change
-   * goes back to the page that holds that point of it. Kept here, as the effect below runs again for each sentence shown in
-   * its other language.
+   * Paged, what is at the top of the page shown while the article stays open, and how far down it, as a share of its height:
+   * a layout change goes back to the page that holds that point of it. A share stays on about the same line when another
+   * width wraps the element anew or the text above it changes. Kept here, as the effect below runs again for each sentence
+   * shown in its other language.
    */
   const anchorRef = useRef<{ el: Element; y: number } | null>(null);
   /** The word selected in one prose block, ready to send. */
@@ -426,7 +427,7 @@ export function ArticlePage({
       const all = [...text.children];
       const block = all.slice(from ? all.indexOf(from) : 0).find(on);
       const el = block && ([...block.querySelectorAll(".sent")].find(on) ?? block);
-      return el ? { el, y: heightBefore(partsOf(el), page) } : null;
+      return el ? { el, y: shareBefore(partsOf(el), page) } : null;
     };
     /** The page the place was taken on or brought back to. */
     let shown = -1;

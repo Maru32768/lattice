@@ -160,8 +160,7 @@ export function placeOnPage(
     const b = blockAt(el);
     const text = b && needle(b.text);
     if (b && text && parts.some((p) => p.page >= page)) {
-      const total = parts.reduce((sum, p) => sum + p.height, 0);
-      return { block: b.id, text, at: total > 0 ? heightBefore(parts, page) / total : 0, t: Date.now() };
+      return { block: b.id, text, at: shareBefore(parts, page), t: Date.now() };
     }
   }
   return null;
@@ -183,15 +182,21 @@ export function pageShowing(
     return undefined;
   }
   const parts = partsOf(el);
-  const page = pageAt(parts, place.at * parts.reduce((sum, p) => sum + p.height, 0));
+  const page = pageAt(parts, place.at);
   return page === undefined ? undefined : { page, el };
 }
 
-/** How far down an element split into `parts` page `page` begins: the height of its parts on earlier pages. */
-export const heightBefore = (parts: Part[], page: number) => parts.reduce((sum, p) => sum + (p.page < page ? p.height : 0), 0);
+const heightOf = (parts: Part[]) => parts.reduce((sum, p) => sum + p.height, 0);
 
-/** The page of the part that holds `y` px of an element split into `parts`; past its bottom, the last part's. */
-export function pageAt(parts: Part[], y: number): number | undefined {
+/** How far down an element split into `parts` page `page` begins: the share of its height on earlier pages. */
+export function shareBefore(parts: Part[], page: number) {
+  const total = heightOf(parts);
+  return total > 0 ? heightOf(parts.filter((p) => p.page < page)) / total : 0;
+}
+
+/** The page of the part that holds `share` of the height of an element split into `parts`; past its bottom, the last part's. */
+export function pageAt(parts: Part[], share: number): number | undefined {
+  let y = share * heightOf(parts);
   for (const p of parts) {
     // A place taken at a page's start lies on the boundary, where rounding must not tip it onto the page before.
     if (y < p.height - 0.5) {
