@@ -1594,3 +1594,20 @@ test("paged, a link, button or summary at an edge does what it does instead of t
   await expect.poll(() => page.evaluate(() => (window as unknown as { opened?: unknown }).opened)).toBe(href);
   expect(await shownPage(page), "the link opened instead").toBe(on);
 });
+
+test("paged, a click that ends a selection at an edge does not turn", async ({ page }) => {
+  await openPaged(page);
+  const first = await turnOn(page, 1);
+  await page.evaluate((id) => {
+    const text = document.querySelector(`[data-block='${id}'] .sent`)!.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 2);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  }, first);
+  // As a long press that selects ends: a click without a press that would collapse the selection first.
+  await page.locator("main").dispatchEvent("click", { clientX: 370, clientY: 500 });
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(1);
+});
