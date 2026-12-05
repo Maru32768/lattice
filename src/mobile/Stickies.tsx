@@ -46,6 +46,20 @@ function caretAt(x: number, y: number): [Node, number] | null {
   return r ? [r.startContainer, r.startOffset] : null;
 }
 
+/** Whether a point of the text is in `range`. WebKit gives the start of a text node as the end of the one before it. */
+function inside(range: Range, node: Node, offset: number) {
+  if (range.isPointInRange(node, offset)) {
+    return true;
+  }
+  if (range.comparePoint(node, offset) > 0) {
+    return false;
+  }
+  const gap = document.createRange();
+  gap.setStart(node, offset);
+  gap.setEnd(range.startContainer, range.startOffset);
+  return gap.toString().trim() === "";
+}
+
 /**
  * The cards whose passages are at a point on the screen, each with those on its answers. A passage's rects are not cut to
  * a box that scrolls, and of a wide table on the page before they can lie over this page's text: the text at the point
@@ -56,7 +70,7 @@ export function cardsAt(marks: Mark[], cards: Card[], x: number, y: number): Car
   const roots = new Set(
     marks
       .filter(({ range }) => [...range.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom))
-      .filter(({ range }) => !caret || range.isPointInRange(...caret))
+      .filter(({ range }) => !caret || inside(range, ...caret))
       .map((m) => m.root),
   );
   return cards.filter((c) => roots.has(c.root));

@@ -2327,3 +2327,30 @@ test("paged, a passage scrolled out of sight in a wide table takes no tap on ano
   await page.mouse.click(hidden!.x, hidden!.y);
   await expect(page.getByRole("dialog", { name: "付箋" })).toHaveCount(0);
 });
+
+test("a tap at the start of a passage opens its sticky where the browser gives that point as the end of the text before (WebKit)", async ({ page }) => {
+  // As WebKit does: a point at the start of a text node comes back as the end of the one before it.
+  await page.addInitScript(() => {
+    const own = document.caretPositionFromPoint.bind(document);
+    document.caretPositionFromPoint = (x: number, y: number) => {
+      const p = own(x, y);
+      if (!p || p.offset > 0) {
+        return p;
+      }
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      walk.currentNode = p.offsetNode;
+      const before = walk.previousNode();
+      return before ? { offsetNode: before, offset: before.textContent?.length ?? 0, getClientRect: () => p.getClientRect() } : p;
+    };
+  });
+  await start(page);
+  await page.route("**/api/articles/1", (route) => route.fulfill({ json: { ...ARTICLE, stickies: STICKIES } }));
+  await page.getByRole("link", { name: /First article/ }).click();
+  await expect.poll(() => marks(page)).toBe(1);
+  const first = await page.evaluate(() => {
+    const r = [...CSS.highlights.get("sticky")!].flatMap((r) => [...(r as Range).getClientRects()])[0];
+    return { x: r.left + 2, y: (r.top + r.bottom) / 2 };
+  });
+  await page.mouse.click(first.x, first.y);
+  await expect(page.getByRole("dialog", { name: "付箋" }).getByText("なぜ二文目?")).toBeVisible();
+});
