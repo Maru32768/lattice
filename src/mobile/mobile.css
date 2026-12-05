@@ -114,7 +114,8 @@ dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
 .m-folio { position: fixed; left: 50%; bottom: 0; z-index: 2; min-width: 120px; height: 24px; padding: 0 12px; transform: translateX(-50%); border: 0; background: transparent; color: var(--ink3); font-size: 11px; }
 .m-seek { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 10px 16px max(10px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); font-size: 13px; color: var(--ink3); }
 .m-seek input { flex: 1; min-width: 0; height: 32px; }
-.m-seek ~ .m-word { bottom: 72px; }
+/* Above the bottom bar: its padding, slider and border, and the home indicator's inset. */
+.m-seek ~ .m-word { bottom: calc(51px + max(10px, env(safe-area-inset-bottom)) + 8px); }
 
 .blk { margin: 0 0 14px; }
 .blk p, .blk blockquote, .blk h2, .blk h3, .blk h4, .blk h5, .blk h6, .blk figure { margin: 0; }
