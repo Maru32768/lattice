@@ -1611,3 +1611,12 @@ test("paged, a click that ends a selection at an edge does not turn", async ({ p
   await page.waitForTimeout(500);
   expect(await shownPage(page)).toBe(1);
 });
+
+test("paged, turning the phone and back keeps the block that began the page in view", async ({ page }) => {
+  await openPaged(page);
+  const first = await turnOn(page, 3);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(() => showsBlock(page, first)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => showsBlock(page, first)).toBe(true);
+});
