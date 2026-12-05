@@ -1162,15 +1162,20 @@ const showsBlock = (page: Page, id: string | undefined) =>
 const tapEdge = (page: Page, side: "left" | "right") => page.mouse.click(side === "left" ? 20 : 370, 500);
 const tapTop = (page: Page) => page.mouse.click(195, 30);
 
+/** Gives the first block of the page shown, once it is the place kept. */
+async function placeKept(page: Page) {
+  const first = await firstOnPage(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  return first;
+}
+
 /** Turns `n` pages on from the first and gives the first block of the page shown, once it is the place kept. */
 async function turnOn(page: Page, n: number) {
   for (let k = 1; k <= n; k++) {
     await tapEdge(page, "right");
     await expect.poll(() => shownPage(page)).toBe(k);
   }
-  const first = await firstOnPage(page);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
-  return first;
+  return placeKept(page);
 }
 
 test("an article can be read a page at a time, which this phone keeps, and scrolled again", async ({ page }) => {
@@ -1380,4 +1385,61 @@ test("paged, text that grows without resizing the screen keeps the block that be
     await tapEdge(page, "right");
     await expect.poll(() => shownPage(page)).toBe(n);
   }
+});
+
+/** `n` paragraphs of five sentences, each English sentence about four lines long and its Japanese a few characters. */
+const sentencesArticle = (n: number) => ({
+  ...ARTICLE,
+  blocks: Array.from({ length: n }, (_, i) => {
+    const units = Array.from({ length: 5 }, (_, s) => ({
+      source: `Block ${i} sentence ${s} is an English sentence that goes on and on for quite a long while, long enough to take about four lines of the phone's narrow screen.`,
+      translation: `ブロック${i}の文${s}。`,
+    }));
+    return {
+      id: 100 + i,
+      ordinal: i,
+      kind: "paragraph",
+      text: units.map((u) => u.source).join(" "),
+      attrs: {},
+      translation: units.map((u) => u.translation).join(""),
+      units,
+    };
+  }),
+});
+
+test("paged, a sentence shown in its other language leaves the page as it is, in a block that began on the page before", async ({ page }) => {
+  await openPaged(page, sentencesArticle(30));
+  await tapTop(page);
+  await page.getByRole("button", { name: "原文" }).click();
+  await page.locator("header").dispatchEvent("click");
+  /** The second line of a sentence that begins on the page shown, in a block that began on an earlier page. */
+  const sentence = () =>
+    page.evaluate(() => {
+      const m = document.querySelector("main")!;
+      const block = [...m.querySelectorAll<HTMLElement>("[data-block]")].find((b) =>
+        [...b.getClientRects()].some((r) => r.left >= 0 && r.left < m.clientWidth),
+      );
+      const s = [...block!.querySelectorAll(".sent")].find((s) => {
+        const [first, second] = s.getClientRects();
+        return first.left >= 0 && second?.left >= 0 && second.right <= m.clientWidth && second.top > innerHeight / 8;
+      });
+      const r = s?.getClientRects()[1];
+      return block!.getClientRects()[0].left < 0 && r ? { x: 195, y: r.top + r.height / 2, text: s.textContent } : null;
+    });
+  let found: Awaited<ReturnType<typeof sentence>> = null;
+  for (let k = 1; k <= 8 && !found; k++) {
+    await tapEdge(page, "right");
+    await expect.poll(() => shownPage(page)).toBe(k);
+    found = await sentence();
+  }
+  if (!found) {
+    throw new Error("no page whose first block began on the page before");
+  }
+  await placeKept(page);
+  const on = await shownPage(page);
+  await page.mouse.click(found.x, found.y);
+  const [, block, n] = /^Block (\d+) sentence (\d+)/.exec(found.text)!;
+  await expect(page.getByText(`ブロック${block}の文${n}。`)).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(on);
 });

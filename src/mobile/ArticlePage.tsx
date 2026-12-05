@@ -182,6 +182,8 @@ export function ArticlePage({
   const mainRef = useRef<HTMLElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const marksRef = useRef<HTMLDivElement>(null);
+  /** Paged, what begins the page shown, while the article stays open: a layout change goes back to its page. */
+  const anchorRef = useRef<Element | null>(null);
   /** The word selected in one prose block, ready to send. */
   const [word, setWord] = useState<VocabCapture | null>(null);
   /** What just happened, said for a moment at the bottom. An object, so that saying it again keeps it longer. */
@@ -384,7 +386,7 @@ export function ArticlePage({
   }, [id, shownBlocks, paged]);
 
   // Paged, the text runs in columns a screen wide, side by side. The place is taken where a turn comes to rest; when the
-  // layout changes, the view goes back to the page that shows it.
+  // layout changes, the view goes back to the page where what began the page now is, else to the page that shows the place.
   useLayoutEffect(() => {
     const blocks = shownBlocks;
     const main = mainRef.current;
@@ -395,9 +397,26 @@ export function ArticlePage({
     }
     const els = () => [...main.querySelectorAll<HTMLElement>("[data-block]")];
     const blockAt = (el: HTMLElement) => blocks.find((b) => String(b.id) === el.dataset.block);
-    const partsOf = (el: HTMLElement) => {
+    const partsOf = (el: Element) => {
       const start = main.getBoundingClientRect().left - main.scrollLeft;
       return [...el.getClientRects()].map((r) => ({ page: Math.floor((r.left - start) / main.clientWidth), height: r.height }));
+    };
+    /**
+     * The first of the text's children and sentences that begins on `page`. A place is a share of a block's height, which a
+     * sentence shown in its other language changes; where a sentence or block begins moves only with what comes before it.
+     * None on a page inside one long block: the place, a share of that block, is kept to.
+     */
+    const anchorOn = (page: number) => {
+      for (const el of text.querySelectorAll(":scope > *, .sent")) {
+        const begins = partsOf(el)[0]?.page;
+        if (begins === page) {
+          return el;
+        }
+        if (begins !== undefined && begins > page) {
+          return null;
+        }
+      }
+      return null;
     };
     /** The page the place was taken on or brought back to. */
     let shown = -1;
@@ -421,8 +440,15 @@ export function ArticlePage({
       if (moving) {
         return;
       }
-      const place = readingPlaces.get(String(id));
-      shown = (place && pageShowing(els(), place, blockAt, partsOf)) ?? 0;
+      const anchor = anchorRef.current;
+      const kept = anchor && main.contains(anchor) ? partsOf(anchor)[0]?.page : undefined;
+      if (kept === undefined) {
+        const place = readingPlaces.get(String(id));
+        shown = (place && pageShowing(els(), place, blockAt, partsOf)) ?? 0;
+        anchorRef.current = anchorOn(shown);
+      } else {
+        shown = kept;
+      }
       own = shown * main.clientWidth;
       main.scrollLeft = own;
     };
@@ -433,6 +459,7 @@ export function ArticlePage({
       moving = false;
       // Back to scrolling as this effect ends: these columns are gone.
       if (!main.classList.contains("m-paged")) {
+        anchorRef.current = null;
         return;
       }
       const page = Math.round(main.scrollLeft / main.clientWidth);
@@ -440,6 +467,7 @@ export function ArticlePage({
         shown = page;
         setBar(false);
         readingPlaces.set(String(id), placeOnPage(els(), page, blockAt, partsOf));
+        anchorRef.current = anchorOn(page);
       } else if (missed) {
         settle();
       }
