@@ -180,6 +180,7 @@ export function ArticlePage({
   /** Paged, the bar is hidden until a tap at the top of the screen shows it. */
   const [bar, setBar] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
   const marksRef = useRef<HTMLDivElement>(null);
   /** The word selected in one prose block, ready to send. */
   const [word, setWord] = useState<VocabCapture | null>(null);
@@ -387,8 +388,9 @@ export function ArticlePage({
   useLayoutEffect(() => {
     const blocks = shownBlocks;
     const main = mainRef.current;
+    const text = textRef.current;
     const marks = marksRef.current;
-    if (!blocks || !paged || !main || !marks) {
+    if (!blocks || !paged || !main || !text || !marks) {
       return;
     }
     const els = () => [...main.querySelectorAll<HTMLElement>("[data-block]")];
@@ -444,16 +446,14 @@ export function ArticlePage({
     };
     const ro = new ResizeObserver(settle);
     ro.observe(main);
-    // An image that loads or a summary that opens moves the text without resizing the scroller.
-    main.addEventListener("load", settle, true);
-    main.addEventListener("toggle", settle, true);
+    // Text that reflows (a picture that loads, a summary that opens, a bigger font, a note that comes or goes) need not
+    // resize the scroller, but it resizes what holds it.
+    ro.observe(text);
     main.addEventListener("scroll", onScroll, { passive: true });
     const stop = keepOnRest(main, keep);
     settle();
     return () => {
       ro.disconnect();
-      main.removeEventListener("load", settle, true);
-      main.removeEventListener("toggle", settle, true);
       main.removeEventListener("scroll", onScroll);
       stop();
       keep();
@@ -538,47 +538,49 @@ export function ArticlePage({
     <>
       {toolbar}
       <main ref={mainRef} className={paged ? "m-article m-paged" : "m-article"} onClickCapture={paged ? onPagedClick : undefined}>
-        {typeof loaded === "object" && loaded.saved && (
-          <p role="alert" className="m-note">
-            {t("mobile.savedCopy")}
-          </p>
-        )}
-        <h1>{a.title ?? a.original_url}</h1>
-        <p className="m-meta">
-          {/^https?:/i.test(a.original_url) && (
-            <a href={a.original_url} target="_blank" rel="noopener noreferrer">
-              {a.site_name || a.domain}
-            </a>
+        <div ref={textRef}>
+          {typeof loaded === "object" && loaded.saved && (
+            <p role="alert" className="m-note">
+              {t("mobile.savedCopy")}
+            </p>
           )}
-        </p>
-        {unsent > 0 && <p className="m-note">{t("mobile.pending", { n: unsent })}</p>}
-        {doc.summary && (
-          <details className="m-summary">
-            <summary>{t("mobile.summary")}</summary>
-            {doc.summary.stale && <p className="m-note">{t("reader.summaryStale")}</p>}
-            <p>{doc.summary.text}</p>
-          </details>
-        )}
-        {untranslated && (
-          <p className="m-note">
-            {t("mobile.notTranslated")}
-            {translate && (
-              <>
-                {" "}
-                <button className="btn" onClick={translate.onSelect}>
-                  {translate.label}
-                </button>
-              </>
+          <h1>{a.title ?? a.original_url}</h1>
+          <p className="m-meta">
+            {/^https?:/i.test(a.original_url) && (
+              <a href={a.original_url} target="_blank" rel="noopener noreferrer">
+                {a.site_name || a.domain}
+              </a>
             )}
           </p>
-        )}
-        {mode !== "original" && nothing && <p className="m-note">{t(nothing)}</p>}
-        {blocks.length === 0 && <p className="m-note">{t("mobile.noText")}</p>}
-        <OpenLink.Provider value={openLink}>
-          {blocks.map((b, i) => (
-            <MobileBlock key={b.id} block={b} pieces={pieces.get(b.id)!} shownKey={shownKey(b)} marker={markers[i]} onFlip={flip} />
-          ))}
-        </OpenLink.Provider>
+          {unsent > 0 && <p className="m-note">{t("mobile.pending", { n: unsent })}</p>}
+          {doc.summary && (
+            <details className="m-summary">
+              <summary>{t("mobile.summary")}</summary>
+              {doc.summary.stale && <p className="m-note">{t("reader.summaryStale")}</p>}
+              <p>{doc.summary.text}</p>
+            </details>
+          )}
+          {untranslated && (
+            <p className="m-note">
+              {t("mobile.notTranslated")}
+              {translate && (
+                <>
+                  {" "}
+                  <button className="btn" onClick={translate.onSelect}>
+                    {translate.label}
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+          {mode !== "original" && nothing && <p className="m-note">{t(nothing)}</p>}
+          {blocks.length === 0 && <p className="m-note">{t("mobile.noText")}</p>}
+          <OpenLink.Provider value={openLink}>
+            {blocks.map((b, i) => (
+              <MobileBlock key={b.id} block={b} pieces={pieces.get(b.id)!} shownKey={shownKey(b)} marker={markers[i]} onFlip={flip} />
+            ))}
+          </OpenLink.Provider>
+        </div>
         <div ref={marksRef} className="m-pages" aria-hidden="true" />
       </main>
       {word && (

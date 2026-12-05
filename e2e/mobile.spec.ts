@@ -1373,3 +1373,28 @@ test("paged, a picture that loads keeps the block that began the page in view, a
   await page.evaluate(() => (document.querySelector("details")!.open = true));
   await expect.poll(() => shownPage(page)).toBe(now + 1);
 });
+
+test("paged, text that grows without resizing the screen keeps the block that began the page in view, and every page can be reached", async ({ page }) => {
+  await openPaged(page);
+  for (const n of [1, 2, 3]) {
+    await tapEdge(page, "right");
+    await expect.poll(() => shownPage(page)).toBe(n);
+  }
+  const first = await firstOnPage(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":${first}`);
+  const pages = () =>
+    page.evaluate(() => {
+      const m = document.querySelector("main")!;
+      return { pages: Math.ceil(m.scrollWidth / m.clientWidth), marks: m.querySelectorAll(".m-pages > i").length };
+    });
+  const before = await pages();
+  await page.addStyleTag({ content: ".m-article { font-size: 26px }" });
+  await expect.poll(async () => (await pages()).pages).toBeGreaterThan(before.pages);
+  const after = await pages();
+  await expect.poll(() => showsBlock(page, first)).toBe(true);
+  await expect.poll(async () => (await pages()).marks, "a snap point for every page").toBe(after.pages);
+  for (let n = Math.round(await shownPage(page)) + 1; n < after.pages; n++) {
+    await tapEdge(page, "right");
+    await expect.poll(() => shownPage(page)).toBe(n);
+  }
+});
