@@ -481,19 +481,28 @@ export function ArticlePage({
       own = shown * width();
       main.scrollLeft = own;
     };
+    const take = (page: number) => {
+      shown = page;
+      // Or a turn back to the page last scrolled to would not count as one, and a layout change before it rests would undo it.
+      own = page * width();
+      setBar(false);
+      readingPlaces.set(String(id), placeOnPage(els(), page, blockAt, partsOf));
+      anchorRef.current = anchorAt(page);
+    };
     const onScroll = () => {
+      const page = Math.round(main.scrollLeft / width());
+      // A turn is taken as it arrives at a page, not at rest: a sentence tapped before then runs this effect again, which
+      // would go back to the page kept.
+      if (page !== shown && Math.abs(main.scrollLeft - page * width()) < 1) {
+        take(page);
+      }
       moving = Math.abs(main.scrollLeft - own) >= 1;
     };
     const keep = () => {
       moving = false;
       const page = Math.round(main.scrollLeft / width());
       if (page !== shown) {
-        shown = page;
-        // Or a turn back to the page last scrolled to would not count as one, and a layout change before it rests would undo it.
-        own = page * width();
-        setBar(false);
-        readingPlaces.set(String(id), placeOnPage(els(), page, blockAt, partsOf));
-        anchorRef.current = anchorAt(page);
+        take(page);
       } else if (missed) {
         settle();
       }
@@ -512,8 +521,6 @@ export function ArticlePage({
       stop();
       // Not `keep`: when another language ends this effect, its text is laid out already, and where that leaves the scroller
       // is no turn of the reader's.
-      // shortcut: a turn that came to rest less than 300 ms before the effect ends is not taken (the view goes back a page, or
-      // the article opens a page early); take it as the scroll arrives if readers notice.
       if (!main.classList.contains("m-paged")) {
         // Back to scrolling: these columns are gone.
         anchorRef.current = null;

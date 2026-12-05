@@ -1655,6 +1655,7 @@ test("paged, a page that a picture without alt text begins opens again on that p
 test("paged, a page that the second of two pictures without alt text begins opens again on that page", async ({ page }) => {
   const release = await openWithPicture(page, 6, 12, 2);
   release();
+  await expect(page.locator("[data-block='13'] img")).toHaveJSProperty("complete", true);
   let on = 0;
   for (let k = 1; k <= 4 && on === 0; k++) {
     await tapEdge(page, "right");
@@ -2022,4 +2023,28 @@ test("paged, a screen whose width is not a whole number of px has no page after 
       return Math.round(end.left - m.getBoundingClientRect().left);
     });
   await expect.poll(past, "the last page begins at the screen's edge").toBe(16);
+});
+
+test("paged, a sentence tapped as soon as a turn arrives shows its other language on the page turned to", async ({ page }) => {
+  await openPaged(page);
+  const tapped = await page.evaluate(async () => {
+    const m = document.querySelector("main")!;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    m.scrollLeft = m.clientWidth;
+    await frame();
+    await frame();
+    const sent = [...m.querySelectorAll<HTMLElement>(".sent")].find((s) => {
+      const r = s.getBoundingClientRect();
+      return r.left >= 0 && r.left < m.clientWidth && r.top > innerHeight / 4;
+    })!;
+    sent.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: m.clientWidth / 2, clientY: innerHeight / 2 }));
+    await frame();
+    await frame();
+    return { id: sent.closest<HTMLElement>("[data-block]")!.dataset.block, left: m.scrollLeft };
+  });
+  expect(tapped.left, "still on the page turned to").toBe(390);
+  await expect(page.locator(`[data-block='${tapped.id}']`)).toContainText("Paragraph");
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(1);
+  expect(await showsBlock(page, tapped.id)).toBe(true);
 });
