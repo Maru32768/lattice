@@ -48,11 +48,11 @@ function label(t: ReturnType<typeof useT>, { kind, origin }: Sticky) {
 }
 
 /** The stickies of `cards`, each set in under the one whose answer it was asked on. */
-export function StickySheet({ cards, onClose }: { cards: Card[] | null; onClose: () => void }) {
+export function StickySheet({ cards, onClose }: { cards: Card[]; onClose: () => void }) {
   const t = useT();
   return (
-    <Sheet open={cards != null} onClose={onClose} title={t("stickies.title")} className="m-stickies">
-      {cards?.map(
+    <Sheet open onClose={onClose} title={t("stickies.title")} className="m-stickies">
+      {cards.map(
         (c) =>
           "sticky" in c && (
             <section key={c.key} className="m-sticky" style={{ marginInlineStart: Math.min(c.depth, 3) * 16 }}>

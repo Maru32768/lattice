@@ -684,7 +684,7 @@ export function ArticlePage({
         </div>
         <div ref={marksRef} className="m-pages" aria-hidden="true" />
       </main>
-      <StickySheet cards={sheet} onClose={() => setSheet(null)} />
+      {sheet && <StickySheet cards={sheet} onClose={() => setSheet(null)} />}
       {word && (
         <div className="m-word">
           <button
