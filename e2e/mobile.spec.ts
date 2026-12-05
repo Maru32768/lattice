@@ -2008,3 +2008,18 @@ test("paged, a screen whose width is not a whole number of px keeps the block th
   await expect.poll(() => shownPage(page)).toBeCloseTo(70, 0);
   await placeKept(page);
 });
+
+test("paged, a screen whose width is not a whole number of px has no page after the last", async ({ page }) => {
+  await openPaged(page);
+  // Wider than clientWidth gives it: counted in whole px, the pages come to a little more than there are.
+  await page.addStyleTag({ content: "html { width: 389.4px }" });
+  await expect.poll(() => page.evaluate(() => document.querySelector("main")!.getBoundingClientRect().width)).toBeCloseTo(389.4, 1);
+  const past = () =>
+    page.evaluate(() => {
+      const m = document.querySelector("main")!;
+      m.scrollLeft = m.scrollWidth;
+      const end = [...m.querySelector("[data-block='159']")!.getClientRects()].at(-1)!;
+      return Math.round(end.left - m.getBoundingClientRect().left);
+    });
+  await expect.poll(past, "the last page begins at the screen's edge").toBe(16);
+});
