@@ -1484,6 +1484,41 @@ for (const reopened of [false, true]) {
   });
 }
 
+test("paged, another language keeps the sentence at the top of the page in view, and going back returns to the page", async ({ page }) => {
+  await openPaged(page, sentencesArticle(30));
+  const language = async (name: string) => {
+    await tapTop(page);
+    await page.getByRole("button", { name }).click();
+    await page.locator("header").dispatchEvent("click");
+  };
+  await language("混在");
+  /** The block and place among its sentences of the first sentence with a part on the page shown. */
+  const top = () =>
+    page.evaluate(() => {
+      const m = document.querySelector("main")!;
+      const s = [...m.querySelectorAll(".sent")].find((s) => [...s.getClientRects()].some((r) => r.right > 0 && r.left < m.clientWidth))!;
+      const block = s.closest<HTMLElement>("[data-block]")!;
+      return { block: block.dataset.block!, n: [...block.querySelectorAll(".sent")].indexOf(s) };
+    });
+  const shows = (sentence: { block: string; n: number }) =>
+    page.evaluate(({ block, n }) => {
+      const m = document.querySelector("main")!;
+      const s = document.querySelectorAll(`[data-block='${block}'] .sent`)[n];
+      return [...s.getClientRects()].some((r) => r.right > 0 && r.left < m.clientWidth);
+    }, sentence);
+  for (let k = 1; k <= 6; k++) {
+    await tapEdge(page, "right");
+    await expect.poll(() => shownPage(page)).toBe(k);
+    await placeKept(page);
+    const sentence = await top();
+    await language("原文");
+    await expect(page.getByText("ブロック", { exact: false })).toHaveCount(0);
+    await expect.poll(() => shows(sentence), `page ${k}: ${JSON.stringify(sentence)}`).toBe(true);
+    await language("混在");
+    await expect.poll(() => shownPage(page)).toBe(k);
+  }
+});
+
 test("paged, after another language the article opens again on the page shown", async ({ page }) => {
   await openPaged(page, sentencesArticle(30));
   await tapTop(page);
