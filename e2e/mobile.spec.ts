@@ -2307,24 +2307,47 @@ test("an article opens, stickies and all, in a browser without Map.groupBy and t
   ]);
 });
 
-test("paged, a passage scrolled out of sight in a wide table takes no tap on another page", async ({ page }) => {
-  const cells = Array.from({ length: 12 }, (_, c) => `cell${c}-wide-heading-text`);
-  const article = longArticle(30);
-  await openPaged(page, {
-    ...article,
-    blocks: [{ id: 90, ordinal: 0, kind: "table", text: "A table", attrs: { rows: [cells, cells] }, translation: null }, ...article.blocks],
-    stickies: cells.map((c, i) => sticky(i + 1, 90, c, [[500 + i, "", `${c} の説明。`]], { quote_suffix: "cell" })),
+for (const safari of [false, true]) {
+  test(`paged, a passage scrolled out of sight in a wide table takes no tap on another page's text${safari ? ", with caretRangeFromPoint alone (Safari before 18.2)" : ""}`, async ({
+    page,
+  }) => {
+    if (safari) {
+      await page.addInitScript(() => {
+        delete (Document.prototype as unknown as Record<string, unknown>).caretPositionFromPoint;
+      });
+    }
+    const cells = Array.from({ length: 12 }, (_, c) => `cell${c}-wide-heading-text`);
+    const article = longArticle(30);
+    await openPaged(page, {
+      ...article,
+      blocks: [{ id: 90, ordinal: 0, kind: "table", text: "A table", attrs: { rows: [cells, cells] }, translation: null }, ...article.blocks],
+      stickies: cells.map((c, i) => sticky(i + 1, 90, c, [[500 + i, "", `${c} の説明。`]], { quote_suffix: "cell" })),
+    });
+    await expect.poll(() => marks(page)).toBeGreaterThan(0);
+    await turnOn(page, 1);
+    // A mark of the table on the page before, out of its box, over a block's text on this one.
+    const hidden = await page.evaluate(() => {
+      const rects = [...CSS.highlights.get("sticky")!].flatMap((r) => [...(r as Range).getClientRects()]);
+      const under = (r: DOMRect) => document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      const r = rects.find((r) => r.left > 110 && r.right < 280 && under(r)?.closest(".sent") && !under(r)?.closest("table"));
+      return r && { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+    });
+    expect(hidden, "a mark of the table lies over this page's text").toBeTruthy();
+    await page.mouse.click(hidden!.x, hidden!.y);
+    await expect(page.getByRole("dialog", { name: "付箋" })).toHaveCount(0);
   });
-  await expect.poll(() => marks(page)).toBeGreaterThan(0);
-  await turnOn(page, 1);
-  // A mark of the table on the page before, out of its box, over the text of this one.
-  const hidden = await page.evaluate(() => {
-    const rects = [...CSS.highlights.get("sticky")!].flatMap((r) => [...(r as Range).getClientRects()]);
-    const r = rects.find((r) => r.left > 110 && r.right < 280 && !document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest("table"));
-    return r && { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+}
+
+test("a tap in the blank past the end of a passage at the end of its paragraph opens nothing", async ({ page }) => {
+  await start(page);
+  await page.route("**/api/articles/1", (route) => route.fulfill({ json: { ...ARTICLE, stickies: [sticky(1, 11, "二文目。", [[501, "", "答え。"]])] } }));
+  await page.getByRole("link", { name: /First article/ }).click();
+  await expect.poll(() => marks(page)).toBe(1);
+  const past = await page.evaluate(() => {
+    const last = [...CSS.highlights.get("sticky")!].flatMap((r) => [...(r as Range).getClientRects()]).at(-1)!;
+    return { x: Math.min(last.right + 60, 380), y: (last.top + last.bottom) / 2 };
   });
-  expect(hidden, "a mark of the table lies over this page").toBeTruthy();
-  await page.mouse.click(hidden!.x, hidden!.y);
+  await page.mouse.click(past.x, past.y);
   await expect(page.getByRole("dialog", { name: "付箋" })).toHaveCount(0);
 });
 
