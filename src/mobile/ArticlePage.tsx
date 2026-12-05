@@ -483,11 +483,6 @@ export function ArticlePage({
     };
     const keep = () => {
       moving = false;
-      // Back to scrolling as this effect ends: these columns are gone.
-      if (!main.classList.contains("m-paged")) {
-        anchorRef.current = null;
-        return;
-      }
       const page = Math.round(main.scrollLeft / main.clientWidth);
       if (page !== shown) {
         shown = page;
@@ -510,7 +505,14 @@ export function ArticlePage({
       ro.disconnect();
       main.removeEventListener("scroll", onScroll);
       stop();
-      keep();
+      // Not `keep`: when another language ends this effect, its text is laid out already, and where that leaves the scroller
+      // is no turn of the reader's.
+      // shortcut: a turn that came to rest less than 300 ms before the effect ends is not taken (the view goes back a page, or
+      // the article opens a page early); take it as the scroll arrives if readers notice.
+      if (!main.classList.contains("m-paged")) {
+        // Back to scrolling: these columns are gone.
+        anchorRef.current = null;
+      }
       marks.replaceChildren();
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another language or a flipped sentence reflows the columns

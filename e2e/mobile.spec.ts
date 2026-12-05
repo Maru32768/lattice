@@ -1949,3 +1949,19 @@ test("paged, a word selected on a later page can be saved, and the page stays", 
   await page.waitForTimeout(500);
   expect(await shownPage(page)).toBe(on);
 });
+
+test("paged, another language keeps the block that began the last page on the page shown, and its place", async ({ page }) => {
+  await openPaged(page);
+  await tapTop(page);
+  await page.getByRole("button", { name: "原文" }).click();
+  await page.evaluate(() => {
+    const m = document.querySelector("main")!;
+    m.scrollLeft = m.scrollWidth;
+  });
+  const first = await placeKept(page);
+  await tapTop(page);
+  await page.getByRole("button", { name: "訳文" }).click();
+  await expect(page.getByText(`段落${Number(first) - 100}の文は`, { exact: false })).toBeAttached();
+  await expect.poll(() => showsBlock(page, first)).toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem("lattice.readingPlaces")), "the shorter text is not taken for a turn back").toContain(`"block":`);
+});
