@@ -36,7 +36,7 @@ function parseArgs(argv: string[]): { mode: string; evidenceDir: string; noBuild
   let evidenceDir = "";
   let noBuild = false;
   for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]!;
+    const arg = argv[i];
     if (arg === "--mode") {
       const next = argv[++i];
       if (!next || next.startsWith("--")) {
