@@ -29,6 +29,17 @@ type StoredBlock = ArticleDoc["blocks"][number];
 const KEEP_WORD_MS = 500;
 const NOTICE_MS = 3000;
 
+/**
+ * A block as a reading place on this phone knows it: one without text (a picture without alt text) by its source, else its
+ * id, so that a view or page it begins is kept as it. The PC never reads the phone's places, which would not find these.
+ */
+const placeable = (b: StoredBlock) => ({ id: b.id, text: b.text || b.attrs.src || `#${b.id}` });
+
+const placeableAt = (blocks: StoredBlock[], el: HTMLElement) => {
+  const b = blocks.find((b) => String(b.id) === el.dataset.block);
+  return b && placeable(b);
+};
+
 /** `navigator.clipboard` is missing on a page that is plain http, as the phone's page is on the home network. */
 function copyText(text: string): Promise<boolean> {
   if (window.isSecureContext && navigator.clipboard) {
@@ -366,7 +377,7 @@ export function ArticlePage({
       return;
     }
     const place = readingPlaces.get(String(id));
-    const b = place && blockOf(blocks, place);
+    const b = place && blockOf(blocks.map(placeable), place);
     const el = b && document.querySelector(`[data-block='${b.id}']`);
     if (place && el) {
       window.scrollBy(0, scrollFor(el, place, 0));
@@ -377,7 +388,7 @@ export function ArticlePage({
       if (els.length > 0 && !main?.classList.contains("m-paged")) {
         readingPlaces.set(
           String(id),
-          placeIn(els, 0, (el) => blocks.find((b) => String(b.id) === el.dataset.block)),
+          placeIn(els, 0, (el) => placeableAt(blocks, el)),
         );
       }
     };
@@ -399,7 +410,7 @@ export function ArticlePage({
       return;
     }
     const els = () => [...main.querySelectorAll<HTMLElement>("[data-block]")];
-    const blockAt = (el: HTMLElement) => blocks.find((b) => String(b.id) === el.dataset.block);
+    const blockAt = (el: HTMLElement) => placeableAt(blocks, el);
     const partsOf = (el: Element) => {
       const start = main.getBoundingClientRect().left - main.scrollLeft;
       return [...el.getClientRects()].map((r) => ({ page: Math.floor((r.left - start) / main.clientWidth), height: r.height }));

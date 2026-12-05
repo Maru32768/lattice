@@ -143,9 +143,8 @@ export interface Part {
 
 /**
  * The place of page `page` of a paged view, among `els`, its blocks in document order: the first block with text that has a
- * part on that page or later, `at` being the share of its height on earlier pages. A page that begins with a block without
- * text (a picture) is the bottom of the block with text before it, `at` 1, so that the picture is not passed over. Null on
- * the first page, where the view opens anyway.
+ * part on that page or later, `at` being the share of its height on earlier pages. Null on the first page, where the view
+ * opens anyway.
  */
 export function placeOnPage(
   els: HTMLElement[],
@@ -156,31 +155,20 @@ export function placeOnPage(
   if (page <= 0) {
     return null;
   }
-  let above: { block: number; text: string } | undefined;
   for (const el of els) {
     const parts = partsOf(el);
     const b = blockAt(el);
     const text = b && needle(b.text);
-    if (parts.some((p) => p.page >= page)) {
-      if (b && text) {
-        const total = parts.reduce((sum, p) => sum + p.height, 0);
-        const before = parts.reduce((sum, p) => sum + (p.page < page ? p.height : 0), 0);
-        return { block: b.id, text, at: total > 0 ? before / total : 0, t: Date.now() };
-      }
-      if (above) {
-        return { ...above, at: 1, t: Date.now() };
-      }
-    } else if (b && text) {
-      above = { block: b.id, text };
+    if (b && text && parts.some((p) => p.page >= page)) {
+      const total = parts.reduce((sum, p) => sum + p.height, 0);
+      const before = parts.reduce((sum, p) => sum + (p.page < page ? p.height : 0), 0);
+      return { block: b.id, text, at: total > 0 ? before / total : 0, t: Date.now() };
     }
   }
   return null;
 }
 
-/**
- * Where a paged view shows `place`: the page of the part of its block where `at` of the block's height falls, and the block.
- * At 1, the block's bottom, it is the page where the next block begins, and that block.
- */
+/** Where a paged view shows `place`: the page of the part of its block where `at` of the block's height falls, and the block. */
 export function pageShowing(
   els: HTMLElement[],
   place: ReadingPlace,
@@ -194,11 +182,6 @@ export function pageShowing(
   const el = blockOf(shown, place)?.el;
   if (!el) {
     return undefined;
-  }
-  const next = place.at >= 1 ? els[els.indexOf(el) + 1] : undefined;
-  const begins = next && partsOf(next)[0]?.page;
-  if (next && begins !== undefined) {
-    return { page: begins, el: next };
   }
   const parts = partsOf(el);
   let y = place.at * parts.reduce((sum, p) => sum + p.height, 0);
