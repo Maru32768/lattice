@@ -414,7 +414,9 @@ export function ArticlePage({
       return;
     }
     const els = () => [...main.querySelectorAll<HTMLElement>("[data-block]")];
-    const blockAt = (el: HTMLElement) => placeableAt(blocks, el);
+    // Asked of every block on each layout change: looking each up in the list took a book seconds.
+    const byId = new Map(blocks.map((b) => [String(b.id), placeable(b)]));
+    const blockAt = (el: HTMLElement) => byId.get(el.dataset.block ?? "");
     // Not `clientWidth`, a whole number: a phone's screen can be 392.727px wide, and the difference adds up page by page.
     const width = () => main.getBoundingClientRect().width;
     const laidOut = () => `${width()} ${getComputedStyle(text).fontSize} ${mode} ${percent}`;

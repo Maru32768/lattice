@@ -97,8 +97,9 @@ dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
    gap are the scroller's width, so the gap is the two side paddings. */
 .m-paged { --pl: max(16px, env(safe-area-inset-left)); --pr: max(16px, env(safe-area-inset-right)); --pt: max(12px, env(safe-area-inset-top)); --pb: max(16px, env(safe-area-inset-bottom)); --page: calc(100dvh - var(--pt) - var(--pb)); position: relative; box-sizing: border-box; height: 100dvh; padding: var(--pt) var(--pr) var(--pb) var(--pl); columns: 1; column-gap: calc(var(--pl) + var(--pr)); overflow: auto hidden; overflow-anchor: none; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .m-paged::-webkit-scrollbar { display: none; }
-/* No box in the columns: below a last block that ends on a page's last line, even an empty one would begin a page of its own. */
-.m-pages { display: contents; }
+/* Out of the columns' flow: below a last block that ends on a page's last line, even an empty box would begin a page of its own.
+   One positioned box for all markers: each one positioned by the columns' own box made a change of layout slower, seconds in a book. */
+.m-paged .m-pages { position: absolute; top: 0; left: 0; width: 100%; height: 1px; }
 .m-pages > i { position: absolute; top: 0; width: 1px; height: 1px; scroll-snap-align: start; scroll-snap-stop: always; }
 /* A scroller in a column cannot be split over pages: code wraps instead, and a table or an image is at most a page high. */
 .m-paged .blk .code { white-space: pre-wrap; overflow: visible; overflow-wrap: anywhere; }
