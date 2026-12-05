@@ -1353,7 +1353,7 @@ test("paged, no picture or code is wider or taller than a page, and a wide table
   expect(await shownPage(page)).toBe(onPage);
 });
 
-test("paged, a picture that loads keeps the block that began the page in view, and a summary opened during a turn does not stop it", async ({ page }) => {
+test("paged, a picture that loads keeps the block that began the page in view", async ({ page }) => {
   await openPaged(page, { ...ARTICLE, blocks: [ARTICLE.blocks[2], ...longArticle(60).blocks] });
   const tall = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="1600"><rect width="400" height="1600" fill="#8ab"/></svg>`;
   let release = () => {};
@@ -1368,12 +1368,28 @@ test("paged, a picture that loads keeps the block that began the page in view, a
   release();
   await expect(page.getByRole("img", { name: "A figure" })).toHaveJSProperty("complete", true);
   await expect.poll(() => showsBlock(page, first)).toBe(true);
-  const now = await shownPage(page);
-  expect(now, "the picture took a page of its own").toBe(3);
+  expect(await shownPage(page), "the picture took a page of its own").toBe(3);
+});
 
-  await tapEdge(page, "right");
-  await page.evaluate(() => (document.querySelector("details")!.open = true));
-  await expect.poll(() => shownPage(page)).toBe(now + 1);
+test("paged, a layout change while the reader turns leaves the turn alone, and the page it ends on is kept", async ({ page }) => {
+  await openPaged(page);
+  const first = await turnOn(page, 2);
+  // Headless Chromium turns at once and snaps any scroll to a page: without snapping, a scroll part-way is a turn held there.
+  await page.addStyleTag({ content: ".m-paged { scroll-snap-type: none }" });
+  const left = await page.evaluate(async () => {
+    const m = document.querySelector("main")!;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    m.scrollLeft += 150;
+    await frame();
+    document.querySelector("details")!.open = true;
+    await frame();
+    await frame();
+    return m.scrollLeft;
+  });
+  expect(left, "still where the reader is").toBe(390 * 2 + 150);
+  await page.evaluate(() => (document.querySelector("main")!.scrollLeft = 390 * 3));
+  expect(await placeKept(page), "the place of the page the turn ended on").not.toBe(first);
+  expect(await shownPage(page)).toBe(3);
 });
 
 test("paged, text that grows without resizing the screen keeps the block that began the page in view, and every page can be reached", async ({ page }) => {
