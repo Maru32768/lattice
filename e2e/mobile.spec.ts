@@ -1219,6 +1219,10 @@ test("a tap at the right or left edge turns one page on or back, and none past t
   await tapEdge(page, "left");
   await page.waitForTimeout(500);
   expect(await shownPage(page)).toBe(0);
+  await page.mouse.click(390 * 0.8, 500);
+  await expect.poll(() => shownPage(page), "a quarter of the width").toBe(1);
+  await page.mouse.click(390 * 0.2, 500);
+  await expect.poll(() => shownPage(page)).toBe(0);
 
   await page.evaluate(() => {
     const m = document.querySelector("main")!;
