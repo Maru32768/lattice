@@ -556,7 +556,7 @@ export function ArticlePage({
 
   /** Paged, a tap on the left or right quarter turns back or on, and one at the top in between shows or hides the bar. */
   // Before a sentence's own tap: one on a sticky's passage opens the sticky. Paged, one at an edge turns the page and one at
-  // the top shows the bar whatever is there: on a page full of passages they could not be reached otherwise.
+  // the top shows or hides the bar whatever is there: on a page full of passages they could not be reached otherwise.
   const onTap = (e: React.MouseEvent<HTMLElement>) => {
     const main = e.currentTarget;
     const x = e.clientX / window.innerWidth;
