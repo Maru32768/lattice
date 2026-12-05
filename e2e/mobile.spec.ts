@@ -2288,3 +2288,21 @@ test("without highlights, a tap on a sticky's passage shows its sentence in the 
   await pickInMenu(page, "付箋を見る");
   await expect(page.getByRole("dialog", { name: "付箋" }).getByText("続きの答え。")).toBeVisible();
 });
+
+test("an article opens, stickies and all, in a browser without Map.groupBy and toSorted (iOS before 17.4)", async ({ page }) => {
+  await page.addInitScript(() => {
+    delete (Map as unknown as Record<string, unknown>).groupBy;
+    delete (Array.prototype as unknown as Record<string, unknown>).toSorted;
+  });
+  await start(page);
+  await page.route("**/api/articles/1", (route) => route.fulfill({ json: { ...ARTICLE, stickies: STICKIES } }));
+  await page.getByRole("link", { name: /First article/ }).click();
+  await expect(page.getByText("一文目。")).toBeVisible();
+  await pickInMenu(page, "付箋を見る");
+  await expect(page.getByRole("dialog", { name: "付箋" }).locator(".m-sticky-a")).toHaveText([
+    "見出しの説明。",
+    "<b>理由</b>は[1]です。",
+    "続きの答え。",
+    "わけ。",
+  ]);
+});

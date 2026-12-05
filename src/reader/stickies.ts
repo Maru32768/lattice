@@ -91,13 +91,17 @@ export function cardsOf(saved: Sticky[], asks: Ask[], blocks: { id: number }[]):
     ...saved.map((sticky) => ({ key: `s${sticky.id}`, blockId: sticky.block_id, parent: of.get(sticky.parent), sticky })),
     ...asks.filter((a): a is PassageAsk => !isFollowUp(a)).map((ask) => ({ key: `a${ask.key}`, blockId: ask.blockId, parent: of.get(ask.parent), ask })),
   ];
-  const on = Map.groupBy(all, (c) => c.parent);
+  // Not Map.groupBy nor toSorted: the phone page runs this on iOS before 17.4.
+  const on = new Map<string | undefined, typeof all>();
+  for (const c of all) {
+    on.set(c.parent, [...(on.get(c.parent) ?? []), c]);
+  }
   const down = (c: (typeof all)[number], root: (typeof all)[number], depth: number): Card[] => [
     { ...c, blockId: root.blockId, root: root.key, depth },
     ...(on.get(c.key) ?? []).flatMap((child) => down(child, root, depth + 1)),
   ];
   const ordinal = (c: { blockId: number | null }) => blocks.findIndex((b) => b.id === c.blockId);
-  return (on.get(undefined) ?? []).toSorted((a, b) => ordinal(a) - ordinal(b)).flatMap((c) => down(c, c, 0));
+  return [...(on.get(undefined) ?? [])].sort((a, b) => ordinal(a) - ordinal(b)).flatMap((c) => down(c, c, 0));
 }
 
 /**
