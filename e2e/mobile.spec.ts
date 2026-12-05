@@ -1620,3 +1620,29 @@ test("paged, turning the phone and back keeps the block that began the page in v
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => showsBlock(page, first)).toBe(true);
 });
+
+test("paged, a word selected on a later page can be saved, and the page stays", async ({ page }) => {
+  const seen = await start(page);
+  await page.route("**/api/articles/1", (route) => route.fulfill({ json: longArticle(60) }));
+  await page.getByRole("link", { name: /First article/ }).click();
+  await pickInMenu(page, "ページ送りで読む");
+  await turnOn(page, 2);
+  await tapTop(page);
+  await page.getByRole("button", { name: "原文" }).click();
+  await page.locator("header").dispatchEvent("click");
+  await expect.poll(() => shownPage(page)).toBeGreaterThanOrEqual(2);
+  const on = await shownPage(page);
+  const id = await firstOnPage(page);
+  await page.evaluate((id) => {
+    const text = [...document.querySelectorAll(`[data-block='${id}'] .sent`)].at(-1)!.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, "Paragraph".length);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  }, id);
+  await page.getByRole("button", { name: "単語を登録: Paragraph" }).click();
+  await expect.poll(() => sentOps(seen).at(-1)?.op.kind).toBe("vocab_add");
+  await page.waitForTimeout(500);
+  expect(await shownPage(page)).toBe(on);
+});
