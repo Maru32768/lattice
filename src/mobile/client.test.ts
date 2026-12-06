@@ -261,6 +261,7 @@ test("a sticky answers the question it was made by, and no other", () => {
   const refused = JSON.stringify({ code: "llm.failed" });
   assert.equal(answeredIn([sticky({})], { ...passage(), error: refused }), false, "the PC's own failure stored nothing: an older sticky is not its answer");
   assert.equal(answeredIn([sticky({})], { ...passage(), error: undefined }), false, "still waiting");
+  assert.equal(answeredIn([sticky({})], { ...passage(), error: "provider unavailable: down" }), false, "a provider's own words, not a code");
 });
 
 test("a chat question the PC forgot is answered when its thread has it", () => {
@@ -274,6 +275,7 @@ test("a chat question the PC forgot is answered when its thread has it", () => {
   assert.equal(answeredInChat([message(4, "fsyncは？")], on("fsyncは？")), false, "another thread's");
   assert.equal(answeredInChat(thread, on("fsyncは？", JSON.stringify({ code: "llm.failed" }))), false, "the PC's own failure stored nothing");
   assert.equal(answeredInChat(thread, { ...on("fsyncは？"), error: undefined }), false, "still waiting");
+  assert.equal(answeredInChat(thread, on("fsyncは？", "provider failed: HTTP 500")), false, "a provider's own words, not a code");
   const first = { error: lost, ask: { type: "chat" as const, scope: ALL, question: "WALとは？" } };
   assert.equal(answeredInChat(thread, first), false, "a new chat's first question has no thread to look in");
 });

@@ -561,8 +561,8 @@ export function askStateOf(status: number, body: unknown): MobileAskState | null
   return status >= 400 && isCoded(error) ? { status: "failed", error } : null;
 }
 
-/** The PC no longer knows the question: it was started again since. */
-export const isLost = (error: string | undefined) => !!error && (JSON.parse(error) as { code: string }).code === "mobile.askLost";
+/** The PC no longer knows the question: it was started again since. A provider's failure comes as plain text. */
+export const isLost = (error: string | undefined) => isCoded(error) && (JSON.parse(error) as { code: string }).code === "mobile.askLost";
 
 /** Whether the PC may have answered a question that failed here: it never said, or no longer knows. Its own failure stored nothing. */
 const maybeAnswered = (error: string | undefined) => error === "" || isLost(error);

@@ -210,12 +210,15 @@ test("a new chat's question the PC forgot points to the list; a failure is sent 
   let failing = true;
   const sent = await start(page, {
     get: (route) =>
-      failing ? route.fulfill({ json: { status: "failed", ...coded("llm.failed") } }) : route.fulfill({ status: 404, json: coded("mobile.askLost") }),
+      // A provider's failure is its own words, not a code.
+      failing
+        ? route.fulfill({ json: { status: "failed", error: "provider failed: HTTP 500" } })
+        : route.fulfill({ status: 404, json: coded("mobile.askLost") }),
   });
   await openList(page);
   await fromMenu(page, "対話");
   await ask(page, "WALとは？");
-  await expect(page.getByRole("alert")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("alert")).toHaveText("provider failed: HTTP 500", { timeout: 10_000 });
   await page.waitForTimeout(2500);
   expect(sent).toHaveLength(1);
 
