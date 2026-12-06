@@ -248,3 +248,13 @@ test("a PC with AI from the phone off offers no chat", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "質問" })).toHaveCount(0);
   expect(sent).toEqual([]);
 });
+
+test("an answer with nothing in scope is the PC's own message, in the display language", async ({ page }) => {
+  const none = { ...message(100, 7, "WALとは？", JSON.stringify({ code: "chat.noSources", params: {} })), mode: "none" };
+  await start(page, { get: (route) => route.fulfill({ json: { status: "done", chat: none } }), messages: () => [none] });
+  await openList(page);
+  await fromMenu(page, "対話");
+  await ask(page, "WALとは？");
+  await expect(page.getByText("この範囲の保存済み記事には、質問に関係する箇所が見つかりませんでした", { exact: false })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("chat.noSources", { exact: false })).toHaveCount(0);
+});
