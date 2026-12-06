@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useT } from "../i18n";
 import { passageIn } from "../reader/passage";
 import { labelOf, type Card } from "../reader/stickies";
+import type { LocalAsk } from "./client";
 import { Sheet } from "./Sheet";
 
 /** A sticky's passage in the text shown, by the key of its card. */
@@ -76,26 +78,140 @@ export function cardsAt(marks: Mark[], cards: Card[], x: number, y: number): Car
   return cards.filter((c) => roots.has(c.root));
 }
 
-/** The stickies of `cards`, each set in under the one whose answer it was asked on. */
-export function StickySheet({ cards, onClose }: { cards: Card[]; onClose: () => void }) {
+/** A passage of the article's text as it was selected, to ask about. */
+export type Picked = { blockId: number; quote: string; quotePrefix: string | null; quoteSuffix: string | null };
+
+/** How far a question sent to the PC has come, and what to do with one that failed. */
+function AskStatus({ ask, onRetry, onDiscard }: { ask: LocalAsk; onRetry: (id: string) => void; onDiscard: (id: string) => void }) {
   const t = useT();
+  if (ask.error == null) {
+    return (
+      <p className="m-note" role="status">
+        {t("mobile.askWaiting")}
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className="m-note" role="alert">
+        {ask.error ? t.msg(ask.error) : t("mobile.askUnsent")}
+      </p>
+      <div className="m-ask-row">
+        <button className="btn" onClick={() => onRetry(ask.id)}>
+          {t("mobile.askAgain")}
+        </button>
+        <button className="btn" onClick={() => onDiscard(ask.id)}>
+          {t("mobile.discard")}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function AskForm({ label, placeholder, onSend }: { label: string; placeholder: string; onSend: (question: string) => void }) {
+  const t = useT();
+  const [question, setQuestion] = useState("");
+  return (
+    <div className="m-ask-form">
+      <textarea className="input" rows={3} aria-label={label} placeholder={placeholder} value={question} onChange={(e) => setQuestion(e.target.value)} />
+      <button className="btn pri" disabled={!question.trim()} onClick={() => onSend(question)}>
+        {t("chatPane.send")}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The stickies of `cards`, each set in under the one whose answer it was asked on, then the questions of `asks` on a
+ * passage, which have no sticky yet, then the passage to write a question on. `ai`: the PC takes questions now.
+ */
+// shortcut: no sticky can be asked on an answer's text here, as the PC's Reader can: selecting in a sheet that scrolls
+// fights the phone's own selection menu. Build it when readers ask for it.
+export function StickySheet({
+  cards,
+  asks,
+  writing,
+  ai,
+  onAsk,
+  onFollowUp,
+  onRetry,
+  onDiscard,
+  onClose,
+}: {
+  cards: Card[];
+  asks: LocalAsk[];
+  writing: Picked | null;
+  ai: boolean;
+  onAsk: (question: string) => void;
+  onFollowUp: (sticky: number, question: string) => void;
+  onRetry: (id: string) => void;
+  onDiscard: (id: string) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  /** The sticky whose follow-up is being written. */
+  const [following, setFollowing] = useState<number | null>(null);
   return (
     <Sheet open onClose={onClose} title={t("stickies.title")} className="m-stickies">
-      {cards.map(
-        (c) =>
-          "sticky" in c && (
-            <section key={c.key} className="m-sticky" style={{ marginInlineStart: Math.min(c.depth, 3) * 16 }}>
-              <span className="m-sticky-kind">{labelOf(t, c.sticky)}</span>
-              <blockquote>{c.sticky.quote}</blockquote>
-              {c.sticky.messages.map((m) => (
-                <div key={m.id}>
-                  {m.question && <p className="m-sticky-q">{m.question}</p>}
-                  {/* Model output over an untrusted page: text only. */}
-                  <p className="m-sticky-a">{m.answer}</p>
-                </div>
-              ))}
+      {cards.map((c) => {
+        if (!("sticky" in c)) {
+          return null;
+        }
+        const { id } = c.sticky;
+        // One at a time on a sticky, as on the PC.
+        const asked = asks.find((a) => a.ask.type === "follow_up" && a.ask.sticky === id);
+        return (
+          <section key={c.key} className="m-sticky" style={{ marginInlineStart: Math.min(c.depth, 3) * 16 }}>
+            <span className="m-sticky-kind">{labelOf(t, c.sticky)}</span>
+            <blockquote>{c.sticky.quote}</blockquote>
+            {c.sticky.messages.map((m) => (
+              <div key={m.id}>
+                {m.question && <p className="m-sticky-q">{m.question}</p>}
+                {/* Model output over an untrusted page: text only. */}
+                <p className="m-sticky-a">{m.answer}</p>
+              </div>
+            ))}
+            {asked && (
+              <>
+                <p className="m-sticky-q">{asked.ask.question}</p>
+                <AskStatus ask={asked} onRetry={onRetry} onDiscard={onDiscard} />
+              </>
+            )}
+            {ai && !asked && following !== id && (
+              <button className="btn" onClick={() => setFollowing(id)}>
+                {t("stickies.followUp")}
+              </button>
+            )}
+            {ai && !asked && following === id && (
+              <AskForm
+                label={t("stickies.followUpLabel")}
+                placeholder={t("stickies.followUpPlaceholder")}
+                onSend={(question) => {
+                  setFollowing(null);
+                  onFollowUp(id, question);
+                }}
+              />
+            )}
+          </section>
+        );
+      })}
+      {asks.map(
+        (a) =>
+          a.ask.type === "passage" && (
+            <section key={a.id} className="m-sticky">
+              <span className="m-sticky-kind">{t(`stickies.${a.ask.kind}`)}</span>
+              <blockquote>{a.ask.quote}</blockquote>
+              {a.ask.question && <p className="m-sticky-q">{a.ask.question}</p>}
+              <AskStatus ask={a} onRetry={onRetry} onDiscard={onDiscard} />
             </section>
           ),
+      )}
+      {writing && (
+        <section className="m-sticky">
+          <span className="m-sticky-kind">{t("stickies.question")}</span>
+          <blockquote>{writing.quote}</blockquote>
+          <AskForm label={t("stickies.questionLabel")} placeholder={t("stickies.placeholder")} onSend={onAsk} />
+        </section>
       )}
     </Sheet>
   );

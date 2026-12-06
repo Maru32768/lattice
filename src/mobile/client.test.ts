@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { ArticleRow } from "../bindings";
-import { type LocalOp, fragmentOf, inboxWaits, newOpId, resultOf, settled, settledByPc, withOps } from "./client.ts";
+import type { ArticleRow, Sticky, StickyKind } from "../bindings";
+import { type LocalOp, answeredIn, askStateOf, fragmentOf, inboxWaits, newOpId, resultOf, settled, settledByPc, withOps } from "./client.ts";
 import { savableUrl } from "./urls.ts";
 import { FIRST_VIEW, type ListView, isOldList, options, visibleArticles } from "./list.ts";
 import { NO_FACETS, NO_KEPT, keep, viewKey, type Facets } from "../library/library.ts";
@@ -201,4 +201,57 @@ test("the PC's list settles only what the snapshot, made since, shows too", () =
     ["shown"],
     "made offline, sent after that snapshot: it is not in it",
   );
+});
+
+test("only Lattice's own word says how far a question has come", () => {
+  const sticky = { id: 5 };
+  assert.deepEqual(askStateOf(202, { status: "pending" }), { status: "pending" });
+  assert.deepEqual(askStateOf(200, { status: "done", sticky }), { status: "done", sticky });
+  assert.deepEqual(askStateOf(200, { status: "failed", error: "e" }), { status: "failed", error: "e" });
+  const coded = JSON.stringify({ code: "mobile.asksFull", params: {} });
+  for (const status of [400, 403, 404, 429]) {
+    assert.deepEqual(askStateOf(status, { error: coded }), { status: "failed", error: coded }, String(status));
+  }
+  // A captive portal's page, a tunnel with the PC off, a proxy's refusal, the Worker's own 404.
+  const notLattice: [number, unknown][] = [
+    [200, null],
+    [200, { status: "applied" }],
+    [502, null],
+    [403, { error: "forbidden" }],
+    [404, { error: "not found" }],
+    [200, { error: coded }],
+  ];
+  for (const [status, body] of notLattice) {
+    assert.equal(askStateOf(status, body), null, `${status} ${JSON.stringify(body)}`);
+  }
+});
+
+test("a sticky answers the question it was made by, and no other", () => {
+  const sticky = (more: Partial<Sticky>): Sticky => ({
+    id: 5,
+    article_id: 1,
+    block_id: 11,
+    parent: null,
+    origin: "text",
+    kind: "detail",
+    quote: "MVCC",
+    quote_prefix: null,
+    quote_suffix: null,
+    messages: [{ id: 50, question: "", answer: "a", citations: [] }],
+    ...more,
+  });
+  const passage = (kind: StickyKind = "detail", question = "") => ({
+    ask: { type: "passage" as const, article_id: 1, block_id: 11, kind, quote: " MVCC ", quote_prefix: null, quote_suffix: null, question },
+  });
+  assert.equal(answeredIn([sticky({})], passage()), true, "the PC trims the passage");
+  assert.equal(answeredIn([sticky({ kind: "term" })], passage()), false);
+  assert.equal(answeredIn([sticky({ quote: "WAL" })], passage()), false);
+  assert.equal(answeredIn([sticky({ origin: "answer" })], passage()), false);
+  assert.equal(answeredIn([sticky({})], passage("question", "why?")), false);
+  const asked = sticky({ kind: "question", messages: [{ id: 50, question: "why?", answer: "a", citations: [] }] });
+  assert.equal(answeredIn([asked], passage("question", "why? ")), true);
+  const followUp = (sticky: number, question: string) => ({ ask: { type: "follow_up" as const, sticky, question } });
+  assert.equal(answeredIn([asked], followUp(5, "why?")), true);
+  assert.equal(answeredIn([asked], followUp(5, "and then?")), false);
+  assert.equal(answeredIn([asked], followUp(6, "why?")), false);
 });

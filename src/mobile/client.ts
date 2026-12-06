@@ -1,5 +1,5 @@
 // The phone page's side of the API (design-review §32) and what it remembers on the device.
-import type { ArticleDoc, ArticleRow, MobileIcons, MobileIndex, MobileOp, MobileOpKind } from "../bindings";
+import type { ArticleDoc, ArticleRow, MobileAsk, MobileAskKind, MobileAskState, MobileIcons, MobileIndex, MobileOp, MobileOpKind, Sticky } from "../bindings";
 import type { LanguageMode } from "../reader/mixed.ts";
 
 /** The documents this page can read. `mobile::FORMAT`: a page and its documents can differ for a while, across an update. */
@@ -9,6 +9,7 @@ const LIBRARY = "lattice.mobile.library";
 const LANGUAGE = "lattice.mobile.language";
 const PAGED = "lattice.mobile.paged";
 const OPS = "lattice.mobile.ops";
+const ASKS = "lattice.mobile.asks";
 const LIVE = "lattice.mobile.live";
 const DOCS = "lattice-docs";
 /** Articles kept for reading without a connection, newest first. */
@@ -85,6 +86,7 @@ export function adoptToken(pasted?: string): "same library" | "other library" | 
     // Article ids mean something else in another library, so nothing kept from one may reach the other. A new token of the same library keeps it all.
     if (other) {
       updateOps(() => []);
+      updateAsks(() => []);
       void dropDocs();
       forget(LIVE);
       live = null;
@@ -299,6 +301,7 @@ export async function disconnect() {
     // Nothing was stored, then.
   }
   ops = [];
+  asks = [];
   live = null;
   liveAnswers = false;
   listeners.forEach((l) => l());
@@ -344,6 +347,10 @@ function updateOps(change: (local: LocalOp[]) => LocalOp[]) {
 function otherTabChanged(e: StorageEvent) {
   if (e.key === OPS || e.key === null) {
     ops = parseOps(e.newValue);
+    listeners.forEach((l) => l());
+  }
+  if (e.key === ASKS || e.key === null) {
+    asks = parseOps(e.newValue) as unknown[] as LocalAsk[];
     listeners.forEach((l) => l());
   }
 }
@@ -489,6 +496,137 @@ export function submit(op: MobileOpKind) {
 /** For what can never get through, such as an operation a proxy always refuses. */
 export function discardUnsent() {
   updateOps((local) => local.filter((o) => o.sent));
+}
+
+// ---- questions ----------------------------------------------------------------------------------
+
+/** How often a question without an answer is looked up. */
+const POLL_MS = 2000;
+
+/**
+ * A question sent from this phone, until its answer is in the article. Only the PC takes one, and answers it whether or
+ * not this page stays open. `error`: it ended without an answer, as the PC's coded message says, or "" when it never
+ * reached the PC. Never sent again by itself: each sending uses the PC's AI.
+ */
+export interface LocalAsk extends MobileAsk {
+  article: number;
+  at: number;
+  error?: string;
+}
+
+let asks = parseOps(read(ASKS)) as unknown[] as LocalAsk[];
+
+function updateAsks(change: (local: LocalAsk[]) => LocalAsk[]) {
+  const stored = read(ASKS);
+  asks = change(stored == null ? asks : (parseOps(stored) as unknown[] as LocalAsk[]));
+  write(ASKS, JSON.stringify(asks));
+  listeners.forEach((l) => l());
+}
+
+/** Changes with the operations: `subscribeOps` tells of both. */
+export const localAsks = () => asks;
+
+/**
+ * What an answer about a question says, or null when it is not Lattice's own word: a tunnel's page, a proxy's refusal.
+ * Lattice's refusal is a failure with its reason.
+ */
+export function askStateOf(status: number, body: unknown): MobileAskState | null {
+  const { status: said, error } = (body ?? {}) as { status?: unknown; error?: unknown };
+  if (status >= 200 && status < 300 && (said === "pending" || said === "done" || said === "failed")) {
+    return body as MobileAskState;
+  }
+  return status >= 400 && isCoded(error) ? { status: "failed", error } : null;
+}
+
+/** Whether a sticky of `stickies` is the answer to `ask`: of a question the PC no longer knows, it may have been answered all the same. */
+export function answeredIn(stickies: Sticky[], { ask }: Pick<LocalAsk, "ask">): boolean {
+  const question = ask.question.trim();
+  return ask.type === "follow_up"
+    ? stickies.some((s) => s.id === ask.sticky && s.messages.some((m) => m.question === question))
+    : stickies.some((s) => s.origin === "text" && s.kind === ask.kind && s.quote === ask.quote.trim() && (s.messages[0]?.question ?? "") === question);
+}
+
+const answerListeners = new Set<(ask: LocalAsk, sticky: Sticky) => void>();
+/** An answer that arrived: its sticky is in no document this page has read. */
+export const subscribeAnswers = (answered: (ask: LocalAsk, sticky: Sticky) => void) => {
+  answerListeners.add(answered);
+  return () => void answerListeners.delete(answered);
+};
+
+function settle(ask: LocalAsk, state: MobileAskState) {
+  // Gone since: discarded here or in another tab, where the answer is of no use.
+  if (!asks.some((a) => a.id === ask.id)) {
+    return;
+  }
+  if (state.status === "done") {
+    updateAsks((local) => local.filter((a) => a.id !== ask.id));
+    answerListeners.forEach((l) => l(ask, state.sticky));
+  } else if (state.status === "failed") {
+    updateAsks((local) => local.map((a) => (a.id === ask.id ? { ...a, error: state.error } : a)));
+  }
+}
+
+async function askPc(ask: LocalAsk, send: boolean): Promise<MobileAskState | null> {
+  const base = (await liveNow()) ? `${live}/` : "";
+  const response = await fetch(`${base}api/asks${send ? "" : `/${ask.id}`}`, {
+    ...(send ? { method: "POST", body: JSON.stringify({ id: ask.id, ask: ask.ask }) } : {}),
+    headers: { ...authorization(), ...(send ? { "Content-Type": "application/json" } : {}) },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  return askStateOf(response.status, await response.json().catch(() => null));
+}
+
+let watching = false;
+/** Looks up the questions without an answer until each has one or has failed. */
+export async function watchAsks() {
+  if (watching) {
+    return;
+  }
+  watching = true;
+  const waiting = () => asks.filter((a) => a.error == null);
+  while (waiting().length > 0) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    for (const ask of waiting()) {
+      // No word of Lattice's (the PC asleep, a tunnel's page) settles nothing: the PC may still be answering.
+      const state = await askPc(ask, false).catch(() => null);
+      if (state) {
+        settle(ask, state);
+      }
+    }
+  }
+  watching = false;
+}
+
+async function sendAsk(ask: LocalAsk) {
+  const state = await askPc(ask, true).catch(() => null);
+  settle(ask, state ?? { status: "failed", error: "" });
+  void watchAsks();
+}
+
+/** Asks the PC about a passage of `article`, or on in one of its stickies. */
+export function submitAsk(article: number, ask: MobileAskKind): string {
+  const sent: LocalAsk = { id: newOpId(), ask, article, at: Date.now() };
+  updateAsks((local) => [...local, sent]);
+  void sendAsk(sent);
+  return sent.id;
+}
+
+/** Asks again what failed, as a new question: the PC keeps the failure under the old id. */
+export function retryAsk(id: string): string | null {
+  const failed = asks.find((a) => a.id === id);
+  if (!failed) {
+    return null;
+  }
+  const sent: LocalAsk = { ...failed, id: newOpId(), at: Date.now(), error: undefined };
+  updateAsks((local) => local.map((a) => (a.id === id ? sent : a)));
+  void sendAsk(sent);
+  return sent.id;
+}
+
+export function discardAsks(drop: (ask: LocalAsk) => boolean) {
+  if (asks.some(drop)) {
+    updateAsks((local) => local.filter((a) => !drop(a)));
+  }
 }
 
 // ---- language -----------------------------------------------------------------------------------

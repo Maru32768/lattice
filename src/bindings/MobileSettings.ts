@@ -5,4 +5,8 @@ export type MobileSettings = { mode: MobileServerMode, port: number,
 /**
  * The address the phone opens, when a tunnel gives it one. Empty: this PC's own address.
  */
-public_url: string, };
+public_url: string, 
+/**
+ * Whoever holds the phone's token may ask this PC's AI.
+ */
+ai: boolean, };

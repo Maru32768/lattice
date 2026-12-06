@@ -24,6 +24,11 @@ applied_ops: Array<string>,
  */
 read_only: boolean, 
 /**
+ * The server answers questions (`MobileAsk`): only the app's own does, with its setting on, and the page offers none
+ * without. Absent from a list made before there were any.
+ */
+ai?: boolean, 
+/**
  * The PC's own address. A page reading the snapshot goes there whenever it can reach it.
  */
 live_url: string | null, 
