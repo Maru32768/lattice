@@ -207,7 +207,7 @@ export function ArticlePage({
   const [{ mode, percent }, setLanguage] = useState(savedLanguage);
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
   const [paged, setPaged] = useState(savedPaged);
-  /** Paged, the bar is hidden until a tap that is no turn and on no sentence, or a flick up, shows it. */
+  /** Paged, the bar is hidden until a tap that is no turn and on no sentence, or a flick up, shows it; a flick down hides it. */
   const [bar, setBar] = useState(false);
   /** Paged, the page shown and how many there are, from 0. */
   const [folio, setFolio] = useState<{ at: number; of: number } | null>(null);
@@ -777,9 +777,9 @@ export function ArticlePage({
           const to = e.changedTouches[0];
           flick.current = null;
           const up = from && to ? from.y - to.clientY : 0;
-          // Not a selection's handle dragged up.
-          if (from && to && up > 48 && Math.abs(to.clientX - from.x) * 2 < up && window.getSelection()?.isCollapsed !== false) {
-            setBar(true);
+          // Up shows the bars and down hides them, as a sheet from the bottom. Not a selection's handle dragged.
+          if (from && to && Math.abs(up) > 48 && Math.abs(to.clientX - from.x) * 2 < Math.abs(up) && window.getSelection()?.isCollapsed !== false) {
+            setBar(up > 0);
           }
         }}
       >

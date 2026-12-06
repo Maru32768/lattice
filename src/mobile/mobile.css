@@ -97,6 +97,8 @@ dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
    gap are the scroller's width, so the gap is the two side paddings. */
 .m-paged { --pl: max(16px, env(safe-area-inset-left)); --pr: max(16px, env(safe-area-inset-right)); --pt: max(12px, env(safe-area-inset-top)); --pb: max(24px, env(safe-area-inset-bottom)); --page: calc(100dvh - var(--pt) - var(--pb)); position: relative; box-sizing: border-box; height: 100dvh; padding: var(--pt) var(--pr) var(--pb) var(--pl); columns: 1; column-gap: calc(var(--pl) + var(--pr)); overflow: auto hidden; overflow-anchor: none; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .m-paged::-webkit-scrollbar { display: none; }
+/* A flick down hides the bars: on a page that does not scroll, Chrome on Android would take it to reload the page. */
+html:has(.m-paged) { overscroll-behavior-y: none; }
 /* Out of the columns' flow: below a last block that ends on a page's last line, even an empty box would begin a page of its own.
    One positioned box for all markers: each one positioned by the columns' own box made a change of layout slower, seconds in a book. */
 .m-paged .m-pages { position: absolute; top: 0; left: 0; width: 100%; height: 1px; }
