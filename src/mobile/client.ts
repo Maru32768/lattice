@@ -538,9 +538,17 @@ export function askStateOf(status: number, body: unknown): MobileAskState | null
   return status >= 400 && isCoded(error) ? { status: "failed", error } : null;
 }
 
-/** Whether a sticky of `stickies` is the answer to `ask`: of a question the PC no longer knows, it may have been answered all the same. */
-export function answeredIn(stickies: Sticky[], { ask }: Pick<LocalAsk, "ask">): boolean {
+/** Whether the PC may have answered a question that failed here: it never said, or no longer knows. Its own failure stored nothing. */
+function maybeAnswered(error: string | undefined) {
+  return error === "" || (error != null && (JSON.parse(error) as { code: string }).code === "mobile.askLost");
+}
+
+/** Whether a sticky of `stickies` is the answer to `ask`, which failed without the PC's word on it. */
+export function answeredIn(stickies: Sticky[], { ask, error }: Pick<LocalAsk, "ask" | "error">): boolean {
   const question = ask.question.trim();
+  if (!maybeAnswered(error)) {
+    return false;
+  }
   return ask.type === "follow_up"
     ? stickies.some((s) => s.id === ask.sticky && s.messages.some((m) => m.question === question))
     : stickies.some((s) => s.origin === "text" && s.kind === ask.kind && s.quote === ask.quote.trim() && (s.messages[0]?.question ?? "") === question);

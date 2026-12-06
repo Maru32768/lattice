@@ -226,12 +226,10 @@ test("a question the PC forgot after it stored the sticky is no failure", async 
   await page.getByRole("button", { name: "詳しく" }).click();
   await expect(page.getByRole("dialog", { name: "付箋" }).getByRole("status")).toBeVisible();
   await page.unrouteAll({ behavior: "wait" });
-  // Lost first, then the article is read again with the sticky in it.
-  await start(page, { get: (route) => route.fulfill({ status: 404, json: coded("mobile.askLost") }) });
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.mobile.asks")), { timeout: 10_000 }).toContain("mobile.askLost");
-  await page.unrouteAll({ behavior: "wait" });
-  await start(page, { stickies: [sticky(5, "detail", "Second sentence", [[50, "", "二文目の説明。"]])] });
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.mobile.asks"))).toBe("[]");
+  // The article is read with the sticky in it before the PC says the question is lost.
+  const stickies = [sticky(5, "detail", "Second sentence", [[50, "", "二文目の説明。"]])];
+  await start(page, { stickies, get: (route) => route.fulfill({ status: 404, json: coded("mobile.askLost") }) });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.mobile.asks")), { timeout: 10_000 }).toBe("[]");
   await page.getByRole("button", { name: "メニュー" }).click();
   await page.getByRole("menuitem", { name: "付箋を見る" }).click();
   const sheet = page.getByRole("dialog", { name: "付箋" });

@@ -249,12 +249,15 @@ export function ArticlePage({
     if (typeof result === "object" && result.doc == null) {
       onGone();
     }
-    if (typeof result === "object" && result.doc && !result.saved) {
-      // A question the PC no longer knows (it restarted) may have been answered before: with the sticky here, it failed nothing.
-      const { stickies } = result.doc;
-      discardAsks((a) => a.article === id && a.error != null && answeredIn(stickies, a));
-    }
   };
+  // A question the PC no longer knows (it restarted) may have been answered before: with the sticky here, it failed
+  // nothing. In an effect: the PC says so only after the article is read.
+  const fresh = typeof loaded === "object" && loaded.doc && !loaded.saved ? loaded.doc.stickies : null;
+  useEffect(() => {
+    if (fresh) {
+      discardAsks((a) => a.article === id && answeredIn(fresh, a));
+    }
+  }, [fresh, allAsks, id]);
   // App remounts this page per article.
   const firstLoad = useEffectEvent(() => void load());
   // oxlint-disable-next-line react/set-state-in-effect -- fetching the article is why the effect exists

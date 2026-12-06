@@ -241,6 +241,7 @@ test("a sticky answers the question it was made by, and no other", () => {
     ...more,
   });
   const passage = (kind: StickyKind = "detail", question = "") => ({
+    error: "",
     ask: { type: "passage" as const, article_id: 1, block_id: 11, kind, quote: " MVCC ", quote_prefix: null, quote_suffix: null, question },
   });
   assert.equal(answeredIn([sticky({})], passage()), true, "the PC trims the passage");
@@ -250,8 +251,12 @@ test("a sticky answers the question it was made by, and no other", () => {
   assert.equal(answeredIn([sticky({})], passage("question", "why?")), false);
   const asked = sticky({ kind: "question", messages: [{ id: 50, question: "why?", answer: "a", citations: [] }] });
   assert.equal(answeredIn([asked], passage("question", "why? ")), true);
-  const followUp = (sticky: number, question: string) => ({ ask: { type: "follow_up" as const, sticky, question } });
+  const lost = JSON.stringify({ code: "mobile.askLost" });
+  const followUp = (sticky: number, question: string) => ({ error: lost, ask: { type: "follow_up" as const, sticky, question } });
   assert.equal(answeredIn([asked], followUp(5, "why?")), true);
   assert.equal(answeredIn([asked], followUp(5, "and then?")), false);
   assert.equal(answeredIn([asked], followUp(6, "why?")), false);
+  const refused = JSON.stringify({ code: "llm.failed" });
+  assert.equal(answeredIn([sticky({})], { ...passage(), error: refused }), false, "the PC's own failure stored nothing: an older sticky is not its answer");
+  assert.equal(answeredIn([sticky({})], { ...passage(), error: undefined }), false, "still waiting");
 });
