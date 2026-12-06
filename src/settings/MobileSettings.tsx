@@ -191,6 +191,9 @@ export function MobileSettings() {
               spellCheck={false}
             />
           </SetRow>
+          <SetRow title={t("mobileSettings.ai")} desc={t("mobileSettings.aiDesc")} htmlFor="mobile-ai">
+            <Switch id="mobile-ai" checked={form.ai} onChange={(on) => edit({ ai: on })} />
+          </SetRow>
           {tailscale && (
             <SetRow
               title={t("mobileSettings.tailscale")}
@@ -223,6 +226,7 @@ export function MobileSettings() {
         </div>
         {!portOk && <p className="note err">{t("be.mobile.port", { min: String(MIN_PORT), max: String(MAX_PORT) })}</p>}
         {form.mode === "lan" && <p className="note warn">{t("mobileSettings.lanWarning")}</p>}
+        {form.mode === "lan" && form.ai && <p className="note warn">{t("mobileSettings.aiLan")}</p>}
         {publishWaits && (
           <p id="tailscale-save-first" className="note">
             {t("mobileSettings.tailscaleSaveFirst")}

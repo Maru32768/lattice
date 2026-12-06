@@ -105,7 +105,7 @@ pub struct Citation {
     pub text: String,
 }
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
 pub struct ChatMessage {
     pub id: i64,
@@ -337,6 +337,11 @@ pub async fn ask<L: LlmProvider, E: EmbeddingProvider>(
         Some(t) => store.chat_messages(t).map_err(e)?,
         None => Vec::new(),
     };
+    // Before the sources: a gone group has none, and its question would be stored as one its articles do not answer.
+    let group = match &scope {
+        Scope::Filter { filter: ArticleFilter::Group { id } } => Some(groups::get(store, *id)?),
+        _ => None,
+    };
     let limits = budget(store)?.limits();
     let ids = store.scope_articles(&scope).map_err(e)?;
     let (mode, sources) = match store.scope_sources(ids.as_deref(), PROSE_KINDS, limits.full_text_chars).map_err(e)? {
@@ -352,14 +357,22 @@ pub async fn ask<L: LlmProvider, E: EmbeddingProvider>(
     }
     let (input, sent) = input_text(&history, &sources, question, limits.context_chars);
     let mut applied = instructions::load(store)?.for_chat();
-    if let Scope::Filter { filter: ArticleFilter::Group { id } } = &scope {
-        applied.group = groups::get(store, *id)?.description;
+    if let Some(group) = group {
+        applied.group = group.description;
     }
     let system = applied.system(RULES, UNTRUSTED);
-    let c = llm.complete_json(&system, &input, &schema()).await.map_err(|e| e.to_string())?;
-    let answer = c.value["answer"].as_str().map(str::trim).filter(|a| !a.is_empty()).ok_or("malformed chat answer")?;
+    let c = llm.complete_json(&system, &input, &schema()).await.map_err(|e| e.message())?;
+    let answer = c.value["answer"].as_str().map(str::trim).filter(|a| !a.is_empty()).ok_or_else(|| msg!("chat.malformed"))?;
     let citations = citations(store, &c.value, answer, &sources[..sent]).map_err(e)?;
     store.save_chat_message(thread_id, choice, question, answer, citations, scope, mode, Some(&c.provider), c.model).map_err(e)
+}
+
+/// The scope and the model `thread_id` was last asked with, for going on in it as it was.
+pub fn thread_scope(store: &Store, thread_id: i64) -> std::result::Result<(Scope, Option<ChainEntry>), String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let scope = store.chat_messages(thread_id).map_err(e)?.pop().ok_or_else(|| msg!("chat.threadGone"))?.scope;
+    let llm = store.chat_threads().map_err(e)?.into_iter().find(|t| t.id == thread_id).and_then(|t| t.llm);
+    Ok((scope, llm))
 }
 
 async fn retrieve<E: EmbeddingProvider>(
@@ -672,10 +685,46 @@ mod tests {
             }
         }
         assert!(ask(&s, &Down, Some(&gemini), &Letters, Some(thread), "WAL は？", Scope::Article { id: a }).await.is_err());
+        struct Blank;
+        impl LlmProvider for Blank {
+            fn name(&self) -> &str {
+                "blank"
+            }
+            async fn complete_json(&self, _: &str, _: &str, _: &Value) -> std::result::Result<Completion, LlmError> {
+                Ok(Completion { value: json!({"answer": " ", "citations": []}), model: None, provider: "blank".into() })
+            }
+        }
+        let blank = ask(&s, &Blank, None, &Letters, Some(thread), "WAL は？", Scope::Article { id: a }).await.unwrap_err();
+        assert_eq!(blank, msg!("chat.malformed"), "the phone shows it as the PC's own word");
         assert_eq!(llm_of(thread), Some(opus), "a question that got no answer saves nothing");
 
         s.exec_for_test(&format!(r#"UPDATE chat_threads SET llm = '{{"kind":"gone","model":null}}' WHERE id = {thread}"#));
         assert_eq!(llm_of(thread), None, "an unreadable choice falls back to the chain");
+    }
+
+    #[tokio::test]
+    async fn a_thread_goes_on_as_it_was_asked_and_a_gone_group_stores_nothing() {
+        let (s, a, _, _) = library().await;
+        let llm = Fake::default();
+        let opus = ChainEntry { kind: crate::chain::ProviderKind::ClaudeCli, model: Some("opus".into()), effort: None };
+        let g = groups::create(&s, "WAL班").unwrap();
+        groups::add(&s, g, &[a]).unwrap();
+        let group = Scope::Filter { filter: ArticleFilter::Group { id: g } };
+        let thread = ask(&s, &llm, Some(&opus), &Letters, None, "WALとは？", group.clone()).await.unwrap().thread_id;
+        assert_eq!(thread_scope(&s, thread).unwrap(), (group.clone(), Some(opus)));
+        ask(&s, &llm, None, &Letters, Some(thread), "fsyncは？", Scope::Article { id: a }).await.unwrap();
+        assert_eq!(thread_scope(&s, thread).unwrap(), (Scope::Article { id: a }, None), "the last question's");
+
+        groups::delete(&s, g).unwrap();
+        let other = ask(&s, &llm, None, &Letters, None, "WALとは？", group.clone()).await.unwrap_err();
+        assert_eq!(other, msg!("groups.notFound"));
+        assert_eq!(ask(&s, &llm, None, &Letters, Some(thread), "WALとは？", group).await.unwrap_err(), msg!("groups.notFound"));
+        assert_eq!(s.chat_messages(thread).unwrap().len(), 2, "the thread is as it was");
+        assert_eq!(s.chat_threads().unwrap().len(), 1, "and no new one");
+        assert_eq!(llm.inputs.lock().unwrap().len(), 2);
+
+        s.delete_chat_thread(thread).unwrap();
+        assert_eq!(thread_scope(&s, thread).unwrap_err(), msg!("chat.threadGone"));
     }
 
     #[test]

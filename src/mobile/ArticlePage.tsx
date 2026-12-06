@@ -1,5 +1,5 @@
-import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import type { ArticleDoc, ArticleRow, VocabCapture } from "../bindings";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { ArticleDoc, ArticleRow, MobileAnswer, StickyKind, VocabCapture } from "../bindings";
 import { type PlainKey, useT } from "../i18n";
 import { translatedShare } from "../overlay/logic";
 import { BlockView, ImageFallback, OpenLink, Sentences, listMarkers, shownText } from "../reader/BlockView";
@@ -7,23 +7,34 @@ import { type LanguageMode, type Piece, TRANSLATABLE, blockPieces, nothingToTran
 import { captureIn, isWord } from "../vocab/vocab";
 import { Crashed } from "./ErrorBoundary";
 import {
+  type Chat,
   FormatMismatch,
+  type LocalAsk,
   type LocalOp,
   Unauthorized,
+  answeredIn,
+  discardAsks,
   loadArticle,
   loadImage,
+  localAsks,
+  retryAsk,
   savedLanguage,
   saveLanguage,
   savedPaged,
   savePaged,
   submit,
+  submitAsk,
+  subscribeAnswers,
+  subscribeOps,
+  watchAsks,
   withOps,
 } from "./client";
 import { blockOf, heightBefore, heightOf, keepOnRest, pageAt, pageShowing, placeIn, placeOnPage, scrollFor, shareBefore } from "../lib/places";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { Menu } from "./Menu";
-import { cardsOf, type Card } from "../reader/stickies";
-import { StickySheet, cardsAt, markStickies, unmarkStickies, type Mark } from "./Stickies";
+import { contextOf } from "../reader/passage";
+import { MAX_QUOTE, STICKY_KINDS, cardsOf } from "../reader/stickies";
+import { type Picked, StickySheet, cardsAt, markStickies, unmarkStickies, type Mark } from "./Stickies";
 
 type StoredBlock = ArticleDoc["blocks"][number];
 
@@ -171,8 +182,10 @@ export function ArticlePage({
   ops,
   unsent,
   writable,
+  ai,
   onGone,
   onBack,
+  onChat,
 }: {
   id: number;
   /** The article in the list, which is newer than the page's copy once the list has loaded. */
@@ -180,9 +193,13 @@ export function ArticlePage({
   ops: LocalOp[];
   unsent: number;
   writable: boolean;
+  /** The PC takes questions now. */
+  ai: boolean;
   /** The server no longer has it: the list should know. */
   onGone: () => void;
   onBack: (e: React.MouseEvent) => void;
+  /** Opens a chat, where `ai` allows. */
+  onChat: (chat: Chat) => void;
 }) {
   const t = useT();
   const [loaded, setLoaded] = useState<Loaded | "loading">("loading");
@@ -211,7 +228,15 @@ export function ArticlePage({
   const anchorRef = useRef<{ el: Element; px: number; share: number; laidOut: string } | null>(null);
   /** The stickies' passages on the text shown, and the stickies the sheet shows. */
   const stickyMarks = useRef<Mark[]>([]);
-  const [sheet, setSheet] = useState<Card[] | null>(null);
+  /**
+   * What the sheet shows: every sticky and question of the article, or the stickies by their root cards' keys and the
+   * questions by their ids, and the passage a question is being written on.
+   */
+  const [sheet, setSheet] = useState<{ all: boolean; roots: string[]; asks: string[]; writing: Picked | null } | null>(null);
+  /** The passage selected in the text, to ask about. */
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const allAsks = useSyncExternalStore(subscribeOps, localAsks);
+  const asks = allAsks.filter((a) => a.article === id);
   /** The word selected in one prose block, ready to send. */
   const [word, setWord] = useState<VocabCapture | null>(null);
   /** What just happened, said for a moment at the bottom. An object, so that saying it again keeps it longer. */
@@ -232,12 +257,53 @@ export function ArticlePage({
     setLoaded(result);
     if (typeof result === "object" && result.doc == null) {
       onGone();
+      discardAsks((a) => a.article === id);
     }
   };
+  // A question the PC no longer knows (it restarted) may have been answered before: with the sticky here, it failed
+  // nothing. In an effect: the PC says so only after the article is read.
+  const fresh = typeof loaded === "object" && loaded.doc && !loaded.saved ? loaded.doc.stickies : null;
+  useEffect(() => {
+    const answered = (a: LocalAsk) => a.article === id && fresh != null && answeredIn(fresh, a);
+    if (allAsks.some(answered)) {
+      discardAsks(answered);
+    }
+  }, [fresh, allAsks, id]);
   // App remounts this page per article.
   const firstLoad = useEffectEvent(() => void load());
   // oxlint-disable-next-line react/set-state-in-effect -- fetching the article is why the effect exists
   useEffect(() => firstLoad(), []);
+
+  // An answer brings its sticky, which the document read before does not have.
+  const onAnswer = useEffectEvent((ask: LocalAsk, answer: MobileAnswer) => {
+    if (ask.article !== id || !("sticky" in answer)) {
+      return;
+    }
+    const sticky = answer.sticky;
+    setLoaded((old) =>
+      typeof old === "object" && old.doc ? { ...old, doc: { ...old.doc, stickies: [...old.doc.stickies.filter((s) => s.id !== sticky.id), sticky] } } : old,
+    );
+    // The sheet that showed the question goes on with its sticky.
+    setSheet((old) => (old?.asks.includes(ask.id) ? { ...old, roots: [...old.roots, `s${sticky.id}`] } : old));
+  });
+  useEffect(() => {
+    // Those asked before this page was closed.
+    void watchAsks();
+    return subscribeAnswers((ask, answer) => onAnswer(ask, answer));
+  }, []);
+  const ask = (kind: StickyKind, passage: Picked, question: string) => {
+    const sent = submitAsk(id, {
+      type: "passage",
+      article_id: id,
+      block_id: passage.blockId,
+      kind,
+      quote: passage.quote,
+      quote_prefix: passage.quotePrefix,
+      quote_suffix: passage.quoteSuffix,
+      question,
+    });
+    setSheet({ all: false, roots: [], asks: [sent], writing: null });
+  };
 
   const choose = (m: LanguageMode, p: number) => {
     setLanguage({ mode: m, percent: p });
@@ -285,7 +351,10 @@ export function ArticlePage({
             : []),
         ]
       : []),
-    ...(cards.length > 0 ? [{ label: t("mobile.stickies"), onSelect: () => setSheet(cards) }] : []),
+    ...(ai ? [{ label: t("mobile.askArticle"), onSelect: () => onChat({ thread: null, scope: { kind: "article", id } }) }] : []),
+    ...(cards.length > 0 || asks.length > 0
+      ? [{ label: t("mobile.stickies"), onSelect: () => setSheet({ all: true, roots: [], asks: [], writing: null }) }]
+      : []),
     {
       label: paged ? t("mobile.readScrolled") : t("mobile.readPaged"),
       onSelect: () => {
@@ -338,16 +407,28 @@ export function ArticlePage({
 
   const onSelectionChange = useEffectEvent(() => {
     clearTimeout(timers.current.word);
-    if (typeof doc === "string" || doc == null || !writable) {
+    if (typeof doc === "string" || doc == null || !(writable || ai)) {
       return;
     }
     const sel = window.getSelection();
     const selected = sel?.toString() ?? "";
-    if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !isWord(selected)) {
-      timers.current.word = window.setTimeout(() => setWord(null), KEEP_WORD_MS);
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      timers.current.word = window.setTimeout(() => {
+        setWord(null);
+        setPicked(null);
+      }, KEEP_WORD_MS);
       return;
     }
     const range = sel.getRangeAt(0);
+    // The passage is of the block it starts in, as on the PC. Text of the sheet is none of the article's.
+    const from = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+    const start = from?.closest<HTMLElement>("[data-block]");
+    const quote = selected.trim();
+    setPicked(ai && start && quote && textRef.current?.contains(start) ? { blockId: Number(start.dataset.block), quote, ...contextOf(range, start) } : null);
+    if (!writable || !isWord(selected)) {
+      setWord(null);
+      return;
+    }
     const node = range.commonAncestorContainer;
     const el = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-block]");
     const block = el && doc.blocks.find((b) => String(b.id) === el.dataset.block);
@@ -594,7 +675,7 @@ export function ArticlePage({
     const tapped = edge === 0 && !top ? cardsAt(stickyMarks.current, cards, e.clientX, e.clientY) : [];
     if (tapped.length > 0) {
       e.stopPropagation();
-      setSheet(tapped);
+      setSheet({ all: false, roots: tapped.map((c) => c.root), asks: [], writing: null });
       return;
     }
     const block = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-block]") : null;
@@ -675,6 +756,7 @@ export function ArticlePage({
       return next;
     });
   const nothing = nothingToTranslate(blocks, doc.target_language);
+  const tooLong = !!picked && Array.from(picked.quote).length > MAX_QUOTE;
   const untranslated = mode !== "original" && !nothing && blocks.length > 0 && !blocks.some((b) => b.translation != null);
 
   return (
@@ -767,26 +849,76 @@ export function ArticlePage({
             {folio.at + 1} / {folio.of}
           </button>
         ))}
-      {sheet && <StickySheet cards={sheet} onClose={() => setSheet(null)} />}
-      {word && (
+      {sheet && (
+        <StickySheet
+          cards={sheet.all ? cards : cards.filter((c) => sheet.roots.includes(c.root))}
+          // A follow-up shows in its sticky's card: of a sheet without that card it is no part.
+          asks={asks.filter((a) => {
+            const { ask } = a;
+            const inSheet =
+              ask.type === "follow_up"
+                ? cards.some((c) => sheet.roots.includes(c.root) && "sticky" in c && c.sticky.id === ask.sticky)
+                : sheet.asks.includes(a.id);
+            return sheet.all || inSheet;
+          })}
+          writing={sheet.writing}
+          ai={ai}
+          onAsk={(question) => sheet.writing && ask("question", sheet.writing, question)}
+          onFollowUp={(sticky, question) => void submitAsk(id, { type: "follow_up", sticky, question })}
+          onRetry={(old) => {
+            const sent = retryAsk(old);
+            setSheet((s) => (s && sent ? { ...s, asks: s.asks.map((a) => (a === old ? sent : a)) } : s));
+          }}
+          onDiscard={(gone) => discardAsks((a) => a.id === gone)}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {(word || picked) && (
         <div className="m-word">
-          <button
-            className="btn pri"
-            onPointerDown={() => clearTimeout(timers.current.word)}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              submit({ kind: "vocab_add", capture: word });
-              setWord(null);
-              // Or the selection would offer the same word again.
-              window.getSelection()?.removeAllRanges();
-              say("mobile.wordTaken");
-            }}
-          >
-            {t("vocab.save")}: {word.surface}
-          </button>
+          {picked && tooLong && <span className="m-word-taken">{t("be.stickies.badQuote", { max: MAX_QUOTE })}</span>}
+          {picked &&
+            !tooLong &&
+            STICKY_KINDS.map((kind) => (
+              <button
+                key={kind}
+                className="btn"
+                onPointerDown={() => clearTimeout(timers.current.word)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (kind === "question") {
+                    setSheet({ all: false, roots: [], asks: [], writing: picked });
+                  } else {
+                    ask(kind, picked, "");
+                  }
+                  setPicked(null);
+                  setWord(null);
+                  // Or the selection would offer the same passage again.
+                  window.getSelection()?.removeAllRanges();
+                }}
+              >
+                {t(`stickies.${kind}`)}
+              </button>
+            ))}
+          {word && (
+            <button
+              className="btn pri"
+              onPointerDown={() => clearTimeout(timers.current.word)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                submit({ kind: "vocab_add", capture: word });
+                setWord(null);
+                setPicked(null);
+                // Or the selection would offer the same word again.
+                window.getSelection()?.removeAllRanges();
+                say("mobile.wordTaken");
+              }}
+            >
+              {t("vocab.save")}: {word.surface}
+            </button>
+          )}
         </div>
       )}
-      {notice && !word && (
+      {notice && !word && !picked && (
         <div className="m-word" role="status">
           <span className="m-word-taken">{t(notice.key)}</span>
         </div>

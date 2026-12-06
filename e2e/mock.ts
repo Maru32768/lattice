@@ -175,7 +175,7 @@ const store = {
   } as LlmSettings,
   review: { new_per_day: 20, reviews_per_day: 200, min_interval_minutes: 1440, max_interval_days: 365 },
   mobile: {
-    settings: { mode: "off", port: 8787, public_url: "" },
+    settings: { mode: "off", port: 8787, public_url: "", ai: false },
     running: false,
     error: null,
     url: null,

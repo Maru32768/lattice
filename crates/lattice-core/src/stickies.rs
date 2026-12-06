@@ -205,19 +205,25 @@ fn err(e: impl ToString) -> String {
     e.to_string()
 }
 
+/// The passage and the question as they are asked, or why they cannot be: what shows without the library.
+pub fn checked<'a>(kind: StickyKind, quote: &'a str, question: &'a str) -> Result<(&'a str, &'a str), String> {
+    let quote = quote.trim();
+    if quote.is_empty() || quote.chars().count() > MAX_QUOTE_CHARS {
+        return Err(msg!("stickies.badQuote", max = MAX_QUOTE_CHARS));
+    }
+    let question = if kind == StickyKind::Question {
+        chat::checked_question(question)?
+    } else {
+        ""
+    };
+    Ok((quote, question))
+}
+
 /// Asks about a passage of the article, or of an answer, and stores the answer. Nothing is stored before the answer is in.
 /// What is asked on, and the article it is sent with, are read as the question is sent, before it waits for its `turn`: by
 /// then the ids may be another's.
 pub async fn ask<L: LlmProvider>(store: &Store, llm: &L, turn: &Semaphore, new: Ask<'_>) -> Result<Sticky, String> {
-    let quote = new.quote.trim();
-    if quote.is_empty() || quote.chars().count() > MAX_QUOTE_CHARS {
-        return Err(msg!("stickies.badQuote", max = MAX_QUOTE_CHARS));
-    }
-    let question = if new.kind == StickyKind::Question {
-        chat::checked_question(new.question)?
-    } else {
-        ""
-    };
+    let (quote, question) = checked(new.kind, new.quote, new.question)?;
     let (parent, mut levels) = match new.parent {
         Some(id) => {
             let (parent, levels) = Parent::read(store, id, new.article_id).map_err(err)?.ok_or_else(|| msg!("stickies.gone"))?;

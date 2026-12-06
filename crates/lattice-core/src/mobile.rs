@@ -9,11 +9,12 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::chat::{ChatMessage, Scope};
 use crate::favicons;
 use crate::groups::{self, GroupRow};
 use crate::ingest;
 use crate::msg;
-use crate::stickies::{self, Sticky};
+use crate::stickies::{self, Sticky, StickyKind};
 use crate::store::{ArticleFilter, ArticleRow, ArticleSort, Store, StoredBlock, SummaryView, hex, random_hex, sha256_hex};
 use crate::translate;
 use crate::url_norm::normalize;
@@ -28,6 +29,7 @@ const MODE: &str = "mobile.mode";
 pub(crate) const SNAPSHOT_AT: &str = "mobile.snapshot.index_at";
 const PORT: &str = "mobile.port";
 const PUBLIC_URL: &str = "mobile.public_url";
+const AI: &str = "mobile.ai";
 pub const DEFAULT_PORT: u16 = 8787;
 /// The documents' form. A page and its documents can differ for a while, across an update: `FORMAT` in
 /// `src/mobile/client.ts` must match, and the page asks to be reloaded when it does not.
@@ -59,6 +61,10 @@ pub struct MobileIndex {
     pub applied_ops: Vec<String>,
     /// The server turns operations away (`lattice-cli serve` without `--allow-write`): the page offers none.
     pub read_only: bool,
+    /// The server answers questions (`MobileAsk`): only the app's own does, with its setting on, and the page offers none
+    /// without. Absent from a list made before there were any.
+    #[ts(optional)]
+    pub ai: Option<bool>,
     /// The PC's own address. A page reading the snapshot goes there whenever it can reach it.
     pub live_url: Option<String>,
     /// When the list in the snapshot was made, in Unix seconds. A page reading the PC's list keeps showing its own
@@ -104,6 +110,7 @@ pub fn index(store: &Store) -> Result<MobileIndex, String> {
         groups: Some(groups::list(store)?.into_iter().map(|g| GroupRow { description: None, ..g }).collect()),
         applied_ops,
         read_only: false,
+        ai: Some(false),
         live_url: live_url(store)?,
         snapshot_at: store.setting(SNAPSHOT_AT).map_err(err)?.and_then(|v| v.parse().ok()),
     })
@@ -149,6 +156,75 @@ pub enum OpKind {
     SetFavorite { article_id: i64, favorite: bool },
     SaveUrl { url: String },
     Translate { article_id: i64 },
+}
+
+/// A question from the phone, which only the PC's own server takes. No operation: the answer is the model's, and applying
+/// it twice would ask twice. The id is the phone's own, so sent again it is the same question.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export)]
+pub struct MobileAsk {
+    pub id: String,
+    pub ask: AskKind,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export, rename = "MobileAskKind")]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AskKind {
+    /// On a passage of the article's text.
+    Passage {
+        article_id: i64,
+        block_id: Option<i64>,
+        kind: StickyKind,
+        quote: String,
+        quote_prefix: Option<String>,
+        quote_suffix: Option<String>,
+        /// Empty where the kind alone is the question.
+        question: String,
+    },
+    /// On in a sticky.
+    FollowUp { sticky: i64, question: String },
+    /// Of the articles in `scope`, in a new chat thread.
+    Chat { scope: Scope, question: String },
+    /// On in a chat thread, with the scope and the model it was last asked with.
+    ChatOn { thread_id: i64, question: String },
+}
+
+impl AskKind {
+    /// Why it can never be asked, as far as that shows without the library.
+    pub fn check(&self) -> Result<(), String> {
+        match self {
+            AskKind::Passage { kind, quote, question, .. } => stickies::checked(*kind, quote, question).map(|_| ()),
+            AskKind::FollowUp { question, .. } | AskKind::Chat { question, .. } | AskKind::ChatOn { question, .. } => {
+                crate::chat::checked_question(question).map(|_| ())
+            }
+        }
+    }
+}
+
+/// What a question was answered with, stored by then.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, rename = "MobileAnswer")]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    Sticky(Sticky),
+    Chat(ChatMessage),
+}
+
+/// How far a question has come.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, rename = "MobileAskState")]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum AskState {
+    Pending,
+    Done {
+        #[serde(flatten)]
+        answer: Answer,
+    },
+    /// A coded message.
+    Failed {
+        error: String,
+    },
 }
 
 /// What the app has to tell the rest of itself after an operation. Runners find their jobs by themselves
@@ -288,6 +364,8 @@ pub struct MobileSettings {
     pub port: u16,
     /// The address the phone opens, when a tunnel gives it one. Empty: this PC's own address.
     pub public_url: String,
+    /// Whoever holds the phone's token may ask this PC's AI.
+    pub ai: bool,
 }
 
 pub fn settings(store: &Store) -> Result<MobileSettings, String> {
@@ -297,7 +375,8 @@ pub fn settings(store: &Store) -> Result<MobileSettings, String> {
         _ => ServerMode::Off,
     };
     let port = store.setting(PORT).map_err(err)?.and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT);
-    Ok(MobileSettings { mode, port, public_url: store.setting(PUBLIC_URL).map_err(err)?.unwrap_or_default() })
+    let ai = store.setting(AI).map_err(err)?.is_some();
+    Ok(MobileSettings { mode, port, public_url: store.setting(PUBLIC_URL).map_err(err)?.unwrap_or_default(), ai })
 }
 
 /// Well inside what a QR code holds together with the token.
@@ -338,6 +417,7 @@ pub fn save_settings(store: &Store, s: &MobileSettings) -> Result<(), String> {
     };
     store.set_setting(MODE, Some(mode)).map_err(err)?;
     store.set_setting(PORT, Some(&s.port.to_string())).map_err(err)?;
+    store.set_setting(AI, s.ai.then_some("1")).map_err(err)?;
     store.set_setting(PUBLIC_URL, Some(public_url.as_str()).filter(|u| !u.is_empty())).map_err(err)
 }
 
@@ -426,20 +506,22 @@ mod tests {
         let s = store();
         assert_eq!(settings(&s).unwrap().mode, ServerMode::Off);
         assert_eq!(settings(&s).unwrap().port, DEFAULT_PORT);
-        save_settings(&s, &MobileSettings { mode: ServerMode::Lan, port: 9000, public_url: " https://pc.example.ts.net/ ".into() }).unwrap();
+        assert!(!settings(&s).unwrap().ai, "asking the PC's AI from the phone is the reader's to turn on");
+        save_settings(&s, &MobileSettings { mode: ServerMode::Lan, port: 9000, public_url: " https://pc.example.ts.net/ ".into(), ai: true }).unwrap();
         let got = settings(&s).unwrap();
-        assert_eq!((got.mode, got.port, got.public_url.as_str()), (ServerMode::Lan, 9000, "https://pc.example.ts.net"));
-        save_settings(&s, &MobileSettings { mode: ServerMode::Off, port: 9000, public_url: String::new() }).unwrap();
+        assert_eq!((got.mode, got.port, got.public_url.as_str(), got.ai), (ServerMode::Lan, 9000, "https://pc.example.ts.net", true));
+        save_settings(&s, &MobileSettings { mode: ServerMode::Off, port: 9000, public_url: String::new(), ai: false }).unwrap();
         assert_eq!(settings(&s).unwrap().public_url, "");
+        assert!(!settings(&s).unwrap().ai);
     }
 
     #[test]
     fn a_bad_port_or_address_is_refused() {
         let s = store();
-        let refused = |port, url: &str| save_settings(&s, &MobileSettings { mode: ServerMode::Lan, port, public_url: url.into() }).is_err();
+        let refused = |port, url: &str| save_settings(&s, &MobileSettings { mode: ServerMode::Lan, port, public_url: url.into(), ai: false }).is_err();
         assert!(refused(80, ""));
         assert!(refused(crate::mcp::PORT, ""), "the MCP server's: a tunnel to the phone's port would reach it");
-        let local = MobileSettings { mode: ServerMode::Local, port: crate::mcp::PORT, public_url: String::new() };
+        let local = MobileSettings { mode: ServerMode::Local, port: crate::mcp::PORT, public_url: String::new(), ai: false };
         assert!(save_settings(&s, &local).is_err(), "a tunnel reaches a port on localhost too");
         for url in ["ftp://pc", "pc.example", "https://pc/path", "https://user:pw@pc", "https://pc?x=1", "https://pc#t=1", "javascript:alert(1)"] {
             assert!(refused(8787, url), "{url}");
@@ -491,7 +573,7 @@ mod tests {
     fn an_address_too_long_for_a_qr_code_is_refused() {
         let s = store();
         let long = format!("https://{}.example", "x".repeat(MAX_PUBLIC_URL));
-        assert!(save_settings(&s, &MobileSettings { mode: ServerMode::Lan, port: 8787, public_url: long }).is_err());
+        assert!(save_settings(&s, &MobileSettings { mode: ServerMode::Lan, port: 8787, public_url: long, ai: false }).is_err());
     }
 
     #[test]
@@ -656,7 +738,7 @@ mod tests {
     fn the_page_learns_the_pcs_address_only_while_a_tunnel_serves_it() {
         let s = store();
         let live = |mode, public_url: &str| {
-            save_settings(&s, &MobileSettings { mode, port: 8787, public_url: public_url.into() }).unwrap();
+            save_settings(&s, &MobileSettings { mode, port: 8787, public_url: public_url.into(), ai: false }).unwrap();
             (index(&s).unwrap().live_url, serde_json::from_slice::<serde_json::Value>(&auth_document(&s).unwrap()).unwrap()["live_origin"].clone())
         };
         assert_eq!(

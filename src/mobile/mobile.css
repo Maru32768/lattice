@@ -82,7 +82,7 @@ dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
 .m-fav { flex: none; width: 14px; height: 14px; margin-right: 6px; border-radius: 2px; }
 .m-save { display: flex; gap: 8px; margin-top: 8px; }
 .m-save .input { flex: 1; min-width: 0; }
-.m-word { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 3; display: flex; justify-content: center; font-size: 14px; }
+.m-word { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; font-size: 14px; }
 .m-word .btn { height: 44px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .m-word-taken { padding: 8px 12px; background: var(--raise); border: 1px solid var(--line2); border-radius: 6px; color: var(--ink); }
 .m-toast p { margin: 0; }
@@ -143,3 +143,12 @@ dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
 .m-sticky blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--acc-ink2); color: var(--ink2); white-space: pre-wrap; }
 .m-sticky-q { margin: 10px 0 4px; font-weight: 600; white-space: pre-wrap; }
 .m-sticky-a { margin: 4px 0; line-height: 1.7; white-space: pre-wrap; }
+.m-ask-row, .m-ask-form { display: flex; gap: 8px; margin-top: 8px; }
+.m-ask-form { flex-direction: column; align-items: flex-end; }
+.m-ask-form .input { box-sizing: border-box; width: 100%; font-size: 16px; }
+.m-chat-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.m-chat { padding: 0 16px 24px; }
+.m-chat .m-sticky-a a { color: var(--acc-ink); }
+.m-threads { margin: 0; padding: 0; list-style: none; }
+.m-threads button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 0; border: 0; border-bottom: 1px solid var(--line3); background: none; color: inherit; font: inherit; text-align: left; }
+.m-threads button.on { font-weight: 600; }

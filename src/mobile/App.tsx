@@ -2,12 +2,13 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncEx
 import type { MobileIndex, MobileOp } from "../bindings";
 import { isLang, setDisplayLang, useT } from "../i18n";
 import { ArticlePage } from "./ArticlePage";
+import { ChatPage } from "./ChatPage";
 import { ListPage } from "./ListPage";
 import { FIRST_VIEW, forgetListPlace, keepListPlace, showListPlace, storeView, storedView, withoutGoneGroup, type ListView } from "./list";
 import { keepOnRest } from "../lib/places";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { keep, viewKey } from "../library/library";
-import { articleInHash } from "./route";
+import { CHAT_HASH, articleInHash } from "./route";
 import { Crashed } from "./ErrorBoundary";
 import { QrScan, canScan } from "./QrScan";
 import {
@@ -17,9 +18,11 @@ import {
   disconnect,
   flushOps,
   hasToken,
+  type Chat,
   loadIcons,
   loadIndex,
   localOps,
+  openChat,
   submit,
   subscribeOps,
   whenRejected,
@@ -95,6 +98,7 @@ type Load = { state: "loading" } | { state: "failed" } | { state: "no-token" } |
 export function App() {
   const t = useT();
   const articleId = useSyncExternalStore(subscribeHash, () => articleInHash(location.hash));
+  const chatting = useSyncExternalStore(subscribeHash, () => location.hash === CHAT_HASH);
   const [load, setLoad] = useState<Load>(() => (hasToken() ? { state: "loading" } : { state: "no-token" }));
   const [view, setView] = useState<ListView>(storedView);
   useEffect(() => storeView(view), [view]);
@@ -117,6 +121,13 @@ export function App() {
   const [rejected, setRejected] = useState<{ what: string; error: string }[]>([]);
   /** Set when the article on screen was opened from the list, so going back to the list is going back in history. */
   const fromList = useRef(false);
+  /** The same for the chat, opened from the list or an article. */
+  const fromPage = useRef(false);
+  const toChat = (chat: Chat) => {
+    openChat(chat);
+    fromPage.current = true;
+    location.hash = CHAT_HASH;
+  };
   /** Only the latest request may change the screen: an older one can answer last. */
   const latest = useRef(0);
 
@@ -257,6 +268,24 @@ export function App() {
   const unsent = ops.filter((o) => !o.sent).length;
   // Those the list on screen already shows: it may be the PC's, which settles nothing.
   const shownOps = ops.filter((o) => !index?.applied_ops.includes(o.id));
+  // Questions go to the PC only, and only while this page reads from it.
+  const ai = index?.ai === true && !refreshFailed;
+  // Elsewhere (AI off since, the snapshot) `#/chat` shows the list: nothing could be asked there.
+  if (chatting && ai) {
+    return (
+      <ChatPage
+        articles={index?.articles ?? []}
+        groups={index?.groups ?? []}
+        onBack={(e) => {
+          if (fromPage.current) {
+            e.preventDefault();
+            fromPage.current = false;
+            history.back();
+          }
+        }}
+      />
+    );
+  }
   if (articleId != null) {
     return (
       <>
@@ -268,6 +297,8 @@ export function App() {
           ops={shownOps}
           unsent={unsent}
           writable={index != null && !index.read_only}
+          ai={ai}
+          onChat={toChat}
           onGone={() => void refresh()}
           onBack={(e) => {
             // Back and forth must not pile up in history, so the phone's back button leaves the list as it should.
@@ -309,6 +340,7 @@ export function App() {
         icons={icons}
         unsent={unsent}
         writable={!load.index.read_only}
+        onChat={ai ? toChat : undefined}
         view={withoutGoneGroup(view, load.index.groups ?? [])}
         onView={setView}
         generatedAt={load.index.generated_at}

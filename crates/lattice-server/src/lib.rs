@@ -24,9 +24,12 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
+mod asks;
 mod mcp;
 pub mod mcp_http;
 pub mod ops;
+
+pub use asks::{Asker, Asking};
 
 /// A built file of the page (`src/mobile`, built by `npm run build:overlay`).
 pub struct Asset {
@@ -81,6 +84,7 @@ const MAX_OP_BYTES: usize = 16 * 1024;
 struct Ctx {
     store: Arc<Store>,
     on_applied: Option<OnApplied>,
+    asking: Option<Asking>,
 }
 
 impl FromRef<Ctx> for Arc<Store> {
@@ -89,8 +93,8 @@ impl FromRef<Ctx> for Arc<Store> {
     }
 }
 
-pub fn router(store: Arc<Store>, on_applied: Option<OnApplied>) -> Router {
-    let ctx = Ctx { store, on_applied };
+pub fn router(store: Arc<Store>, on_applied: Option<OnApplied>, asking: Option<Asking>) -> Router {
+    let ctx = Ctx { store, on_applied, asking };
     Router::new()
         .route("/api/ping", get(|| async { json_headers(Response::new(Body::from("{}"))) }))
         .route("/api/index", get(index))
@@ -98,6 +102,10 @@ pub fn router(store: Arc<Store>, on_applied: Option<OnApplied>) -> Router {
         .route("/api/images/{block}", get(image))
         .route("/api/articles/{id}", get(article))
         .route("/api/ops", post(submit).layer(DefaultBodyLimit::max(MAX_OP_BYTES)))
+        .route("/api/asks", post(asks::submit).layer(DefaultBodyLimit::max(MAX_OP_BYTES)))
+        .route("/api/asks/{id}", get(asks::state))
+        .route("/api/chats", get(asks::threads))
+        .route("/api/chats/{id}", get(asks::messages))
         .route_layer(middleware::from_fn_with_state(ctx.store.clone(), require_token))
         .fallback(page)
         .layer(middleware::from_fn_with_state(ctx.store.clone(), allow_worker_page))
@@ -260,9 +268,13 @@ async fn icons(State(ctx): State<Ctx>, headers: HeaderMap) -> Response {
 
 async fn index(State(ctx): State<Ctx>, headers: HeaderMap) -> Response {
     let read_only = ctx.on_applied.is_none();
+    let ai = match asks::offered(&ctx).await {
+        Ok(ai) => Some(ai),
+        Err(e) => return internal_error(&e),
+    };
     let store = ctx.store;
     let index = move || {
-        let index = mobile::MobileIndex { read_only, ..mobile::index(&store)? };
+        let index = mobile::MobileIndex { read_only, ai, ..mobile::index(&store)? };
         serde_json::to_vec(&index).map_err(|e| e.to_string())
     };
     match blocking(index).await {
@@ -341,7 +353,7 @@ mod tests {
     fn app() -> (Router, Arc<Store>, String) {
         let store = Arc::new(Store::open_in_memory().unwrap());
         let token = mobile::token(&store).unwrap();
-        (router(store.clone(), Some(Arc::new(|_| {}))), store, token)
+        (router(store.clone(), Some(Arc::new(|_| {})), None), store, token)
     }
 
     async fn get_with(app: &Router, path: &str, token: Option<&str>) -> Response {
@@ -426,7 +438,7 @@ mod tests {
         let store = Arc::new(Store::open_in_memory().unwrap());
         let token = mobile::token(&store).unwrap();
         let log = seen.clone();
-        let app = router(store.clone(), Some(Arc::new(move |e: &Effects| log.lock().unwrap().push(e.article))));
+        let app = router(store.clone(), Some(Arc::new(move |e: &Effects| log.lock().unwrap().push(e.article))), None);
         let (id, _) = store.upsert_pending("https://example.com/a", "https://example.com/a", "example.com").unwrap();
         let body = format!(r#"{{"id":"op-1","op":{{"kind":"set_read","article_id":{id},"read":true}}}}"#);
         for _ in 0..2 {
@@ -446,7 +458,7 @@ mod tests {
         assert_eq!(post_op(&app, Some("wrong"), body.into()).await.status(), StatusCode::UNAUTHORIZED);
         let store = Arc::new(Store::open_in_memory().unwrap());
         let token2 = mobile::token(&store).unwrap();
-        let read_only = router(store, None);
+        let read_only = router(store, None, None);
         assert_eq!(post_op(&read_only, Some(&token2), body.into()).await.status(), StatusCode::FORBIDDEN);
         let said: serde_json::Value = serde_json::from_slice(&body_of(get_with(&read_only, "/api/index", Some(&token2)).await).await).unwrap();
         assert_eq!(said["read_only"], true, "so the page offers no operations");

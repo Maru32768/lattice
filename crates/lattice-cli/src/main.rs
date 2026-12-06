@@ -143,7 +143,7 @@ async fn serve(store: Arc<Store>, detected_dir: Option<PathBuf>, allow_write: bo
     };
     // What the phone sends is only stored and queued here, so there is nothing further to tell anyone.
     let on_applied: Option<lattice_server::OnApplied> = allow_write.then(|| Arc::new(|_: &mobile::Effects| {}) as lattice_server::OnApplied);
-    let server = lattice_server::start((ip, port).into(), lattice_server::router(store, on_applied)).await.map_err(|e| e.to_string())?;
+    let server = lattice_server::start((ip, port).into(), lattice_server::router(store, on_applied, None)).await.map_err(|e| e.to_string())?;
     let reachable = if lan {
         mobile::lan_ip()
     } else {
