@@ -270,7 +270,8 @@ export function App() {
   const shownOps = ops.filter((o) => !index?.applied_ops.includes(o.id));
   // Questions go to the PC only, and only while this page reads from it.
   const ai = index?.ai === true && !refreshFailed;
-  if (chatting) {
+  // Elsewhere (AI off since, the snapshot) `#/chat` shows the list: nothing could be asked there.
+  if (chatting && ai) {
     return (
       <ChatPage
         articles={index?.articles ?? []}

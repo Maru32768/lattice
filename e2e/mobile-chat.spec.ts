@@ -242,5 +242,9 @@ test("a PC with AI from the phone off offers no chat", async ({ page }) => {
   await page.getByRole("link", { name: /First article/ }).click();
   await page.getByRole("button", { name: "メニュー" }).click();
   await expect(page.getByRole("menuitem", { name: "この記事に聞く" })).toHaveCount(0);
+  // Left open on a phone whose PC has turned it off since.
+  await page.goto("/mobile.html#/chat");
+  await expect(page.getByRole("link", { name: /First article/ })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "質問" })).toHaveCount(0);
   expect(sent).toEqual([]);
 });
