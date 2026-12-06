@@ -23,6 +23,8 @@ pub struct MobileServer {
     running: Mutex<Running>,
     /// Starts a snapshot pass now: there is a new token, new settings, or the button was pressed.
     publish_now: Arc<Notify>,
+    /// One for the app's run: a server started again for new settings still knows the questions the phone is waiting on.
+    asking: std::sync::OnceLock<lattice_server::Asking>,
 }
 
 #[derive(Default)]
@@ -146,9 +148,11 @@ pub async fn apply(handle: &AppHandle) -> Result<(), String> {
     mobile::token(store)?;
     let effects_handle = handle.clone();
     let tell_app: lattice_server::OnApplied = Arc::new(move |effects| on_applied(&effects_handle, effects));
-    let ask_handle = handle.clone();
-    let asker: lattice_server::Asker = Arc::new(move |kind| Box::pin(ask(ask_handle.clone(), kind)));
-    match lattice_server::start(SocketAddr::from((ip, s.port)), lattice_server::router(store.clone(), Some(tell_app), Some(asker))).await {
+    let asking = mobile_server.asking.get_or_init(|| {
+        let handle = handle.clone();
+        lattice_server::Asking::new(Arc::new(move |kind| Box::pin(ask(handle.clone(), kind))))
+    });
+    match lattice_server::start(SocketAddr::from((ip, s.port)), lattice_server::router(store.clone(), Some(tell_app), Some(asking.clone()))).await {
         Ok(server) => {
             log::info!("mobile server listening on {}", server.addr);
             running.server = Some(server);

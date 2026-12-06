@@ -35,6 +35,20 @@ pub(crate) struct Asks(Arc<Mutex<Table>>);
 /// Each question with when it ended.
 type Table = HashMap<String, (AskState, Option<Instant>)>;
 
+/// An asker with the questions it has taken. The app keeps one for its whole run: the server it starts again for new
+/// settings must still know the questions asked of the one before, or the phone would ask them a second time.
+#[derive(Clone)]
+pub struct Asking {
+    asker: Asker,
+    asks: Asks,
+}
+
+impl Asking {
+    pub fn new(asker: Asker) -> Self {
+        Self { asker, asks: Asks::default() }
+    }
+}
+
 /// Why a question is not taken.
 #[derive(Debug, PartialEq)]
 enum Refused {
@@ -74,21 +88,21 @@ fn state_response(status: StatusCode, state: &AskState) -> Response {
 }
 
 /// The server's own asker, while the reader lets the phone use it.
-async fn asker(ctx: &Ctx) -> Result<Option<Asker>, String> {
-    let Some(asker) = ctx.asker.clone() else {
+async fn asking(ctx: &Ctx) -> Result<Option<Asking>, String> {
+    let Some(asking) = ctx.asking.clone() else {
         return Ok(None);
     };
     let store = ctx.store.clone();
-    Ok(blocking(move || mobile::settings(&store)).await?.ai.then_some(asker))
+    Ok(blocking(move || mobile::settings(&store)).await?.ai.then_some(asking))
 }
 
 pub(crate) async fn offered(ctx: &Ctx) -> Result<bool, String> {
-    asker(ctx).await.map(|a| a.is_some())
+    asking(ctx).await.map(|a| a.is_some())
 }
 
 pub(crate) async fn submit(State(ctx): State<Ctx>, body: Bytes) -> Response {
-    let asker = match asker(&ctx).await {
-        Ok(Some(asker)) => asker,
+    let Asking { asker, asks } = match asking(&ctx).await {
+        Ok(Some(asking)) => asking,
         Ok(None) => return error(StatusCode::FORBIDDEN, &msg!("mobile.aiOff")),
         Err(e) => return internal_error(&e),
     };
@@ -98,11 +112,10 @@ pub(crate) async fn submit(State(ctx): State<Ctx>, body: Bytes) -> Response {
     if let Err(e) = ask.check() {
         return error(StatusCode::BAD_REQUEST, &e);
     }
-    match ctx.asks.take(&id, Instant::now()) {
+    match asks.take(&id, Instant::now()) {
         Err(Refused::Full) => error(StatusCode::TOO_MANY_REQUESTS, &msg!("mobile.asksFull")),
         Ok((state, false)) => state_response(StatusCode::OK, &state),
         Ok((state, true)) => {
-            let asks = ctx.asks.clone();
             tokio::spawn(async move {
                 // In a task of its own: a panic in there must still end the question, or it would count as pending for good.
                 let state = match tokio::spawn(asker(ask)).await {
@@ -121,7 +134,7 @@ pub(crate) async fn submit(State(ctx): State<Ctx>, body: Bytes) -> Response {
 }
 
 pub(crate) async fn state(State(ctx): State<Ctx>, Path(id): Path<String>) -> Response {
-    match ctx.asks.state(&id) {
+    match ctx.asking.and_then(|a| a.asks.state(&id)) {
         Some(state) => state_response(StatusCode::OK, &state),
         None => error(StatusCode::NOT_FOUND, &msg!("mobile.askLost")),
     }
@@ -149,6 +162,7 @@ mod tests {
         token: String,
         asked: Arc<AtomicUsize>,
         gate: Arc<Semaphore>,
+        asking: Asking,
     }
 
     fn phone() -> Phone {
@@ -172,8 +186,9 @@ mod tests {
                 Ok(Sticky { id: 7, article_id: 1, block_id: None, parent: None, origin, kind, quote, quote_prefix: None, quote_suffix: None, messages: vec![] })
             })
         });
-        let app = router(store.clone(), Some(Arc::new(|_| {})), Some(asker));
-        let phone = Phone { app, store, token, asked, gate };
+        let asking = Asking::new(asker);
+        let app = router(store.clone(), Some(Arc::new(|_| {})), Some(asking.clone()));
+        let phone = Phone { app, store, token, asked, gate, asking };
         phone.allow(true);
         phone
     }
@@ -228,6 +243,17 @@ mod tests {
         assert_eq!((&state["status"], &state["sticky"]["quote"]), (&json!("done"), &json!("MVCC")));
         let (status, again) = phone.post(passage("q1", "MVCC")).await;
         assert_eq!((status, &again["status"]), (StatusCode::OK, &json!("done")), "and after the answer");
+        assert_eq!(phone.asked.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_server_started_again_knows_the_questions_of_the_one_before() {
+        let mut phone = phone();
+        assert_eq!(phone.post(passage("q1", "MVCC")).await.0, StatusCode::ACCEPTED);
+        phone.app = router(phone.store.clone(), None, Some(phone.asking.clone()));
+        assert_eq!(phone.get("/api/asks/q1").await.1["status"], "pending");
+        phone.gate.add_permits(1);
+        assert_eq!(phone.ended("q1").await["status"], "done");
         assert_eq!(phone.asked.load(Ordering::SeqCst), 1);
     }
 

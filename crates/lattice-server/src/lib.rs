@@ -29,7 +29,7 @@ mod mcp;
 pub mod mcp_http;
 pub mod ops;
 
-pub use asks::Asker;
+pub use asks::{Asker, Asking};
 
 /// A built file of the page (`src/mobile`, built by `npm run build:overlay`).
 pub struct Asset {
@@ -84,8 +84,7 @@ const MAX_OP_BYTES: usize = 16 * 1024;
 struct Ctx {
     store: Arc<Store>,
     on_applied: Option<OnApplied>,
-    asker: Option<Asker>,
-    asks: asks::Asks,
+    asking: Option<Asking>,
 }
 
 impl FromRef<Ctx> for Arc<Store> {
@@ -94,8 +93,8 @@ impl FromRef<Ctx> for Arc<Store> {
     }
 }
 
-pub fn router(store: Arc<Store>, on_applied: Option<OnApplied>, asker: Option<Asker>) -> Router {
-    let ctx = Ctx { store, on_applied, asker, asks: asks::Asks::default() };
+pub fn router(store: Arc<Store>, on_applied: Option<OnApplied>, asking: Option<Asking>) -> Router {
+    let ctx = Ctx { store, on_applied, asking };
     Router::new()
         .route("/api/ping", get(|| async { json_headers(Response::new(Body::from("{}"))) }))
         .route("/api/index", get(index))
