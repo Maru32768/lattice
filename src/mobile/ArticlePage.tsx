@@ -248,14 +248,16 @@ export function ArticlePage({
     setLoaded(result);
     if (typeof result === "object" && result.doc == null) {
       onGone();
+      discardAsks((a) => a.article === id);
     }
   };
   // A question the PC no longer knows (it restarted) may have been answered before: with the sticky here, it failed
   // nothing. In an effect: the PC says so only after the article is read.
   const fresh = typeof loaded === "object" && loaded.doc && !loaded.saved ? loaded.doc.stickies : null;
   useEffect(() => {
-    if (fresh) {
-      discardAsks((a) => a.article === id && answeredIn(fresh, a));
+    const answered = (a: LocalAsk) => a.article === id && fresh != null && answeredIn(fresh, a);
+    if (allAsks.some(answered)) {
+      discardAsks(answered);
     }
   }, [fresh, allAsks, id]);
   // App remounts this page per article.
@@ -763,7 +765,15 @@ export function ArticlePage({
       {sheet && (
         <StickySheet
           cards={sheet.all ? cards : cards.filter((c) => sheet.roots.includes(c.root))}
-          asks={asks.filter((a) => a.ask.type === "follow_up" || sheet.all || sheet.asks.includes(a.id))}
+          // A follow-up shows in its sticky's card: of a sheet without that card it is no part.
+          asks={asks.filter((a) => {
+            const { ask } = a;
+            const inSheet =
+              ask.type === "follow_up"
+                ? cards.some((c) => sheet.roots.includes(c.root) && "sticky" in c && c.sticky.id === ask.sticky)
+                : sheet.asks.includes(a.id);
+            return sheet.all || inSheet;
+          })}
           writing={sheet.writing}
           ai={ai}
           onAsk={(question) => sheet.writing && ask("question", sheet.writing, question)}

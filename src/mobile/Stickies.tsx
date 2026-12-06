@@ -155,6 +155,7 @@ export function StickySheet({
   onClose: () => void;
 }) {
   const t = useT();
+  const shown = new Set(cards.flatMap((c) => ("sticky" in c ? [c.sticky.id] : [])));
   /** The sticky whose follow-up is being written. */
   const [following, setFollowing] = useState<number | null>(null);
   return (
@@ -203,10 +204,11 @@ export function StickySheet({
       })}
       {asks.map(
         (a) =>
-          a.ask.type === "passage" && (
+          // A follow-up whose sticky is gone has no card to show in, and must still be seen to be discarded.
+          (a.ask.type === "passage" || !shown.has(a.ask.sticky)) && (
             <section key={a.id} className="m-sticky">
-              <span className="m-sticky-kind">{t(`stickies.${a.ask.kind}`)}</span>
-              <blockquote>{a.ask.quote}</blockquote>
+              {a.ask.type === "passage" && <span className="m-sticky-kind">{t(`stickies.${a.ask.kind}`)}</span>}
+              {a.ask.type === "passage" && <blockquote>{a.ask.quote}</blockquote>}
               {a.ask.question && <p className="m-sticky-q">{a.ask.question}</p>}
               <AskStatus ask={a} onRetry={onRetry} onDiscard={onDiscard} />
             </section>
