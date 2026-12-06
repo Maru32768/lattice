@@ -361,8 +361,8 @@ pub async fn ask<L: LlmProvider, E: EmbeddingProvider>(
         applied.group = group.description;
     }
     let system = applied.system(RULES, UNTRUSTED);
-    let c = llm.complete_json(&system, &input, &schema()).await.map_err(|e| e.to_string())?;
-    let answer = c.value["answer"].as_str().map(str::trim).filter(|a| !a.is_empty()).ok_or("malformed chat answer")?;
+    let c = llm.complete_json(&system, &input, &schema()).await.map_err(|e| e.message())?;
+    let answer = c.value["answer"].as_str().map(str::trim).filter(|a| !a.is_empty()).ok_or_else(|| msg!("chat.malformed"))?;
     let citations = citations(store, &c.value, answer, &sources[..sent]).map_err(e)?;
     store.save_chat_message(thread_id, choice, question, answer, citations, scope, mode, Some(&c.provider), c.model).map_err(e)
 }
@@ -685,6 +685,17 @@ mod tests {
             }
         }
         assert!(ask(&s, &Down, Some(&gemini), &Letters, Some(thread), "WAL は？", Scope::Article { id: a }).await.is_err());
+        struct Blank;
+        impl LlmProvider for Blank {
+            fn name(&self) -> &str {
+                "blank"
+            }
+            async fn complete_json(&self, _: &str, _: &str, _: &Value) -> std::result::Result<Completion, LlmError> {
+                Ok(Completion { value: json!({"answer": " ", "citations": []}), model: None, provider: "blank".into() })
+            }
+        }
+        let blank = ask(&s, &Blank, None, &Letters, Some(thread), "WAL は？", Scope::Article { id: a }).await.unwrap_err();
+        assert_eq!(blank, msg!("chat.malformed"), "the phone shows it as the PC's own word");
         assert_eq!(llm_of(thread), Some(opus), "a question that got no answer saves nothing");
 
         s.exec_for_test(&format!(r#"UPDATE chat_threads SET llm = '{{"kind":"gone","model":null}}' WHERE id = {thread}"#));

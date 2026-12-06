@@ -1171,6 +1171,7 @@ export const ja = {
   "be.chat.noSources": "この範囲の保存済み記事には、質問に関係する箇所が見つかりませんでした。範囲を広げるか、質問の言い方を変えてみてください。",
   "be.chat.badQuestion": "質問が空か、長すぎます",
   "be.chat.threadGone": "この会話は削除されました",
+  "be.chat.malformed": "モデルが空の回答を返しました",
   "be.stickies.badQuote": "選んだ箇所が空か、{max}文字を超えています",
   "be.stickies.malformed": "モデルが空の回答を返しました",
   "be.stickies.gone": "付箋が削除されています",

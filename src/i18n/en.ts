@@ -1186,6 +1186,7 @@ export const en = {
   "be.chat.noSources": "Nothing in the saved articles in this scope relates to the question. Try a wider scope, or ask it another way.",
   "be.chat.badQuestion": "The question is empty or too long",
   "be.chat.threadGone": "This conversation was deleted",
+  "be.chat.malformed": "The model returned an empty answer",
   "be.stickies.badQuote": "The selected passage is empty or over {max} characters",
   "be.stickies.malformed": "The model returned an empty answer",
   "be.stickies.gone": "The sticky has been deleted",
