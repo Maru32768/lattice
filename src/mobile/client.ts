@@ -584,6 +584,8 @@ async function askPc(ask: LocalAsk, send: boolean): Promise<MobileAskState | nul
   return askStateOf(response.status, await response.json().catch(() => null));
 }
 
+/** The questions on their way to the PC: one looked up before the PC has it would seem lost. */
+const sending = new Set<string>();
 let watching = false;
 /** Looks up the questions without an answer until each has one or has failed. */
 export async function watchAsks() {
@@ -591,7 +593,7 @@ export async function watchAsks() {
     return;
   }
   watching = true;
-  const waiting = () => asks.filter((a) => a.error == null);
+  const waiting = () => asks.filter((a) => a.error == null && !sending.has(a.id));
   while (waiting().length > 0) {
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     for (const ask of waiting()) {
@@ -606,7 +608,9 @@ export async function watchAsks() {
 }
 
 async function sendAsk(ask: LocalAsk) {
+  sending.add(ask.id);
   const state = await askPc(ask, true).catch(() => null);
+  sending.delete(ask.id);
   settle(ask, state ?? { status: "failed", error: "" });
   void watchAsks();
 }
