@@ -623,13 +623,16 @@ export function submitAsk(article: number, ask: MobileAskKind): string {
   return sent.id;
 }
 
-/** Asks again what failed, as a new question: the PC keeps the failure under the old id. */
+/**
+ * Asks again what failed. As a new question when the PC said so, since it keeps the failure under the old id; as the
+ * same one when it said nothing: it may have taken the question, and must not answer it twice.
+ */
 export function retryAsk(id: string): string | null {
   const failed = asks.find((a) => a.id === id);
   if (!failed) {
     return null;
   }
-  const sent: LocalAsk = { ...failed, id: newOpId(), at: Date.now(), error: undefined };
+  const sent: LocalAsk = { ...failed, id: failed.error === "" ? failed.id : newOpId(), at: Date.now(), error: undefined };
   updateAsks((local) => local.map((a) => (a.id === id ? sent : a)));
   void sendAsk(sent);
   return sent.id;
