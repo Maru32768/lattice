@@ -12,14 +12,14 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use lattice_core::mobile::{self, AskKind, AskState, MobileAsk, blocking};
+use lattice_core::mobile::{self, Answer, AskKind, AskState, MobileAsk, blocking};
 use lattice_core::msg;
-use lattice_core::stickies::Sticky;
+use lattice_core::store::Store;
 
 use super::{Ctx, error, internal_error, json};
 
-/// Answers a question and stores the sticky. Without one the server takes no questions.
-pub type Asker = Arc<dyn Fn(AskKind) -> Pin<Box<dyn Future<Output = Result<Sticky, String>> + Send>> + Send + Sync>;
+/// Answers a question and stores the answer. Without one the server takes no questions.
+pub type Asker = Arc<dyn Fn(AskKind) -> Pin<Box<dyn Future<Output = Result<Answer, String>> + Send>> + Send + Sync>;
 
 /// Questions without an answer yet, running or waiting for their turn. Whoever reads the token off the local network
 /// can ask: this bounds what they queue of the PC's AI.
@@ -119,7 +119,7 @@ pub(crate) async fn submit(State(ctx): State<Ctx>, body: Bytes) -> Response {
             tokio::spawn(async move {
                 // In a task of its own: a panic in there must still end the question, or it would count as pending for good.
                 let state = match tokio::spawn(asker(ask)).await {
-                    Ok(Ok(sticky)) => AskState::Done { sticky },
+                    Ok(Ok(answer)) => AskState::Done { answer },
                     Ok(Err(error)) => AskState::Failed { error },
                     Err(e) => {
                         log::warn!("server: a question failed: {e}");
@@ -140,6 +140,28 @@ pub(crate) async fn state(State(ctx): State<Ctx>, Path(id): Path<String>) -> Res
     }
 }
 
+/// What only a server that takes questions shows: the PC's chat threads are where the phone goes on asking.
+async fn chats_read<T: serde::Serialize + Send + 'static>(ctx: &Ctx, read: impl FnOnce(&Store) -> Result<T, String> + Send + 'static) -> Response {
+    match asking(ctx).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return error(StatusCode::FORBIDDEN, &msg!("mobile.aiOff")),
+        Err(e) => return internal_error(&e),
+    }
+    let store = ctx.store.clone();
+    match blocking(move || read(&store)).await {
+        Ok(got) => json(StatusCode::OK, &json!(got)),
+        Err(e) => internal_error(&e),
+    }
+}
+
+pub(crate) async fn threads(State(ctx): State<Ctx>) -> Response {
+    chats_read(&ctx, |store| store.chat_threads().map_err(|e| e.to_string())).await
+}
+
+pub(crate) async fn messages(State(ctx): State<Ctx>, Path(id): Path<i64>) -> Response {
+    chats_read(&ctx, move |store| store.chat_messages(id).map_err(|e| e.to_string())).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,9 +169,9 @@ mod tests {
     use axum::Router;
     use axum::body::Body;
     use axum::http::{Request, header};
+    use lattice_core::chat::{ChatMessage, Scope};
     use lattice_core::mobile::{MobileSettings, ServerMode};
-    use lattice_core::stickies::{StickyKind, StickyOrigin};
-    use lattice_core::store::Store;
+    use lattice_core::stickies::{Sticky, StickyKind, StickyOrigin};
     use serde_json::Value;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::sync::Semaphore;
@@ -175,15 +197,34 @@ mod tests {
             Box::pin(async move {
                 count.fetch_add(1, Ordering::SeqCst);
                 wait.acquire().await.unwrap().forget();
-                let quote = match ask {
-                    AskKind::Passage { quote, .. } => quote,
-                    AskKind::FollowUp { question, .. } => question,
+                let (quote, chat) = match ask {
+                    AskKind::Passage { quote, .. } => (quote, None),
+                    AskKind::FollowUp { question, .. } => (question, None),
+                    AskKind::Chat { scope, question } => (question, Some((None, scope))),
+                    AskKind::ChatOn { thread_id, question } => (question, Some((Some(thread_id), Scope::Article { id: 1 }))),
                 };
                 if quote == "fail" {
                     return Err(msg!("stickies.gone"));
                 }
+                if let Some((thread, scope)) = chat {
+                    let (question, answer, mode, created_at) = (quote, "答え".into(), "full".into(), String::new());
+                    let thread_id = thread.unwrap_or(9);
+                    let message = ChatMessage { id: 1, thread_id, question, answer, citations: vec![], scope, mode, provider: None, model: None, created_at };
+                    return Ok(Answer::Chat(message));
+                }
                 let (kind, origin) = (StickyKind::Detail, StickyOrigin::Text);
-                Ok(Sticky { id: 7, article_id: 1, block_id: None, parent: None, origin, kind, quote, quote_prefix: None, quote_suffix: None, messages: vec![] })
+                Ok(Answer::Sticky(Sticky {
+                    id: 7,
+                    article_id: 1,
+                    block_id: None,
+                    parent: None,
+                    origin,
+                    kind,
+                    quote,
+                    quote_prefix: None,
+                    quote_suffix: None,
+                    messages: vec![],
+                }))
             })
         });
         let asking = Asking::new(asker);
@@ -269,6 +310,40 @@ mod tests {
         let (status, lost) = phone.get("/api/asks/q2").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert!(lost["error"].as_str().unwrap().contains("mobile.askLost"));
+    }
+
+    #[tokio::test]
+    async fn a_chat_question_is_answered_with_its_message() {
+        let phone = phone();
+        phone.gate.add_permits(2);
+        let new = json!({ "id": "c1", "ask": { "type": "chat", "scope": { "kind": "filter", "filter": { "kind": "all" } }, "question": "WALとは？" } });
+        assert_eq!(phone.post(new).await.0, StatusCode::ACCEPTED);
+        let state = phone.ended("c1").await;
+        assert_eq!((&state["status"], &state["chat"]["thread_id"], &state["chat"]["question"]), (&json!("done"), &json!(9), &json!("WALとは？")));
+        assert!(state.get("sticky").is_none());
+        let on = json!({ "id": "c2", "ask": { "type": "chat_on", "thread_id": 3, "question": "fsyncは？" } });
+        assert_eq!(phone.post(on).await.0, StatusCode::ACCEPTED);
+        assert_eq!(phone.ended("c2").await["chat"]["thread_id"], 3);
+        let blank = json!({ "id": "c3", "ask": { "type": "chat_on", "thread_id": 3, "question": " " } });
+        assert_eq!(phone.post(blank).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn the_pcs_chats_show_only_where_questions_are_taken() {
+        let phone = phone();
+        assert_eq!(phone.get("/api/chats").await, (StatusCode::OK, json!([])));
+        assert_eq!(phone.get("/api/chats/1").await, (StatusCode::OK, json!([])));
+        phone.allow(false);
+        for path in ["/api/chats", "/api/chats/1"] {
+            let (status, said) = phone.get(path).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+            assert!(said["error"].as_str().unwrap().contains("mobile.aiOff"));
+        }
+        phone.allow(true);
+        let cli = Phone { app: router(phone.store.clone(), Some(Arc::new(|_| {})), None), ..phone };
+        assert_eq!(cli.get("/api/chats").await.0, StatusCode::FORBIDDEN);
+        let unsigned = Request::get("/api/chats").body(Body::empty()).unwrap();
+        assert_eq!(cli.app.clone().oneshot(unsigned).await.unwrap().status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

@@ -104,6 +104,8 @@ pub fn router(store: Arc<Store>, on_applied: Option<OnApplied>, asking: Option<A
         .route("/api/ops", post(submit).layer(DefaultBodyLimit::max(MAX_OP_BYTES)))
         .route("/api/asks", post(asks::submit).layer(DefaultBodyLimit::max(MAX_OP_BYTES)))
         .route("/api/asks/{id}", get(asks::state))
+        .route("/api/chats", get(asks::threads))
+        .route("/api/chats/{id}", get(asks::messages))
         .route_layer(middleware::from_fn_with_state(ctx.store.clone(), require_token))
         .fallback(page)
         .layer(middleware::from_fn_with_state(ctx.store.clone(), allow_worker_page))

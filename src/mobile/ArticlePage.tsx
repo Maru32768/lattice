@@ -1,5 +1,5 @@
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { ArticleDoc, ArticleRow, Sticky, StickyKind, VocabCapture } from "../bindings";
+import type { ArticleDoc, ArticleRow, MobileAnswer, StickyKind, VocabCapture } from "../bindings";
 import { type PlainKey, useT } from "../i18n";
 import { translatedShare } from "../overlay/logic";
 import { BlockView, ImageFallback, OpenLink, Sentences, listMarkers, shownText } from "../reader/BlockView";
@@ -7,6 +7,7 @@ import { type LanguageMode, type Piece, TRANSLATABLE, blockPieces, nothingToTran
 import { captureIn, isWord } from "../vocab/vocab";
 import { Crashed } from "./ErrorBoundary";
 import {
+  type Chat,
   FormatMismatch,
   type LocalAsk,
   type LocalOp,
@@ -184,6 +185,7 @@ export function ArticlePage({
   ai,
   onGone,
   onBack,
+  onChat,
 }: {
   id: number;
   /** The article in the list, which is newer than the page's copy once the list has loaded. */
@@ -196,6 +198,8 @@ export function ArticlePage({
   /** The server no longer has it: the list should know. */
   onGone: () => void;
   onBack: (e: React.MouseEvent) => void;
+  /** Opens a chat, where `ai` allows. */
+  onChat: (chat: Chat) => void;
 }) {
   const t = useT();
   const [loaded, setLoaded] = useState<Loaded | "loading">("loading");
@@ -266,10 +270,11 @@ export function ArticlePage({
   useEffect(() => firstLoad(), []);
 
   // An answer brings its sticky, which the document read before does not have.
-  const onAnswer = useEffectEvent((ask: LocalAsk, sticky: Sticky) => {
-    if (ask.article !== id) {
+  const onAnswer = useEffectEvent((ask: LocalAsk, answer: MobileAnswer) => {
+    if (ask.article !== id || !("sticky" in answer)) {
       return;
     }
+    const sticky = answer.sticky;
     setLoaded((old) =>
       typeof old === "object" && old.doc ? { ...old, doc: { ...old.doc, stickies: [...old.doc.stickies.filter((s) => s.id !== sticky.id), sticky] } } : old,
     );
@@ -279,7 +284,7 @@ export function ArticlePage({
   useEffect(() => {
     // Those asked before this page was closed.
     void watchAsks();
-    return subscribeAnswers((ask, sticky) => onAnswer(ask, sticky));
+    return subscribeAnswers((ask, answer) => onAnswer(ask, answer));
   }, []);
   const ask = (kind: StickyKind, passage: Picked, question: string) => {
     const sent = submitAsk(id, {
@@ -341,6 +346,7 @@ export function ArticlePage({
             : []),
         ]
       : []),
+    ...(ai ? [{ label: t("mobile.askArticle"), onSelect: () => onChat({ thread: null, scope: { kind: "article", id } }) }] : []),
     ...(cards.length > 0 || asks.length > 0
       ? [{ label: t("mobile.stickies"), onSelect: () => setSheet({ all: true, roots: [], asks: [], writing: null }) }]
       : []),

@@ -3,10 +3,11 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 
-use lattice_core::mobile::{self, AskKind, Effects, MobileSettings, ServerMode};
+use lattice_core::chat;
+use lattice_core::mobile::{self, Answer, AskKind, Effects, MobileSettings, ServerMode};
 use lattice_core::mobile_publish::{self, SnapshotSettings, SnapshotStatus};
 use lattice_core::msg;
-use lattice_core::stickies::{self, Sticky, StickyOrigin};
+use lattice_core::stickies::{self, StickyOrigin};
 use lattice_core::tailscale::{self, TailscaleStatus};
 use lattice_server::Server;
 use serde::Serialize;
@@ -104,8 +105,8 @@ pub(crate) fn on_applied(handle: &AppHandle, effects: &Effects) {
     }
 }
 
-/// Answers a question from the phone as the Reader's own are answered, and shows the sticky in the Reader.
-async fn ask(handle: AppHandle, ask: AskKind) -> Result<Sticky, String> {
+/// Answers a question from the phone as the Reader's and the Chat pane's own are answered, and shows a sticky in the Reader.
+async fn ask(handle: AppHandle, ask: AskKind) -> Result<Answer, String> {
     let app = handle.state::<App>();
     let sticky = match &ask {
         AskKind::Passage { article_id, block_id, kind, quote, quote_prefix, quote_suffix, question } => {
@@ -123,9 +124,14 @@ async fn ask(handle: AppHandle, ask: AskKind) -> Result<Sticky, String> {
             stickies::ask(&app.store, &app.providers.llm, &app.chat_llm, new).await?
         }
         AskKind::FollowUp { sticky, question } => stickies::follow_up(&app.store, &app.providers.llm, &app.chat_llm, *sticky, question).await?,
+        AskKind::Chat { scope, question } => return app.chat(None, question, scope.clone(), None).await.map(Answer::Chat),
+        AskKind::ChatOn { thread_id, question } => {
+            let (scope, llm) = chat::thread_scope(&app.store, *thread_id)?;
+            return app.chat(Some(*thread_id), question, scope, llm).await.map(Answer::Chat);
+        }
     };
     let _ = handle.emit("stickies-changed", sticky.article_id);
-    Ok(sticky)
+    Ok(Answer::Sticky(sticky))
 }
 
 /// Ends the running server, if any, and starts what the settings ask for.

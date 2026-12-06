@@ -54,6 +54,7 @@ export type * from "./McpRole";
 export type * from "./McpSession";
 export type * from "./McpStatus";
 export type * from "./McpTarget";
+export type * from "./MobileAnswer";
 export type * from "./MobileAsk";
 export type * from "./MobileAskKind";
 export type * from "./MobileAskState";

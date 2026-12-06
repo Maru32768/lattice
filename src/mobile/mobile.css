@@ -140,3 +140,9 @@ dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
 .m-ask-row, .m-ask-form { display: flex; gap: 8px; margin-top: 8px; }
 .m-ask-form { flex-direction: column; align-items: flex-end; }
 .m-ask-form .input { box-sizing: border-box; width: 100%; font-size: 16px; }
+.m-chat-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.m-chat { padding: 0 16px 24px; }
+.m-chat .m-sticky-a a { color: var(--acc-ink); }
+.m-threads { margin: 0; padding: 0; list-style: none; }
+.m-threads button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 0; border: 0; border-bottom: 1px solid var(--line3); background: none; color: inherit; font: inherit; text-align: left; }
+.m-threads button.on { font-weight: 600; }

@@ -9,6 +9,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::chat::{ChatMessage, Scope};
 use crate::favicons;
 use crate::groups::{self, GroupRow};
 use crate::ingest;
@@ -183,6 +184,10 @@ pub enum AskKind {
     },
     /// On in a sticky.
     FollowUp { sticky: i64, question: String },
+    /// Of the articles in `scope`, in a new chat thread.
+    Chat { scope: Scope, question: String },
+    /// On in a chat thread, with the scope and the model it was last asked with.
+    ChatOn { thread_id: i64, question: String },
 }
 
 impl AskKind {
@@ -190,9 +195,20 @@ impl AskKind {
     pub fn check(&self) -> Result<(), String> {
         match self {
             AskKind::Passage { kind, quote, question, .. } => stickies::checked(*kind, quote, question).map(|_| ()),
-            AskKind::FollowUp { question, .. } => crate::chat::checked_question(question).map(|_| ()),
+            AskKind::FollowUp { question, .. } | AskKind::Chat { question, .. } | AskKind::ChatOn { question, .. } => {
+                crate::chat::checked_question(question).map(|_| ())
+            }
         }
     }
+}
+
+/// What a question was answered with, stored by then.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, rename = "MobileAnswer")]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    Sticky(Sticky),
+    Chat(ChatMessage),
 }
 
 /// How far a question has come.
@@ -202,7 +218,8 @@ impl AskKind {
 pub enum AskState {
     Pending,
     Done {
-        sticky: Sticky,
+        #[serde(flatten)]
+        answer: Answer,
     },
     /// A coded message.
     Failed {

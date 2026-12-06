@@ -77,6 +77,16 @@ struct App {
 
 type OnScreen = Arc<Mutex<std::collections::HashMap<String, Vec<i64>>>>;
 
+impl App {
+    /// A chat question, from the Chat pane or the phone, answered by `llm` (None: the provider chain).
+    async fn chat(&self, thread_id: Option<i64>, question: &str, scope: Scope, llm: Option<ChainEntry>) -> Result<ChatMessage, String> {
+        let _permit = self.chat_llm.acquire().await.map_err(err)?;
+        let chosen = llm.map(|c| chat::chosen(&self.store, c)).transpose()?;
+        let (llm, choice) = chosen.as_ref().map_or((&self.providers.llm, None), |(c, one)| (one, Some(c)));
+        chat::ask(&self.store, llm, choice, &self.providers.embedder, thread_id, question, scope).await
+    }
+}
+
 fn err(e: impl ToString) -> String {
     e.to_string()
 }
@@ -1121,10 +1131,7 @@ async fn search_blocks(app: State<'_, App>, query: String, filter: Option<Articl
 
 #[tauri::command]
 async fn chat_ask(app: State<'_, App>, thread_id: Option<i64>, question: String, scope: Scope, llm: Option<ChainEntry>) -> Result<ChatMessage, String> {
-    let _permit = app.chat_llm.acquire().await.map_err(err)?;
-    let chosen = llm.map(|c| chat::chosen(&app.store, c)).transpose()?;
-    let (llm, choice) = chosen.as_ref().map_or((&app.providers.llm, None), |(c, one)| (one, Some(c)));
-    chat::ask(&app.store, llm, choice, &app.providers.embedder, thread_id, &question, scope).await
+    app.chat(thread_id, &question, scope, llm).await
 }
 
 #[tauri::command(async)]

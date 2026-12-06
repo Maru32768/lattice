@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { ArticleRow, Sticky, StickyKind } from "../bindings";
-import { type LocalOp, answeredIn, askStateOf, fragmentOf, inboxWaits, newOpId, resultOf, settled, settledByPc, withOps } from "./client.ts";
+import type { ArticleRow, ChatMessage, GroupRow, Sticky, StickyKind } from "../bindings";
+import { type LocalOp, answeredIn, answeredInChat, askStateOf, fragmentOf, inboxWaits, newOpId, resultOf, settled, settledByPc, withOps } from "./client.ts";
 import { savableUrl } from "./urls.ts";
 import { FIRST_VIEW, type ListView, isOldList, options, visibleArticles } from "./list.ts";
 import { NO_FACETS, NO_KEPT, keep, viewKey, type Facets } from "../library/library.ts";
 import { articleInHash } from "./route.ts";
+import { ALL, chatScopeLabel, listChat } from "./chatScope.ts";
+import { translatorFor } from "../i18n/index.ts";
 
 test("the token and the library come from the QR code's fragment only", () => {
   assert.deepEqual(fragmentOf("#t=abc&l=lib"), { token: "abc", library: "lib" });
@@ -259,4 +261,33 @@ test("a sticky answers the question it was made by, and no other", () => {
   const refused = JSON.stringify({ code: "llm.failed" });
   assert.equal(answeredIn([sticky({})], { ...passage(), error: refused }), false, "the PC's own failure stored nothing: an older sticky is not its answer");
   assert.equal(answeredIn([sticky({})], { ...passage(), error: undefined }), false, "still waiting");
+});
+
+test("a chat question the PC forgot is answered when its thread has it", () => {
+  const message = (thread_id: number, question: string) => ({ thread_id, question }) as ChatMessage;
+  const lost = JSON.stringify({ code: "mobile.askLost" });
+  const on = (question: string, error: string | undefined = lost) => ({ error, ask: { type: "chat_on" as const, thread_id: 3, question } });
+  const thread = [message(3, "WALとは？"), message(3, "fsyncは？")];
+  assert.equal(answeredInChat(thread, on("fsyncは？ ")), true);
+  assert.equal(answeredInChat(thread, on("fsyncは？", "")), true, "never heard back: the PC may have it");
+  assert.equal(answeredInChat(thread, on("MVCCは？")), false);
+  assert.equal(answeredInChat([message(4, "fsyncは？")], on("fsyncは？")), false, "another thread's");
+  assert.equal(answeredInChat(thread, on("fsyncは？", JSON.stringify({ code: "llm.failed" }))), false, "the PC's own failure stored nothing");
+  assert.equal(answeredInChat(thread, { ...on("fsyncは？"), error: undefined }), false, "still waiting");
+  const first = { error: lost, ask: { type: "chat" as const, scope: ALL, question: "WALとは？" } };
+  assert.equal(answeredInChat(thread, first), false, "a new chat's first question has no thread to look in");
+});
+
+test("a chat is titled by what it asks over", () => {
+  const t = translatorFor("ja");
+  const articles = [{ id: 1, title: "WALの話" }] as ArticleRow[];
+  const groups = [{ id: 5, name: "DB班" }] as GroupRow[];
+  assert.deepEqual(listChat({ kind: "group", id: 5 }), { kind: "filter", filter: { kind: "group", id: 5 } });
+  assert.deepEqual(listChat({ kind: "unread" }), ALL, "a list that is no group asks the whole library");
+  assert.equal(chatScopeLabel({ kind: "article", id: 1 }, articles, groups, t), "WALの話");
+  assert.equal(chatScopeLabel({ kind: "article", id: 2 }, articles, groups, t), t("chatPane.thisArticle"));
+  assert.equal(chatScopeLabel(listChat({ kind: "group", id: 5 }), articles, groups, t), "DB班");
+  assert.equal(chatScopeLabel(ALL, articles, groups, t), t("common.allArticles"));
+  assert.equal(chatScopeLabel({ kind: "filter", filter: { kind: "tag", name: "rust" } }, articles, groups, t), "rust");
+  assert.equal(chatScopeLabel({ kind: "articles", ids: [1, 2] }, articles, groups, t), t("chatPane.allOpen", { n: 2 }));
 });

@@ -1,5 +1,20 @@
 // The phone page's side of the API (design-review §32) and what it remembers on the device.
-import type { ArticleDoc, ArticleRow, MobileAsk, MobileAskKind, MobileAskState, MobileIcons, MobileIndex, MobileOp, MobileOpKind, Sticky } from "../bindings";
+import type {
+  ArticleDoc,
+  ArticleRow,
+  ChatMessage,
+  ChatScope,
+  ChatThread,
+  MobileAnswer,
+  MobileAsk,
+  MobileAskKind,
+  MobileAskState,
+  MobileIcons,
+  MobileIndex,
+  MobileOp,
+  MobileOpKind,
+  Sticky,
+} from "../bindings";
 import type { LanguageMode } from "../reader/mixed.ts";
 
 /** The documents this page can read. `mobile::FORMAT`: a page and its documents can differ for a while, across an update. */
@@ -10,6 +25,7 @@ const LANGUAGE = "lattice.mobile.language";
 const PAGED = "lattice.mobile.paged";
 const OPS = "lattice.mobile.ops";
 const ASKS = "lattice.mobile.asks";
+const CHAT = "lattice.mobile.chat";
 const LIVE = "lattice.mobile.live";
 const DOCS = "lattice-docs";
 /** Articles kept for reading without a connection, newest first. */
@@ -87,6 +103,7 @@ export function adoptToken(pasted?: string): "same library" | "other library" | 
     if (other) {
       updateOps(() => []);
       updateAsks(() => []);
+      setChat(null);
       void dropDocs();
       forget(LIVE);
       live = null;
@@ -302,6 +319,7 @@ export async function disconnect() {
   }
   ops = [];
   asks = [];
+  chat = null;
   live = null;
   liveAnswers = false;
   listeners.forEach((l) => l());
@@ -351,6 +369,10 @@ function otherTabChanged(e: StorageEvent) {
   }
   if (e.key === ASKS || e.key === null) {
     asks = parseOps(e.newValue) as unknown[] as LocalAsk[];
+    listeners.forEach((l) => l());
+  }
+  if (e.key === CHAT || e.key === null) {
+    chat = parseChat(e.newValue);
     listeners.forEach((l) => l());
   }
 }
@@ -504,11 +526,12 @@ export function discardUnsent() {
 const POLL_MS = 2000;
 
 /**
- * A question sent from this phone, until its answer is in the article. Only the PC takes one, and answers it whether or
- * not this page stays open. `error`: it ended without an answer, as the PC's coded message says, or "" when it never
- * reached the PC. Never sent again by itself: each sending uses the PC's AI.
+ * A question sent from this phone, until its answer is in the article or the chat. Only the PC takes one, and answers it
+ * whether or not this page stays open. `error`: it ended without an answer, as the PC's coded message says, or "" when it
+ * never reached the PC. Never sent again by itself: each sending uses the PC's AI.
  */
 export interface LocalAsk extends MobileAsk {
+  /** The article of a sticky's question; 0 for a chat's, which no article page shows. */
   article: number;
   at: number;
   error?: string;
@@ -538,10 +561,11 @@ export function askStateOf(status: number, body: unknown): MobileAskState | null
   return status >= 400 && isCoded(error) ? { status: "failed", error } : null;
 }
 
+/** The PC no longer knows the question: it was started again since. */
+export const isLost = (error: string | undefined) => !!error && (JSON.parse(error) as { code: string }).code === "mobile.askLost";
+
 /** Whether the PC may have answered a question that failed here: it never said, or no longer knows. Its own failure stored nothing. */
-function maybeAnswered(error: string | undefined) {
-  return error === "" || (error != null && (JSON.parse(error) as { code: string }).code === "mobile.askLost");
-}
+const maybeAnswered = (error: string | undefined) => error === "" || isLost(error);
 
 /** Whether a sticky of `stickies` is the answer to `ask`, which failed without the PC's word on it. */
 export function answeredIn(stickies: Sticky[], { ask, error }: Pick<LocalAsk, "ask" | "error">): boolean {
@@ -551,12 +575,18 @@ export function answeredIn(stickies: Sticky[], { ask, error }: Pick<LocalAsk, "a
   }
   return ask.type === "follow_up"
     ? stickies.some((s) => s.id === ask.sticky && s.messages.some((m) => m.question === question))
-    : stickies.some((s) => s.origin === "text" && s.kind === ask.kind && s.quote === ask.quote.trim() && (s.messages[0]?.question ?? "") === question);
+    : ask.type === "passage" &&
+        stickies.some((s) => s.origin === "text" && s.kind === ask.kind && s.quote === ask.quote.trim() && (s.messages[0]?.question ?? "") === question);
 }
 
-const answerListeners = new Set<(ask: LocalAsk, sticky: Sticky) => void>();
-/** An answer that arrived: its sticky is in no document this page has read. */
-export const subscribeAnswers = (answered: (ask: LocalAsk, sticky: Sticky) => void) => {
+/** Whether a chat question that failed without the PC's word on it is among the `messages` of its thread. */
+export function answeredInChat(messages: ChatMessage[], { ask, error }: Pick<LocalAsk, "ask" | "error">): boolean {
+  return ask.type === "chat_on" && maybeAnswered(error) && messages.some((m) => m.thread_id === ask.thread_id && m.question === ask.question.trim());
+}
+
+const answerListeners = new Set<(ask: LocalAsk, answer: MobileAnswer) => void>();
+/** An answer that arrived: it is in no document this page has read. */
+export const subscribeAnswers = (answered: (ask: LocalAsk, answer: MobileAnswer) => void) => {
   answerListeners.add(answered);
   return () => void answerListeners.delete(answered);
 };
@@ -567,8 +597,12 @@ function settle(ask: LocalAsk, state: MobileAskState) {
     return;
   }
   if (state.status === "done") {
+    // The first answer of a new chat names its thread, which the chat goes on in. Questions of another chat are gone by then.
+    if ("chat" in state && chat && chat.thread == null) {
+      setChat({ thread: state.chat.thread_id, scope: chat.scope });
+    }
     updateAsks((local) => local.filter((a) => a.id !== ask.id));
-    answerListeners.forEach((l) => l(ask, state.sticky));
+    answerListeners.forEach((l) => l(ask, state));
   } else if (state.status === "failed") {
     updateAsks((local) => local.map((a) => (a.id === ask.id ? { ...a, error: state.error } : a)));
   }
@@ -647,6 +681,72 @@ export function discardAsks(drop: (ask: LocalAsk) => boolean) {
     updateAsks((local) => local.filter((a) => !drop(a)));
   }
 }
+
+// ---- chat --------------------------------------------------------------------------------------
+
+/**
+ * The chat this phone shows: a thread of the PC's, or a new one of `scope` until its first answer names its thread.
+ * `scope` is null for a thread opened from the PC's list: its messages say what it asks over.
+ */
+export interface Chat {
+  thread: number | null;
+  scope: ChatScope | null;
+}
+
+function parseChat(text: string | null): Chat | null {
+  try {
+    const v = JSON.parse(text ?? "null") as Chat | null;
+    return v && typeof v === "object" && (v.thread === null || typeof v.thread === "number") ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+let chat = parseChat(read(CHAT));
+
+function setChat(next: Chat | null) {
+  chat = next;
+  if (next) {
+    write(CHAT, JSON.stringify(next));
+  } else {
+    forget(CHAT);
+  }
+  listeners.forEach((l) => l());
+}
+
+/** Changes with the operations: `subscribeOps` tells of it. */
+export const currentChat = () => chat;
+
+export const isChatAsk = (a: LocalAsk) => a.ask.type === "chat" || a.ask.type === "chat_on";
+
+/** Shows `next`. The PC still answers what was asked in the chat before, into its thread: it is only no longer watched here. */
+export function openChat(next: Chat) {
+  discardAsks(isChatAsk);
+  setChat(next);
+}
+
+/** Asks in the chat shown. One at a time, as on the PC: a new chat has no thread to add a second question to yet. */
+export function askInChat(question: string): string | null {
+  if (!chat || asks.some(isChatAsk) || (chat.thread == null && chat.scope == null)) {
+    return null;
+  }
+  const ask: MobileAskKind = chat.thread == null ? { type: "chat", scope: chat.scope!, question } : { type: "chat_on", thread_id: chat.thread, question };
+  return submitAsk(0, ask);
+}
+
+async function chatDoc<T>(path: string): Promise<T> {
+  const { response } = await request(path);
+  if (!response.ok) {
+    const { error } = ((await response.json().catch(() => null)) ?? {}) as { error?: unknown };
+    // Lattice's coded reason, or none: a tunnel's page, the snapshot's server.
+    throw new Error(isCoded(error) ? error : "");
+  }
+  return (await response.json()) as T;
+}
+
+/** The PC's chat threads, newest first. */
+export const loadThreads = () => chatDoc<ChatThread[]>("api/chats");
+export const loadMessages = (thread: number) => chatDoc<ChatMessage[]>(`api/chats/${thread}`);
 
 // ---- language -----------------------------------------------------------------------------------
 

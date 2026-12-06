@@ -5,7 +5,8 @@ import { NO_KEPT, activeDims, facetLabel, scopeLabel } from "../library/library"
 import { relTime } from "../lib/time";
 import { Dif, Icon } from "../ui/Icon";
 import { Importance, badge, mmdd } from "../library/rowMeta";
-import { discardUnsent, submit } from "./client";
+import { type Chat, discardUnsent, submit } from "./client";
+import { listChat } from "./chatScope";
 import { FilterSheet } from "./FilterSheet";
 import { savableUrl } from "./urls";
 import { PAGE, type ListView, isOldList, visibleArticles } from "./list";
@@ -17,6 +18,7 @@ export function ListPage({
   icons,
   unsent,
   writable,
+  onChat,
   view,
   generatedAt,
   refreshFailed,
@@ -32,6 +34,8 @@ export function ListPage({
   icons: Record<string, string>;
   unsent: number;
   writable: boolean;
+  /** Opens a chat; absent where the PC takes no questions now. */
+  onChat?: (chat: Chat) => void;
   view: ListView;
   /** When the list was made, in Unix seconds. */
   generatedAt: number;
@@ -104,6 +108,7 @@ export function ListPage({
           </button>
           <Menu
             items={[
+              ...(onChat ? [{ label: t("common.chat"), onSelect: () => onChat({ thread: null, scope: listChat(view.scope) }) }] : []),
               {
                 label: t("mobile.disconnect"),
                 danger: true,

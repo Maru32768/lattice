@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useT } from "../i18n";
 import { passageIn } from "../reader/passage";
 import { labelOf, type Card } from "../reader/stickies";
-import type { LocalAsk } from "./client";
+import { type LocalAsk, isLost } from "./client";
 import { Sheet } from "./Sheet";
 
 /** A sticky's passage in the text shown, by the key of its card. */
@@ -81,8 +81,8 @@ export function cardsAt(marks: Mark[], cards: Card[], x: number, y: number): Car
 /** A passage of the article's text as it was selected, to ask about. */
 export type Picked = { blockId: number; quote: string; quotePrefix: string | null; quoteSuffix: string | null };
 
-/** How far a question sent to the PC has come, and what to do with one that failed. */
-function AskStatus({ ask, onRetry, onDiscard }: { ask: LocalAsk; onRetry: (id: string) => void; onDiscard: (id: string) => void }) {
+/** How far a question sent to the PC has come, and what to do with one that failed. `lost`: says what the PC forgot. */
+export function AskStatus({ ask, lost, onRetry, onDiscard }: { ask: LocalAsk; lost?: string; onRetry: (id: string) => void; onDiscard: (id: string) => void }) {
   const t = useT();
   if (ask.error == null) {
     // The PC answers all the same: discarding only stops the waiting here, which has no end while the PC is out of reach.
@@ -100,7 +100,7 @@ function AskStatus({ ask, onRetry, onDiscard }: { ask: LocalAsk; onRetry: (id: s
   return (
     <>
       <p className="m-note" role="alert">
-        {ask.error ? t.msg(ask.error) : t("mobile.askUnsent")}
+        {lost && isLost(ask.error) ? lost : ask.error ? t.msg(ask.error) : t("mobile.askUnsent")}
       </p>
       <div className="m-ask-row">
         <button className="btn" onClick={() => onRetry(ask.id)}>
@@ -114,7 +114,7 @@ function AskStatus({ ask, onRetry, onDiscard }: { ask: LocalAsk; onRetry: (id: s
   );
 }
 
-function AskForm({ label, placeholder, onSend }: { label: string; placeholder: string; onSend: (question: string) => void }) {
+export function AskForm({ label, placeholder, onSend }: { label: string; placeholder: string; onSend: (question: string) => void }) {
   const t = useT();
   const [question, setQuestion] = useState("");
   return (
@@ -205,7 +205,7 @@ export function StickySheet({
       {asks.map(
         (a) =>
           // A follow-up whose sticky is gone has no card to show in, and must still be seen to be discarded.
-          (a.ask.type === "passage" || !shown.has(a.ask.sticky)) && (
+          (a.ask.type === "passage" || (a.ask.type === "follow_up" && !shown.has(a.ask.sticky))) && (
             <section key={a.id} className="m-sticky">
               {a.ask.type === "passage" && <span className="m-sticky-kind">{t(`stickies.${a.ask.kind}`)}</span>}
               {a.ask.type === "passage" && <blockquote>{a.ask.quote}</blockquote>}
