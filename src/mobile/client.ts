@@ -576,6 +576,10 @@ function settle(ask: LocalAsk, state: MobileAskState) {
 
 async function askPc(ask: LocalAsk, send: boolean): Promise<MobileAskState | null> {
   const base = (await liveNow()) ? `${live}/` : "";
+  // The snapshot's server takes no questions and knows none: asking it every two seconds tells nothing.
+  if (live != null && !base) {
+    return null;
+  }
   const response = await fetch(`${base}api/asks${send ? "" : `/${ask.id}`}`, {
     ...(send ? { method: "POST", body: JSON.stringify({ id: ask.id, ask: ask.ask }) } : {}),
     headers: { ...authorization(), ...(send ? { "Content-Type": "application/json" } : {}) },

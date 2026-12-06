@@ -85,10 +85,16 @@ export type Picked = { blockId: number; quote: string; quotePrefix: string | nul
 function AskStatus({ ask, onRetry, onDiscard }: { ask: LocalAsk; onRetry: (id: string) => void; onDiscard: (id: string) => void }) {
   const t = useT();
   if (ask.error == null) {
+    // The PC answers all the same: discarding only stops the waiting here, which has no end while the PC is out of reach.
     return (
-      <p className="m-note" role="status">
-        {t("mobile.askWaiting")}
-      </p>
+      <>
+        <p className="m-note" role="status">
+          {t("mobile.askWaiting")}
+        </p>
+        <button className="btn" onClick={() => onDiscard(ask.id)}>
+          {t("mobile.discard")}
+        </button>
+      </>
     );
   }
   return (
