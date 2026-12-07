@@ -17,11 +17,14 @@ const { locate, renderOriginal, renderVariant, settle, tokenize, wrapRange } = a
 const {
   assignTranslated,
   endsSpaced,
+  inExerciseEditor,
   isWrittenIn,
   keepsAtoms,
   withAtoms,
   pageTarget,
   plainText,
+  prefixOf,
+  reachesAppInExercise,
   sanitize,
   snippetHtml,
   splitByLineBreaks,
@@ -266,4 +269,30 @@ test("takesBeforePage: a second key, a repeat, a Ctrl / Alt key and a bound Spac
   const takenSpace = (key: string) => takesBeforePage(IDLE, key, stepKeys(spaced, IDLE, key, { scope: "doc", inField: false, now: 0 }));
   assert.equal(takenSpace("Space"), true, "a bound Space, whose default pages");
   assert.equal(takenSpace("Shift+Space"), true, "and the first key of a Space chord");
+});
+
+test("exercise keys: single keys and Ctrl shortcuts stay the page's, the prefix chord and Ctrl+P reach the app", () => {
+  const { bindings } = pageKeys(DEFAULT_BINDINGS);
+  const prefix = prefixOf(bindings);
+  assert.equal(prefix, "Ctrl+A");
+  const app = (seq: typeof IDLE, key: string) => reachesAppInExercise(prefix, seq, key);
+  for (const key of ["J", "G", "?", ":", "Ctrl+W", "Ctrl+J", "Ctrl+T", "Escape", "Shift+H"]) {
+    assert.equal(app(IDLE, key), false, key);
+  }
+  assert.equal(app({ ...IDLE, first: "G" }, "T"), false, "nor the second key of a chord without the prefix");
+  assert.equal(app(IDLE, "Ctrl+P"), true, "the palette");
+  assert.equal(app(IDLE, "Ctrl+A"), true, "the prefix");
+  assert.equal(app({ ...IDLE, first: "Ctrl+A" }, "X"), true, "and the key after it");
+  assert.equal(app({ ...IDLE, repeat: { first: "Ctrl+A", until: 1 } }, "Shift+H"), true, "or its repeat");
+  assert.equal(reachesAppInExercise(prefixOf(pageKeys(merge({}, "Ctrl+B")).bindings), IDLE, "Ctrl+B"), true, "a prefix of the user's");
+});
+
+test("exercise editors are found from any element inside them", () => {
+  document.body.innerHTML = `<div class="monaco-editor"><div><textarea id="m"></textarea></div></div>
+    <div class="cm-editor"><div id="c" contenteditable="true"></div></div><div class="xterm"><textarea id="x"></textarea></div><p id="p">prose</p>`;
+  for (const id of ["m", "c", "x"]) {
+    assert.equal(inExerciseEditor(document.getElementById(id)), true, id);
+  }
+  assert.equal(inExerciseEditor(document.getElementById("p")), false);
+  assert.equal(inExerciseEditor(null), false);
 });

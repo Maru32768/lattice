@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { FeedRow, FolderRow, GroupRow, StudySiteRow, WorkbenchRow } from "../api";
+import type { FeedRow, FolderRow, GroupRow, SiteTranslate, StudySiteRow, StudySiteUpdate, WorkbenchRow } from "../api";
 import { sameScope, type Scope } from "./library";
 import { Icon, type IconName } from "../ui/Icon";
 import { NavGroups } from "./NavGroups";
@@ -8,6 +8,8 @@ import type { FeedOrder } from "../feeds/feedFolders";
 import { coverStyle, useCover, type MenuItem } from "../ui/Popover";
 import { useT, type PlainKey } from "../i18n";
 import { useLatest } from "../lib/useLatest";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { resumeOf } from "./studySites";
 
 export interface NavCounts {
   recent: number;
@@ -94,6 +96,8 @@ export function ListDrawer({
   onExitSearch,
   onStep,
   onOpenCursor,
+  path,
+  onPath,
   children,
 }: {
   overlay: boolean;
@@ -113,6 +117,9 @@ export function ListDrawer({
   onStep: (d: number) => void;
   /** Opens the hit under the cursor; `page`: in the Page view. */
   onOpenCursor: (page: boolean) => void;
+  /** The path of the document open shows instead of the lists (`PathView`). */
+  path: boolean;
+  onPath: (on: boolean) => void;
   children: ReactNode;
 }) {
   const t = useT();
@@ -222,6 +229,16 @@ export function ListDrawer({
         >
           <Icon name="pin" />
         </button>
+      </div>
+      <div className="drawer-views">
+        <div className="seg sm" role="group" aria-label={t("drawer.views")}>
+          <button className={path ? "" : "on"} aria-pressed={!path} onClick={() => onPath(false)}>
+            {t("drawer.list")}
+          </button>
+          <button className={path ? "on" : ""} aria-pressed={path} onClick={() => onPath(true)}>
+            {t("drawer.path")}
+          </button>
+        </div>
       </div>
       {children}
     </aside>
@@ -357,13 +374,15 @@ export function DrawerRoot({
   );
 }
 
-/** The study sites: where each goes on, the page last read there, and a form for another. */
+/** The study sites: where each goes on, the page last read there apart from it, their settings, and a form for another. */
 export function StudySites({
   sites,
   onUp,
   onScope,
   onOpenUrl,
   onCreate,
+  onUpdate,
+  onDelete,
 }: {
   sites: StudySiteRow[];
   onUp: () => void;
@@ -372,12 +391,16 @@ export function StudySites({
   onOpenUrl: (url: string) => void;
   /** Rejects with the backend's message when the site is refused. */
   onCreate: (name: string, prefix: string) => Promise<unknown>;
+  /** Rejects with the backend's message when the change is refused. */
+  onUpdate: (id: number, update: StudySiteUpdate) => Promise<unknown>;
+  onDelete: (id: number) => void;
 }) {
   const t = useT();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [prefix, setPrefix] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
   const submit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     onCreate(name, prefix).then(
@@ -436,28 +459,128 @@ export function StudySites({
         )}
         {sites.map((s) => (
           <div key={s.id} className="site" data-site={s.id}>
-            <button className="site-name" onClick={() => onScope({ kind: "study_site", id: s.id })}>
-              <span className="t">{s.name}</span>
-              <span className="n">{t("drawer.sitePages", { n: n(s.pages) })}</span>
-            </button>
+            <span className="site-head">
+              <button className="site-name" onClick={() => onScope({ kind: "study_site", id: s.id })}>
+                <span className="t">{s.name}</span>
+                <span className="n">{t("drawer.sitePages", { n: n(s.pages) })}</span>
+              </button>
+              <button
+                className={`ib${editing === s.id ? " on" : ""}`}
+                onClick={() => setEditing((v) => (v === s.id ? null : s.id))}
+                aria-expanded={editing === s.id}
+                aria-label={t("drawer.editSite")}
+                title={t("drawer.editSite")}
+              >
+                <Icon name="gear" />
+              </button>
+            </span>
             <span className="site-prefix mono" title={s.url_prefix}>
               {s.url_prefix}
             </span>
             <span className="site-go">
-              {s.resume_url && (
-                <button className="btn sm" onClick={() => onOpenUrl(s.resume_url!)} title={s.resume_url}>
-                  {t("drawer.resume")}
-                </button>
-              )}
+              <button className="btn sm" onClick={() => onOpenUrl(resumeOf(s))} title={resumeOf(s)}>
+                {t("drawer.resume")}
+              </button>
               {s.last_visited_url && s.last_visited_url !== s.resume_url && (
-                <button className="link" onClick={() => onOpenUrl(s.last_visited_url!)} title={s.last_visited_url}>
+                <button className="link site-last" onClick={() => onOpenUrl(s.last_visited_url!)} title={s.last_visited_url}>
                   {t("drawer.lastVisited")}
                 </button>
               )}
             </span>
+            {editing === s.id && <SiteSettings key={s.updated_at} site={s} onUpdate={onUpdate} onDelete={onDelete} onDone={() => setEditing(null)} />}
           </div>
         ))}
       </div>
     </section>
+  );
+}
+
+const TRANSLATES: { value: SiteTranslate; label: PlainKey }[] = [
+  { value: "inherit", label: "drawer.siteTranslateInherit" },
+  { value: "original", label: "reader.original" },
+  { value: "mixed", label: "reader.mixed" },
+  { value: "translated", label: "reader.translated" },
+];
+
+/** A study site's name, prefix and profile, saved together. */
+function SiteSettings({
+  site,
+  onUpdate,
+  onDelete,
+  onDone,
+}: {
+  site: StudySiteRow;
+  onUpdate: (id: number, update: StudySiteUpdate) => Promise<unknown>;
+  onDelete: (id: number) => void;
+  onDone: () => void;
+}) {
+  const t = useT();
+  const [name, setName] = useState(site.name);
+  const [prefix, setPrefix] = useState(site.url_prefix);
+  const [profile, setProfile] = useState(site.profile);
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const check = (key: "passthrough_keys" | "skip_translate" | "requires_login", label: PlainKey) => (
+    <label className="site-check">
+      <input type="checkbox" checked={profile[key]} onChange={(e) => setProfile({ ...profile, [key]: e.target.checked })} />
+      {t(label)}
+    </label>
+  );
+  return (
+    <form
+      className="site-form site-settings"
+      aria-label={t("drawer.editSite")}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onUpdate(site.id, { name, url_prefix: prefix, profile }).then(onDone, (err: unknown) => setError(String(err)));
+      }}
+    >
+      <input className="input" value={name} onChange={(e) => setName(e.target.value)} aria-label={t("drawer.siteName")} />
+      <input className="input mono" value={prefix} onChange={(e) => setPrefix(e.target.value)} aria-label={t("drawer.sitePrefix")} />
+      {check("passthrough_keys", "drawer.sitePassthrough")}
+      <label className="site-check">
+        {t("drawer.siteTranslate")}
+        <select
+          className="input"
+          value={profile.default_translate}
+          onChange={(e) => setProfile({ ...profile, default_translate: e.target.value as SiteTranslate })}
+          disabled={profile.skip_translate}
+        >
+          {TRANSLATES.map((o) => (
+            <option key={o.value} value={o.value}>
+              {t(o.label).trim()}
+            </option>
+          ))}
+        </select>
+      </label>
+      {check("skip_translate", "drawer.siteSkipTranslate")}
+      {check("requires_login", "drawer.siteRequiresLogin")}
+      {error && (
+        <p className="err" role="alert">
+          {t.msg(error)}
+        </p>
+      )}
+      <span className="site-go">
+        <button className="btn sm" disabled={!name.trim() || !prefix.trim()}>
+          {t("common.save")}
+        </button>
+        <button type="button" className="btn sm danger" onClick={() => setDeleting(true)}>
+          {t("drawer.deleteSite")}
+        </button>
+      </span>
+      {deleting && (
+        <ConfirmDialog
+          title={t("drawer.deleteSiteTitle", { name: site.name })}
+          confirm={t("common.delete")}
+          onConfirm={() => {
+            setDeleting(false);
+            onDelete(site.id);
+          }}
+          onCancel={() => setDeleting(false)}
+        >
+          {t("drawer.deleteSiteBody")}
+        </ConfirmDialog>
+      )}
+    </form>
   );
 }

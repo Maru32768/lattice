@@ -23,6 +23,7 @@ export function chatScopeLabel(scope: ChatScope, articles: ArticleRow[], groups:
         // shortcut: no screen asks over an article kind or a study site yet; name them when the redesigned lists do.
         case "kind":
         case "study_site":
+        case "everything":
           return t("common.allArticles");
         default:
           return scopeLabel(scope.filter, articles, groups, t);

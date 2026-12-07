@@ -144,6 +144,8 @@ export const api = {
   recordStudySiteVisit: (id: number, url: string) => invoke<void>("record_study_site_visit", { id, url }),
   /** Keeps a page read on a study site from its DOM; returns the article id. */
   saveSitePage: (input: SaveSitePageInput) => invoke<number>("save_site_page", { input }),
+  /** Keeps the study site's page open in the tab from the DOM it shows, and records the visit. */
+  captureSitePage: (tab: string, studySiteId: number) => invoke<number>("capture_site_page", { tab, studySiteId }),
   listWorkbenches: () => invoke<WorkbenchRow[]>("list_workbenches"),
   getWorkbench: (id: number) => invoke<WorkbenchRow>("get_workbench", { id }),
   createWorkbench: (name: string) => invoke<number>("create_workbench", { name }),

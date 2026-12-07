@@ -236,10 +236,13 @@ pub fn delete(store: &Store, id: i64) -> Result<(), String> {
 
 /// The site whose prefix covers `url`, the longest when several do.
 pub fn match_url(store: &Store, url: &str) -> Result<Option<StudySiteRow>, String> {
-    let Ok(key) = normalize_prefix(url) else {
-        return Ok(None);
-    };
-    Ok(list(store)?.into_iter().filter(|s| key.starts_with(&s.url_prefix)).max_by_key(|s| s.url_prefix.len()))
+    Ok(matching(&list(store)?, url).cloned())
+}
+
+/// `match_url` over sites already listed.
+pub fn matching<'a>(sites: &'a [StudySiteRow], url: &str) -> Option<&'a StudySiteRow> {
+    let key = normalize_prefix(url).ok()?;
+    sites.iter().filter(|s| key.starts_with(&s.url_prefix)).max_by_key(|s| s.url_prefix.len())
 }
 
 /// The site, if `url` is one of its pages.

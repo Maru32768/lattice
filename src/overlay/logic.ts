@@ -4,7 +4,7 @@
  *
  * Adapted from Mazelingo's content-logic (MIT License, Copyright (c) 2026 Yeq6X).
  */
-import { isModified, isSpace, passesOn, type KeySeq, type KeyStep } from "../lib/keymap.ts";
+import { isModified, isSpace, passesOn, type Bindings, type KeySeq, type KeyStep } from "../lib/keymap.ts";
 import { isAtom, isIgnored } from "./dom.ts";
 
 const HTML_TAGS = /<[^>]*>/gu;
@@ -231,3 +231,17 @@ export const opensBrowserPrint = (key: string) => key === "Ctrl+P" || key === "C
  */
 export const takesBeforePage = (seq: KeySeq, key: string, step: KeyStep) =>
   !passesOn(step) && (seq.first != null || isModified(key) || isSpace(key) || (step.kind === "run" && !!step.action.repeat));
+
+/** Exercise editors (Monaco, CodeMirror, xterm.js), whose keys are all the exercise's own. */
+const EXERCISE_EDITORS = ".monaco-editor, .cm-editor, .xterm";
+export const inExerciseEditor = (t: EventTarget | null | undefined) => t instanceof Element && !!t.closest(EXERCISE_EDITORS);
+
+/** The prefix in the page's bindings, from `<prefix> <prefix>`, whose keys are fixed. */
+export const prefixOf = (b: Bindings) => b.sendPrefix?.[0]?.split(" ")[0];
+
+/**
+ * With exercise keys protected, whether a key still goes to the app: the palette's Ctrl+P, the prefix, and the key after
+ * it (or its repeat). Every other key, Ctrl+W and Ctrl+J among them, is the exercise's.
+ */
+export const reachesAppInExercise = (prefix: string | undefined, seq: KeySeq, key: string) =>
+  key === "Ctrl+P" || (prefix != null && (seq.first === prefix || seq.repeat?.first === prefix || (seq.first == null && key === prefix)));

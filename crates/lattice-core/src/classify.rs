@@ -35,8 +35,9 @@ pub fn set_auto(store: &Store, on: bool) -> Result<(), String> {
     store.set_setting(AUTO_SETTING, (!on).then_some("off")).map_err(err)
 }
 
-/// An article counts as unclassified while it has no tag.
-const UNTAGGED: &str = "NOT EXISTS (SELECT 1 FROM article_tags WHERE article_id = articles.id)";
+/// An article counts as unclassified while it has no tag. A study site's pages are read in passing, page after page:
+/// tagging each would spend an LLM call per page visited.
+const UNTAGGED: &str = "kind != 'site_page' AND NOT EXISTS (SELECT 1 FROM article_tags WHERE article_id = articles.id)";
 
 /// After ingest: queue an extracted, untagged article if auto classification is on.
 pub fn enqueue_if_auto(store: &Store, article_id: i64) -> Result<(), String> {
@@ -238,6 +239,19 @@ mod tests {
         let by_id = |id: i64| rows.iter().find(|a| a.id == id).unwrap();
         assert_eq!(by_id(ids[0]).tags, ["sql"], "blank tags dropped");
         assert_eq!(by_id(ids[2]).tags, ["mine", "sql"], "the user's tag kept");
+    }
+
+    #[test]
+    fn study_site_pages_are_never_queued_by_themselves() {
+        let s = Store::open_in_memory().unwrap();
+        let id = saved(&s, 0);
+        s.conn().execute("UPDATE articles SET kind = 'site_page' WHERE id = ?1", [id]).unwrap();
+        assert_eq!(enqueue_unclassified(&s).unwrap(), 0);
+        assert_eq!(enqueue_missing(&s).unwrap(), 0);
+        enqueue_if_auto(&s, id).unwrap();
+        assert!(s.claim_next_job(&[JOB_TYPE]).unwrap().is_none());
+        enqueue_manual(&s, id).unwrap();
+        assert!(s.claim_next_job(&[JOB_TYPE]).unwrap().is_some(), "the user can still ask");
     }
 
     #[test]

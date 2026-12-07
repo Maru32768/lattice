@@ -54,6 +54,8 @@ import { Reader, WordMarksContext, type DocActions, type Focus } from "../reader
 import { IconRail, type AddActions, type RailEntry } from "../library/IconRail";
 import { DrawerRoot, ListDrawer, StudySites, loadPinned, savePinned, type DrawerLevel } from "../library/ListDrawer";
 import { ListPane, type Grouping } from "../library/ListPane";
+import { PathView, type PathOf } from "../library/PathView";
+import { NEW_SITE_PROFILE, studySiteOf } from "../library/studySites";
 import { getEngine, homeOf } from "../browser/engines";
 import { ContextMenu, CoverContext, coverRect, type MenuItem } from "../ui/Popover";
 import { articleMenu, type ArticleActions } from "../library/articleMenu";
@@ -285,6 +287,8 @@ export default function App() {
   const [pinned, setPinned] = useState(loadPinned);
   const [drawerOpen, setDrawerOpen] = useState(pinned);
   const [level, setLevel] = useState<DrawerLevel>("items");
+  /** The drawer shows the path of the document open rather than the lists. */
+  const [pathShown, setPathShown] = useState(false);
   const overlay = drawerOpen && !pinned;
   const showDrawer = (l?: DrawerLevel) => {
     setDrawerOpen(true);
@@ -1259,6 +1263,14 @@ export default function App() {
       }
     });
   }
+  const pathSite = cur?.kind === "page" ? studySiteOf(sites, cur.url) : null;
+  const pathView = cur?.kind === "reader" ? views.get(cur.articleId) : undefined;
+  const pathOf: PathOf =
+    cur?.kind === "page" && pathSite
+      ? { kind: "site", site: pathSite, url: cur.url, pages: articles.filter((a) => a.study_site_id === pathSite.id) }
+      : pathView
+        ? { kind: "article", view: pathView }
+        : null;
   const drawerBody = search ? (
     <SearchPane
       initial={search.query}
@@ -1286,6 +1298,18 @@ export default function App() {
       groups={groupRows}
       articleById={articleById}
       recent={recent}
+    />
+  ) : pathShown ? (
+    <PathView
+      path={pathOf}
+      onOpenUrl={(url) => {
+        leaveOverlay();
+        openPage(url);
+      }}
+      onBlock={(article, block) => {
+        leaveOverlay();
+        openReader(article, { block, label: t("drawer.path"), terms: [], tone: "cite" });
+      }}
     />
   ) : level === "root" ? (
     <DrawerRoot
@@ -1326,9 +1350,9 @@ export default function App() {
         leaveOverlay();
         openPage(url);
       }}
-      onCreate={(name, prefix) =>
-        api.createStudySite(name, prefix, { passthrough_keys: false, default_translate: "inherit", skip_translate: false, requires_login: false }).then(refresh)
-      }
+      onCreate={(name, prefix) => api.createStudySite(name, prefix, NEW_SITE_PROFILE).then(refresh)}
+      onUpdate={(id, update) => api.updateStudySite(id, update).then(refresh)}
+      onDelete={(id) => void api.deleteStudySite(id).then(refresh, fail)}
     />
   ) : (
     <ListPane
@@ -1406,6 +1430,8 @@ export default function App() {
           onExitSearch={exitSearch}
           onStep={moveCursor}
           onOpenCursor={openCursor}
+          path={pathShown}
+          onPath={setPathShown}
         >
           {drawerBody}
         </ListDrawer>
@@ -1592,6 +1618,8 @@ export default function App() {
           act={saved && articleActs(saved, true)}
           saving={saving === tab.id}
           lang={pageLang}
+          site={studySiteOf(sites, tab.url)}
+          onSites={() => void refresh()}
           onNavigate={(url) => openPage(url, undefined, undefined, "active", pane.id)}
           onLang={setPageLang}
           onSave={() => savePage(tab, saved ? null : saveGroup)}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-capture-site-page"
+description = "Enables the capture_site_page command without any pre-configured scope."
+commands.allow = ["capture_site_page"]
+
+[[permission]]
+identifier = "deny-capture-site-page"
+description = "Denies the capture_site_page command without any pre-configured scope."
+commands.deny = ["capture_site_page"]

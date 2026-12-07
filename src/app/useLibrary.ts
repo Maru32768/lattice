@@ -41,7 +41,7 @@ export function useLibrary(fail: (e: unknown) => void) {
   const listSeq = useRef(0);
   const refresh = () => {
     const seq = ++listSeq.current;
-    const list = api.listArticles({ kind: "all" }, sortRef.current);
+    const list = api.listArticles({ kind: "everything" }, sortRef.current);
     const reads = [
       list.then((a) => {
         if (seq !== listSeq.current) {

@@ -1,6 +1,6 @@
 // The mock backend: one handler per command in src/api.ts, over an in-memory copy of the
 // fixtures. `commands.test.ts` fails when api.ts calls a command this table does not answer.
-import { emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import type {
   api,
   ArticleFilter,
@@ -252,21 +252,25 @@ function matches(a: ArticleRow, f: ArticleFilter | null): boolean {
   if (!f) {
     return true;
   }
+  // The general lists leave out the study sites' pages, as the backend's `filter_cond` does.
+  const general = a.kind !== "site_page";
   switch (f.kind) {
-    case "all":
+    case "everything":
       return true;
+    case "all":
+      return general;
     case "unread":
-      return a.read_status === "unread";
+      return general && a.read_status === "unread";
     case "favorites":
       return a.favorite;
     case "tag":
       return a.tags.includes(f.name);
     case "feed":
-      return a.feed_id === f.id;
+      return a.feed_id === f.id && (f.id != null || general);
     case "group":
       return a.groups.includes(f.id);
     case "important":
-      return (a.relevance ?? 0) >= f.min;
+      return general && (a.relevance ?? 0) >= f.min;
     case "folder":
       return feeds.find((x) => x.id === a.feed_id)?.folder_id === f.id;
     case "kind":
@@ -326,6 +330,16 @@ function search(query: string, filter: ArticleFilter | null, ids: number[] | nul
 /** Memos by article id, as stored: a blank one keeps its revision. */
 /** Study sites, workbench state beyond the groups, and concepts (design-review §43): empty until a spec makes them. */
 const studySites: StudySiteRow[] = [];
+/** The URL each Page tab (by key) shows, as the real webview's own URL: where it was opened, then where it went. */
+const pageUrls = new Map<string, string>();
+let followingPages = false;
+/** From the first page opened on: the event plugin is not mocked yet while this module loads. */
+function followPages() {
+  if (!followingPages) {
+    followingPages = true;
+    void listen<{ tab: string; url: string }>("browser-page", (e) => void pageUrls.set(e.payload.tab, e.payload.url));
+  }
+}
 const studySite = (id: number) => studySites.find((s) => s.id === id) ?? reject("studySites.notFound");
 function siteName(name: string): string {
   const n = name.trim();
@@ -634,6 +648,18 @@ export const handlers = {
       return known.id;
     }
     return addArticle(input.url, input.url, { extraction_status: "ok", fetch_status: "ok", kind: "site_page", study_site_id: input.study_site_id });
+  },
+  capture_site_page: ({ tab, studySiteId }: { tab: string; studySiteId: number }): number => {
+    const url = pageUrls.get(tab);
+    if (!url) {
+      throw new Error(`no page in ${tab}`);
+    }
+    const id = handlers.save_site_page({ input: { study_site_id: studySiteId, url, html: "" } });
+    article(id).read_status = "read";
+    handlers.record_study_site_visit({ id: studySiteId, url });
+    window.__e2eCaptured = [...(window.__e2eCaptured ?? []), url];
+    void emit("article-changed", id);
+    return id;
   },
   list_workbenches: (): WorkbenchRow[] => [desk(SCRATCH), ...groups.map((g) => desk(g.id))],
   get_workbench: ({ id }: { id: number }): WorkbenchRow => desk(id),
@@ -1226,7 +1252,9 @@ export const handlers = {
   cancel_job: settleJob,
   export_json: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-20261020.jsonl.gz",
   export_shortcuts: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-shortcuts-20261020T030000Z.json",
-  browser_open: ({ tab }: { tab: string }): boolean => {
+  browser_open: ({ tab, url }: { tab: string; url: string }): boolean => {
+    pageUrls.set(tab, url);
+    followPages();
     window.__e2eNoWebview = window.__e2eNoWebview?.filter((k) => k !== tab);
     return !window.__e2eShowing?.includes(tab);
   },

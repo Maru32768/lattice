@@ -19,10 +19,13 @@ import {
   type Target,
   assignTranslated,
   endsSpaced,
+  inExerciseEditor,
   isWrittenIn,
   keepsAtoms,
   pageTarget,
   plainText,
+  prefixOf,
+  reachesAppInExercise,
   sanitize,
   snippetHtml,
   splitByLineBreaks,
@@ -50,6 +53,8 @@ interface Config {
   labels: OverlayLabels;
   /** Only what is saved shows by itself; the rest waits as `idle` for `translateBlocks`. */
   manual: boolean;
+  /** The study site's exercises keep the keyboard (`reachesAppInExercise`), in an editor or not. */
+  passthrough_keys: boolean;
 }
 interface Pending {
   el: HTMLElement;
@@ -130,6 +135,7 @@ const state = {
       find: "",
     },
     manual: false,
+    passthrough_keys: false,
   } as Config,
   /** Decided once per page from the first blocks seen. */
   target: null as Target | null,
@@ -823,6 +829,13 @@ function onKey(e: KeyboardEvent) {
   }
   // composedPath: the field itself, not its shadow host.
   const target = e.composedPath()[0];
+  if ((state.config.passthrough_keys || inExerciseEditor(target)) && !reachesAppInExercise(prefixOf(keys.bindings), keySeq, key)) {
+    if (keySeq.first) {
+      tellApp("");
+    }
+    keySeq = IDLE;
+    return;
+  }
   const field = inField(target);
   // The way out of a field that `f` or `gi` went into, unless the page has a use for Esc there.
   if (key === "Escape" && field) {

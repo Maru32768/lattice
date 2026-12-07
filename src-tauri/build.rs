@@ -103,6 +103,7 @@ const COMMANDS: &[&str] = &[
     "set_study_site_resume",
     "record_study_site_visit",
     "save_site_page",
+    "capture_site_page",
     "list_workbenches",
     "get_workbench",
     "create_workbench",

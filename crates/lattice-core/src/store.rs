@@ -275,7 +275,10 @@ pub const DEFAULT_INBOX_AUTO_ARCHIVE_DAYS: i64 = 14;
 #[ts(export)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ArticleFilter {
+    /// The general lists leave out the study sites' pages (`Kind`/`StudySite` list them).
     All,
+    /// Every article, the study sites' pages too: the app loads this and scopes it itself.
+    Everything,
     Unread,
     Favorites,
     Tag {
@@ -308,18 +311,19 @@ pub enum ArticleFilter {
 /// SQL condition on `articles` for `filter`, with its one parameter (`?1`) if any.
 fn filter_cond(filter: &ArticleFilter) -> (&'static str, Option<rusqlite::types::Value>) {
     match filter {
-        ArticleFilter::All => ("1", None),
-        ArticleFilter::Unread => ("read_status = 'unread'", None),
+        ArticleFilter::Everything => ("1", None),
+        ArticleFilter::All => ("kind != 'site_page'", None),
+        ArticleFilter::Unread => ("read_status = 'unread' AND kind != 'site_page'", None),
         ArticleFilter::Favorites => ("favorite = 1", None),
         ArticleFilter::Tag { name } => {
             ("EXISTS (SELECT 1 FROM article_tags x JOIN tags t ON t.id = x.tag_id WHERE x.article_id = articles.id AND t.name = ?1)", Some(name.clone().into()))
         }
         ArticleFilter::Feed { id: Some(id) } => ("feed_id = ?1", Some((*id).into())),
-        ArticleFilter::Feed { id: None } => ("feed_id IS NULL", None),
+        ArticleFilter::Feed { id: None } => ("feed_id IS NULL AND kind != 'site_page'", None),
         ArticleFilter::Group { id } => ("EXISTS (SELECT 1 FROM workbench_articles WHERE article_id = articles.id AND workbench_id = ?1)", Some((*id).into())),
         ArticleFilter::Kind { article_kind } => ("kind = ?1", Some(article_kind.as_str().to_string().into())),
         ArticleFilter::StudySite { id } => ("study_site_id = ?1", Some((*id).into())),
-        ArticleFilter::Important { min } => (concat!(crate::relevance::score_sql!(), " >= ?1"), Some((*min).into())),
+        ArticleFilter::Important { min } => (concat!("kind != 'site_page' AND ", crate::relevance::score_sql!(), " >= ?1"), Some((*min).into())),
         ArticleFilter::Folder { id } => ("feed_id IN (SELECT id FROM feeds WHERE folder_id = ?1)", Some((*id).into())),
     }
 }
@@ -1170,9 +1174,9 @@ impl Store {
     }
 
     /// Ids of the articles in `filter`, as a search/chat restriction: `None` for `All`, so
-    /// unfiltered search stays on its fast path.
+    /// unfiltered search stays on its fast path and finds the study sites' pages too.
     pub fn article_ids(&self, filter: &ArticleFilter) -> Result<Option<Vec<i64>>> {
-        if *filter == ArticleFilter::All {
+        if matches!(filter, ArticleFilter::All | ArticleFilter::Everything) {
             return Ok(None);
         }
         let (cond, arg) = filter_cond(filter);
@@ -2074,6 +2078,22 @@ mod tests {
         let f: ArticleFilter = serde_json::from_str(r#"{"kind":"kind","article_kind":"feed_inbox"}"#).unwrap();
         assert_eq!(f, ArticleFilter::Kind { article_kind: ArticleKind::FeedInbox });
         assert_eq!(serde_json::to_string(&ArticleFilter::StudySite { id: 3 }).unwrap(), r#"{"kind":"study_site","id":3}"#);
+    }
+
+    #[test]
+    fn the_general_lists_leave_out_study_site_pages() {
+        let s = Store::open_in_memory().unwrap();
+        let (saved, _) = s.upsert_pending("https://a.dev/1", "https://a.dev/1", "a.dev").unwrap();
+        let (page, _) = s.upsert_pending_as("https://a.dev/book/1", "https://a.dev/book/1", "a.dev", ArticleKind::SitePage).unwrap();
+        s.conn().execute("UPDATE articles SET relevance_manual = 5 WHERE id IN (?1, ?2)", params![saved, page]).unwrap();
+        let ids = |f: ArticleFilter| s.list_articles(&f).unwrap().iter().map(|a| a.id).collect::<Vec<_>>();
+        for f in [ArticleFilter::All, ArticleFilter::Unread, ArticleFilter::Feed { id: None }, ArticleFilter::Important { min: 1 }] {
+            assert_eq!(ids(f.clone()), vec![saved], "{f:?}");
+        }
+        assert_eq!(ids(ArticleFilter::Everything), vec![page, saved]);
+        assert_eq!(ids(ArticleFilter::Kind { article_kind: ArticleKind::SitePage }), vec![page]);
+        assert_eq!(s.article_ids(&ArticleFilter::All).unwrap(), None, "search over everything still finds the pages");
+        assert!(s.article_row(page).unwrap().is_some());
     }
 
     #[test]

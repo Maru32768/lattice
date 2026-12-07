@@ -4,4 +4,4 @@ import type { ArticleKind } from "./ArticleKind";
 /**
  * Inbox views (§12). "Recently added" is `All`, which is already newest first.
  */
-export type ArticleFilter = { "kind": "all" } | { "kind": "unread" } | { "kind": "favorites" } | { "kind": "tag", name: string, } | { "kind": "feed", id: number | null, } | { "kind": "group", id: number, } | { "kind": "folder", id: number, } | { "kind": "important", min: number, } | { "kind": "kind", article_kind: ArticleKind, } | { "kind": "study_site", id: number, };
+export type ArticleFilter = { "kind": "all" } | { "kind": "everything" } | { "kind": "unread" } | { "kind": "favorites" } | { "kind": "tag", name: string, } | { "kind": "feed", id: number | null, } | { "kind": "group", id: number, } | { "kind": "folder", id: number, } | { "kind": "important", min: number, } | { "kind": "kind", article_kind: ArticleKind, } | { "kind": "study_site", id: number, };

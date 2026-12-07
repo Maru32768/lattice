@@ -130,6 +130,7 @@
     "allow-set-study-site-resume",
     "allow-record-study-site-visit",
     "allow-save-site-page",
+    "allow-capture-site-page",
     "allow-list-workbenches",
     "allow-get-workbench",
     "allow-create-workbench",

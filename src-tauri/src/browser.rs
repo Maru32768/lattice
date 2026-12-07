@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use lattice_core::study_sites::{self, SiteTranslate, StudySiteProfile, StudySiteRow};
 use lattice_core::url_norm::normalize;
 use serde::{Deserialize, Serialize};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
@@ -66,6 +67,10 @@ pub struct OverlayConfig {
     /// The page is a saved article with automatic translation off: only what is saved shows, the
     /// rest waits to be asked for. Per page (`config_for`); never set in `Browser::config`.
     pub manual: bool,
+    /// The page is on a study site whose exercises take the keyboard: the page keeps every key but the prefix chord and
+    /// Ctrl+P. Per page, as `manual`.
+    #[serde(default)]
+    pub passthrough_keys: bool,
 }
 
 /// The overlay's tooltip text in the display language, from the UI's catalog (G51); empty until the UI sends it.
@@ -118,6 +123,8 @@ pub struct Browser {
     pub config: Mutex<OverlayConfig>,
     /// Hosts never translated (`translate::page_skip_sites`): their pages get the config switched off.
     skip_sites: Mutex<Vec<String>>,
+    /// Their profiles apply to the pages under them (`profiled`).
+    study_sites: Mutex<Vec<StudySiteRow>>,
     keys: Mutex<Option<PageKeys>>,
     /// Per webview label.
     tabs: Mutex<HashMap<String, TabState>>,
@@ -295,8 +302,9 @@ const PARKED: (f64, f64) = (-20000.0, -20000.0);
 impl Default for Browser {
     fn default() -> Self {
         Self {
-            config: Mutex::new(OverlayConfig { enabled: false, percent: Some(70), labels: OverlayLabels::default(), manual: false }),
+            config: Mutex::new(OverlayConfig { enabled: false, percent: Some(70), labels: OverlayLabels::default(), manual: false, passthrough_keys: false }),
             skip_sites: Mutex::new(Vec::new()),
+            study_sites: Mutex::new(Vec::new()),
             keys: Mutex::new(None),
             tabs: Mutex::new(HashMap::new()),
             opening: tokio::sync::Mutex::new(()),
@@ -361,11 +369,14 @@ impl Browser {
     /// The overlay config for the page in `wv`.
     fn config_for(&self, wv: &Webview) -> OverlayConfig {
         let config = OverlayConfig { manual: page_is_manual(wv), ..lock(&self.config).clone() };
-        if config.enabled && self.skipped(wv) {
-            OverlayConfig { enabled: false, ..config }
-        } else {
-            config
-        }
+        let profile = wv.url().ok().and_then(|u| study_sites::matching(&lock(&self.study_sites), u.as_str()).map(|s| s.profile));
+        profiled(config, profile, self.skipped(wv))
+    }
+
+    /// New or changed study sites: their pages take their profiles.
+    pub fn set_study_sites(&self, app: &AppHandle, sites: Vec<StudySiteRow>) -> Result<(), String> {
+        *lock(&self.study_sites) = sites;
+        self.reconfigure(app)
     }
 
     /// Sends every page its config again (the config, the excluded sites or an article's automatic translation changed).
@@ -415,6 +426,22 @@ impl Browser {
             close(&label);
             lock(&self.tabs).remove(&label);
         }
+    }
+}
+
+/// The app's config as a page takes it: off on a site excluded from translation, or as the study site's profile says.
+fn profiled(config: OverlayConfig, profile: Option<StudySiteProfile>, skipped: bool) -> OverlayConfig {
+    let p = profile.unwrap_or_default();
+    let config = OverlayConfig { passthrough_keys: p.passthrough_keys, ..config };
+    if skipped || p.skip_translate {
+        return OverlayConfig { enabled: false, ..config };
+    }
+    match p.default_translate {
+        SiteTranslate::Inherit => config,
+        SiteTranslate::Original => OverlayConfig { enabled: false, ..config },
+        // The app's ratio when it mixes too; its own default when it shows the whole translation.
+        SiteTranslate::Mixed => OverlayConfig { enabled: true, percent: config.percent.or(Some(70)), ..config },
+        SiteTranslate::Translated => OverlayConfig { enabled: true, percent: None, ..config },
     }
 }
 
@@ -1183,7 +1210,7 @@ pub async fn browser_set_translation(
     percent: Option<u8>,
     labels: OverlayLabels,
 ) -> Result<(), String> {
-    *lock(&browser.config) = OverlayConfig { enabled, percent: percent.map(|p| p.min(100)), labels, manual: false };
+    *lock(&browser.config) = OverlayConfig { enabled, percent: percent.map(|p| p.min(100)), labels, manual: false, passthrough_keys: false };
     browser.reconfigure(&app)
 }
 
@@ -1357,6 +1384,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_study_sites_profile_sets_its_pages_translation_and_keys() {
+        let app = |enabled, percent| OverlayConfig { enabled, percent, labels: OverlayLabels::default(), manual: false, passthrough_keys: false };
+        let got = |c: OverlayConfig| (c.enabled, c.percent, c.passthrough_keys);
+        let site =
+            |default_translate, skip_translate| Some(StudySiteProfile { passthrough_keys: true, default_translate, skip_translate, requires_login: false });
+        assert_eq!(got(profiled(app(true, Some(40)), None, false)), (true, Some(40), false), "no site: the app's");
+        assert_eq!(got(profiled(app(true, Some(40)), None, true)), (false, Some(40), false), "an excluded site");
+        assert_eq!(got(profiled(app(true, Some(40)), site(SiteTranslate::Inherit, false), false)), (true, Some(40), true));
+        assert_eq!(got(profiled(app(true, Some(40)), site(SiteTranslate::Original, false), false)), (false, Some(40), true));
+        assert_eq!(got(profiled(app(false, None), site(SiteTranslate::Mixed, false), false)), (true, Some(70), true));
+        assert_eq!(got(profiled(app(false, Some(40)), site(SiteTranslate::Translated, false), false)), (true, None, true));
+        assert_eq!(got(profiled(app(true, None), site(SiteTranslate::Translated, true), false)), (false, None, true), "skip_translate wins");
+        assert_eq!(got(profiled(app(true, None), site(SiteTranslate::Translated, false), true)), (false, None, true), "so does the old list");
+    }
+
+    #[test]
     fn a_page_reports_a_place_only_within_reason() {
         let place = |text: &str, at: f64| Place { text: text.into(), at }.checked().map(|p| (p.text, p.at));
         assert_eq!(place("A paragraph", 0.25), Some(("A paragraph".into(), 0.25)));
@@ -1437,7 +1480,7 @@ mod tests {
     fn page_keys_keep_the_overlay_shape() {
         let keys: PageKeys = serde_json::from_str(r#"{"bindings":{"palette":["Ctrl+P"]},"sequences":["Ctrl+P"],"first":["Ctrl+B"]}"#).unwrap();
         let boot = serde_json::to_value(OverlayBoot {
-            config: OverlayConfig { enabled: true, percent: Some(70), labels: OverlayLabels::default(), manual: false },
+            config: OverlayConfig { enabled: true, percent: Some(70), labels: OverlayLabels::default(), manual: false, passthrough_keys: false },
             keys: Some(keys),
         })
         .unwrap();

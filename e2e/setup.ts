@@ -28,6 +28,8 @@ declare global {
     __e2eNoWebview?: string[];
     /** Set by an init script: tabs (by key) whose webview already shows their page, as after a pop-out or a reload of the UI. */
     __e2eShowing?: string[];
+    /** The pages `capture_site_page` kept, in order. */
+    __e2eCaptured?: string[];
   }
 }
 

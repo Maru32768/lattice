@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { api, browser, isLocal, isPdfPage, type ArticleRow, type ArticleView, type Bounds, type OverlayLabels } from "../api";
+import { api, browser, isLocal, isPdfPage, type ArticleRow, type ArticleView, type Bounds, type OverlayLabels, type StudySiteRow } from "../api";
 import type { LanguageMode } from "../reader/mixed";
 import type { PageTab } from "../layout/layout";
 import { ArticleTools, LangSeg, ViewSeg, type DocActions } from "../reader/Reader";
@@ -14,6 +14,7 @@ import { Icon } from "../ui/Icon";
 import { getEngine, homeOf, toNavigation } from "./engines";
 import { useT, type T } from "../i18n";
 import { readingPlaces } from "../reader/useReadingPlace";
+import { NEW_SITE_PROFILE, samePage, siteToRegister } from "../library/studySites";
 
 /** The `seq` each tab's webview (by key) was last told to open: a tab shown again is not reloaded. */
 const opened = new Map<string, number>();
@@ -151,6 +152,8 @@ export function BrowserView({
   saveGroup,
   summaryRequest,
   lang,
+  site,
+  onSites,
   onNavigate,
   onLang,
   onSave,
@@ -172,6 +175,10 @@ export function BrowserView({
   /** Grows when the summary shortcut asks this tab to show or hide the companion's summary. */
   summaryRequest: number;
   lang: PageLang;
+  /** The study site the page is on (design-review §43): its pages are kept as they are read. */
+  site: StudySiteRow | null;
+  /** A study site was registered or changed here. */
+  onSites: () => void;
   /** Opens an http(s) URL typed in the URL bar or the home page. */
   onNavigate: (url: string) => void;
   onLang: (l: PageLang) => void;
@@ -426,6 +433,29 @@ export function BrowserView({
   const shown = held?.view ?? null;
   const shownAct = held?.act ?? null;
   const copyUrl = () => navigator.clipboard.writeText(url).catch((e: unknown) => onError(String(e)));
+
+  // Each page of a study site is kept once it has loaded, from what the tab shows.
+  const siteId = site?.id ?? null;
+  const captured = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading || siteId == null || pdf) {
+      return;
+    }
+    const k = `${siteId} ${url}`;
+    if (captured.current === k) {
+      return;
+    }
+    captured.current = k;
+    // Unasked for, so it fails quietly: a page that does not answer (busy, too large) is kept on a later visit.
+    api.captureSitePage(id, siteId).catch(() => {});
+  }, [id, loading, url, siteId, pdf]);
+  const siteAct = (task: Promise<unknown>) => void task.then(onSites, (e: unknown) => onError(String(e)));
+  const register = siteToRegister(url);
+  const registerItem: MenuItem[] =
+    site || !register || pdf
+      ? []
+      : [{ label: t("browserView.registerSite"), onSelect: () => siteAct(api.createStudySite(register.name, register.prefix, NEW_SITE_PROFILE)) }];
+  const resumeIsHere = !!site && samePage(site.resume_url, url);
   return (
     <div className="doc">
       <div className="docbar pg">
@@ -471,6 +501,32 @@ export function BrowserView({
             }
           }}
         />
+        {site && (
+          <span className="site-tools">
+            <span className="site-badge" title={t("browserView.siteBadge", { name: site.name })}>
+              <Icon name="site" size="sm" />
+              <span className="lbl">{site.name}</span>
+            </span>
+            <button
+              className={`tb${resumeIsHere ? " on" : ""}`}
+              onClick={() => siteAct(api.setStudySiteResume(site.id, url))}
+              disabled={resumeIsHere || loading}
+              title={resumeIsHere ? t("browserView.resumeIsHere") : t("browserView.resumeHere")}
+            >
+              <Icon name="flag" />
+              {t("browserView.resumeHere")}
+            </button>
+            <button
+              className={`tb${site.profile.passthrough_keys ? " on" : ""}`}
+              aria-pressed={site.profile.passthrough_keys}
+              onClick={() => siteAct(api.updateStudySite(site.id, { profile: { ...site.profile, passthrough_keys: !site.profile.passthrough_keys } }))}
+              title={t("browserView.keyGuardHint")}
+            >
+              <Icon name="keyboard" />
+              {t("browserView.keyGuard")}
+            </button>
+          </span>
+        )}
         {saved && (
           <span className="indexed" title={t("browserView.indexed")}>
             <Icon name="check" />
@@ -510,7 +566,7 @@ ${t("browserView.addToGroup", { name: saveGroup })}`
                 label={t("browserView.more")}
                 align="right"
                 trigger={<Icon name="more" />}
-                items={[{ label: t("articleMenu.copyUrl"), onSelect: () => void copyUrl() }]}
+                items={[{ label: t("articleMenu.copyUrl"), onSelect: () => void copyUrl() }, ...registerItem]}
               />
             </div>
           )

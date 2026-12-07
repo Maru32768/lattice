@@ -790,19 +790,35 @@ fn get_study_site(app: State<'_, App>, id: i64) -> Result<StudySiteRow, String> 
     study_sites::get(&app.store, id)
 }
 
-#[tauri::command(async)]
-fn create_study_site(app: State<'_, App>, name: String, url_prefix: String, profile: StudySiteProfile) -> Result<i64, String> {
-    study_sites::create(&app.store, &name, &url_prefix, profile)
+/// The open pages take the sites' profiles as they now are.
+fn study_sites_changed(app: &App, browser: &Browser, handle: &tauri::AppHandle) -> Result<(), String> {
+    browser.set_study_sites(handle, study_sites::list(&app.store)?)
 }
 
 #[tauri::command(async)]
-fn update_study_site(app: State<'_, App>, id: i64, update: StudySiteUpdate) -> Result<(), String> {
-    study_sites::update(&app.store, id, &update)
+fn create_study_site(
+    app: State<'_, App>,
+    browser: State<'_, Browser>,
+    handle: tauri::AppHandle,
+    name: String,
+    url_prefix: String,
+    profile: StudySiteProfile,
+) -> Result<i64, String> {
+    let id = study_sites::create(&app.store, &name, &url_prefix, profile)?;
+    study_sites_changed(&app, &browser, &handle)?;
+    Ok(id)
 }
 
 #[tauri::command(async)]
-fn delete_study_site(app: State<'_, App>, id: i64) -> Result<(), String> {
-    study_sites::delete(&app.store, id)
+fn update_study_site(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, id: i64, update: StudySiteUpdate) -> Result<(), String> {
+    study_sites::update(&app.store, id, &update)?;
+    study_sites_changed(&app, &browser, &handle)
+}
+
+#[tauri::command(async)]
+fn delete_study_site(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, id: i64) -> Result<(), String> {
+    study_sites::delete(&app.store, id)?;
+    study_sites_changed(&app, &browser, &handle)
 }
 
 #[tauri::command(async)]
@@ -819,6 +835,34 @@ fn record_study_site_visit(app: State<'_, App>, id: i64, url: String) -> Result<
 fn save_site_page(handle: tauri::AppHandle, app: State<'_, App>, input: SaveSitePageInput) -> Result<i64, String> {
     let id = study_sites::save_site_page(&app.store, &input, app.providers.embedder.model_id())?;
     app.wake_local.notify_one();
+    let _ = handle.emit("article-changed", id);
+    Ok(id)
+}
+
+/// A page of a study site the user has open in `tab`, kept from the DOM it shows (no request of its own), marked read (the
+/// path view's ✓) and recorded as the page last read. A page already kept under the site is not snapshotted again.
+/// Returns the article id.
+#[tauri::command]
+async fn capture_site_page(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, tab: String, study_site_id: i64) -> Result<i64, String> {
+    let wv = handle.get_webview(&browser::label(&tab)?).ok_or("the browser is not open")?;
+    let url = wv.url().map_err(err)?.to_string();
+    let kept = lattice_core::url_norm::normalize(&url)
+        .ok()
+        .and_then(|n| app.store.find_article_by_url(n.as_str()).ok().flatten())
+        .and_then(|id| app.store.article_row(id).ok().flatten())
+        .filter(|a| a.study_site_id == Some(study_site_id) && a.extraction_status == "ok");
+    let id = match kept {
+        Some(a) => a.id,
+        None => {
+            let (url, html) =
+                browser::snapshot(&handle, &browser, &tab).await.filter(|(_, html)| !html.is_empty()).ok_or_else(|| msg!("studySites.noSnapshot"))?;
+            let id = study_sites::save_site_page(&app.store, &SaveSitePageInput { study_site_id, url, html }, app.providers.embedder.model_id())?;
+            app.wake_local.notify_one();
+            id
+        }
+    };
+    app.store.set_read_status(id, true).map_err(err)?;
+    study_sites::record_visit(&app.store, study_site_id, &url)?;
     let _ = handle.emit("article-changed", id);
     Ok(id)
 }
@@ -1741,6 +1785,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let providers = Arc::new(Providers { llm, embedder: LocalE5::new(models_dir), http });
 
     app.state::<Browser>().set_skip_sites(app.handle(), translate::page_skip_sites(&store)?)?;
+    app.state::<Browser>().set_study_sites(app.handle(), study_sites::list(&store)?)?;
     store.enqueue_missing_embeddings(embed::JOB_TYPE, providers.embedder.model_id(), PROSE_KINDS)?;
     embed::enqueue_user_docs(&store, providers.embedder.model_id())?;
     images::enqueue_missing(&store)?;
@@ -2016,6 +2061,7 @@ pub fn run() {
             set_study_site_resume,
             record_study_site_visit,
             save_site_page,
+            capture_site_page,
             list_workbenches,
             get_workbench,
             create_workbench,
