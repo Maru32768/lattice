@@ -322,8 +322,8 @@ function Feedback({ articleId, feedback, concepts }: { articleId: number; feedba
   }, []);
   const wanted = (feedback.suggested_concept_name ?? "").toLowerCase();
   const named = all?.find((c) => c.name.toLowerCase() === wanted || c.aliases.some((a) => a.toLowerCase() === wanted));
-  // The concept the question was about, else the first one the article names, else a new one.
-  const picked = target ?? String(named?.id ?? concepts[0]?.id ?? "new");
+  // The concept the question was about, a new one by that name when there is none, else the first one the article names.
+  const picked = target ?? String(wanted ? (named?.id ?? "new") : (concepts[0]?.id ?? "new"));
   const keep = () => {
     setError(null);
     setKeeping(true);

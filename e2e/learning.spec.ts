@@ -156,6 +156,16 @@ test("a second click while the draft is being kept keeps it once", async ({ app 
   expect(await callsOf(app, "append_concept_note")).toEqual([{ id: mvcc, text: "読み手はスナップショットを読む。古い版はvacuumで消える。" }]);
 });
 
+test("a concept the check names that is not kept yet is made anew, not mixed into another the article names", async ({ app }) => {
+  await concept(app, "Write skew");
+  const pane = await evaluated(app);
+  await expect(pane.getByRole("combobox", { name: "残すConcept" })).toHaveValue("new");
+  await expect(pane.getByRole("textbox", { name: "名前" })).toHaveValue("MVCC");
+  await pane.getByRole("button", { name: "Conceptを作成" }).click();
+  await expect(pane.getByRole("status")).toHaveText("MVCCに残しました");
+  expect(await callsOf(app, "append_concept_note")).toEqual([]);
+});
+
 async function exerciseSite(app: Page, passthrough: boolean) {
   const url = ((await invoke(app, "get_article", { id: SNAPSHOT_ID })) as ArticleView).article.original_url;
   const profile = { passthrough_keys: passthrough, default_translate: "inherit", skip_translate: false, requires_login: false };
