@@ -234,7 +234,7 @@ export function MobileSettings() {
           )}
         </div>
         <div className="btn-row">
-          <button className="btn pri" onClick={() => void save()} disabled={status.fell_back || !portOk || !liveChanged}>
+          <button className="btn pri" onClick={() => void save()} disabled={status.fell_back || !portOk || (!liveChanged && !status.error)}>
             {t("common.save")}
           </button>
           <button className="btn" onClick={() => setRegenerating(true)} disabled={status.fell_back}>
