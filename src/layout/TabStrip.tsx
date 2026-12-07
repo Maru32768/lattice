@@ -100,10 +100,12 @@ export function TabStrip({
     if (!el || !strip) {
       return;
     }
+    const caps = strip.querySelector<HTMLElement>(":scope > .caps")?.offsetWidth ?? 0;
+    const visibleRight = Math.max(0, strip.clientWidth - caps);
     if (el.offsetLeft < strip.scrollLeft) {
       strip.scrollLeft = el.offsetLeft;
-    } else if (el.offsetLeft + el.offsetWidth > strip.scrollLeft + strip.clientWidth) {
-      strip.scrollLeft = el.offsetLeft + el.offsetWidth - strip.clientWidth;
+    } else if (el.offsetLeft + el.offsetWidth > strip.scrollLeft + visibleRight) {
+      strip.scrollLeft = el.offsetLeft + el.offsetWidth - visibleRight;
     }
   }, [pane.active]);
 
