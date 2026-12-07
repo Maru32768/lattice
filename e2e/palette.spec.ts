@@ -50,7 +50,7 @@ test("Ctrl+P toggles the palette; > lists commands only", async ({ app }) => {
   await app.keyboard.press("Control+p");
   await app.keyboard.type(">設定");
   await app.keyboard.press("Enter");
-  await expect(app.getByRole("main").getByRole("heading", { level: 1 })).toHaveText("AIプロバイダ");
+  await expect(app.locator(".stg main h1")).toHaveText("一般");
 });
 
 test("Tab stacks a tag as a facet and keeps the palette open", async ({ app }) => {

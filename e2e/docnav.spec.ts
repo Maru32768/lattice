@@ -756,7 +756,7 @@ test("yy copies the article's URL, and Ctrl+Shift+P prints", async ({ reader }) 
 
 test("the print key prints only a Reader: anywhere else the print styles leave a blank sheet", async ({ reader }) => {
   await reader.locator(".nav").getByRole("button", { name: "設定", exact: true }).click();
-  await reader.locator("main[data-pane='doc']").click({ position: { x: 5, y: 5 } });
+  await reader.locator(".stg main").click({ position: { x: 5, y: 5 } });
   await reader.keyboard.press("Control+Shift+P");
   expect(await reader.evaluate(() => (window as unknown as { __printed?: number }).__printed)).toBeUndefined();
 });
@@ -1026,35 +1026,38 @@ base("yy in the chat log or on Settings leaves the Page tab beside it alone", as
   expect(await clip(), "from the chat log").toBeUndefined();
 
   await shell.locator(".nav").getByRole("button", { name: "設定", exact: true }).click();
-  await shell.locator("main[data-pane='doc']").click({ position: { x: 5, y: 5 } });
+  await shell.locator(".stg main").click({ position: { x: 5, y: 5 } });
   await press(shell, "y", "y");
   expect(await clip(), "from Settings").toBeUndefined();
 });
 
-base("a quote from a document window goes to the main window, for the chat there", async ({ shell }) => {
+base("a quote from a document window goes to a conversation in that window", async ({ shell }) => {
   await shell.addInitScript((l) => localStorage.setItem("lattice.window.doc-1", l), JSON.stringify(PAGE_LAYOUT));
   await shell.goto("/?window=doc-1");
   await expect(shell.locator(".page-host")).toBeVisible();
   await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k1", quote: "from a pop-out" }));
-  const requests = async () =>
-    ((await callsOf(shell, "plugin:event|emit_to")) as { event: string; payload: { kind: string; quote?: string } }[])
-      .filter((c) => c.event === "main-request" && c.payload.kind === "chat")
-      .map((c) => c.payload.quote);
-  await expect.poll(requests).toEqual(["from a pop-out"]);
+  await expect(shell.locator("#chat-q")).toHaveValue("> from a pop-out\n");
+  await expect(shell.locator(".dpane"), "beside the page").toHaveCount(2);
 });
 
-base("the main window's quote fills the chat dock once and is not re-applied after closing and reopening", async ({ app }) => {
-  await app.evaluate(() => window.__e2e.emit("main-request", { kind: "chat", scopeKey: "all", quote: "first" }));
-  await expect(app.locator("#chat-q")).toHaveValue("> first\n");
-  await app.evaluate(() => window.__e2e.emit("main-request", { kind: "chat", scopeKey: "all", quote: "second" }));
-  await expect(app.locator("#chat-q"), "a draft is kept").toHaveValue("> first\n> second\n");
-  await app.getByRole("button", { name: "対話ペインを閉じる" }).click();
-  await expect(app.locator(".chat")).toHaveCount(0);
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
-  await expect(app.locator("#chat-q"), "draft survives dock toggle without duplicating the quote").toHaveValue("> first\n> second\n");
-  await app.locator("#chat-q").fill("");
-  await app.getByRole("button", { name: "対話ペインを閉じる" }).click();
-  await expect(app.locator(".chat")).toHaveCount(0);
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
-  await expect(app.locator("#chat-q"), "a cleared draft does not pull the old quote back").toHaveValue("");
+base("a quote fills the conversation once and is not taken again when its tab comes back into view", async ({ shell }) => {
+  await shell.addInitScript((l) => localStorage.setItem("lattice.layout", l), JSON.stringify(PAGE_LAYOUT));
+  await shell.goto("/");
+  await expect(shell.locator(".page-host")).toBeVisible();
+  const page = shell.locator(".dpane").first().getByRole("tab");
+  await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k1", quote: "first" }));
+  await expect(shell.locator("#chat-q")).toHaveValue("> first\n");
+  await page.click();
+  await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k1", quote: "second" }));
+  await expect(shell.locator("#chat-q"), "a draft is kept").toHaveValue("> first\n> second\n");
+  const research = shell.getByRole("tab", { name: "対話" });
+  await research.click();
+  await shell.keyboard.press("Control+t");
+  await expect(shell.locator("#chat-q")).toHaveCount(0);
+  await research.click();
+  await expect(shell.locator("#chat-q"), "back in view without duplicating the quote").toHaveValue("> first\n> second\n");
+  await shell.locator("#chat-q").fill("");
+  await shell.reload();
+  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await expect(shell.locator("#chat-q"), "a cleared draft does not pull the old quote back").toHaveValue("");
 });

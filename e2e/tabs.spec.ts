@@ -109,7 +109,7 @@ test("a pane's strip scrolls its active tab into view", async ({ app }) => {
 
 test("split right makes a focused empty pane; the next click opens there; closing it merges back", async ({ app }) => {
   await (await listRow(app, a.title!)).click();
-  await app.getByRole("button", { name: "右に分割" }).click();
+  await app.keyboard.press("Control+\\");
   const panes = app.locator(".dpane");
   await expect(panes).toHaveCount(2);
   await expect(panes.nth(1)).toHaveClass(/focused/);
@@ -143,7 +143,7 @@ test("split right makes a focused empty pane; the next click opens there; closin
 test("the layout with its tabs survives a reload", async ({ app }) => {
   await (await listRow(app, a.title!)).click();
   await (await listRow(app, b.title!)).click({ modifiers: ["Control"] });
-  await app.getByRole("button", { name: "下に分割" }).click();
+  await app.keyboard.press("Control+-");
   await (await listRow(app, c.title!)).click();
   await app.reload();
   await expect(app.locator(".dpane")).toHaveCount(2);
@@ -216,10 +216,10 @@ test("a chat citation and a palette article open in a new tab on Ctrl / middle c
   await expect(titles(app)).toHaveText([a.title!, b.title!, b.title!]);
   await expect(tabs(app).nth(0), "citations open behind the article being read").toHaveAttribute("aria-selected", "true");
 
-  // The palette is not a page being read: its new tab comes to the front, right after the active one.
+  // The palette is not a page being read: its new tab comes to the front, right after the active one of the focused pane.
   await app.keyboard.press("Control+p");
   await app.keyboard.insertText(c.title!);
   await app.locator(".pal .it-l").getByText(c.title!, { exact: true }).click({ button: "middle" });
-  await expect(titles(app)).toHaveText([a.title!, c.title!, b.title!, b.title!]);
-  await expect(tabs(app).nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(titles(app, 1)).toHaveText(["対話", c.title!]);
+  await expect(app.locator(".dpane").nth(1).getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
 });

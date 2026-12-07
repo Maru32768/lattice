@@ -19,6 +19,7 @@ import {
   navigated,
   open,
   openBehind,
+  openTool,
   pageByKey,
   panes,
   parse,
@@ -39,7 +40,9 @@ const reader = (articleId: number) => ({ kind: "reader" as const, articleId });
 const page = (url: string) => ({ kind: "page" as const, url });
 /** Article ids (or URLs) of the panes' tabs, with the active one starred, in reading order. */
 const picture = (l: Workspace) =>
-  panes(l.root).map((p) => p.tabs.map((t) => `${t.kind === "reader" ? t.articleId : t.url}${t.id === p.active ? "*" : ""}`).join(" "));
+  panes(l.root).map((p) =>
+    p.tabs.map((t) => `${t.kind === "reader" ? t.articleId : t.kind === "page" ? t.url : t.kind}${t.id === p.active ? "*" : ""}`).join(" "),
+  );
 
 test("openBehind: links opened from a page line up after it in click order, and the page stays in front", () => {
   let l = open(open(single(), page("https://a.test/")), reader(9), "new");
@@ -472,4 +475,60 @@ test("a page keeps its webview key when replaced in place, and docOf carries it 
   assert.equal(m.kind === "page" && m.fromReader, false, "not a Reader's page: the webview it brings keeps its scroll");
   assert.equal(pageByKey(moved, (c as { key: string }).key)?.id, m.id);
   assert.deepEqual(docOf(tabById(open(single(), reader(4)), 2)!.tab), { kind: "reader", articleId: 4 });
+});
+
+test("openTool: a view of a kind the window holds one of comes to the front, updated; a conversation opens anew, beside a document", () => {
+  let l = open(single(), reader(1));
+  l = openTool(l, { kind: "settings", section: "ai", block: "provider" });
+  const settings = activeTab(focusedPane(l))!;
+  assert.deepEqual(picture(l), ["1 settings*"]);
+  l = activate(l, focusedPane(l).tabs[0].id);
+  l = openTool(l, { kind: "settings", section: "data" });
+  const again = activeTab(focusedPane(l))!;
+  assert.equal(again.id, settings.id, "the same tab");
+  assert.ok(again.kind === "settings" && settings.kind === "settings", "a settings tab");
+  assert.ok(again.section === "data" && again.ask! > settings.ask!, "at the section asked, asked again");
+  assert.deepEqual(picture(l), ["1 settings*"]);
+  l = openTool(l, { kind: "research", scopeKey: "all" });
+  l = openTool(l, { kind: "research" });
+  assert.deepEqual(picture(l), ["1 settings research research*"], "conversations are not singletons");
+  const beside = openTool(open(single(), reader(1)), { kind: "research" }, "row");
+  assert.deepEqual(picture(beside), ["1*", "research*"], "split off beside the document");
+  assert.deepEqual(picture(openTool(single(), { kind: "research" }, "row")), ["research*"], "an empty pane takes it");
+});
+
+test("serialize keeps what the view tabs show, not what they were last asked, and parse refuses unknown sections", () => {
+  let l = openTool(single(), { kind: "research", threadId: 4, scopeKey: "article", quote: "q" });
+  l = openTool(l, { kind: "settings", section: "keyboard", block: "vim" });
+  l = openTool(l, { kind: "knowledge", tab: "vocab" });
+  l = openTool(l, { kind: "import", tab: "pdf" });
+  l = openTool(l, { kind: "feeds", initialUrl: "https://a.test/" });
+  l = openTool(l, { kind: "organize", describing: 3 });
+  l = openTool(l, { kind: "jobs" });
+  const back = parse(serialize(l))!;
+  assert.deepEqual(
+    allTabs(back).map((t) => docOf(t)),
+    [
+      { kind: "research", threadId: 4, scopeKey: "article" },
+      { kind: "settings", section: "keyboard" },
+      { kind: "knowledge", tab: "vocab" },
+      { kind: "import", tab: "pdf" },
+      { kind: "feeds" },
+      { kind: "organize" },
+      { kind: "jobs" },
+    ],
+  );
+  const stored = (tab: object) => JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ id: 2, ...tab }] }, focused: 1 });
+  assert.deepEqual(docOf(allTabs(parse(stored({ kind: "settings", section: "provider" }))!)[0]), { kind: "settings" }, "an old section id");
+  assert.equal(parse(stored({ kind: "screen" })), null);
+});
+
+test("a document does not replace a view: it goes to another pane's document, else to a pane split off before the view", () => {
+  let l = openTool(single(), { kind: "research" });
+  l = open(l, reader(1));
+  assert.deepEqual(picture(l), ["1*", "research*"], "a pane before it");
+  l = openTool(open(single(), reader(1)), { kind: "research" }, "row");
+  l = open(l, reader(2));
+  assert.deepEqual(picture(l), ["2*", "research*"], "in the document beside it");
+  assert.equal(focusedPane(l).tabs[0]?.kind, "reader", "which takes the focus");
 });

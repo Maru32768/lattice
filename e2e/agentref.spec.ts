@@ -159,7 +159,7 @@ test("a passage stays selected for the agent when its bar closes over it", async
 
 test("a passage selected in one pane is not the other pane's, though it shows the same article", async ({ app }) => {
   await list(app).locator(".row", { hasText: article.title! }).click();
-  await app.locator(".dpane .tabs").getByRole("button", { name: "右に分割" }).click();
+  await app.keyboard.press("Control+\\");
   await list(app).locator(".row", { hasText: article.title! }).click();
   await expect(app.locator(".dpane .art-title")).toHaveText([article.title!, article.title!]);
   await app.locator(".dpane").first().locator(`#b-${first} p`).click({ clickCount: 3 });
@@ -184,7 +184,7 @@ test("a saved article's page opened behind is open before it is shown", async ({
 test("the articles of a pane not in focus are open, and the focused pane's is the one in focus", async ({ app }) => {
   const other = ARTICLES.find((a) => a.id !== article.id && a.title && a.fetch_status === "ok")!;
   await list(app).locator(".row", { hasText: article.title! }).click();
-  await app.locator(".dpane .tabs").getByRole("button", { name: "右に分割" }).click();
+  await app.keyboard.press("Control+\\");
   await list(app).locator(".row", { hasText: other.title! }).click();
   await expect(app.locator(".dpane .art-title")).toHaveText([article.title!, other.title!]);
   await expect.poll(() => sent(app)).toEqual({ focused: other.id, passage: null, open: [article.id, other.id] });

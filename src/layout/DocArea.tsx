@@ -13,7 +13,6 @@ import {
   paneById,
   panes,
   resize,
-  split,
   tabById,
   type Dir,
   type Id,
@@ -22,7 +21,7 @@ import {
   type Pane,
   type Tab,
 } from "./layout";
-import { TabStrip, type DropTarget, type TabDrag, type TabLabel, type WindowAction } from "./TabStrip";
+import { TabStrip, type DropTarget, type TabDrag, type TabLabel } from "./TabStrip";
 import {
   TAB_DRAG_DROP,
   TAB_DRAG_END,
@@ -159,7 +158,6 @@ function NodeView({
   labelOf,
   renderPane,
   onNew,
-  windowAction,
   drop,
   body,
   held,
@@ -175,7 +173,6 @@ function NodeView({
   labelOf: (t: Tab) => TabLabel;
   renderPane: (p: Pane) => React.ReactNode;
   onNew: (pane: Id) => void;
-  windowAction: WindowAction;
   drop: DropTarget | null;
   /** The pane body a drag is over, and which zone of it. */
   body: ZoneTarget | null;
@@ -226,7 +223,6 @@ function NodeView({
                   labelOf={labelOf}
                   renderPane={renderPane}
                   onNew={onNew}
-                  windowAction={windowAction}
                   drop={drop}
                   body={body}
                   held={held}
@@ -254,11 +250,9 @@ function NodeView({
         drop={drop}
         held={held}
         slide={slide?.pane === n.id ? slide.x : null}
-        windowAction={windowAction}
         onActivate={(t) => onLayout((l) => activate(l, t))}
         onClose={(t) => onLayout((l) => close(l, t))}
         onNew={() => onNew(n.id)}
-        onSplit={(dir) => onLayout((l) => split(l, n.id, dir))}
         onClosePane={() => onLayout((l) => closePane(l, n.id))}
         onDrag={onDrag}
         onDrop={onDrop}
@@ -289,7 +283,6 @@ export function DocArea({
   labelOf,
   renderPane,
   onNew,
-  windowAction,
   movable,
   onSend,
   onTear,
@@ -300,8 +293,6 @@ export function DocArea({
   renderPane: (p: Pane) => React.ReactNode;
   /** The pane's + button: a new tab in that pane. */
   onNew: (pane: Id) => void;
-  /** The strip's button that moves the active tab to another window (out of main, or back to it). */
-  windowAction: WindowAction;
   /** A document window: dragged by its only tab, the window itself follows the cursor. */
   movable: boolean;
   /** During a drag the tab goes to window `label`, at slot `at` of its strips or in its focused pane. */
@@ -482,7 +473,6 @@ export function DocArea({
         labelOf={labelOf}
         renderPane={renderPane}
         onNew={onNew}
-        windowAction={windowAction}
         drop={drop && "index" in drop ? drop : null}
         body={drop && "zone" in drop ? drop : null}
         held={holding}

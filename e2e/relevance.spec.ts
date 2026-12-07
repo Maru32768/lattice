@@ -65,7 +65,7 @@ test("without a profile nothing is rated and settings say why; with one, scores 
 
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByRole("button", { name: "自分について" }).click();
   await app.getByLabel("自分について").fill("PostgreSQLの運用をしている");
-  await app.getByRole("button", { name: "保存", exact: true }).click();
+  await app.locator("#stg-profile").getByRole("button", { name: "保存", exact: true }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByRole("button", { name: "重要度" }).click();
   await expect(app.getByRole("note")).toHaveCount(0);
   await app.getByRole("button", { name: "重要度を付け直す" }).click();
@@ -74,7 +74,6 @@ test("without a profile nothing is rated and settings say why; with one, scores 
   expect(await callsOf(app, "rescore_relevance")).toEqual([{ ids: null }]);
 
   await app.getByLabel("「重要」に入れる重要度").selectOption("5");
-  await app.getByRole("button", { name: "ライブラリに戻る" }).click();
   await expect(navItem(app, "重要").locator(".n")).toHaveText("1");
 
   // Picked articles can be rated again from any list, and only while picking.
@@ -106,8 +105,7 @@ test("without a profile nothing is rated and settings say why; with one, scores 
 test("saving a profile and going straight back to the list offers rating the picked articles", async ({ app }) => {
   await openSettings(app, "自分について");
   await app.getByLabel("自分について").fill("PostgreSQLの運用をしている");
-  await app.getByRole("button", { name: "保存", exact: true }).click();
-  await app.getByRole("button", { name: "ライブラリに戻る" }).click();
+  await app.locator("#stg-profile").getByRole("button", { name: "保存", exact: true }).click();
   await list(app).getByRole("button", { name: "選択", exact: true }).click();
   await list(app).locator(".row", { hasText: low.title! }).click();
   await list(app).getByRole("button", { name: "重要度を付け直す" }).click();

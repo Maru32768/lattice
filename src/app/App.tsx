@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { emit, emitTo, listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   api,
@@ -16,11 +16,9 @@ import {
   type VocabContext,
 } from "../api";
 import { BrowserView } from "../browser/BrowserView";
-import { useKeyTitle } from "../ui/Icon";
+import type { IconName } from "../ui/Icon";
 import { autoTranslates, translateOnSwitch, type LanguageMode } from "../reader/mixed";
 
-import type { ImportTab } from "../import/ImportView";
-import type { SettingsSection } from "../settings/sections";
 import { replayWord } from "../vocab/speech";
 import { ChatPane } from "../chat/ChatPane";
 import { openDocs } from "../chat/chat";
@@ -48,7 +46,7 @@ import { terms } from "../search/search";
 import { runReextract } from "../lib/pdfProgress";
 import { MATCH_LABEL, SearchPane } from "../search/SearchPane";
 import { Reader, WordMarksContext, type DocActions, type Focus } from "../reader/Reader";
-import { Nav, NavRail, type AddActions, type Screen } from "../library/Nav";
+import { Nav, NavRail, type AddActions } from "../library/Nav";
 import { ListPane, ListRail, type Grouping } from "../library/ListPane";
 import { getEngine, homeOf } from "../browser/engines";
 import { ContextMenu, CoverContext, coverRect, type MenuItem } from "../ui/Popover";
@@ -74,27 +72,35 @@ import {
   closePane,
   closeWhere,
   cycle,
+  dropOn,
   even,
   focus as focusLayout,
   focusedPane,
   grow,
   open,
+  nextAsk,
+  openTool,
   panes,
+  replaceTab,
   split,
   swap,
   tabById,
   toggleZoom,
   unzoom,
   update,
+  type Dir,
   type Id,
   type Pane,
   type PageTab,
   type Side,
   type Tab,
+  type ToolDoc,
+  type ToolKind,
+  type ToolTab,
 } from "../layout/layout";
 import type { TabLabel } from "../layout/TabStrip";
-import { CHAT, MAIN_REQUEST, openWindows, storageKeys, toMain, type MainRequest } from "./windows";
-import { displayLang, isLang, setDisplayLang, useT } from "../i18n";
+import { MAIN_REQUEST, openWindows, storageKeys, toMain, type MainRequest } from "./windows";
+import { displayLang, isLang, setDisplayLang, useT, type PlainKey } from "../i18n";
 import { placeDoc, type Place } from "./history";
 import { DEFAULT_PREFIX, type DocActionId } from "../lib/keymap";
 import { articleRef } from "../lib/articleRef";
@@ -109,18 +115,18 @@ const chunkSettings = () => import("../settings/SettingsView");
 const chunkFeeds = () => import("../feeds/FeedsView");
 const chunkOrganize = () => import("../library/OrganizeView");
 const chunkJobs = () => import("../jobs/JobsView");
-const chunkVocab = () => import("../vocab/VocabView");
+const chunkKnowledge = () => import("../knowledge/KnowledgeView");
 const ImportView = lazy(() => chunkImport().then((m) => ({ default: m.ImportView })));
 const SettingsView = lazy(() => chunkSettings().then((m) => ({ default: m.SettingsView })));
 const FeedsView = lazy(() => chunkFeeds().then((m) => ({ default: m.FeedsView })));
 const OrganizeView = lazy(() => chunkOrganize().then((m) => ({ default: m.OrganizeView })));
 const JobsView = lazy(() => chunkJobs().then((m) => ({ default: m.JobsView })));
-const VocabView = lazy(() => chunkVocab().then((m) => ({ default: m.VocabView })));
-// Loaded on demand, the settings screen stayed blank for a moment the first time it opened; fetch them once the
+const KnowledgeView = lazy(() => chunkKnowledge().then((m) => ({ default: m.KnowledgeView })));
+// Loaded on demand, the settings tab stayed blank for a moment the first time it opened; fetch them once the
 // main window is idle so the first open is instant too.
 requestIdleCallback(() => {
   if (IS_MAIN) {
-    for (const chunk of [chunkSettings, chunkFeeds, chunkOrganize, chunkImport, chunkJobs, chunkVocab]) {
+    for (const chunk of [chunkSettings, chunkFeeds, chunkOrganize, chunkImport, chunkJobs, chunkKnowledge]) {
       chunk().catch(() => {});
     }
   }
@@ -138,11 +144,31 @@ import { useDocuments } from "./useDocuments";
 import { useScreen } from "./useScreen";
 import { usePageLang } from "./usePageLang";
 import { useChatBridge } from "./useChatBridge";
-import { dockChat, useWindows } from "./useWindows";
+import { useWindows } from "./useWindows";
 import { useHistory } from "./useHistory";
 import { MENU_TARGETS, focusApp, useKeySeq, usePaneFocus, useShortcuts, type ActionHandlers } from "./useKeyboard";
 import { useDocNav } from "./useDocNav";
 import "./App.css";
+
+/** What a tab of the app's own views is called, and its icon. */
+const VIEW_LABEL = {
+  research: "common.chat",
+  knowledge: "knowledgeView.title",
+  settings: "common.settings",
+  feeds: "nav.manageFeeds",
+  import: "common.bulkImport",
+  organize: "organizeView.title",
+  jobs: "common.jobs",
+} as const satisfies Record<ToolKind, PlainKey>;
+const VIEW_ICON = {
+  research: "chat",
+  knowledge: "vocab",
+  settings: "gear",
+  feeds: "rss",
+  import: "import",
+  organize: "folder",
+  jobs: "jobs",
+} as const satisfies Record<ToolKind, IconName>;
 
 /** How many titles the confirmation lists when deleting several articles. */
 const DELETE_LISTED = 5;
@@ -160,7 +186,6 @@ const facetsOf = (s: Scope) => (IS_MAIN ? (scopeFacets.get(scopeKey(s)) ?? NO_FA
 export default function App() {
   // Also subscribes the whole tree to the display language: a switch re-renders everything below.
   const t = useT();
-  const keyTitle = useKeyTitle();
   useEffect(() => {
     // The backend's choice wins over the cached one; the first start stores the detected language.
     api
@@ -175,10 +200,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(String(e));
 
-  const { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, groupRows, relevance, sort, setSort, now, refresh, refreshSoon } = useLibrary(
-    fail,
-    HOST.kind !== "chat",
-  );
+  const { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, groupRows, relevance, sort, setSort, now, refresh, refreshSoon } =
+    useLibrary(fail);
   const articlesRef = useLatest(articles);
   const { jobFailures, loadJobs } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
@@ -228,15 +251,8 @@ export default function App() {
     setFacets((f) => withoutGone(f, gone));
   }, [groupRows, feeds, folders]);
   const [kept, setKept] = useState<Kept>(NO_KEPT);
-  const [screen, setScreenState] = useState<Screen>("library");
-  /** The screens (settings, feeds, import, …) live in the main window; a pop-out asks it. */
-  const setScreen = (s: Screen) => {
-    if (IS_MAIN) {
-      setScreenState(s);
-    } else if (s !== "library") {
-      void toMain({ kind: "screen", screen: s });
-    }
-  };
+  /** The app's own views are tabs (design-review §43): the one of a kind this window has, or a new one; `beside`: in a pane split off. */
+  const openView = (doc: ToolDoc, beside?: Dir) => setLayout((l) => openTool(l, doc, beside));
   const [navOpen, setNavOpen] = useState(true);
   const [listOpen, setListOpen] = useState(true);
   const [widths, setWidths] = useState<PaneWidths>(loadWidths);
@@ -250,11 +266,6 @@ export default function App() {
   const openPalette = () => setPalette({ initial: "" });
   const [keyHelp, setKeyHelp] = useState(false);
   const [paneNumbers, setPaneNumbers] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("provider");
-  /** The group whose description the Organize screen focuses once. */
-  const [describing, setDescribing] = useState<number | null>(null);
-  const [importTab, setImportTab] = useState<ImportTab>("urls");
-  const [feedsUrl, setFeedsUrl] = useState<string | undefined>(undefined);
   /** The articles waiting for delete confirmation, and whether a Page view asked. */
   const [deleting, setDeleting] = useState<{ articles: ArticleRow[]; page: boolean } | null>(null);
   const deletingMany = (deleting?.articles.length ?? 0) > 1;
@@ -320,12 +331,21 @@ export default function App() {
       }),
     [layout, views, articleById],
   );
-  const chat = useChatBridge({ article: current && { id: current.id, title: current.title ?? current.original_url }, docs: ownOpen });
+  const chat = useChatBridge(ownOpen);
+  // A conversation tab's この記事: the article this window showed last, while a tab still shows it; else the one article open.
+  const [lastArticle, setLastArticle] = useState<{ id: number; title: string } | null>(null);
+  const shownArticle = current && { id: current.id, title: current.title ?? current.original_url };
+  if (shownArticle && (shownArticle.id !== lastArticle?.id || shownArticle.title !== lastArticle.title)) {
+    setLastArticle(shownArticle);
+  }
+  const chatArticle = lastArticle && ownOpen.some((d) => d.id === lastArticle.id) ? lastArticle : ownOpen.length === 1 ? (ownOpen[0] ?? null) : null;
   const win = useWindows({ layout, setLayout, forgetPage, fail });
+  /** Moves a tab to another window: out of main, or back to it. */
+  const windowAction = IS_MAIN ? { label: t("tabStrip.popOut"), onSelect: win.popOutTab } : { label: t("tabStrip.popIn"), onSelect: win.returnTab };
 
-  // Opening an article reads it; a row it had in the list stays there (kept) until the view or the screen changes.
+  // Opening an article reads it; a row it had in the list stays there (kept) until the view changes.
   const listView = viewKey(scope, facets);
-  const keptFor = `${screen}\n${listView}`;
+  const keptFor = listView;
   const [keptKey, setKeptKey] = useState(keptFor);
   if (keptKey !== keptFor) {
     setKeptKey(keptFor);
@@ -345,24 +365,10 @@ export default function App() {
   }
 
   // ---- navigation -------------------------------------------------------------------------
-  function setScope(s: Scope) {
-    if (!IS_MAIN) {
-      return void toMain({ kind: "scope", scope: s });
-    }
-    setScopeState(s);
-    setFacets(facetsOf(s));
-    setScreen("library");
-    setLayout(unzoom);
-    if (search?.query) {
-      runSearch(search.query);
-    }
-  }
-
   function runSearch(q: string) {
     if (!IS_MAIN) {
       return void toMain({ kind: "search", query: q });
     }
-    setScreen("library");
     setListOpen(true);
     setLayout(unzoom);
     startSearch(q);
@@ -372,10 +378,21 @@ export default function App() {
     if (!IS_MAIN) {
       return void toMain({ kind: "search" });
     }
-    setScreen("library");
     setListOpen(true);
     setLayout(unzoom);
     enter();
+  }
+
+  function setScope(s: Scope) {
+    if (!IS_MAIN) {
+      return void toMain({ kind: "scope", scope: s });
+    }
+    setScopeState(s);
+    setFacets(facetsOf(s));
+    setLayout(unzoom);
+    if (search?.query) {
+      runSearch(search.query);
+    }
   }
 
   function openHit(h: SearchHit, page = false, newTab = false) {
@@ -398,13 +415,11 @@ export default function App() {
       return article ? openReader(article.id, undefined, where, pane) : setError(t("reader.pageDisabled"));
     }
     setError(null);
-    setScreen("library");
     setLayout((l) => open(l, { kind: "page", url, focus, title: article?.title ?? "", saved: article?.id ?? null, edit }, where, pane));
   }
 
   function openReader(id: number, focus?: Omit<Focus, "seq">, where: Where = "active", pane?: Id) {
     setError(null);
-    setScreen("library");
     setLayout((l) => open(l, { kind: "reader", articleId: id, focus }, where, pane));
   }
 
@@ -485,15 +500,12 @@ export default function App() {
   }
 
   /** Chat citation: the cited block in the Reader; the page when the article is no longer in the library. */
-  function openCitation(c: Citation, newTab = false) {
-    if (!IS_MAIN) {
-      return void toMain({ kind: "cite", citation: c, newTab });
-    }
+  function openCitation(c: Citation, newTab = false, pane?: Id) {
     const where: Where = newTab ? "behind" : "active";
     if (articleById.has(c.article_id)) {
-      openReader(c.article_id, { block: c.block_id, label: t("app.citation", { n: c.n }), terms: [], tone: "cite" }, where);
+      openReader(c.article_id, { block: c.block_id, label: t("app.citation", { n: c.n }), terms: [], tone: "cite" }, where, pane);
     } else if (c.url) {
-      openPage(c.url, c.text, undefined, where);
+      openPage(c.url, c.text, undefined, where, pane);
     } else {
       setError(t("app.citationDeleted"));
     }
@@ -549,28 +561,6 @@ export default function App() {
     remove: (rows) => setDeleting({ articles: rows, page: false }),
   });
   const openRowMenu = (rows: ArticleRow[], from: HTMLElement) => setCtxItems(articleMenu(rows, articleActions(from), t));
-
-  /** Right-click (or the menu key) on a tab: its article's menu, or for an unsaved page what applies to a URL. */
-  function tabMenu(e: React.MouseEvent) {
-    const el = (e.target as Element).closest<HTMLElement>("[role='tab'][data-tab]");
-    const hit = el && tabById(layout, Number(el.dataset.tab));
-    // Not a tab of this window's layout: no menu at all.
-    if (!el || !hit) {
-      return e.preventDefault();
-    }
-    const tab = hit.tab;
-    const a = tab.kind === "reader" ? (views.get(tab.articleId)?.article ?? articleById.get(tab.articleId)) : savedOf(tab);
-    const again = () =>
-      tab.kind === "page" ? openPage(tab.url, undefined, a ?? undefined, "new", hit.pane.id) : openReader(tab.articleId, undefined, "new", hit.pane.id);
-    const items: (MenuItem | string)[] = a
-      ? articleMenu([a], { ...articleActions(el), openNew: again, popOut: IS_MAIN ? () => win.popOutTab(tab.id) : undefined }, t)
-      : [
-          { label: t("articleMenu.openNewTab"), onSelect: again },
-          ...(IS_MAIN ? [{ label: t("tabStrip.popOut"), onSelect: () => win.popOutTab(tab.id) }] : []),
-          ...(tab.kind === "page" ? [{ label: t("articleMenu.copyUrl"), onSelect: () => copyUrl(tab.url) }] : []),
-        ];
-    setCtxItems(items);
-  }
 
   // ---- groups (G53) -------------------------------------------------------------------------
   async function createGroup(name: string) {
@@ -682,23 +672,19 @@ export default function App() {
     }
   }
 
-  /** `quote`: goes into the chat's input, for the user to ask about. */
-  function openChat(key?: string, quote?: string) {
-    if (!IS_MAIN) {
-      return void toMain({ kind: "chat", scopeKey: key, quote });
-    }
-    if (win.chatWindow) {
-      if (key) {
-        void emitTo(CHAT, "chat-request", { key, quote });
+  /**
+   * Shows a conversation tab: this window's first, asked over `key` with `quote` in its input, or a new one, beside the
+   * document open now so both stay in view. `fresh`: always a new conversation.
+   */
+  function openChat(key?: string, quote?: string, fresh = false) {
+    setLayout((l) => {
+      const have = fresh ? undefined : allTabs(l).find((t) => t.kind === "research");
+      if (have) {
+        const asked = key ? replaceTab(l, { ...have, scopeKey: key, quote, ask: nextAsk() }) : l;
+        return activate(unzoom(asked), have.id);
       }
-      windows.open(CHAT).catch(fail);
-      return;
-    }
-    win.setChatOpen(true);
-    setLayout(unzoom);
-    if (key) {
-      chat.askScope(key, quote);
-    }
+      return openTool(unzoom(l), { kind: "research", scopeKey: key, quote }, fresh ? undefined : "row");
+    });
   }
 
   function setLang(m: LanguageMode, p?: number) {
@@ -713,20 +699,45 @@ export default function App() {
     }
   }
 
-  function importMarkdown() {
-    if (!IS_MAIN) {
-      return void toMain({ kind: "import", tab: "markdown" });
-    }
-    setImportTab("markdown");
-    setScreen("import");
-  }
+  const importMarkdown = () => openView({ kind: "import", tab: "markdown" });
+  const importPdf = () => openView({ kind: "import", tab: "pdf" });
 
-  function importPdf() {
-    if (!IS_MAIN) {
-      return void toMain({ kind: "import", tab: "pdf" });
+  /** Right-click (or the menu key) on a tab: its article's menu, or for an unsaved page what applies to a URL. */
+  function tabMenu(e: React.MouseEvent) {
+    const el = (e.target as Element).closest<HTMLElement>("[role='tab'][data-tab]");
+    const hit = el && tabById(layout, Number(el.dataset.tab));
+    // Not a tab of this window's layout: no menu at all.
+    if (!el || !hit) {
+      return e.preventDefault();
     }
-    setImportTab("pdf");
-    setScreen("import");
+    const tab = hit.tab;
+    const a = tab.kind === "reader" ? (views.get(tab.articleId)?.article ?? articleById.get(tab.articleId)) : tab.kind === "page" ? savedOf(tab) : null;
+    const again =
+      tab.kind === "page"
+        ? () => openPage(tab.url, undefined, a ?? undefined, "new", hit.pane.id)
+        : tab.kind === "reader"
+          ? () => openReader(tab.articleId, undefined, "new", hit.pane.id)
+          : tab.kind === "research"
+            ? () => openChat(undefined, undefined, true)
+            : undefined;
+    /** The tab into a pane of its own on that side; a pane's only tab leaves an empty pane beside it instead. */
+    const splitTo = (dir: Dir) => () =>
+      setLayout((l) => (hit.pane.tabs.length > 1 ? dropOn(l, tab.id, hit.pane.id, dir === "row" ? "right" : "bottom") : split(l, hit.pane.id, dir)));
+    const placing: (MenuItem | string)[] = [
+      "-",
+      { label: windowAction.label, onSelect: () => windowAction.onSelect(tab.id) },
+      { label: t("tabStrip.splitRight"), onSelect: splitTo("row") },
+      { label: t("tabStrip.splitDown"), onSelect: splitTo("column") },
+      { label: t("common.close"), onSelect: () => setLayout((l) => close(l, tab.id)) },
+    ];
+    const own: (MenuItem | string)[] = a
+      ? articleMenu([a], { ...articleActions(el), openNew: again ?? articleActions(el).openNew, popOut: undefined }, t)
+      : [
+          ...(again ? [{ label: t("articleMenu.openNewTab"), onSelect: again }] : []),
+          ...(tab.kind === "page" ? [{ label: t("articleMenu.copyUrl"), onSelect: () => copyUrl(tab.url) }] : []),
+        ];
+    const items = own.length ? [...own, ...placing] : placing.slice(1);
+    setCtxItems(items);
   }
 
   // ---- windows (G52) ------------------------------------------------------------------------
@@ -737,22 +748,9 @@ export default function App() {
     }
     switch (r.kind) {
       case "open":
-        setScreen("library");
         setLayout((l) => r.docs.reduce((acc, d, i) => open(acc, d, "new", r.at?.pane, r.at && r.at.index + i), l));
         break;
-      case "chat":
-        openChat(r.scopeKey, r.quote);
-        return;
-      case "chatDocked":
-        win.setChatWindow(false);
-        win.setChatOpen(true);
-        setLayout(unzoom);
-        break;
-      // Closed, not docked: the next 対話 opens the dock, as after a restart.
-      case "chatClosed":
-        win.setChatWindow(false);
-        return;
-      case "chatReady":
+      case "docsWanted":
         chat.resend();
         return;
       case "openDocs":
@@ -761,26 +759,11 @@ export default function App() {
       case "pageLang":
         void emit("page-lang", pageLang);
         return;
-      case "cite":
-        openCitation(r.citation, r.newTab);
-        break;
-      case "screen":
-        setScreen(r.screen);
-        break;
-      case "import":
-        setImportTab(r.tab);
-        setScreen("import");
-        break;
-      case "discover":
-        setFeedsUrl(r.url);
-        setScreen("feeds");
-        break;
       case "scope":
         setScope(r.scope);
         break;
       case "facets":
         setFacets(r.facets);
-        setScreen("library");
         break;
       case "search":
         if (r.query) {
@@ -799,7 +782,7 @@ export default function App() {
   // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- `listen` resolves to the unlisten, which the cleanup calls
   useEffect(() => {
     const sub = getCurrentWindow().listen<MainRequest>(MAIN_REQUEST, (e) => onMainRequest(e.payload));
-    // The pop-outs that were open last time come back; the chat window is restored from its key too.
+    // The pop-outs that were open last time come back.
     if (IS_MAIN) {
       for (const label of openWindows(storageKeys())) {
         windows.open(label).catch(onStartError);
@@ -818,15 +801,11 @@ export default function App() {
         return void toMain({ kind: "facets", facets: f });
       }
       setFacets(f);
-      setScreen("library");
       setLayout(unzoom);
     },
     open: (a, t) => openReader(a.id, undefined, whereFromPalette(t)),
     page: (url, t) => openPage(url, undefined, undefined, whereFromPalette(t)),
-    tab: (id) => {
-      setScreen("library");
-      setLayout((l) => activate(l, id));
-    },
+    tab: (id) => setLayout((l) => activate(l, id)),
     index: (url, group) => {
       const where = whereFromPalette();
       setIndexing((n) => n + 1);
@@ -838,19 +817,10 @@ export default function App() {
         openReader(id, undefined, where);
       }).then(() => setIndexing((n) => Math.max(0, n - 1)));
     },
-    discover: (url) => {
-      if (!IS_MAIN) {
-        return void toMain({ kind: "discover", url });
-      }
-      setFeedsUrl(url);
-      setScreen("feeds");
-    },
+    discover: (url) => openView({ kind: "feeds", initialUrl: url }),
     search: (q) => runSearch(q),
-    screen: setScreen,
-    settings: (s) => {
-      setSettingsSection(s);
-      setScreen("settings");
-    },
+    view: (kind) => openView(kind === "knowledge" ? { kind, tab: "vocab" } : { kind }),
+    settings: (section, block) => openView({ kind: "settings", section, block }),
     importMarkdown,
     importPdf,
     chat: openChat,
@@ -860,16 +830,11 @@ export default function App() {
   };
 
   // ---- in-app history (H4) ------------------------------------------------------------------
-  // Every change of screen, settings section, scope or the focused tab's document is a visit; back /
-  // forward restore one. The chat window has nothing to go back to.
-  const place: Place = { screen, section: screen === "settings" ? settingsSection : undefined, scope, doc: cur && placeDoc(cur) };
+  // Every change of scope or of the focused tab's document or view is a visit; back / forward restore one.
+  const place: Place = { scope, doc: cur && placeDoc(cur) };
   const history = useHistory(
     place,
     (p) => {
-      setScreenState(p.screen);
-      if (p.section) {
-        setSettingsSection(p.section);
-      }
       setScopeState(p.scope);
       setFacets(facetsOf(p.scope));
       const doc = p.doc;
@@ -877,11 +842,15 @@ export default function App() {
       if (doc) {
         setLayout((l) => {
           const hit = tabById(l, doc.tab);
-          return hit && placeDoc(hit.tab).key === doc.key ? activate(l, doc.tab) : open(l, doc.doc, "active");
+          if (hit && placeDoc(hit.tab).key === doc.key) {
+            return activate(l, doc.tab);
+          }
+          const d = doc.doc;
+          return d.kind === "reader" || d.kind === "page" ? open(l, d, "active") : openTool(l, d);
         });
       }
     },
-    HOST.kind !== "chat",
+    true,
   );
 
   // ---- keyboard -----------------------------------------------------------------------------
@@ -898,11 +867,8 @@ export default function App() {
     }
   };
 
-  /** The pane whose document the keys are in; the chat window has only the chat, wherever focus is. */
-  const docPane = () =>
-    document.querySelector(
-      paneFocus.keyPane()?.dataset.pane === "chat" ? "[data-pane='chat']" : ":is(main, .main)[data-pane='doc'], .dpane.focused, [data-pane='chat']",
-    );
+  /** The pane whose document the keys are in. */
+  const docPane = () => document.querySelector(".dpane.focused");
   const askAbout = (quote: string) => openChat(current ? "article" : "all", quote);
   const docNav = useDocNav({
     root: () => {
@@ -920,7 +886,7 @@ export default function App() {
     history: (d) => history.step(d),
     print: () => {
       // What the print styles leave of anything but the focused Reader is a blank sheet.
-      if (screen === "library" && cur?.kind === "reader" && paneFocus.keyPane()?.dataset.pane !== "chat") {
+      if (cur?.kind === "reader") {
         window.print();
       }
     },
@@ -938,7 +904,7 @@ export default function App() {
     return () => void sub.then((f) => f());
   }, []);
 
-  const pageOfKeys = () => (paneFocus.keyPane()?.dataset.pane !== "chat" && screen === "library" && cur?.kind === "page" ? cur : null);
+  const pageOfKeys = () => (cur?.kind === "page" ? cur : null);
   /** Runs in the document the keys are in. A page runs it itself; the key reached the app only because the app held the keyboard, which goes back. */
   const docAction = (id: DocActionId) => (count: number) => {
     const page = pageOfKeys();
@@ -963,16 +929,15 @@ export default function App() {
 
   const growPane = (side: Side) => () => {
     const pane = paneFocus.keyPane()?.dataset.pane;
-    if (pane !== "nav" && pane !== "list" && pane !== "chat") {
+    if (pane !== "nav" && pane !== "list") {
       return setLayout((l) => grow(l, side, GROW_SHARE));
     }
-    // A side pane has only a width, and the chat window none of its own.
-    if (HOST.kind === "chat" || side === "up" || side === "down") {
+    // A side pane has only a width.
+    if (side === "up" || side === "down") {
       return;
     }
     const resized = pane === "list" && search ? "search" : pane;
-    // The chat's border is on its left, the others' on their right.
-    const wider = side === (pane === "chat" ? "left" : "right");
+    const wider = side === "right";
     setWidth(resized, clampWidth(resized, widths[resized] + (wider ? GROW_PX : -GROW_PX)));
   };
 
@@ -1015,7 +980,6 @@ export default function App() {
     favorite: () => void (current && toggleFavorite(current)),
     read: () => void (current && toggleRead(current)),
     focus: () => {
-      setScreen("library");
       setLayout(toggleZoom);
       // What the zoom hides cannot keep the keyboard.
       paneFocus.enterDoc(layout.focused);
@@ -1029,8 +993,14 @@ export default function App() {
     less: () => nudgeRatio(-10),
     more: () => nudgeRatio(10),
     escape: () => {
-      if (screen !== "library") {
-        setScreen("library");
+      const view = activeTab(focusedPane(layout));
+      const list = document.querySelector<HTMLElement>("[data-pane='list']");
+      // In a view other than a conversation (whose input takes Esc), as 「ライブラリに戻る」 did: the keyboard goes back to the list.
+      if (view && view.kind !== "reader" && view.kind !== "page" && view.kind !== "research" && list && paneFocus.keyPane() !== list) {
+        // Not enterPane: that puts a cursor on a row and scrolls the list away from where it was left.
+        (document.activeElement as HTMLElement | null)?.blur();
+        paneFocus.setLastPane(list);
+        paneFocus.setKbPane("list");
       } else if (search) {
         exitSearch();
       } else {
@@ -1052,14 +1022,8 @@ export default function App() {
         return t ? activate(l, t.id) : l;
       }),
     tabList: () => setPalette({ initial: "t:" }),
-    splitRight: () => {
-      setScreen("library");
-      setLayout((l) => split(l, l.focused, "row"));
-    },
-    splitDown: () => {
-      setScreen("library");
-      setLayout((l) => split(l, l.focused, "column"));
-    },
+    splitRight: () => setLayout((l) => split(l, l.focused, "row")),
+    splitDown: () => setLayout((l) => split(l, l.focused, "column")),
     closePane: () => setLayout((l) => closePane(l, l.focused)),
     paneLast: () => {
       if (layout.previous != null) {
@@ -1106,7 +1070,7 @@ export default function App() {
         // The clipboard refuses a window without the keyboard, and a page has it: it comes here for a moment.
         const back = () => paneFocus.focusPage(page.key);
         void focusApp().then(() => navigator.clipboard.writeText(page.url).catch(fail).finally(back));
-      } else if (current && screen === "library" && paneFocus.keyPane()?.dataset.pane !== "chat") {
+      } else if (current) {
         copyUrl(current.original_url);
       }
     },
@@ -1119,10 +1083,10 @@ export default function App() {
   const shownDoc = cur?.kind === "page" ? cur.key : curView?.article.id;
   const followDoc = useEffectEvent((pane: number, shown: typeof shownDoc) => paneFocus.followDoc(pane, shown));
   useEffect(() => {
-    if (!overlaid && screen === "library") {
+    if (!overlaid) {
       followDoc(layout.focused, shownDoc);
     }
-  }, [layout.focused, shownDoc, overlaid, screen]);
+  }, [layout.focused, shownDoc, overlaid]);
 
   // ---- render ---------------------------------------------------------------------------------
   const title = scopeLabel(scope, articles, groupRows, t, folders, feeds);
@@ -1150,35 +1114,29 @@ export default function App() {
   const splitter = (pane: Resizable, side: "left" | "right" = "left") => (
     <Splitter pane={pane} side={side} width={widths[pane]} onWidth={(w) => setWidth(pane, w)} />
   );
-  const chatShown = win.chatOpen || win.chatWindow;
+  /** The view the focused tab shows, for the sidebar to mark. */
+  const shownView: ToolKind | null = cur && cur.kind !== "reader" && cur.kind !== "page" ? cur.kind : null;
   const adds: AddActions = {
     paste: openPalette,
-    feeds: () => setScreen("feeds"),
-    bulk: () => {
-      setImportTab("urls");
-      setScreen("import");
-    },
+    feeds: () => openView({ kind: "feeds" }),
+    bulk: () => openView({ kind: "import", tab: "urls" }),
     markdown: importMarkdown,
     pdf: importPdf,
   };
   const nav = navOpen ? (
     <>
       <Nav
-        screen={screen}
-        scope={screen === "library" ? scope : null}
+        view={shownView}
+        scope={scope}
         counts={counts}
         feeds={feeds}
         folders={folders}
         groups={groupRows}
         jobFailures={jobFailures}
-        chatOpen={chatShown}
         onScope={setScope}
-        onScreen={setScreen}
-        onChat={win.toggleChat}
-        onOrganize={(group) => {
-          setDescribing(group ?? null);
-          setScreen("organize");
-        }}
+        onView={(kind) => openView(kind === "knowledge" ? { kind, tab: "vocab" } : { kind })}
+        onChat={() => openChat()}
+        onOrganize={(group) => openView({ kind: "organize", describing: group ?? null })}
         onCreateGroup={(name) =>
           createGroup(name)
             .then((id) => setScope({ kind: "group", id }))
@@ -1203,26 +1161,28 @@ export default function App() {
     </>
   ) : (
     <NavRail
-      screen={screen}
-      scope={screen === "library" ? scope : null}
-      chatOpen={chatShown}
+      view={shownView}
+      scope={scope}
       onOpen={() => setNavOpen(true)}
       onScope={setScope}
-      onScreen={setScreen}
-      onChat={win.toggleChat}
+      onView={(kind) => openView({ kind })}
+      onChat={() => openChat()}
       add={adds}
     />
   );
 
-  const labelOf = (t: Tab): TabLabel => {
-    if (t.kind === "page") {
+  const labelOf = (tab: Tab): TabLabel => {
+    if (tab.kind === "page") {
       // A saved PDF's address is not a site: its icon is the article's.
-      const article = isPdfPage(t.url) && t.saved != null ? (views.get(t.saved)?.article ?? articleById.get(t.saved)) : undefined;
-      const domain = isPdfPage(t.url) ? (article?.domain ?? "") : siteOf(t.url);
-      return { title: article?.title || t.title || domain || t.url, domain };
+      const article = isPdfPage(tab.url) && tab.saved != null ? (views.get(tab.saved)?.article ?? articleById.get(tab.saved)) : undefined;
+      const domain = isPdfPage(tab.url) ? (article?.domain ?? "") : siteOf(tab.url);
+      return { title: article?.title || tab.title || domain || tab.url, domain };
     }
-    const a = views.get(t.articleId)?.article ?? articleById.get(t.articleId);
-    return { title: a?.title ?? a?.original_url ?? "…", domain: a?.domain ?? "", feed: a?.feed_id };
+    if (tab.kind === "reader") {
+      const a = views.get(tab.articleId)?.article ?? articleById.get(tab.articleId);
+      return { title: a?.title ?? a?.original_url ?? "…", domain: a?.domain ?? "", feed: a?.feed_id };
+    }
+    return { title: t(VIEW_LABEL[tab.kind]), domain: "", icon: VIEW_ICON[tab.kind] };
   };
   // A document window is named after its tab on the taskbar and in Alt+Tab.
   const windowTitle = HOST.kind === "doc" && cur ? labelOf(cur).title : "";
@@ -1233,9 +1193,101 @@ export default function App() {
         .catch(() => {});
     }
   }, [windowTitle]);
-  const windowAction = IS_MAIN
-    ? { label: t("tabStrip.popOut"), hint: keyTitle("popOut", t("tabStrip.popOutHint")), icon: "popout" as const, onSelect: win.popOutTab }
-    : { label: t("tabStrip.popIn"), hint: keyTitle("popOut", t("tabStrip.popInHint")), icon: "popin" as const, onSelect: win.returnTab };
+
+  /** A tab of the app's own views. */
+  const renderTool = (tab: ToolTab, pane: Pane) => {
+    const change = (patch: Partial<ToolTab>) => setLayout((l) => replaceTab(l, { ...tab, ...patch } as Tab));
+    switch (tab.kind) {
+      case "research":
+        return (
+          <ChatPane
+            tab={tab.id}
+            saved={{ threadId: tab.threadId ?? null, scopeKey: tab.scopeKey }}
+            onSaved={(saved) =>
+              setLayout((l) => {
+                const now = tabById(l, tab.id)?.tab;
+                // The pane has taken what it was asked by now: neither it nor the tab moved to another window takes it again.
+                return now?.kind === "research" ? replaceTab(l, { ...now, ...saved, quote: undefined, ask: undefined }) : l;
+              })
+            }
+            article={chatArticle}
+            open={chat.docs}
+            groups={chatGroups}
+            loading={!settled}
+            request={tab.ask != null && tab.scopeKey ? { key: tab.scopeKey, seq: tab.ask, quote: tab.quote } : null}
+            onCite={(c, newTab) => {
+              // Beside the conversation, so it stays in view: in the other pane's document, else in a pane split off.
+              const other = panes(layout.root).find((p) => p.id !== pane.id);
+              if (!other && !newTab) {
+                setLayout((l) => split(l, pane.id, "row"));
+              }
+              openCitation(c, newTab, other?.id);
+            }}
+            current={scope.kind === "all" || scope.kind === "recent" ? null : { key: filterKey(toFilter(scope)), label: title }}
+          />
+        );
+      case "settings":
+        return (
+          <SettingsView
+            section={tab.section ?? "general"}
+            onSection={(section, block) => change({ section, block, ask: nextAsk() })}
+            block={tab.block}
+            ask={tab.ask}
+            onFeeds={() => openView({ kind: "feeds" })}
+            onChanged={refresh}
+            onOpenUrl={(url) => openPage(url, undefined, undefined, "new")}
+          />
+        );
+      case "import":
+        return (
+          <ImportView
+            tab={tab.tab ?? "urls"}
+            onTab={(t) => change({ tab: t })}
+            onImported={refresh}
+            onOpen={(id) => {
+              void refresh();
+              openReader(id, undefined, "new");
+            }}
+            groups={groupRows}
+            initialGroups={scope.kind === "group" ? [scope.id] : []}
+            onCreateGroup={createGroup}
+          />
+        );
+      case "feeds":
+        return (
+          <FeedsView
+            key={`${tab.ask ?? ""}${tab.initialUrl ?? ""}`}
+            articles={articles}
+            navFeeds={feeds}
+            onChanged={refreshSoon}
+            initialUrl={tab.initialUrl}
+            onShowFeed={(id) => setScope({ kind: "feed", id })}
+          />
+        );
+      case "organize":
+        return (
+          <OrganizeView
+            groups={groupRows}
+            onCreateGroup={createGroup}
+            onRenameGroup={(id, name) => api.renameGroup(id, name).then(refresh)}
+            onDescribeGroup={(id, description) => api.setGroupDescription(id, description).then(refresh)}
+            describing={tab.describing ?? null}
+            onDescribed={() => change({ describing: null })}
+            onDeleteGroup={deleteGroup}
+          />
+        );
+      case "jobs":
+        return <JobsView onChanged={loadJobs} />;
+      case "knowledge":
+        return (
+          <KnowledgeView
+            tab={tab.tab ?? "concepts"}
+            onTab={(t) => change({ tab: t })}
+            vocab={{ entries: vocab, marks: marksOn, onMarks: setMarks, onChanged: loadVocab, onSource: openContext }}
+          />
+        );
+    }
+  };
 
   const renderPane = (pane: Pane) => {
     const tab = activeTab(pane);
@@ -1252,11 +1304,15 @@ export default function App() {
           onFeeds={adds.feeds}
           onImport={adds.bulk}
           onMarkdown={adds.markdown}
-          onSettings={() => {
-            setSettingsSection("provider");
-            setScreen("settings");
-          }}
+          onSettings={() => openView({ kind: "settings", section: "ai", block: "provider" })}
         />
+      );
+    }
+    if (tab.kind !== "reader" && tab.kind !== "page") {
+      return (
+        <div className="tool" key={tab.id}>
+          <Suspense fallback={null}>{renderTool(tab, pane)}</Suspense>
+        </div>
       );
     }
     /** What both toolbars do with the article `a` (H14); `page`: asked from the Page view. */
@@ -1353,29 +1409,6 @@ export default function App() {
       </button>
     </div>
   );
-  if (HOST.kind === "chat") {
-    return (
-      <CoverContext.Provider value={coverRect}>
-        <div className="shell">
-          <TitleBar />
-          {banner}
-          <div className="app solo" data-kb-pane={paneFocus.kbPane ?? undefined}>
-            <ChatPane
-              article={chat.article}
-              open={chat.docs}
-              groups={chatGroups}
-              loading={!settled}
-              request={chat.chatScope}
-              onCite={openCitation}
-              onClose={win.closeRequested}
-              onPopIn={dockChat}
-              current={null}
-            />
-          </div>
-        </div>
-      </CoverContext.Provider>
-    );
-  }
   return (
     <CoverContext.Provider value={coverRect}>
       <div className="shell">
@@ -1391,76 +1424,18 @@ export default function App() {
         {IS_MAIN && <McpApprovals />}
         <ContextMenu label={t("articleMenu.label")} items={ctxItems} targets={MENU_TARGETS}>
           <div
-            className={screen === "library" && layout.zoomed != null ? "app zoomed" : "app"}
+            className={layout.zoomed != null ? "app zoomed" : "app"}
             data-kb-pane={paneFocus.kbPane ?? undefined}
             style={
               {
                 "--nav-w": `${widths.nav}px`,
                 "--list-w": `${widths.list}px`,
                 "--search-w": `${widths.search}px`,
-                "--chat-w": `${widths.chat}px`,
               } as React.CSSProperties
             }
           >
-            {IS_MAIN &&
-              (screen === "settings" ? (
-                <Suspense fallback={null}>
-                  <SettingsView
-                    section={settingsSection}
-                    onSection={setSettingsSection}
-                    onBack={() => setScreen("library")}
-                    onFeeds={() => setScreen("feeds")}
-                    onChanged={refresh}
-                    onOpenUrl={(url) => openPage(url)}
-                  />
-                </Suspense>
-              ) : (
-                nav
-              ))}
-            {(screen === "import" || screen === "feeds" || screen === "organize" || screen === "jobs" || screen === "vocab") && (
-              <div className="main" data-pane="doc">
-                <Suspense fallback={null}>
-                  {screen === "import" && (
-                    <ImportView
-                      tab={importTab}
-                      onTab={setImportTab}
-                      onImported={refresh}
-                      onOpen={(id) => {
-                        void refresh();
-                        openReader(id);
-                      }}
-                      groups={groupRows}
-                      initialGroups={scope.kind === "group" ? [scope.id] : []}
-                      onCreateGroup={createGroup}
-                    />
-                  )}
-                  {screen === "feeds" && (
-                    <FeedsView
-                      key={feedsUrl}
-                      articles={articles}
-                      navFeeds={feeds}
-                      onChanged={refreshSoon}
-                      initialUrl={feedsUrl}
-                      onShowFeed={(id) => setScope({ kind: "feed", id })}
-                    />
-                  )}
-                  {screen === "organize" && (
-                    <OrganizeView
-                      groups={groupRows}
-                      onCreateGroup={createGroup}
-                      onRenameGroup={(id, name) => api.renameGroup(id, name).then(refresh)}
-                      onDescribeGroup={(id, description) => api.setGroupDescription(id, description).then(refresh)}
-                      describing={describing}
-                      onDescribed={() => setDescribing(null)}
-                      onDeleteGroup={deleteGroup}
-                    />
-                  )}
-                  {screen === "jobs" && <JobsView onChanged={loadJobs} />}
-                  {screen === "vocab" && <VocabView entries={vocab} marks={marksOn} onMarks={setMarks} onChanged={loadVocab} onSource={openContext} />}
-                </Suspense>
-              </div>
-            )}
-            {IS_MAIN && screen === "library" && search && listOpen && (
+            {IS_MAIN && nav}
+            {IS_MAIN && search && listOpen && (
               <SearchPane
                 initial={search.query}
                 result={search.result}
@@ -1488,9 +1463,8 @@ export default function App() {
                 recent={recent}
               />
             )}
-            {IS_MAIN && screen === "library" && search && listOpen && splitter("search")}
+            {IS_MAIN && search && listOpen && splitter("search")}
             {IS_MAIN &&
-              screen === "library" &&
               !(search && listOpen) &&
               (listOpen ? (
                 <ListPane
@@ -1528,24 +1502,21 @@ export default function App() {
               ) : (
                 <ListRail onOpen={() => setListOpen(true)} />
               ))}
-            {IS_MAIN && screen === "library" && !search && listOpen && splitter("list")}
-            {screen === "library" && (
-              <div className="doc-area-wrap" onContextMenu={tabMenu}>
-                <WordMarksContext.Provider value={marks}>
-                  <DocArea
-                    layout={layout}
-                    onLayout={setLayout}
-                    labelOf={labelOf}
-                    renderPane={renderPane}
-                    onNew={(pane) => openPage(homeOf(getEngine()), undefined, undefined, "new", pane, true)}
-                    windowAction={windowAction}
-                    movable={HOST.kind === "doc"}
-                    onSend={win.passTab}
-                    onTear={(tab) => win.popOutTab(tab, true)}
-                  />
-                </WordMarksContext.Provider>
-              </div>
-            )}
+            {IS_MAIN && !search && listOpen && splitter("list")}
+            <div className="doc-area-wrap" onContextMenu={tabMenu}>
+              <WordMarksContext.Provider value={marks}>
+                <DocArea
+                  layout={layout}
+                  onLayout={setLayout}
+                  labelOf={labelOf}
+                  renderPane={renderPane}
+                  onNew={(pane) => openPage(homeOf(getEngine()), undefined, undefined, "new", pane, true)}
+                  movable={HOST.kind === "doc"}
+                  onSend={win.passTab}
+                  onTear={(tab) => win.popOutTab(tab, true)}
+                />
+              </WordMarksContext.Provider>
+            </div>
             {palette != null && (
               <Palette
                 // Picked from the palette itself, the tab list opens the palette anew on its own query.
@@ -1639,20 +1610,6 @@ export default function App() {
                 anchor={titleEdit.el}
                 onClose={() => setTitleEdit(null)}
                 onSave={(title) => void act(() => api.setArticleTitle(titleEdit.article.id, title), titleEdit.article.id)}
-              />
-            )}
-            {win.chatOpen && splitter("chat", "right")}
-            {win.chatOpen && (
-              <ChatPane
-                article={chat.article}
-                open={chat.docs}
-                groups={chatGroups}
-                loading={!settled}
-                request={chat.chatScope}
-                onCite={openCitation}
-                onClose={() => win.setChatOpen(false)}
-                onPopOut={win.popOutChat}
-                current={scope.kind === "all" || scope.kind === "recent" ? null : { key: filterKey(toFilter(scope)), label: title }}
               />
             )}
           </div>

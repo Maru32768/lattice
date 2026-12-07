@@ -67,14 +67,17 @@ test("every settings section has an English title, and a backend error is shown 
       .locator(".ni")
       .filter({ has: app.locator(".label").getByText(title, { exact: true }) })
       .click();
-    await expect(app.locator(".stg main h1")).toHaveText(title);
+    await expect(app.locator(".stg main .stg-block > h2").getByText(title, { exact: true })).toBeInViewport();
   }
-  await nav.getByRole("button", { name: "Translation" }).click();
+  await expect(nav.locator(".ni:not(.sub) .label")).toHaveText(["General", "AI & translation", "Collecting & sorting", "Keyboard", "Data & connections"]);
+  await nav.getByRole("button", { name: "Translation", exact: true }).click();
   await app.getByRole("combobox", { name: "Translation engine" }).selectOption({ label: "Local translation server" });
   const url = app.getByRole("textbox", { name: "Translation server URL" });
   await url.fill("127.0.0.1:8077");
   await app.locator(".set.wide").filter({ has: url }).getByRole("button", { name: "Save" }).click();
-  await expect(app.getByRole("alert")).toHaveText("The translation server URL is not valid (for example http://127.0.0.1:8077)", { useInnerText: true });
+  await expect(app.locator("#stg-translation").getByRole("alert")).toHaveText("The translation server URL is not valid (for example http://127.0.0.1:8077)", {
+    useInnerText: true,
+  });
 });
 
 test("the command palette matches English commands", async ({ app }) => {
@@ -108,7 +111,8 @@ test("the empty library explains AI defaults and data sharing in English", async
   await expect(firstRun).toContainText("Install Claude CLI and sign in");
   await expect(firstRun).toContainText("AI features, including automatic classification, send article text to your configured AI providers.");
   await firstRun.getByRole("button", { name: "AI provider settings", exact: true }).click();
-  await expect(app.locator(".stg main h1")).toHaveText("AI providers");
+  await expect(app.locator(".stg main h1")).toHaveText("AI & translation");
+  await expect(app.locator("#stg-provider")).toBeInViewport();
 });
 
 test("at its narrowest, the search pane keeps its field wide and puts the longer English methods on a row below", async ({ shell: app }) => {

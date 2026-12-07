@@ -1,9 +1,7 @@
-// In-app back / forward (H4): where the user was in the shell (screen, settings section, scope, the
-// focused tab's document), as a bounded stack with a cursor, like a browser's history.
+// In-app back / forward (H4): where the user was in the shell (scope, the focused tab's document or view),
+// as a bounded stack with a cursor, like a browser's history.
 import type { Scope } from "../library/library";
-import type { Doc, Id, Tab } from "../layout/layout";
-import type { Screen } from "../library/Nav";
-import type { SettingsSection } from "../settings/sections";
+import { docOf, type Doc, type Id, type Tab } from "../layout/layout.ts";
 
 /** The focused tab and what it showed. `key` tells documents apart: a page by its explicit navigations (`seq`), not the page's own. */
 export interface PlaceDoc {
@@ -13,9 +11,6 @@ export interface PlaceDoc {
 }
 
 export interface Place {
-  screen: Screen;
-  /** Only on the settings screen. */
-  section?: SettingsSection;
   scope: Scope;
   doc?: PlaceDoc;
 }
@@ -29,13 +24,26 @@ export interface History {
 export const NO_HISTORY: History = { stack: [], at: -1 };
 export const HISTORY_LIMIT = 50;
 
-export const placeDoc = (t: Tab): PlaceDoc =>
-  t.kind === "reader"
-    ? { tab: t.id, key: `r${t.articleId}`, doc: { kind: "reader", articleId: t.articleId } }
-    : { tab: t.id, key: `p${t.id}.${t.seq}`, doc: { kind: "page", url: t.url, title: t.title, saved: t.saved } };
+export function placeDoc(t: Tab): PlaceDoc {
+  switch (t.kind) {
+    case "reader":
+      return { tab: t.id, key: `r${t.articleId}`, doc: { kind: "reader", articleId: t.articleId } };
+    case "page":
+      return { tab: t.id, key: `p${t.id}.${t.seq}`, doc: { kind: "page", url: t.url, title: t.title, saved: t.saved } };
+    case "settings":
+      return { tab: t.id, key: `settings.${t.section ?? ""}`, doc: { kind: "settings", section: t.section } };
+    case "knowledge":
+    case "import":
+      return { tab: t.id, key: `${t.kind}.${t.tab ?? ""}`, doc: { kind: t.kind, tab: t.tab } as Doc };
+    case "research":
+      return { tab: t.id, key: `research${t.id}`, doc: { kind: "research", threadId: t.threadId } };
+    default:
+      return { tab: t.id, key: t.kind, doc: docOf(t) };
+  }
+}
 
 /** Two places are the same visit when this is equal. */
-export const placeKey = (p: Place) => JSON.stringify([p.screen, p.section ?? null, p.scope, p.doc?.key ?? null]);
+export const placeKey = (p: Place) => JSON.stringify([p.scope, p.doc?.key ?? null]);
 
 /** A new place: the forward entries go, the oldest beyond the limit too; the same place again is no new entry. */
 export function visit(h: History, p: Place): History {

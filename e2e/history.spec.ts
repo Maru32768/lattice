@@ -44,13 +44,13 @@ test("settings sections are places of their own", async ({ app }) => {
   await section("翻訳").click();
   await section("画像").click();
   const heading = app.locator(".stg main h1");
-  await expect(heading).toHaveText("画像");
+  await expect(heading).toHaveText("収集と整理");
   await back(app).click();
-  await expect(heading).toHaveText("翻訳");
+  await expect(heading).toHaveText("AIと翻訳");
   await back(app).click();
-  await back(app).click();
-  await expect(nav).toBeHidden();
-  await expect(listTitle(app)).toBeVisible();
+  await expect(heading).toHaveText("一般");
+  await expect(app.getByRole("tab", { name: "設定" }), "the one settings tab").toHaveCount(1);
+  await expect(listTitle(app), "the library stays beside it").toBeVisible();
 });
 
 test("articles opened in the focused tab come back in order; a tab switch is undone by switching back", async ({ app }) => {

@@ -217,7 +217,6 @@ test("with 表示を切り替えたら自動で翻訳 off, switching the view tr
   await expect(parallel).toHaveValue("3");
   await parallel.selectOption("5");
   expect(await callsOf(app, "set_translate_parallel")).toEqual([{ n: 5 }]);
-  await app.getByRole("button", { name: "ライブラリに戻る" }).click();
 
   await open(app, untranslated.title!);
   await app.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "訳文", exact: true }).click();

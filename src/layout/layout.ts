@@ -3,6 +3,8 @@
 // Every operation is a pure function (Workspace, …) => Workspace.
 import type { Focus } from "../reader/Reader";
 import { isPdfPage } from "../api.ts";
+import type { ImportTab } from "../import/ImportView";
+import type { SettingsBlock, SettingsSection } from "../settings/sections";
 
 export type Id = number;
 export type Dir = "row" | "column";
@@ -49,21 +51,55 @@ export interface PageTab {
   opener?: Id;
 }
 
-export type Tab = ReaderTab | PageTab;
+export type KnowledgeTab = "concepts" | "vocab";
+
+/** The tabs that are no document: the app's own views, opened as tabs like any other (design-review §43). */
+export type ToolDoc =
+  /** A conversation over the library; `quote` goes into its input. */
+  | { kind: "research"; threadId?: number | null; scopeKey?: string; quote?: string }
+  | { kind: "knowledge"; tab?: KnowledgeTab }
+  /** `block`: the setting within the section to scroll to. */
+  | { kind: "settings"; section?: SettingsSection; block?: SettingsBlock }
+  | { kind: "feeds"; initialUrl?: string }
+  | { kind: "import"; tab?: ImportTab }
+  /** `describing`: the group whose description takes focus. */
+  | { kind: "organize"; describing?: number | null }
+  | { kind: "jobs" };
+export type ToolKind = ToolDoc["kind"];
+/** `ask` grows each time the tab is opened again with something to do (a quote, a setting to show). */
+export type ToolTab = ToolDoc & { id: Id; opener?: Id; ask?: number };
+/** The tool tabs a window holds one of: opening another shows that one. A conversation can be opened many times. */
+export const SINGLETONS: ReadonlySet<ToolKind> = new Set(["knowledge", "settings", "feeds", "import", "organize", "jobs"]);
+
+export type Tab = ReaderTab | PageTab | ToolTab;
 /** In the active tab, a new tab brought to the front, or a new tab behind the active one (a middle or Ctrl click). */
 export type Where = "active" | "new" | "behind";
 
 /** What to open: a Reader of an article, or a Page of a URL (`key`: the webview of a tab moved from another window). */
 export type Doc =
   | { kind: "reader"; articleId: number; focus?: Omit<Focus, "seq"> }
-  | { kind: "page"; url: string; focus?: string; title?: string; saved?: number | null; key?: string; edit?: boolean };
+  | { kind: "page"; url: string; focus?: string; title?: string; saved?: number | null; key?: string; edit?: boolean }
+  | ToolDoc;
 
 /** A fresh webview key: time plus a random tail, in the characters a webview label allows. */
 export const newKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /** The tab as a `Doc` to open elsewhere (another pane or window); a page keeps its webview. */
-export const docOf = (t: Tab): Doc =>
-  t.kind === "reader" ? { kind: "reader", articleId: t.articleId } : { kind: "page", url: t.url, title: t.title, saved: t.saved, key: t.key };
+export function docOf(t: Tab): Doc {
+  if (t.kind === "reader") {
+    return { kind: "reader", articleId: t.articleId };
+  }
+  if (t.kind === "page") {
+    return { kind: "page", url: t.url, title: t.title, saved: t.saved, key: t.key };
+  }
+  const { id: _id, opener: _opener, ask: _ask, ...doc } = t;
+  if (doc.kind === "research") {
+    // What it was asked went into its input here.
+    const { quote: _quote, ...rest } = doc;
+    return rest;
+  }
+  return doc;
+}
 
 export interface Pane {
   kind: "pane";
@@ -142,7 +178,7 @@ export const allTabs = (l: Workspace) => panes(l.root).flatMap((p) => p.tabs);
 /** The page tab whose webview is `key` (how the backend's events name a tab). */
 export const pageByKey = (l: Workspace, key: string) => allTabs(l).find((t): t is PageTab => t.kind === "page" && t.key === key);
 /** The webviews the tabs hold: each Page tab's, and the hidden one of a Reader that replaced a Page. */
-export const webviewKeys = (l: Workspace) => allTabs(l).flatMap((t) => (t.kind === "page" ? [t.key] : t.page ? [t.page.key] : []));
+export const webviewKeys = (l: Workspace) => allTabs(l).flatMap((t) => (t.kind === "page" ? [t.key] : t.kind === "reader" && t.page ? [t.page.key] : []));
 
 // ---- tree edits ---------------------------------------------------------------------------------
 
@@ -196,9 +232,20 @@ export const unzoom = (l: Workspace): Workspace => (l.zoomed == null ? l : { ...
  */
 let jumps = 0;
 
+/** A new `ask` for a tool tab. */
+export const nextAsk = () => ++jumps;
+
 function tabFor(doc: Doc, id: Id, prev?: Tab): Tab {
+  if (doc.kind !== "reader" && doc.kind !== "page") {
+    return { ...doc, id, ask: nextAsk() };
+  }
   // A page still loading may yet turn out to be another page (a redirect, a link followed before its first load ended).
-  const kept = prev?.kind === "page" ? { key: prev.key, seq: prev.seq, url: prev.url, saved: prev.loading ? null : prev.saved } : prev?.page;
+  const kept =
+    prev?.kind === "page"
+      ? { key: prev.key, seq: prev.seq, url: prev.url, saved: prev.loading ? null : prev.saved }
+      : prev?.kind === "reader"
+        ? prev.page
+        : undefined;
   if (doc.kind === "reader") {
     return { kind: "reader", id, articleId: doc.articleId, focus: doc.focus && { ...doc.focus, seq: ++jumps }, page: kept };
   }
@@ -226,26 +273,41 @@ function tabFor(doc: Doc, id: Id, prev?: Tab): Tab {
 
 /** True when `t` already shows `doc` and nothing asks to jump inside it. */
 function shows(t: Tab, doc: Doc): boolean {
-  if (doc.focus) {
+  if ("focus" in doc && doc.focus) {
     return false;
   }
   if (t.kind === "reader") {
     return doc.kind === "reader" && t.articleId === doc.articleId;
   }
-  return doc.kind === "page" && samePage(t, doc);
+  if (t.kind === "page") {
+    return doc.kind === "page" && samePage(t, doc);
+  }
+  return false;
 }
 
 /** `p` shows the page of `doc`: also after a redirect, by the saved article the page turned out to be. */
 const samePage = (p: Pick<PageTab, "url" | "saved">, doc: Extract<Doc, { kind: "page" }>) => p.url === doc.url || (doc.saved != null && p.saved === doc.saved);
 
+const isTool = (t: Tab | undefined) => t != null && t.kind !== "reader" && t.kind !== "page";
+
 /**
  * Opens `doc` in the focused pane: in its active tab (or a new one when `where` is "new" or the
  * pane is empty). In another pane when `pane` is given. A new tab goes right after the active one,
  * or at `index` (a tab dropped from another window); "behind" leaves the active tab in front (`openBehind`).
+ * A view (settings, a conversation, …) is not replaced by a document: that goes to another pane's
+ * document, or to a pane split off before the view, so both stay in view.
  */
 export function open(l: Workspace, doc: Doc, where: Where = "active", pane = l.focused, index?: number): Workspace {
   const p = paneById(l, pane) ?? focusedPane(l);
   const cur = activeTab(p);
+  if (where === "active" && isTool(cur) && (doc.kind === "reader" || doc.kind === "page")) {
+    const other = panes(l.root).find((x) => x.id !== p.id && !isTool(activeTab(x)));
+    if (other) {
+      return open(l, doc, "active", other.id);
+    }
+    const s = split(l, p.id, "row", true);
+    return open(s, doc, "active", s.focused);
+  }
   if (cur && where === "behind") {
     return openBehind(l, doc, cur.id);
   }
@@ -442,6 +504,29 @@ export function even(l: Workspace): Workspace {
   return { ...l, root: rec(l.root), zoomed: undefined };
 }
 
+/** Puts `tab` in place of the tab with its id. */
+export function replaceTab(l: Workspace, tab: Tab): Workspace {
+  const hit = tabById(l, tab.id);
+  return hit ? replacePane(l, { ...hit.pane, tabs: hit.pane.tabs.map((t) => (t.id === tab.id ? tab : t)) }) : l;
+}
+
+/**
+ * Shows the tab of `doc`'s kind, updated to `doc` and asked again, when this window has one and the kind is a singleton;
+ * else opens `doc` in a new tab of the focused pane, or in a pane split off beside the document it shows (`beside`).
+ */
+export function openTool(l: Workspace, doc: ToolDoc, beside?: Dir): Workspace {
+  const have = SINGLETONS.has(doc.kind) ? allTabs(l).find((t) => t.kind === doc.kind) : undefined;
+  if (have) {
+    return activate(replaceTab(l, { ...have, ...doc, id: have.id, ask: nextAsk() } as Tab), have.id);
+  }
+  const cur = activeTab(focusedPane(l));
+  if (beside && cur && !isTool(cur)) {
+    const s = split(l, l.focused, beside);
+    return open(s, doc, "new", s.focused);
+  }
+  return open(l, doc, "new");
+}
+
 /** Changes a page tab (a navigation, a title, the Index state); nothing when the tab is gone or a Reader now. */
 export function update(l: Workspace, tab: Id, patch: Partial<Omit<PageTab, "kind" | "id">>): Workspace {
   const hit = tabById(l, tab);
@@ -479,12 +564,52 @@ function strip(n: Node): unknown {
     kind: "pane",
     id: n.id,
     active: n.active,
-    tabs: n.tabs.map((t) =>
-      t.kind === "reader"
-        ? { kind: "reader", id: t.id, articleId: t.articleId }
-        : { kind: "page", id: t.id, key: t.key, url: t.url, title: t.title, saved: t.saved },
-    ),
+    tabs: n.tabs.map(stripTab),
   };
+}
+
+/** What of a tab lasts: what it shows, not what it was last asked to do. */
+function stripTab(t: Tab): unknown {
+  switch (t.kind) {
+    case "reader":
+      return { kind: "reader", id: t.id, articleId: t.articleId };
+    case "page":
+      return { kind: "page", id: t.id, key: t.key, url: t.url, title: t.title, saved: t.saved };
+    case "research":
+      return { kind: t.kind, id: t.id, threadId: t.threadId ?? null, scopeKey: t.scopeKey };
+    case "knowledge":
+    case "import":
+      return { kind: t.kind, id: t.id, tab: t.tab };
+    case "settings":
+      return { kind: t.kind, id: t.id, section: t.section };
+    case "feeds":
+    case "organize":
+    case "jobs":
+      return { kind: t.kind, id: t.id };
+  }
+}
+
+const SECTION_IDS: readonly string[] = ["general", "ai", "collect", "keyboard", "data"] satisfies SettingsSection[];
+const IMPORT_TABS: readonly string[] = ["urls", "markdown", "pdf"] satisfies ImportTab[];
+
+/** A stored tab other than a Reader or Page; null when it is none this version writes. */
+function parseTool(t: Record<string, unknown>, id: Id): ToolTab | null {
+  switch (t.kind) {
+    case "research":
+      return { kind: "research", id, threadId: isNum(t.threadId) ? t.threadId : null, ...(isStr(t.scopeKey) && { scopeKey: t.scopeKey }) };
+    case "knowledge":
+      return { kind: "knowledge", id, tab: t.tab === "vocab" ? "vocab" : "concepts" };
+    case "settings":
+      return { kind: "settings", id, ...(isStr(t.section) && SECTION_IDS.includes(t.section) && { section: t.section as SettingsSection }) };
+    case "import":
+      return { kind: "import", id, ...(isStr(t.tab) && IMPORT_TABS.includes(t.tab) && { tab: t.tab as ImportTab }) };
+    case "feeds":
+    case "organize":
+    case "jobs":
+      return { kind: t.kind, id };
+    default:
+      return null;
+  }
 }
 
 export const serialize = (l: Workspace): string => JSON.stringify({ root: strip(l.root), focused: l.focused } satisfies Stored);
@@ -543,7 +668,11 @@ function parseNode(v: unknown, ids: number[]): Node | null {
         saved: isNum(t.saved) ? t.saved : null,
       });
     } else {
-      return null;
+      const tool = parseTool(t, t.id);
+      if (!tool) {
+        return null;
+      }
+      tabs.push(tool);
     }
   }
   const active = isNum(o.active) && tabs.some((t) => t.id === o.active) ? o.active : (tabs[0]?.id ?? null);

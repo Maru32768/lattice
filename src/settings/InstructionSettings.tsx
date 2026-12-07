@@ -27,7 +27,7 @@ const FIELDS: { key: keyof CustomInstructions; label: PlainKey; desc: PlainKey; 
 
 const EMPTY: CustomInstructions = { profile: "", summary: "", chat: "" };
 
-/** The free-text instructions `fields` names: 自分について has its own section, the summary and chat ones share 要約・対話. */
+/** The free-text instructions `fields` names: 自分について and 要約・対話 each have one of these, on the same settings page. */
 export function InstructionSettings({ fields, onSaved }: { fields: (keyof CustomInstructions)[]; onSaved?: () => void }) {
   const t = useT();
   const [value, setValue] = useState(EMPTY);
@@ -48,20 +48,25 @@ export function InstructionSettings({ fields, onSaved }: { fields: (keyof Custom
   async function save() {
     setError(null);
     setStatus(null);
-    // Each section saves only its own fields: the others keep what is stored, as read when this section opened.
-    const trimmed = { ...saved };
-    for (const key of fields) {
-      trimmed[key] = value[key].trim();
-    }
-    await api.setCustomInstructions(trimmed).then(
-      () => {
-        setValue(trimmed);
-        setSaved(trimmed);
-        setStatus(t("common.saved"));
-        onSaved?.();
-      },
-      (e: unknown) => setError(String(e)),
-    );
+    // Each block saves only its own fields: the others keep what is stored now, which the block beside it may have just saved.
+    await api
+      .customInstructions()
+      .then((stored) => {
+        const trimmed = { ...stored };
+        for (const key of fields) {
+          trimmed[key] = value[key].trim();
+        }
+        return api.setCustomInstructions(trimmed).then(() => trimmed);
+      })
+      .then(
+        (trimmed) => {
+          setValue((v) => ({ ...v, ...Object.fromEntries(fields.map((k) => [k, trimmed[k]])) }));
+          setSaved(trimmed);
+          setStatus(t("common.saved"));
+          onSaved?.();
+        },
+        (e: unknown) => setError(String(e)),
+      );
   }
 
   const shown = FIELDS.filter(({ key }) => fields.includes(key));

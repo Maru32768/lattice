@@ -13,7 +13,6 @@ test("a chain step that fails while another answers is shown in AI プロバイ�
   await expect(notice).toContainText("codex: not found");
   await expect(notice).toContainText("5分間はほかの候補を先に使います");
 
-  await app.getByRole("button", { name: "ライブラリに戻る" }).click();
   await navItem(app, "処理状況").click();
   await expect(app.locator("main.manage .provider-health")).toContainText("codex: not found");
 });

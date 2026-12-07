@@ -2,16 +2,15 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useCover } from "../ui/Popover";
 import { useT, type PlainKey } from "../i18n";
 
-export type Resizable = "nav" | "list" | "search" | "chat";
+export type Resizable = "nav" | "list" | "search";
 export type PaneWidths = Record<Resizable, number>;
 
 const LIMITS: Record<Resizable, { min: number; max: number; label: PlainKey }> = {
   nav: { min: 180, max: 360, label: "splitter.nav" },
   list: { min: 300, max: 640, label: "splitter.list" },
   search: { min: 380, max: 760, label: "splitter.search" },
-  chat: { min: 320, max: 720, label: "splitter.chat" },
 };
-export const DEFAULT_WIDTHS: PaneWidths = { nav: 228, list: 396, search: 520, chat: 430 };
+export const DEFAULT_WIDTHS: PaneWidths = { nav: 228, list: 396, search: 520 };
 
 const KEY = "lattice.paneWidths";
 

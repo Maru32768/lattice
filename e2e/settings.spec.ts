@@ -1,49 +1,34 @@
 import { test, expect, navItem, callsOf } from "./harness.ts";
 
-const SECTIONS = [
-  "AIプロバイダ",
-  "自分について",
-  "取り込み・JS描画",
-  "取り込みフィルタ",
-  "画像",
-  "翻訳",
-  "要約・対話",
-  "ブラウザ",
-  "自動分類",
-  "重要度",
-  "表示言語",
-  "ショートカット",
-  "Vim",
-  "起動・タスクバー",
-  "アップデート",
-  "バックアップ",
-  "スマホで読む",
-  "AIエージェント(MCP)",
-  "クラウドバックアップ(R2)",
-  "エクスポート",
-  "ログ・保存場所",
+const SECTIONS: [string, string[]][] = [
+  ["一般", ["表示言語", "起動・タスクバー", "アップデート"]],
+  ["AIと翻訳", ["AIプロバイダ", "自分について", "翻訳", "要約・対話"]],
+  ["収集と整理", ["取り込み・JS描画", "画像", "取り込みフィルタ", "自動分類", "重要度", "ブラウザ"]],
+  ["キーボード", ["ショートカット", "Vim"]],
+  ["データと連携", ["バックアップ", "クラウドバックアップ(R2)", "エクスポート", "スマホで読む", "AIエージェント(MCP)", "ログ・保存場所"]],
 ];
 
-test("every settings section renders, and Esc goes back to the library", async ({ app }) => {
+test("settings open in a tab of five sections, each with its settings to jump to", async ({ app }) => {
   await app.locator(".nav").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   const heading = app.locator(".stg main h1");
-  await expect(nav.locator(".ni .label")).toHaveText(SECTIONS);
-  await expect(nav.locator(".sec")).toHaveText(["AI", "集める", "読む", "整理", "アプリ", "データ"]);
-  await expect(nav.getByRole("button", { name: "フィード →" })).toHaveCount(0);
-  const section = (title: string) => nav.locator(".ni").filter({ has: app.locator(".label").getByText(title, { exact: true }) });
-  for (const title of SECTIONS) {
-    await section(title).click();
-    await expect(heading).toHaveText(title);
+  await expect(nav.locator(".ni:not(.sub) .label")).toHaveText(SECTIONS.map(([s]) => s));
+  await expect(nav.locator(".ni .label")).toHaveText(SECTIONS.flatMap(([s, blocks]) => [s, ...blocks]));
+  const item = (title: string) => nav.locator(".ni").filter({ has: app.locator(".label").getByText(title, { exact: true }) });
+  for (const [section, blocks] of SECTIONS) {
+    await item(section).click();
+    await expect(heading).toHaveText(section);
+    await expect(app.locator(".stg main .stg-block > h2")).toHaveText(blocks);
   }
-  await section("ログ・保存場所").click();
-  await expect(app.locator(".stg main")).toContainText("lattice.db");
-  await section("AIプロバイダ").click();
-  await expect(section("AIプロバイダ")).toContainText("2モデル");
+  await item("ログ・保存場所").click();
+  await expect(app.locator("#stg-storage")).toContainText("lattice.db");
+  await expect(app.locator("#stg-storage")).toBeInViewport();
+  await expect(item("AIと翻訳")).toContainText("2モデル");
 
-  await app.keyboard.press("Escape");
-  await expect(nav).toBeHidden();
+  // A tab like any other: the library stays beside it, and closing it leaves the documents.
   await expect(navItem(app, "すべての記事")).toBeVisible();
+  await app.getByRole("tab", { name: "設定" }).getByRole("button", { name: "設定を閉じる" }).click();
+  await expect(nav).toBeHidden();
 });
 
 test("the launch-at-sign-in and tray switches keep what was chosen", async ({ app }) => {
@@ -104,9 +89,9 @@ test("the local translation engine shows its server's model and turns off the se
   await section("翻訳").click();
   const engine = app.getByRole("combobox", { name: "翻訳エンジン" });
   const keepTerms = app.getByRole("switch", { name: "専門用語を英語のまま残す" });
-  const instructions = app.getByRole("textbox", { name: "追加の指示" });
+  const instructions = app.getByRole("textbox", { name: "追加の指示", exact: true });
   const url = app.getByRole("textbox", { name: "翻訳サーバーのURL" });
-  const connection = app.getByRole("status");
+  const connection = app.locator("#stg-translation").getByRole("status");
   await expect(keepTerms).toBeEnabled();
   await expect(url).toHaveCount(0);
 
@@ -129,7 +114,7 @@ test("the local translation engine shows its server's model and turns off the se
   await expect(connection).toHaveText(REFUSED);
   await url.fill("127.0.0.1:8077");
   await saveUrl.click();
-  await expect(app.getByRole("alert")).toHaveText("翻訳サーバーのURLが正しくありません(例: http://127.0.0.1:8077)");
+  await expect(app.locator("#stg-translation").getByRole("alert")).toHaveText("翻訳サーバーのURLが正しくありません(例: http://127.0.0.1:8077)");
 
   await section("表示言語").click();
   await section("翻訳").click();
@@ -174,7 +159,7 @@ test("a connection check that answers after a later one leaves the later one's r
   const url = app.getByRole("textbox", { name: "翻訳サーバーのURL" });
   await url.fill("http://127.0.0.1:9999");
   await app.locator(".set.wide").filter({ has: url }).getByRole("button", { name: "保存" }).click();
-  const connection = app.getByRole("status");
+  const connection = app.locator("#stg-translation").getByRole("status");
   await expect(connection).toHaveText(REFUSED);
   await app.evaluate(async () => {
     const release: unknown = Reflect.get(window, "releaseCheck");
@@ -228,7 +213,7 @@ test("unused translations are deleted only after a confirmation", async ({ app }
   await expect(dialog).toContainText("15件の訳を削除します");
   expect(await callsOf(app, "delete_unused_translations")).toEqual([]);
   await dialog.getByRole("button", { name: "削除" }).click();
-  await expect(app.getByRole("status")).toHaveText("15件の訳を削除しました");
+  await expect(app.locator("#stg-storage").getByRole("status")).toHaveText("15件の訳を削除しました");
   await expect(app.getByRole("button", { name: "0件を削除…" })).toBeDisabled();
   expect(await callsOf(app, "delete_unused_translations")).toEqual([{}]);
 });
@@ -303,14 +288,15 @@ test("自分について and 要約・対話 each save their own instructions wi
   await app.locator(".nav").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   await nav.getByRole("button", { name: "要約・対話" }).click();
-  await expect(app.getByLabel("自分について")).toHaveCount(0);
-  await app.getByLabel("要約の追加の指示").fill("箇条書きで");
-  await app.getByRole("button", { name: "保存", exact: true }).click();
-  await nav.getByRole("button", { name: "自分について" }).click();
-  await expect(app.getByLabel("要約の追加の指示")).toHaveCount(0);
-  await app.getByLabel("自分について").fill("DBの運用担当");
-  await app.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(app.getByRole("status")).toHaveText("保存しました");
+  const summary = app.locator("#stg-instructions");
+  const profile = app.locator("#stg-profile");
+  await expect(summary.getByLabel("自分について")).toHaveCount(0);
+  await summary.getByLabel("要約の追加の指示").fill("箇条書きで");
+  await summary.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(profile.getByLabel("要約の追加の指示")).toHaveCount(0);
+  await profile.getByLabel("自分について").fill("DBの運用担当");
+  await profile.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(profile.getByRole("status")).toHaveText("保存しました");
   expect((await callsOf(app, "set_custom_instructions")).at(-1)).toEqual({ settings: { profile: "DBの運用担当", summary: "箇条書きで", chat: "" } });
 });
 
@@ -329,14 +315,25 @@ test("取り込みフィルタ links to the per-feed filters in the feed manager
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByRole("button", { name: "取り込みフィルタ" }).click();
   await app.locator(".stg main").getByRole("button", { name: "フィードを管理" }).click();
   await expect(app.locator("main.manage h1")).toHaveText("フィードを管理");
+  await expect(app.getByRole("tab", { name: "フィードを管理" }), "in a tab beside the settings").toHaveAttribute("aria-selected", "true");
+  await expect(app.getByRole("tab", { name: "設定" })).toBeVisible();
 });
 
-test("the palette opens a settings section by name", async ({ app }) => {
+test("the palette opens a settings section by name, and a setting within it", async ({ app }) => {
+  const options = app.getByRole("dialog", { name: "コマンドパレット" }).getByRole("option");
+  await app.keyboard.press("Control+p");
+  await app.keyboard.type(">設定: データ");
+  await expect(options.first()).toHaveText(/^設定: データと連携/);
+  await app.keyboard.press("Enter");
+  await expect(app.locator(".stg main h1")).toHaveText("データと連携");
+
   await app.keyboard.press("Control+p");
   await app.keyboard.type(">設定: 翻訳");
-  await expect(app.getByRole("dialog", { name: "コマンドパレット" }).getByRole("option").first()).toHaveText(/^設定: 翻訳/);
-  await app.keyboard.press("Enter");
-  await expect(app.locator(".stg main h1")).toHaveText("翻訳");
+  await expect(options.filter({ hasText: /^設定: 翻訳/ })).toHaveCount(1);
+  await options.filter({ hasText: /^設定: 翻訳/ }).click();
+  await expect(app.locator(".stg main h1")).toHaveText("AIと翻訳");
+  await expect(app.locator("#stg-translation")).toBeInViewport();
+  await expect(app.getByRole("tab", { name: "設定" }), "the one settings tab").toHaveCount(1);
 });
 
 test("agent registrations are for one target each, copy what it takes, keep their own roles, and a new token or a deletion asks first", async ({ app }) => {
@@ -688,67 +685,70 @@ test("a status read that answers after a newer one does not put older activity b
 test("serving to a phone shows the QR code, warns about the open network, and a new token changes the address", async ({ app }) => {
   await app.locator(".nav").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("スマホで読む", { exact: true }).click();
-  await expect(app.getByRole("img", { name: "スマホで開くQRコード" })).toHaveCount(0);
-  const saveLive = app.getByRole("button", { name: "保存", exact: true }).first();
+  const blk = app.locator("#stg-mobile");
+  await expect(blk.getByRole("img", { name: "スマホで開くQRコード" })).toHaveCount(0);
+  const saveLive = blk.getByRole("button", { name: "保存", exact: true }).first();
   await expect(saveLive).toBeDisabled();
-  await app.getByLabel("このPCから配信").selectOption("lan");
-  await expect(app.getByText("暗号化されません")).toBeVisible();
+  await blk.getByLabel("このPCから配信").selectOption("lan");
+  await expect(blk.getByText("暗号化されません")).toBeVisible();
   await expect(saveLive).toBeEnabled();
   await saveLive.click();
-  await expect(app.getByRole("status")).toHaveText("保存しました");
+  await expect(blk.getByRole("status")).toHaveText("保存しました");
   await expect(saveLive).toBeDisabled();
-  await expect(app.getByRole("img", { name: "スマホで開くQRコード" })).toBeVisible();
-  await expect(app.getByText("http://192.168.0.2:8787/", { exact: true })).toBeVisible();
-  await expect(app.getByText("#t=")).toHaveCount(0);
-  await app.getByLabel("スマホが開くアドレス").fill("https://typed.example");
-  await app.getByRole("button", { name: "トークンを作り直す" }).click();
+  await expect(blk.getByRole("img", { name: "スマホで開くQRコード" })).toBeVisible();
+  await expect(blk.getByText("http://192.168.0.2:8787/", { exact: true })).toBeVisible();
+  await expect(blk.getByText("#t=")).toHaveCount(0);
+  await blk.getByLabel("スマホが開くアドレス").fill("https://typed.example");
+  await blk.getByRole("button", { name: "トークンを作り直す" }).click();
   await expect.poll(() => callsOf(app, "mobile_regenerate_token").then((c) => c.length), "it asks first").toBe(0);
   await app.getByRole("alertdialog", { name: "トークンを作り直しますか？" }).getByRole("button", { name: "作り直す" }).click();
   await expect.poll(() => callsOf(app, "mobile_regenerate_token").then((c) => c.length)).toBe(1);
-  await expect(app.getByLabel("スマホが開くアドレス"), "what is typed but not saved stays").toHaveValue("https://typed.example");
-  await app.getByLabel("ポート").fill("70000");
-  await expect(app.getByText("ポートは1024〜65535にしてください")).toBeVisible();
-  await expect(app.getByRole("button", { name: "保存", exact: true }).first()).toBeDisabled();
+  await expect(blk.getByLabel("スマホが開くアドレス"), "what is typed but not saved stays").toHaveValue("https://typed.example");
+  await blk.getByLabel("ポート").fill("70000");
+  await expect(blk.getByText("ポートは1024〜65535にしてください")).toBeVisible();
+  await expect(blk.getByRole("button", { name: "保存", exact: true }).first()).toBeDisabled();
 });
 
 test("the snapshot asks for everything before it turns on, then shows its QR code", async ({ app }) => {
   await app.locator(".nav").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("スマホで読む", { exact: true }).click();
-  await expect(app.getByRole("button", { name: "今すぐ公開" })).toBeDisabled();
-  await app.getByLabel("スナップショットを公開").check();
-  const saves = app.getByRole("button", { name: "保存", exact: true });
+  const blk = app.locator("#stg-mobile");
+  await expect(blk.getByRole("button", { name: "今すぐ公開" })).toBeDisabled();
+  await blk.getByLabel("スナップショットを公開").check();
+  const saves = blk.getByRole("button", { name: "保存", exact: true });
   await saves.nth(1).click();
-  await expect(app.getByRole("alert")).toContainText("すべて設定してください");
-  await app.getByLabel("Account ID").fill("0123456789abcdef0123456789abcdef");
-  await app.getByLabel("Bucket").fill("lattice-mobile");
-  await app.getByLabel("Access Key ID").fill("AKID");
-  await app.getByLabel("Secret Access Key").fill("s3cret");
-  await app.getByLabel("Workerのアドレス").fill("https://lattice-mobile.example.workers.dev");
+  await expect(blk.getByRole("alert")).toContainText("すべて設定してください");
+  await blk.getByLabel("Account ID").fill("0123456789abcdef0123456789abcdef");
+  await blk.getByLabel("Bucket").fill("lattice-mobile");
+  await blk.getByLabel("Access Key ID").fill("AKID");
+  await blk.getByLabel("Secret Access Key").fill("s3cret");
+  await blk.getByLabel("Workerのアドレス").fill("https://lattice-mobile.example.workers.dev");
   await saves.nth(1).click();
-  await expect(app.getByText("まだ公開していません"), "the pass ends after the command returns").toBeVisible();
-  await expect(app.getByRole("img", { name: "スナップショットをスマホで開くQRコード" }), "and the screen follows it").toBeVisible();
-  await expect(app.getByText("https://lattice-mobile.example.workers.dev/", { exact: true })).toBeVisible();
-  await expect(app.getByLabel("Secret Access Key"), "the secret does not come back").toHaveValue("");
-  await expect(app.getByRole("button", { name: "今すぐ公開" })).toBeEnabled();
-  await app.getByRole("button", { name: "今すぐ公開" }).click();
+  await expect(blk.getByText("まだ公開していません"), "the pass ends after the command returns").toBeVisible();
+  await expect(blk.getByRole("img", { name: "スナップショットをスマホで開くQRコード" }), "and the screen follows it").toBeVisible();
+  await expect(blk.getByText("https://lattice-mobile.example.workers.dev/", { exact: true })).toBeVisible();
+  await expect(blk.getByLabel("Secret Access Key"), "the secret does not come back").toHaveValue("");
+  await expect(blk.getByRole("button", { name: "今すぐ公開" })).toBeEnabled();
+  await blk.getByRole("button", { name: "今すぐ公開" }).click();
   await expect.poll(() => callsOf(app, "mobile_publish_now").then((c) => c.length)).toBe(1);
 });
 
 test("a bucket nothing reaches any more can be given up, after the screen says what that leaves behind", async ({ app }) => {
   await app.locator(".nav").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("スマホで読む", { exact: true }).click();
-  await app.getByLabel("スナップショットを公開").check();
-  await app.getByLabel("Account ID").fill("0123456789abcdef0123456789abcdef");
-  await app.getByLabel("Bucket").fill("unreachable");
-  await app.getByLabel("Access Key ID").fill("AKID");
-  await app.getByLabel("Secret Access Key").fill("s3cret");
-  await app.getByLabel("Workerのアドレス").fill("https://lattice-mobile.example.workers.dev");
-  const save = app.getByRole("button", { name: "保存", exact: true }).nth(1);
+  const blk = app.locator("#stg-mobile");
+  await blk.getByLabel("スナップショットを公開").check();
+  await blk.getByLabel("Account ID").fill("0123456789abcdef0123456789abcdef");
+  await blk.getByLabel("Bucket").fill("unreachable");
+  await blk.getByLabel("Access Key ID").fill("AKID");
+  await blk.getByLabel("Secret Access Key").fill("s3cret");
+  await blk.getByLabel("Workerのアドレス").fill("https://lattice-mobile.example.workers.dev");
+  const save = blk.getByRole("button", { name: "保存", exact: true }).nth(1);
   await save.click();
-  await app.getByLabel("スナップショットを公開").uncheck();
+  await blk.getByLabel("スナップショットを公開").uncheck();
   await save.click();
-  await expect(app.getByRole("alert")).toContainText("保存していません");
-  const giveUp = app.getByRole("button", { name: "前のbucketを諦めて保存" });
+  await expect(blk.getByRole("alert")).toContainText("保存していません");
+  const giveUp = blk.getByRole("button", { name: "前のbucketを諦めて保存" });
   await expect(giveUp).toHaveAccessibleDescription(/削除するまで今のトークンを受け付けます/);
   await giveUp.click();
   await expect.poll(() => callsOf(app, "mobile_snapshot_save").then((c) => (c.at(-1) as { abandon: boolean }).abandon)).toBe(true);
@@ -758,21 +758,22 @@ test("a bucket nothing reaches any more can be given up, after the screen says w
 test("Tailscale Serve is turned on from the screen, and its address becomes the one the phone opens", async ({ app }) => {
   await app.locator(".nav").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("スマホで読む", { exact: true }).click();
-  await expect(app.getByText("このPCのアドレスはhttps://desktop.example.ts.net/です。まだこのポートに中継していません。")).toBeVisible();
-  await app.getByLabel("スマホが開くアドレス").fill("https://desktop.example.ts.net/");
-  await app.getByRole("button", { name: "保存", exact: true }).first().click();
-  await expect(app.getByText("Tailscale Serveがこのポートに中継していないので")).toBeVisible();
-  await app.getByRole("button", { name: "Tailscale Serveで公開" }).click();
-  await expect(app.getByText("https://desktop.example.ts.net/をこのポートに中継しています。")).toBeVisible();
-  await expect(app.getByText("Tailscale Serveがこのポートに中継していないので")).toHaveCount(0);
+  const blk = app.locator("#stg-mobile");
+  await expect(blk.getByText("このPCのアドレスはhttps://desktop.example.ts.net/です。まだこのポートに中継していません。")).toBeVisible();
+  await blk.getByLabel("スマホが開くアドレス").fill("https://desktop.example.ts.net/");
+  await blk.getByRole("button", { name: "保存", exact: true }).first().click();
+  await expect(blk.getByText("Tailscale Serveがこのポートに中継していないので")).toBeVisible();
+  await blk.getByRole("button", { name: "Tailscale Serveで公開" }).click();
+  await expect(blk.getByText("https://desktop.example.ts.net/をこのポートに中継しています。")).toBeVisible();
+  await expect(blk.getByText("Tailscale Serveがこのポートに中継していないので")).toHaveCount(0);
   await expect
     .poll(() => callsOf(app, "mobile_save").then((c) => c.at(-1)))
     .toEqual({
       settings: { mode: "local", port: 8787, public_url: "https://desktop.example.ts.net/", ai: false },
     });
-  await app.getByLabel("ポート").fill("9000");
-  await expect(app.getByRole("button", { name: "公開をやめる" }), "stopping does not depend on the port").toBeEnabled();
-  await app.getByRole("button", { name: "公開をやめる" }).click();
-  await expect(app.getByRole("button", { name: "Tailscale Serveで公開" }), "Serve forwards to the saved port").toBeDisabled();
-  await expect(app.getByRole("button", { name: "Tailscale Serveで公開" })).toHaveAccessibleDescription(/ポートを保存してから公開してください/);
+  await blk.getByLabel("ポート").fill("9000");
+  await expect(blk.getByRole("button", { name: "公開をやめる" }), "stopping does not depend on the port").toBeEnabled();
+  await blk.getByRole("button", { name: "公開をやめる" }).click();
+  await expect(blk.getByRole("button", { name: "Tailscale Serveで公開" }), "Serve forwards to the saved port").toBeDisabled();
+  await expect(blk.getByRole("button", { name: "Tailscale Serveで公開" })).toHaveAccessibleDescription(/ポートを保存してから公開してください/);
 });

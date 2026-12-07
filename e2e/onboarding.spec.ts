@@ -18,7 +18,8 @@ test("the empty library explains AI defaults and data sharing, and opens provide
   await expect(app.getByRole("dialog", { name: "コマンドパレット" })).toBeVisible();
   await app.keyboard.press("Escape");
   await firstRun.getByRole("button", { name: "AIプロバイダの設定", exact: true }).click();
-  await expect(app.locator(".stg main h1")).toHaveText("AIプロバイダ");
+  await expect(app.locator(".stg main h1")).toHaveText("AIと翻訳");
+  await expect(app.locator("#stg-provider")).toBeInViewport();
 });
 
 test("a library read overtaken by a later one does not show the first run over the library", async ({ shell }) => {

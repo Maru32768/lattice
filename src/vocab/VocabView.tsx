@@ -100,6 +100,12 @@ export function VocabView({
       <span className="bd run">{t("vocabView.pending")}</span>
     ) : e.state === "failed" ? (
       <span className="bd err">{t("vocabView.failed")}</span>
+    ) : e.graduated ? (
+      <span className="bd run">{t("vocabView.graduated")}</span>
+    ) : e.encounters > 0 ? (
+      <span className="bd" title={t("vocabView.encounters", { n: e.encounters })}>
+        {t("vocabView.interval", { n: e.interval_days })}
+      </span>
     ) : null;
 
   return (
@@ -200,7 +206,10 @@ export function VocabView({
                         )}
                         {e.contexts.length > 1 && <span className="more">{t("vocabView.moreContexts", { n: e.contexts.length - 1 })}</span>}
                       </td>
-                      <td className="m">{state(e)}</td>
+                      <td className="m">
+                        {state(e)}
+                        {e.auto_candidate && <span className="bd">{t("vocabView.autoCandidate")}</span>}
+                      </td>
                       <td className="r">
                         <Menu
                           className="ib"

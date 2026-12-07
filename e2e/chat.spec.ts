@@ -93,7 +93,7 @@ test("Vim keys in the chat input: off by default, modes, motions, edits, undo, C
   await app.locator(".nav").getByRole("button", { name: "設定" }).click();
   await section(app, "Vim").click();
   await app.getByLabel("対話の入力欄とメモでVimキーバインドを使う").check();
-  await app.keyboard.press("Escape");
+  await chatButton.click();
 
   // What the textarea held goes on in the editor.
   const q = app.getByRole("textbox", { name: "質問", exact: true });
@@ -395,11 +395,14 @@ test("the chat scope says it is loading until the library has, with the search t
   await expect(chatScope(shell)).toHaveText(/kafka/i);
 });
 
-test("a scope the user picked stays when an article opens", async ({ app }) => {
+test("a scope the user picked stays when an article opens, in the document beside the conversation", async ({ app }) => {
+  await list(app).locator(".row", { hasText: ARTICLES[1].title! }).click();
   await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await expect(app.locator(".dpane"), "split off beside the article").toHaveCount(2);
   await pickScope(app, "全記事");
   await list(app).locator(".row", { hasText: ARTICLES[0].title! }).click();
   await expect(app.getByRole("button", { name: `${ARTICLES[0].title}を閉じる` })).toBeVisible();
+  await expect(app.getByRole("button", { name: `${ARTICLES[1].title}を閉じる` }), "in place of the article there").toHaveCount(0);
   await expect(chatScope(app)).toHaveText("全記事");
 });
 
@@ -724,11 +727,27 @@ for (const vim of [false, true]) {
   });
 
   test(`${editor}: a failed send leaves a quote received since`, async ({ shell }) => {
+    // A page beside the conversation, to quote from.
+    const layout = {
+      root: {
+        kind: "split",
+        id: 90,
+        dir: "row",
+        sizes: [0.5, 0.5],
+        children: [
+          { kind: "pane", id: 1, tabs: [{ kind: "page", id: 3, key: "k1", url: "https://example.com/p", title: "P" }], active: 3 },
+          { kind: "pane", id: 4, tabs: [{ kind: "research", id: 5, threadId: null }], active: 5 },
+        ],
+      },
+      focused: 4,
+    };
+    await shell.addInitScript((l) => localStorage.setItem("lattice.layout", l), JSON.stringify(layout));
     const input = await openChat(shell);
     await shell.keyboard.type("will fail");
     await send(shell);
     await expect(shell.locator(".pending")).toBeVisible();
-    await shell.evaluate(() => window.__e2e.emit("main-request", { kind: "chat", scopeKey: "all", quote: "quoted" }));
+    await shell.locator(".dpane").first().getByRole("tab").click();
+    await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k1", quote: "quoted" }));
     await hasText(input, vim ? "> quoted" : "> quoted\n");
     await failSend(shell);
     await expect(shell.getByRole("alert")).toBeVisible();
@@ -758,9 +777,10 @@ test("deleting a conversation asks first, and Esc keeps it", async ({ app }) => 
   await expect(app.getByRole("menuitemradio", { name: "Kafkaのexactly-once" })).toHaveCount(0);
 });
 
-test("closing the dock and opening it again keeps the conversation, the draft, the scope and an answer still coming", async ({ app }) => {
+test("a conversation tab out of view and back keeps the conversation, the draft, the scope and an answer still coming", async ({ app }) => {
   const dock = () => app.locator(".nav").getByRole("button", { name: "対話" });
-  const pane = app.getByRole("complementary", { name: "対話" });
+  const pane = app.getByRole("region", { name: "対話", exact: true });
+  const away = () => app.locator(".nav").getByRole("button", { name: "設定" }).click();
   await dock().click();
   await pickScope(app, "全記事");
   await app.evaluate(() => {
@@ -776,7 +796,7 @@ test("closing the dock and opening it again keeps the conversation, the draft, t
   await expect(pane.locator(".pending")).toBeVisible();
   await q.fill("a draft");
 
-  await pane.getByRole("button", { name: "対話ペインを閉じる" }).click();
+  await away();
   await expect(pane).toBeHidden();
   await dock().click();
   await expect(pane.locator(".pending")).toBeVisible();
@@ -788,12 +808,13 @@ test("closing the dock and opening it again keeps the conversation, the draft, t
   await expect(pane.locator(".turn .question")).toHaveText("first question");
   await expect(pane.locator(".thread-title")).toHaveText("first question");
 
-  // An answer that comes back while the dock is closed is there when it opens again.
+  // An answer that comes back while the tab is out of view is there when it shows again.
   await q.fill("second question");
   await q.press("Control+Enter");
-  await pane.getByRole("button", { name: "対話ペインを閉じる" }).click();
+  await away();
+  await expect(pane).toBeHidden();
   await app.evaluate(() => (window as unknown as { answerSend: () => void }).answerSend());
-  await dock().click();
+  await app.getByRole("tab", { name: "対話" }).click();
   await expect(pane.locator(".turn .question")).toHaveText(["first question", "second question"]);
   await expect(pane.locator(".pending")).toHaveCount(0);
   await expect(q).toHaveValue("");

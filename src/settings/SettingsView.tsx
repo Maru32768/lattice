@@ -24,9 +24,9 @@ import { TaskbarSettings } from "./TaskbarSettings";
 import { UpdateSection } from "../app/Update";
 import "../ui/manage.css";
 import { useT } from "../i18n";
-import { GROUPS, SECTIONS, type Group, type SettingsSection } from "./sections";
+import { BLOCKS, SECTIONS, type SettingsBlock, type SettingsSection } from "./sections";
 
-function Body({ id, onChanged, onOpenUrl, onFeeds }: { id: SettingsSection; onChanged: () => void; onOpenUrl: (url: string) => void; onFeeds: () => void }) {
+function Body({ id, onChanged, onOpenUrl, onFeeds }: { id: SettingsBlock; onChanged: () => void; onOpenUrl: (url: string) => void; onFeeds: () => void }) {
   const t = useT();
   switch (id) {
     case "provider":
@@ -96,17 +96,22 @@ function Body({ id, onChanged, onOpenUrl, onFeeds }: { id: SettingsSection; onCh
   }
 }
 
+/** The settings tab: the five sections on the left, each with its settings to jump to, the chosen one's settings on the right. */
 export function SettingsView({
   section,
   onSection,
-  onBack,
+  block,
+  ask,
   onFeeds,
   onChanged,
   onOpenUrl,
 }: {
   section: SettingsSection;
-  onSection: (s: SettingsSection) => void;
-  onBack: () => void;
+  /** Shows section `s`, scrolled to `block`. */
+  onSection: (s: SettingsSection, block?: SettingsBlock) => void;
+  /** The setting to scroll to, each time `ask` changes. */
+  block?: SettingsBlock;
+  ask?: number;
   onFeeds: () => void;
   onChanged: () => void;
   /** Opens a web page (release notes) in the Page view. */
@@ -125,48 +130,68 @@ export function SettingsView({
     );
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the section is the trigger, not an input
   }, [section]);
+  useEffect(() => {
+    const el = block ? document.getElementById(`stg-${block}`) : null;
+    const body = el?.parentElement;
+    if (!el || !body) {
+      return;
+    }
+    el.scrollIntoView({ block: "start" });
+    // The blocks above grow as their settings load: the block stays at the top until then, or until the user scrolls.
+    const keep = new ResizeObserver(() => el.scrollIntoView({ block: "start" }));
+    keep.observe(body);
+    const stop = () => keep.disconnect();
+    const timer = window.setTimeout(stop, 2000);
+    const main = body.closest("main");
+    main?.addEventListener("wheel", stop, { once: true });
+    main?.addEventListener("pointerdown", stop, { once: true });
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+      main?.removeEventListener("wheel", stop);
+      main?.removeEventListener("pointerdown", stop);
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `ask` asks again for the same block
+  }, [block, ask]);
   const badges: Partial<Record<SettingsSection, ReactNode>> = {
-    provider: counts.models != null ? t("settingsView.models", { length: counts.models }) : null,
-    r2: counts.r2Failed ? <span className="error-text">{t("common.error")}</span> : null,
+    ai: counts.models != null ? t("settingsView.models", { length: counts.models }) : null,
+    data: counts.r2Failed ? <span className="error-text">{t("common.error")}</span> : null,
   };
 
-  const current = SECTIONS.find((s) => s.id === section)!;
   return (
     <div className="stg">
-      <nav aria-label={t("settingsView.categories")} data-pane="nav">
-        <button className="ni back" onClick={onBack}>
-          <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M15 6l-6 6 6 6" />
-          </svg>
-          {t("settingsView.backToLibrary")}
-          <span className="kbd">Esc</span>
-        </button>
-        {(Object.keys(GROUPS) as Group[]).map((g) => (
-          <Fragment key={g}>
-            <div className="sec">{t(GROUPS[g])}</div>
-            {SECTIONS.filter((s) => s.group === g).map((s) => (
-              <button
-                key={s.id}
-                className={`ni${s.id === section ? " on" : ""}`}
-                title={t(s.title)}
-                aria-current={s.id === section ? "page" : undefined}
-                onClick={() => onSection(s.id)}
-              >
-                <span className="label">{t(s.title)}</span>
-                {badges[s.id] != null && <span className="n">{badges[s.id]}</span>}
+      <nav aria-label={t("settingsView.categories")}>
+        {(Object.keys(SECTIONS) as SettingsSection[]).map((s) => (
+          <Fragment key={s}>
+            <button
+              className={`ni${s === section ? " on" : ""}`}
+              title={t(SECTIONS[s])}
+              aria-current={s === section ? "page" : undefined}
+              onClick={() => onSection(s)}
+            >
+              <span className="label">{t(SECTIONS[s])}</span>
+              {badges[s] != null && <span className="n">{badges[s]}</span>}
+            </button>
+            {BLOCKS.filter((b) => b.section === s).map((b) => (
+              <button key={b.id} className="ni sub" title={t(b.title)} onClick={() => onSection(s, b.id)}>
+                <span className="label">{t(b.title)}</span>
               </button>
             ))}
           </Fragment>
         ))}
       </nav>
-      <main key={section} data-pane="doc">
+      <main key={section}>
         <div className="body">
           <header>
-            <div className="cap">{t(GROUPS[current.group])}</div>
-            <h1>{t(current.title)}</h1>
-            {current.lead && <p className="lead">{typeof current.lead === "function" ? current.lead(t) : t(current.lead)}</p>}
+            <h1>{t(SECTIONS[section])}</h1>
           </header>
-          <Body id={section} onChanged={onChanged} onOpenUrl={onOpenUrl} onFeeds={onFeeds} />
+          {BLOCKS.filter((b) => b.section === section).map((b) => (
+            <section key={b.id} id={`stg-${b.id}`} className="stg-block">
+              <h2>{t(b.title)}</h2>
+              {b.lead && <p className="lead">{typeof b.lead === "function" ? b.lead(t) : t(b.lead)}</p>}
+              <Body id={b.id} onChanged={onChanged} onOpenUrl={onOpenUrl} onFeeds={onFeeds} />
+            </section>
+          ))}
         </div>
       </main>
     </div>

@@ -1,5 +1,5 @@
-//! Pop-out windows (G52, design-review §26): document windows (`doc-<n>`, one pane tree of tabs)
-//! and the chat window (`chat`). Each loads the same frontend, which reads its own label to know
+//! Pop-out windows (G52, design-review §26): document windows (`doc-<n>`, one pane tree of tabs).
+//! Each loads the same frontend, which reads its own label to know
 //! what to show (`src/app/windows.ts`) and keeps what it holds in its own storage. This module creates
 //! the windows where they last were, keeps their page webviews alive while they close, and, when the
 //! main window closes, quits the app or, while the tray icon is there (`tray.rs`), hides every window in it.
@@ -34,18 +34,13 @@ const SPARE_AFTER: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub struct Spare(Mutex<Option<(String, Option<oneshot::Sender<()>>)>>);
 
-/// A document window's label: `doc-<n>`.
+/// A document window's label: `doc-<n>`, the only pop-out. Nothing else is created on the UI's request.
 pub fn is_doc(label: &str) -> bool {
     label.strip_prefix("doc-").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn doc_number(label: &str) -> Option<u32> {
     label.strip_prefix("doc-").filter(|_| is_doc(label))?.parse().ok()
-}
-
-/// A pop-out's label: `doc-<n>` or `chat`. Nothing else is created on the UI's request.
-fn is_popout(label: &str) -> bool {
-    label == "chat" || is_doc(label)
 }
 
 /// Physical pixels, as the window reports them (a logical size differs per monitor).
@@ -106,7 +101,7 @@ fn saved_geometry(app: &App, label: &str) -> Option<Geometry> {
 /// brings it to the front if it is open.
 #[tauri::command]
 pub async fn open_window(app: AppHandle, state: State<'_, App>, loc: State<'_, Location>, label: String) -> Result<(), String> {
-    if !is_popout(&label) {
+    if !is_doc(&label) {
         return Err("not a pop-out window".into());
     }
     let Some(w) = create(&app, &loc, &label)? else {
@@ -309,7 +304,7 @@ pub async fn window_ready(app: AppHandle, webview: Webview) -> Result<(), String
 #[tauri::command]
 pub async fn close_window(app: AppHandle, state: State<'_, App>, webview: Webview) -> Result<(), String> {
     let w = webview.window();
-    if !is_popout(w.label()) {
+    if !is_doc(w.label()) {
         return Err("not a pop-out window".into());
     }
     if let Some(main) = app.get_window(MAIN) {
@@ -327,7 +322,7 @@ static CLOSING: AtomicBool = AtomicBool::new(false);
 /// The Lattice windows on screen, with their places as settings rows. Not the spare: it never showed, and the place
 /// saved under its label is another window's.
 fn shown_windows(app: &AppHandle) -> (Vec<Window>, Vec<(String, String)>) {
-    let shown: Vec<Window> = app.windows().into_values().filter(|w| (w.label() == MAIN || is_popout(w.label())) && w.is_visible().unwrap_or(false)).collect();
+    let shown: Vec<Window> = app.windows().into_values().filter(|w| (w.label() == MAIN || is_doc(w.label())) && w.is_visible().unwrap_or(false)).collect();
     let places = shown.iter().filter_map(|w| geometry_json(w).map(|json| (setting_key(w.label()), json))).collect();
     (shown, places)
 }
@@ -455,10 +450,10 @@ mod tests {
     }
 
     #[test]
-    fn only_document_and_chat_labels_are_pop_outs() {
-        assert!(is_popout("doc-1") && is_popout("doc-42") && is_popout("chat"));
-        for other in ["main", "doc-", "doc-x", "doc-1-2", "browser-abc", "renderer", ""] {
-            assert!(!is_popout(other), "{other:?}");
+    fn only_document_labels_are_pop_outs() {
+        assert!(is_doc("doc-1") && is_doc("doc-42"));
+        for other in ["chat", "main", "doc-", "doc-x", "doc-1-2", "browser-abc", "renderer", ""] {
+            assert!(!is_doc(other), "{other:?}");
         }
     }
 

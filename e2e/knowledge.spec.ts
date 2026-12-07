@@ -1,0 +1,88 @@
+// The Knowledge tab (design-review §43): the user's concepts and the word book, in a tab like any other.
+import { test, expect, callsOf, list } from "./harness.ts";
+
+test("concepts are added, found, edited and deleted in the Knowledge tab", async ({ app }) => {
+  await app.keyboard.press("Control+p");
+  await app.keyboard.type(">単語帳");
+  await app.keyboard.press("Enter");
+  const tab = app.getByRole("tab", { name: "知識" });
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(app.locator("main.manage h1")).toHaveText("単語帳");
+  await expect(list(app), "the library stays beside it").toBeVisible();
+
+  await app.getByRole("group", { name: "知識" }).getByRole("button", { name: "Concept" }).click();
+  await expect(app.getByText("Conceptはまだありません。", { exact: false })).toBeVisible();
+  await app.getByRole("button", { name: "Conceptを追加" }).click();
+  const form = app.getByRole("form", { name: "Conceptを追加" });
+  await form.getByLabel("名前").fill("MVCC");
+  await form.getByLabel("別名(カンマ区切り)").fill("multi-version concurrency control, 多版型同時実行制御");
+  await form.getByLabel("定義").fill("Readers see a snapshot; writers make new versions.");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(form).toHaveCount(0);
+  expect(await callsOf(app, "create_concept")).toEqual([
+    {
+      input: {
+        name: "MVCC",
+        aliases: ["multi-version concurrency control", "多版型同時実行制御"],
+        definition: "Readers see a snapshot; writers make new versions.",
+        edge_cases: "",
+        source_refs: [],
+      },
+    },
+  ]);
+  const card = app.locator(".concept", { hasText: "MVCC" });
+  await expect(card).toContainText("multi-version concurrency control, 多版型同時実行制御");
+
+  await app.getByRole("button", { name: "Conceptを追加" }).click();
+  await form.getByLabel("名前").fill("mvcc");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(app.getByRole("alert"), "the backend refuses a second of the same name").toHaveText("Concept「mvcc」はすでにあります");
+  await form.getByLabel("名前").fill("Write skew");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(app.locator(".concept h3")).toHaveText(["MVCC", "Write skew"]);
+
+  const search = app.getByRole("searchbox", { name: "名前･別名･定義で検索" });
+  await search.fill("snapshot");
+  await expect(app.locator(".concept h3")).toHaveText(["MVCC"]);
+  await search.fill("nothing like it");
+  await expect(app.getByText("一致するConceptはありません。")).toBeVisible();
+  await search.fill("");
+
+  await card.getByRole("button", { name: "MVCCの操作" }).click();
+  await app.getByRole("menuitem", { name: "編集" }).click();
+  const edit = app.getByRole("form", { name: "MVCCを編集" });
+  await edit.getByLabel("エッジケース").fill("Long transactions hold old versions.");
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect(card).toContainText("Long transactions hold old versions.");
+  expect((await callsOf(app, "update_concept")).at(-1)).toMatchObject({ input: { name: "MVCC", edge_cases: "Long transactions hold old versions." } });
+
+  await app.locator(".concept", { hasText: "Write skew" }).getByRole("button", { name: "Write skewの操作" }).click();
+  await app.getByRole("menuitem", { name: "削除" }).click();
+  await app.getByRole("alertdialog", { name: "Concept「Write skew」を削除しますか？" }).getByRole("button", { name: "削除" }).click();
+  await expect(app.locator(".concept h3")).toHaveText(["MVCC"]);
+  expect(await callsOf(app, "delete_concept")).toHaveLength(1);
+
+  await app.locator(".nav").getByRole("button", { name: "単語帳" }).click();
+  await expect(app.getByRole("tab", { name: "知識" }), "the one Knowledge tab").toHaveCount(1);
+  await expect(app.locator("main.manage h1")).toHaveText("単語帳");
+});
+
+test("the app's views open as tabs beside the articles, and come back after a reload", async ({ app }) => {
+  await list(app).locator(".row").first().click();
+  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.keyboard.press("Control+p");
+  await app.keyboard.type(">フィードを管理");
+  await app.keyboard.press("Enter");
+  await app.locator(".dpane").getByRole("tab").first().click();
+  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await expect(app.locator(".dpane"), "from an article, the conversation in a pane of its own").toHaveCount(2);
+  await expect(app.locator(".dpane").nth(1).locator(".tab-t")).toHaveText(["対話"]);
+  await expect(app.locator(".dpane").first().locator(".tab-t")).toHaveText([/./, "設定", "フィードを管理"]);
+  await expect(list(app), "the library stays beside them").toBeVisible();
+
+  await app.reload();
+  await expect(app.locator(".dpane").first().locator(".tab-t")).toHaveText([/./, "設定", "フィードを管理"]);
+  await expect(app.locator("#chat-q")).toBeVisible();
+  await app.getByRole("tab", { name: "設定" }).click();
+  await expect(app.locator(".stg main h1")).toHaveText("一般");
+});

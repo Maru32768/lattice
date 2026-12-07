@@ -1,0 +1,15 @@
+/* The Knowledge tab: Concepts and the word book. */
+.knowledge { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.knowledge > .manage { flex: 1 1 auto; }
+.knowledge-tabs { align-self: flex-start; margin: 14px 40px 0; }
+.concepts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.concept { padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.concept header { display: flex; align-items: baseline; gap: 10px; }
+.concept h3 { margin: 0; font-size: 14.5px; font-weight: 600; }
+.concept .push { margin-left: auto; }
+.concept p { margin: 0; font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+.concept-form { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.concept-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ink2); }
+.concept-form .input { width: 100%; }
+.concept-form textarea.input { height: auto; resize: vertical; }
+.concept-form .acts { margin-left: 0; }

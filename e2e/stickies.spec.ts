@@ -275,7 +275,7 @@ test("詳しく: a passage over two paragraphs gets an answer beside the first, 
     "PostgreSQL implements it with multi-version concurrency control.",
   ]);
   expect((await callsOf(shell, "chat_ask")).length).toBe(0);
-  await expect(shell.locator("[data-pane='chat']")).toHaveCount(0);
+  await expect(shell.locator(".chat")).toHaveCount(0);
 
   const [beside, block, reader] = [await boxOf(detail), await boxOf(shell.locator("#b-102")), await boxOf(shell.locator(".reader"))];
   expect(Math.abs(beside.y - block.y), "at its block's height").toBeLessThan(1);
@@ -4402,7 +4402,7 @@ test("メモに下書き: the memo panel of another article in another pane keep
   const sticky = card(app, "詳しく");
   await sticky.getByRole("button", { name: "メモに下書き" }).click();
   await expect(draftField(sticky)).toHaveValue(DRAFTED);
-  await app.getByRole("button", { name: "右に分割" }).click();
+  await app.keyboard.press("Control+\\");
   await expect(app.locator(".dpane")).toHaveCount(2);
   const other = app.locator(".dpane").nth(1);
   await (await listRow(app, titleOf(LONG_ID))).click();

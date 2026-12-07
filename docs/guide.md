@@ -31,8 +31,7 @@ The main window has these areas, from left to right.
 |---|---|
 | Navigation (the left sidebar) | A ＋ at the top (**Add articles**), the article lists (**Library**, **Groups**, **Genres**, **Source**), and at the bottom **Chat**, **Learn** (**Today's review**, **Vocabulary**), **Jobs** and **Settings** |
 | Article list | The articles of the list chosen in the navigation, with filters and sorting above them |
-| Document area | Articles and web pages open here in tabs. You can split it into several panes |
-| Chat pane | Opens at the right edge when you click **Chat** in the navigation |
+| Document area | Articles, web pages and the app's own views, such as chat and settings, open here in tabs. You can split it into several panes |
 
 The title bar at the top has back and forward buttons (‹ ›) for the places you visited in the app, and a box that opens the command palette (**Search, commands, URLs**, `Ctrl+P`).
 
@@ -378,7 +377,7 @@ Tabs and panes come back the next time Lattice starts. The web pages of the 3 mo
 
 ### Split the document area
 
-- **Split right** and **Split down** in the tab row split the focused pane in two. The keys are `Ctrl+\` (right) and `Ctrl+-` (down).
+- `Ctrl+\` (right) and `Ctrl+-` (down) split the focused pane in two. Right-click a tab and choose **Split right** or **Split down** to move that tab to a new pane (when it is the pane's only tab, an empty pane opens beside it).
 - Drag the line between panes to resize them. You can also focus the line and use the arrow keys. Double-click the line to make the panes equal.
 - **Close pane** closes the focused pane. A pane with no tabs left closes too.
 - Drag a tab to another pane's tab row to move it there. Within the same window, dropping it in the middle of a pane puts it in that pane, and dropping it near an edge splits that pane and puts the tab in the new side.
@@ -419,17 +418,17 @@ You can change these keys, except the one that sends the prefix, in **Settings �
 
 A tab can leave the main window and open in its own window (a document window).
 
-- **Open in a new window** in the tab row, or `Ctrl+Shift+N`, moves the shown tab to a new window.
+- Right-click a tab and choose **Open in a new window**, or press `Ctrl+Shift+N`, to move that tab to a new window.
 - Drag a tab about 30 pixels up or down out of the tab row and it becomes a new window that follows the pointer. In a window split into panes, the tab becomes a new window once you drag it outside the window.
 - Drag a tab over another window's tab row and it moves into that window before you let go, showing its content there. Let go to leave it there, or drag it off the row again to make it a new window. Press `Esc` while dragging to put it back.
 
 In a document window, the tab row is also the title bar. Drag an empty part of it to move the window, and double-click to maximize it. Each window has its own panes, tabs and palette.
 
-To return a tab to the main window, use **Move back to the main window** or `Ctrl+Shift+N`. Closing a document window closes its tabs too; they do not return to the main window. A document window closes when its last tab leaves.
+To return a tab to the main window, use **Move back to the main window** in the tab's right-click menu, or `Ctrl+Shift+N`. Closing a document window closes its tabs too; they do not return to the main window. A document window closes when its last tab leaves.
 
 When a tab moves to another window, its web page moves with it: it does not reload, and keeps its back and forward history and scroll position.
 
-The chat pane also has **Open in a new window**. **Move back to the main window** returns it to its place. Closing the chat window closes the chat without returning it to the main window.
+Chat, settings and the app's other views are tabs too, so you can split them or move them to another window like an article's tab.
 
 Window positions and sizes are saved, and the windows that were open when you quit open again at the next start. Closing the main window quits Lattice unless **Keep running in the tray when the window closes** is on ([Startup and taskbar](#startup-and-taskbar)).
 
@@ -574,11 +573,11 @@ Besides switching lists, the commands include:
 
 ### Chat with your articles
 
-Open the chat pane with **Chat** in the navigation, type a question and send it with `Ctrl+Enter`. **Send key** in **Settings › Summaries & chat** can make `Enter` send too. The AI answers only from your saved articles. The numbers in the answer are citations. Click one to open the passage it relies on. If the articles in scope say nothing about the question, the AI says it found nothing instead of guessing. With [Vim key bindings](#vim-key-bindings) on, the box takes Vim keys.
+Open a chat tab with **Chat** in the navigation (beside the article, when one is open), type a question and send it with `Ctrl+Enter`. **Send key** in **Settings › Summaries & chat** can make `Enter` send too. The AI answers only from your saved articles. The numbers in the answer are citations. Click one to open the passage it relies on. If the articles in scope say nothing about the question, the AI says it found nothing instead of guessing. With [Vim key bindings](#vim-key-bindings) on, the box takes Vim keys.
 
 **Scope.** **Scope** chooses which articles the answer is based on. In the list it opens, type in the field at the top to narrow it by name.
 
-- **This article**: the article in the focused tab
+- **This article**: the article last shown in that window
 - **All open articles**: the saved articles open in tabs in every window (you can also pick them one by one under it)
 - **All articles**, the current list, a group, a genre, a feed, a folder or a tag
 
@@ -593,7 +592,7 @@ Choose the limit per question in **Context per question** in **Settings › Summ
 - Follow-up questions are answered with the last three exchanges in mind.
 - Chats are saved. The menu on the chat's title opens a saved chat, starts a **New chat** or runs **Delete this chat**.
 - **Ask** in the Reader's toolbar starts a chat about that article.
-- **Open in a new window** in the chat pane moves the chat to its own window (see [Open a tab in its own window](#open-a-tab-in-its-own-window)).
+- A chat tab moves to another window like any other tab (see [Open a tab in its own window](#open-a-tab-in-its-own-window)). You can open as many chats as you like.
 
 **Chat settings** are in **Settings › Summaries & chat**.
 

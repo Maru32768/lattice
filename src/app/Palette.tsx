@@ -7,13 +7,12 @@ import { coverStyle, useCover } from "../ui/Popover";
 import { Marked } from "../ui/PickList";
 import { onMiddle } from "../lib/middle";
 import { Icon, Kbd, type IconName } from "../ui/Icon";
-import type { Screen } from "../library/Nav";
-import { SECTIONS, type SettingsSection } from "../settings/sections";
+import { BLOCKS, SECTIONS, type SettingsBlock, type SettingsSection } from "../settings/sections";
 import type { LanguageMode } from "../reader/mixed";
 import { useT, type PlainKey } from "../i18n";
 import { useBindings } from "../lib/keys";
 import { ACTIONS, EX_ALIASES, actionLabel, keyLabel, type ActionId } from "../lib/keymap";
-import type { Id, Tab } from "../layout/layout";
+import type { Id, Tab, ToolKind } from "../layout/layout";
 import type { TabLabel } from "../layout/TabStrip";
 
 export interface PaletteActions {
@@ -28,14 +27,15 @@ export interface PaletteActions {
   index: (url: string, group?: number) => void;
   discover: (url: string) => void;
   search: (q: string) => void;
-  screen: (s: Screen) => void;
-  /** The settings screen at one section. */
-  settings: (s: SettingsSection) => void;
-  /** The import screen's Markdown tab. */
+  /** Shows the app's view in a tab. */
+  view: (v: ToolKind) => void;
+  /** The settings tab at one section, scrolled to `block`. */
+  settings: (s: SettingsSection, block?: SettingsBlock) => void;
+  /** The import tab's Markdown tab. */
   importMarkdown: () => void;
-  /** The import screen's PDF tab. */
+  /** The import tab's PDF tab. */
   importPdf: () => void;
-  /** Opens the chat dock; `scopeKey` is a chat scope option value (filterKey). */
+  /** Shows a conversation tab; `scopeKey` is a chat scope option value (filterKey). */
   chat: (scopeKey?: string) => void;
   lang: (mode: LanguageMode, percent?: number) => void;
   /** Null when no article is open. */
@@ -230,28 +230,34 @@ export function Palette({
       },
       { label: t("palette.langOriginal"), keys: "original", icon: "translate", run: () => actions.lang("original") },
       { label: t("palette.langTranslated"), keys: "translated", icon: "translate", run: () => actions.lang("translated") },
-      { label: t("palette.vocab"), keys: `vocab words ${t("palette.aliasVocab")}`, icon: "vocab", run: () => actions.screen("vocab") },
-      { label: t("palette.jobs"), keys: "jobs", icon: "jobs", run: () => actions.screen("jobs") },
+      { label: t("palette.vocab"), keys: `vocab words ${t("palette.aliasVocab")}`, icon: "vocab", run: () => actions.view("knowledge") },
+      { label: t("palette.jobs"), keys: "jobs", icon: "jobs", run: () => actions.view("jobs") },
       {
         label: t("palette.retryFailed"),
         keys: "jobs failed retry",
         icon: "reload",
         run: () => {
           api.retryFailedJobs(null).catch(() => {});
-          actions.screen("jobs");
+          actions.view("jobs");
         },
       },
       { label: t("palette.chat"), keys: `chat ${t("palette.aliasAsk")}`, icon: "chat", run: () => actions.chat() },
-      { label: t("nav.manageFeeds"), keys: "feeds rss", icon: "rss", run: () => actions.screen("feeds") },
-      { label: t("common.bulkImport"), keys: "import", icon: "import", run: () => actions.screen("import") },
+      { label: t("nav.manageFeeds"), keys: "feeds rss", icon: "rss", run: () => actions.view("feeds") },
+      { label: t("common.bulkImport"), keys: "import", icon: "import", run: () => actions.view("import") },
       { label: t("common.importMarkdown"), keys: `markdown md import ${t("palette.aliasImport")}`, icon: "reader", run: actions.importMarkdown },
       { label: t("palette.importPdf"), keys: `pdf epub paper arxiv book import ${t("palette.aliasImport")}`, icon: "reader", run: actions.importPdf },
-      { label: t("palette.settings"), keys: "settings", icon: "gear", run: () => actions.screen("settings") },
-      ...SECTIONS.map((s) => ({
-        label: t("palette.settingsSection", { name: t(s.title) }),
-        keys: `settings ${s.id}`,
+      { label: t("palette.settings"), keys: "settings", icon: "gear", run: () => actions.view("settings") },
+      ...(Object.keys(SECTIONS) as SettingsSection[]).map((s) => ({
+        label: t("palette.settingsSection", { name: t(SECTIONS[s]) }),
+        keys: `settings ${s}`,
         icon: "gear" as const,
-        run: () => actions.settings(s.id),
+        run: () => actions.settings(s),
+      })),
+      ...BLOCKS.map((b) => ({
+        label: t("palette.settingsSection", { name: t(b.title) }),
+        keys: `settings ${b.id}`,
+        icon: "gear" as const,
+        run: () => actions.settings(b.section, b.id),
       })),
       ...ACTIONS.filter((a) => !NOT_COMMANDS.has(a.id)).map((a): Command => ({
         label: actionLabel(t, a.id),

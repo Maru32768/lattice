@@ -49,7 +49,7 @@ test("the engine stays unloaded while Vim is off, even with the vimrc diagnostic
   expect(loaded).toEqual([]);
 
   await app.getByLabel("対話の入力欄とメモでVimキーバインドを使う").check();
-  await app.keyboard.press("Escape");
+  await nav(app, "対話").click();
   await expect(chatInput(app)).toHaveAttribute("contenteditable", "true");
   expect(loaded.length, "turning it on loads the editor").toBeGreaterThan(0);
 });
@@ -148,9 +148,9 @@ test("Ex names from the alias table run the app's actions, and :wincmd moves pan
   await (await listRow(page, title)).click();
   await expect(page.locator(".art-title")).toHaveText(title);
   await chatInput(page).click();
-  await expect(page.locator(".dpane")).toHaveCount(1);
+  await expect(page.locator(".dpane"), "the article in a pane before the conversation").toHaveCount(2);
   await ex(page, "split");
-  await expect(page.locator(".dpane")).toHaveCount(2);
+  await expect(page.locator(".dpane")).toHaveCount(3);
 
   await chatInput(page).click();
   await ex(page, "wincmd h");
@@ -190,7 +190,7 @@ test("in insert mode the engine keeps the keys it edits with; in normal mode Ctr
   await chat(page);
   await (await listRow(page, title)).click();
   await expect(page.locator(".art-title")).toHaveText(title);
-  const tabs = page.locator(".dpane").getByRole("tab");
+  const tabs = page.locator(".dpane").first().getByRole("tab");
   await expect(tabs).toHaveCount(1);
   await chatInput(page).click();
   await expect(mode(page)).toHaveText("INSERT");
@@ -206,7 +206,8 @@ test("in insert mode the engine keeps the keys it edits with; in normal mode Ctr
   await page.keyboard.press("Escape");
   await expect(mode(page)).toHaveText("NORMAL");
   await page.keyboard.press("Control+w");
-  await expect(tabs, "in normal mode Ctrl+W closes the document's tab").toHaveCount(0);
+  await expect(page.locator(".chat"), "in normal mode Ctrl+W closes the conversation's tab").toHaveCount(0);
+  await expect(tabs).toHaveCount(1);
 });
 
 test("a vimrc applies, with the leader's key given up and a <nop> on it", async ({ page }) => {
@@ -342,7 +343,7 @@ test("changing the vimrc applies to the open editor, and an old mapping goes", a
   await page.getByRole("navigation", { name: "設定カテゴリ" }).locator(".ni", { hasText: "Vim" }).click();
   await page.getByLabel("vimrc", { exact: true }).fill('let mapleader=","\nnnoremap Z x');
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
+  await nav(page, "対話").click();
 
   await chatInput(page).click();
   await page.keyboard.press("Escape");
@@ -394,7 +395,7 @@ test("Settings: the toggle, a monospaced vimrc, reading a file in, and the lines
   const rc = app.getByLabel("vimrc", { exact: true });
   await expect(rc).toHaveCSS("font-family", /JetBrains Mono/);
   await expect(app.locator(".vimrc-skips")).toHaveCount(0);
-  await app.locator("input[type=file]").setInputFiles({
+  await app.locator("#stg-vim input[type=file]").setInputFiles({
     name: ".vimrc",
     mimeType: "",
     buffer: Buffer.from(["nnoremap j gj", "Plug 'someone/something'", "autocmd BufRead * set pcre", "tnoremap x y", "nnoremap a <c-w>w"].join("\n")),
@@ -408,7 +409,7 @@ test("Settings: the toggle, a monospaced vimrc, reading a file in, and the lines
     /5行目\s*nnoremap a <c-w>w\s*ペインの移動はアプリのキーで行います/,
   ]);
 
-  await app.locator("input[type=file]").setInputFiles({ name: "binary", mimeType: "", buffer: Buffer.from([0xff, 0xfe, 0x00]) });
+  await app.locator("#stg-vim input[type=file]").setInputFiles({ name: "binary", mimeType: "", buffer: Buffer.from([0xff, 0xfe, 0x00]) });
   await expect(app.getByRole("alert")).toHaveText("UTF-8のテキストファイルではありません");
   await expect(rc, "a file that cannot be read leaves the text").toHaveValue(/^nnoremap j gj\n/);
 
@@ -466,6 +467,8 @@ test("a page's quote lands in the Vim editor after what was typed, and typing go
   await shell.addInitScript((l) => localStorage.setItem("lattice.layout", l), JSON.stringify(layout));
   await chat(shell);
   await shell.keyboard.type("draft");
+  // Selecting in the page puts the user in its pane.
+  await shell.locator(".dpane").first().getByRole("tab").click();
   await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k1", quote: "a quoted line" }));
   await expect(chatInput(shell)).toContainText("draft");
   await expect(chatInput(shell)).toContainText("> a quoted line");

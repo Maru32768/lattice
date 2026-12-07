@@ -46,12 +46,12 @@ export interface OpenDoc {
  * saved as; a page not in the Index has no stored text for the chat to answer from, so it is left out.
  */
 export function openDocs(
-  tabs: ({ kind: "reader"; articleId: number } | { kind: "page"; saved: number | null })[],
+  tabs: readonly ({ kind: "reader"; articleId: number } | { kind: "page"; saved: number | null } | { kind: string })[],
   titleOf: (id: number) => string | null,
 ): OpenDoc[] {
   const out = new Map<number, OpenDoc>();
   for (const t of tabs) {
-    const id = t.kind === "reader" ? t.articleId : t.saved;
+    const id = "articleId" in t ? t.articleId : "saved" in t ? t.saved : null;
     const title = id == null || out.has(id) ? null : titleOf(id);
     if (id != null && title != null) {
       out.set(id, { id, title });

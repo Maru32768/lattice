@@ -158,7 +158,7 @@ test("a click in a page in another pane closes a popover; the focus a page gets 
   await app.keyboard.press("Escape");
 
   // A click in a page in another pane never reaches this document; the backend reports it as browser-focus.
-  await app.getByRole("button", { name: "右に分割" }).click();
+  await app.keyboard.press("Control+\\");
   await expect(app.locator(".dpane")).toHaveCount(2);
   await list(app).locator(".row").nth(1).click();
   const chip = app.locator(".dpane").nth(1).locator(".art-chips").getByRole("button", { name: "＋ グループ" });

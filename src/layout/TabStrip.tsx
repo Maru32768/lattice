@@ -2,21 +2,15 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { keyOf } from "../lib/keymap";
 import { Favicon } from "../ui/Favicon";
 import { Icon, useKeyTitle, type IconName } from "../ui/Icon";
-import type { Dir, Id, Pane, Tab } from "./layout";
+import type { Id, Pane, Tab } from "./layout";
 import { useT } from "../i18n";
 
 export interface TabLabel {
   title: string;
   domain: string;
   feed?: number | null;
-}
-
-/** The strip's window button: 別ウィンドウで開く in the main window, メインウィンドウに戻す in a pop-out (G52). */
-export interface WindowAction {
-  label: string;
-  hint: string;
-  icon: IconName;
-  onSelect: (tab: Id) => void;
+  /** A tab of the app's own views: its icon in place of a favicon. */
+  icon?: IconName;
 }
 
 /** Where a dragged tab would land: before the `index`-th tab of pane `pane`. */
@@ -40,8 +34,9 @@ const DRAG_PX = 4;
 
 /**
  * One pane's tabs: title and favicon, × (middle-click closes too), drag to reorder, to another
- * pane's strip, to another window or out of every window (the backend runs the drag across
- * windows; see DocArea), + for a new tab, and the pane's split and close buttons.
+ * pane's strip or a pane's edge, to another window or out of every window (the backend runs the drag
+ * across windows; see DocArea), + for a new tab, and × for the pane when there are several. Splitting
+ * and moving to another window are in the tab's context menu and on keys, not on the strip.
  */
 export function TabStrip({
   pane,
@@ -50,11 +45,9 @@ export function TabStrip({
   drop,
   held,
   slide,
-  windowAction,
   onActivate,
   onClose,
   onNew,
-  onSplit,
   onClosePane,
   onDrag,
   onDrop,
@@ -71,11 +64,9 @@ export function TabStrip({
   held: Id | null;
   /** Where the dragged tab is drawn along the strip, following the cursor: its left edge, CSS px from the strip's left. */
   slide: number | null;
-  windowAction: WindowAction;
   onActivate: (tab: Id) => void;
   onClose: (tab: Id) => void;
   onNew: () => void;
-  onSplit: (dir: Dir) => void;
   onClosePane: () => void;
   /** Every pointer move of a drag (the first one starts it). */
   onDrag: (d: TabDrag) => void;
@@ -205,7 +196,7 @@ export function TabStrip({
     <div className="tabs" onMouseDown={onTitleDrag}>
       <div className="tab-list" role="tablist" aria-label={t("tabStrip.tabs")} ref={listEl}>
         {pane.tabs.flatMap((tab, i) => {
-          const { title, domain, feed } = labelOf(tab);
+          const { title, domain, feed, icon } = labelOf(tab);
           const on = tab.id === pane.active;
           return [
             <div
@@ -223,7 +214,7 @@ export function TabStrip({
               onLostPointerCapture={lost}
               onKeyDown={(e) => onTabKey(e, tab.id)}
             >
-              {tab.kind === "page" ? <Favicon domain={domain} /> : <Favicon domain={domain} feed={feed} />}
+              {icon ? <Icon name={icon} size="sm" /> : tab.kind === "page" ? <Favicon domain={domain} /> : <Favicon domain={domain} feed={feed} />}
               <span className="tab-t">{title}</span>
               {tab.kind === "page" && tab.translating && (
                 <span className="tab-tr" role="status">
@@ -249,19 +240,8 @@ export function TabStrip({
         <Icon name="plus" />
       </button>
       <span className="grow" />
-      <button className="ib" onClick={() => onSplit("row")} aria-label={t("tabStrip.splitRight")} title={keyTitle("splitRight", t("tabStrip.splitRight"))}>
-        <Icon name="vsplit" />
-      </button>
-      <button className="ib" onClick={() => onSplit("column")} aria-label={t("tabStrip.splitDown")} title={keyTitle("splitDown", t("tabStrip.splitDown"))}>
-        <Icon name="hsplit" />
-      </button>
-      {pane.active != null && (
-        <button className="ib" onClick={() => windowAction.onSelect(pane.active!)} aria-label={windowAction.label} title={windowAction.hint}>
-          <Icon name={windowAction.icon} />
-        </button>
-      )}
       {multi && (
-        <button className="ib" onClick={onClosePane} aria-label={t("tabStrip.closePane")} title={t("tabStrip.closePane")}>
+        <button className="ib" onClick={onClosePane} aria-label={t("tabStrip.closePane")} title={keyTitle("closePane", t("tabStrip.closePane"))}>
           <Icon name="x" />
         </button>
       )}

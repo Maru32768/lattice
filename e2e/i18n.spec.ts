@@ -8,19 +8,18 @@ test("the display language switches live in Settings and sends the backend setti
   await app.getByLabel("表示言語").selectOption("en");
 
   const navEn = app.getByRole("navigation", { name: "Settings categories" });
-  await expect(app.locator(".stg main h1")).toHaveText("Display language");
+  await expect(app.locator(".stg main h1")).toHaveText("General");
   await expect(navEn.getByRole("button", { name: "AI providers" })).toBeVisible();
-  await expect(navEn).toContainText("Back to library");
   await expect(app.locator("html")).toHaveAttribute("lang", "en");
   expect((await callsOf(app, "set_ui_language")).at(-1)).toEqual({ lang: "en" });
-  await navEn.getByRole("button", { name: "Translation" }).click();
+  await navEn.getByRole("button", { name: "Translation", exact: true }).click();
   await expect(app.getByText("Keep technical terms in English")).toBeVisible();
-  await navEn.getByRole("button", { name: "Shortcuts" }).click();
+  await navEn.getByRole("button", { name: "Shortcuts", exact: true }).click();
   await expect(app.locator(".stg main")).toContainText("Command palette");
   await navEn.getByRole("button", { name: "AI providers" }).click();
   await expect(app.getByLabel("Provider for step 1")).toBeVisible();
 
-  await app.keyboard.press("Escape");
+  await app.getByRole("tab", { name: "Settings" }).getByRole("button", { name: "Close Settings" }).click();
   await expect(navItem(app, "All articles")).toBeVisible();
   await expect(app.getByRole("region", { name: "Articles" }).locator(".row").first()).toBeVisible();
   await expect(app.getByRole("button", { name: "Sort and group" })).toContainText("Date added, newest first");
@@ -28,5 +27,5 @@ test("the display language switches live in Settings and sends the backend setti
   await app.locator(".nav").getByRole("button", { name: "Settings" }).click();
   await navEn.getByRole("button", { name: "Display language" }).click();
   await app.getByLabel("Display language").selectOption("ja");
-  await expect(app.locator(".stg main h1")).toHaveText("表示言語");
+  await expect(app.locator(".stg main h1")).toHaveText("一般");
 });

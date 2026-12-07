@@ -35,8 +35,6 @@ const zoomButton = (app: Page) => app.locator(".dpane.focused").getByRole("butto
 test("Ctrl+A z leaves the focused pane alone on the screen, and again brings back everything as it was", async ({ shell }) => {
   await twoReaders(shell);
   await expect(focusedTitle(shell)).toHaveText(label(1));
-  await shell.getByRole("button", { name: "対話" }).click();
-  await expect(shell.locator(".chat")).toBeVisible();
   await list(shell).getByRole("button", { name: "記事一覧を閉じる" }).click();
   await expect(shell.locator(".list-rail")).toBeVisible();
 
@@ -45,7 +43,6 @@ test("Ctrl+A z leaves the focused pane alone on the screen, and again brings bac
   await expect(panes(shell).nth(1)).toBeVisible();
   await expect(shell.locator(".nav")).toBeHidden();
   await expect(shell.locator(".list-rail")).toBeHidden();
-  await expect(shell.locator(".chat")).toBeHidden();
   await expect(shell.locator(".splitter:visible")).toHaveCount(0);
   const box = await panes(shell).nth(1).boundingBox();
   expect(box?.width, "it fills the window").toBe(1440);
@@ -54,7 +51,6 @@ test("Ctrl+A z leaves the focused pane alone on the screen, and again brings bac
   await press(shell, "Control+a", "z");
   await expect(panes(shell).first()).toBeVisible();
   await expect(shell.locator(".nav")).toBeVisible();
-  await expect(shell.locator(".chat")).toBeVisible();
   await expect(shell.locator(".list-rail"), "the list stays closed as the user left it").toBeVisible();
   await expect(zoomButton(shell)).toHaveAttribute("aria-pressed", "false");
 });
@@ -244,7 +240,7 @@ test("Ctrl+A Shift+K and J move the border of stacked documents", async ({ shell
   await expect(handle, "no split that way: nothing moves").toHaveAttribute("aria-valuenow", "50");
 });
 
-test("with the keyboard in the list, the nav or the chat, the same keys change that pane's width", async ({ shell }) => {
+test("with the keyboard in the list or the nav, the same keys change that pane's width", async ({ shell }) => {
   await twoReaders(shell);
   const width = (name: string) => shell.getByRole("separator", { name });
   await list(shell).locator(".row").first().focus();
@@ -259,12 +255,6 @@ test("with the keyboard in the list, the nav or the chat, the same keys change t
   await shell.keyboard.press("Control+h");
   await press(shell, "Control+a", "Shift+L");
   await expect(width("ナビゲーションの幅")).toHaveAttribute("aria-valuenow", "260");
-
-  await shell.getByRole("button", { name: "対話" }).click();
-  await shell.locator("#chat-q").click();
-  await press(shell, "Control+a", "Shift+H");
-  await expect(width("対話ペインの幅"), "the chat's border is on its left").toHaveAttribute("aria-valuenow", "462");
-  await expect(shell.locator("#chat-q"), "the keys typed nothing").toHaveValue("");
 });
 
 test("a page's Ctrl+A Shift+L grows its document", async ({ shell }) => {

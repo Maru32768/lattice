@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, type ChatMessage, type ChatThread, type Citation } from "../api";
 import { toChoice, toEntry } from "../settings/providers";
 import { OPEN_ALL, type OpenDoc, openKey, scopeOf, scopeSections, splitCitations, withQuote } from "./chat";
@@ -72,7 +72,7 @@ function Answer({ m, onCite }: { m: ChatMessage; onCite: OnCite }) {
   );
 }
 
-/** What the dock had when it closed: closing unmounts the pane, and opening it again carries on from here. */
+/** What a conversation tab had when it went out of view: another tab taking its place unmounts the pane, and it carries on from here. */
 interface Kept {
   threadId: number | null;
   choice: Choice;
@@ -84,29 +84,28 @@ interface Kept {
   error: string | null;
   requestSeq: number | undefined;
 }
-// Per window, until the app restarts; popping the dock out starts this window's next dock afresh.
-let kept: Kept | null = null;
-/** The mounted pane, taking what an answer that came back while the dock was closed left in `kept`. */
-const resyncs = new Set<() => void>();
+// Per tab of this window, until the app restarts; a tab moved to another window starts there from its thread.
+const keptByTab = new Map<number, Kept>();
+/** The mounted pane of each tab, taking what an answer that came back while it was out of view left in its `kept`. */
+const resyncs = new Map<number, () => void>();
 
-/** Updates `kept` as soon as `q` settles so a close racing with React's commit cannot strand `pending`. */
-function settle(q: string, patch: Partial<Kept>, notify: boolean) {
-  // A dock started afresh since (popped out and back) is another conversation.
+/** Updates the tab's `kept` as soon as `q` settles so an unmount racing with React's commit cannot strand `pending`. */
+function settle(tab: number, q: string, patch: Partial<Kept>, notify: boolean) {
+  const kept = keptByTab.get(tab);
   if (kept?.pending !== q) {
     return;
   }
-  kept = { ...kept, ...patch };
+  keptByTab.set(tab, { ...kept, ...patch });
   if (notify) {
-    resyncs.forEach((r) => r());
+    resyncs.get(tab)?.();
   }
 }
 
-function forget() {
-  kept = null;
-}
-
-/** Right dock: chat over saved articles. `article` is the one open in the Reader or page view. */
+/** A conversation tab: chat over saved articles. `article` is the one last open in a Reader or Page tab of this window. */
 export function ChatPane({
+  tab,
+  saved,
+  onSaved,
   article,
   open,
   groups,
@@ -114,10 +113,13 @@ export function ChatPane({
   current,
   request,
   onCite,
-  onClose,
-  onPopOut,
-  onPopIn,
 }: {
+  /** The tab's id: what it keeps while out of view. */
+  tab: number;
+  /** The tab's thread and scope as stored with the layout. */
+  saved: { threadId: number | null; scopeKey?: string };
+  /** The thread or the scope picked changed: stored with the tab. */
+  onSaved: (s: { threadId: number | null; scopeKey?: string }) => void;
   article: { id: number; title: string } | null;
   /** The saved articles open in tabs, in this window and the document windows. */
   open: OpenDoc[];
@@ -129,22 +131,18 @@ export function ChatPane({
   /** A scope chosen from outside (Reader 質問, palette); `seq` re-applies the same key. `quote` goes into the input, for the user to ask about. */
   request: { key: string; seq: number; quote?: string } | null;
   onCite: OnCite;
-  onClose: () => void;
-  /** Main window only: moves the dock to its own window (G52). */
-  onPopOut?: () => void;
-  /** Chat window only: docks the pane back into the main window. */
-  onPopIn?: () => void;
 }) {
   const t = useT();
+  const kept = keptByTab.get(tab);
   const [threads, setThreads] = useState<ChatThread[]>([]);
-  const [threadId, setThreadId] = useState<number | null>(kept?.threadId ?? null);
+  const [threadId, setThreadId] = useState<number | null>(kept ? kept.threadId : saved.threadId);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [choice, setChoice] = useState<Choice>(kept?.choice ?? null);
   /** The AI came from the menu, not with a conversation opened: a model ID box it shows takes the keyboard. */
   const [aiPicked, setAiPicked] = useState(false);
   // A scope left unpicked follows the article open now, as on a first opening.
-  const [scopeKey, setScopeKey] = useState(kept?.picked ? kept.scopeKey : (request?.key ?? (article ? "article" : "all")));
-  const [picked, setPicked] = useState(kept ? kept.picked : request != null);
+  const [scopeKey, setScopeKey] = useState(kept?.picked ? kept.scopeKey : (request?.key ?? saved.scopeKey ?? (article ? "article" : "all")));
+  const [picked, setPicked] = useState(kept ? kept.picked : request != null || saved.scopeKey != null);
   const [question, setQuestion] = useState(kept ? kept.question : request?.quote ? withQuote("", request.quote) : "");
   const [pending, setPending] = useState<string | null>(kept?.pending ?? null);
   /** The question of a failed send that found a new draft in the input: the log keeps it to copy from. */
@@ -158,7 +156,7 @@ export function ChatPane({
   const [editor, setEditor] = useState({ seq: 0, focus: request != null });
   const latestQuestion = useLatest(question);
   const log = useRef<HTMLDivElement>(null);
-  /** False once the dock closed: a send still out then reports to `kept` and the pane mounted since. */
+  /** False once the pane unmounted: a send still out then reports to `kept` and the pane mounted since. */
   const alive = useRef(true);
 
   const fail = (e: unknown) => setError(String(e));
@@ -173,11 +171,16 @@ export function ChatPane({
     log.current?.scrollTo({ top: log.current.scrollHeight });
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- new turns are drawn below: follow them
   }, [messages, pending]);
-  // A request the closed dock already took is not taken again; one made since (the dock opened for it) is.
+  // A request the unmounted pane already took is not taken again; one made since is.
   const [requestSeq, setRequestSeq] = useState(kept ? kept.requestSeq : request?.seq);
   useEffect(() => {
-    kept = { threadId, choice, scopeKey, picked, question, pending, unsent, error, requestSeq };
-  }, [threadId, choice, scopeKey, picked, question, pending, unsent, error, requestSeq]);
+    keptByTab.set(tab, { threadId, choice, scopeKey, picked, question, pending, unsent, error, requestSeq });
+  }, [tab, threadId, choice, scopeKey, picked, question, pending, unsent, error, requestSeq]);
+  const onSavedEvent = useEffectEvent(onSaved);
+  const savedScope = picked ? scopeKey : undefined;
+  useEffect(() => {
+    onSavedEvent({ threadId, scopeKey: savedScope });
+  }, [threadId, savedScope]);
   if (request && request.seq !== requestSeq) {
     setRequestSeq(request.seq);
     setPicked(true);
@@ -230,11 +233,12 @@ export function ChatPane({
     setAiPicked(false);
     await showMessages(id);
   }
+  const firstThread = useRef(threadId);
   useEffect(() => {
     alive.current = true;
-    void showMessages(kept?.threadId ?? null);
+    void showMessages(firstThread.current);
     const resync = () => {
-      const k = kept!;
+      const k = keptByTab.get(tab)!;
       setThreadId(k.threadId);
       setPending(k.pending);
       setUnsent(k.unsent);
@@ -246,13 +250,13 @@ export function ChatPane({
       void showMessages(k.threadId);
       void loadThreads();
     };
-    resyncs.add(resync);
+    resyncs.set(tab, resync);
     return () => {
       alive.current = false;
-      resyncs.delete(resync);
+      resyncs.delete(tab);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- once per mount: the thread `kept` names, and the hook for a send that outlives the pane
-  }, [latestQuestion]);
+  }, [latestQuestion, tab]);
 
   async function removeThread() {
     if (threadId == null) {
@@ -282,7 +286,7 @@ export function ChatPane({
     const llm = choice && toEntry(choice);
     try {
       const m = await api.chatAsk(threadId, q, s, llm);
-      settle(q, { threadId: m.thread_id, pending: null }, !alive.current);
+      settle(tab, q, { threadId: m.thread_id, pending: null }, !alive.current);
       if (!alive.current) {
         return;
       }
@@ -290,8 +294,8 @@ export function ChatPane({
       setMessages((ms) => [...ms, m]);
       void loadThreads();
     } catch (e) {
-      const hasDraft = (alive.current ? latestQuestion.current : (kept?.question ?? "")).trim().length > 0;
-      settle(q, { error: String(e), pending: null, ...(hasDraft ? { unsent: q } : { question: q }) }, !alive.current);
+      const hasDraft = (alive.current ? latestQuestion.current : (keptByTab.get(tab)?.question ?? "")).trim().length > 0;
+      settle(tab, q, { error: String(e), pending: null, ...(hasDraft ? { unsent: q } : { question: q }) }, !alive.current);
       if (!alive.current) {
         return;
       }
@@ -313,7 +317,7 @@ export function ChatPane({
   const askHint = scopeKey === "article" || scopeKey.startsWith("open:") ? t("chatPane.askArticle") : t("chatPane.askSaved");
   return (
     <>
-      <aside className="chat" aria-label={t("common.chat")} data-pane="chat">
+      <section className="chat" aria-label={t("common.chat")}>
         <header className="chat-h">
           <Menu
             className="thread-btn"
@@ -343,28 +347,6 @@ export function ChatPane({
             title={t("chatPane.newChat")}
           >
             <Icon name="plus" />
-          </button>
-          {onPopOut && (
-            <button
-              className="ib"
-              onClick={() => {
-                // The conversation goes on in the chat window; docking back later starts a new one, as it did before.
-                forget();
-                onPopOut();
-              }}
-              aria-label={t("chatPane.popOut")}
-              title={t("chatPane.popOut")}
-            >
-              <Icon name="popout" />
-            </button>
-          )}
-          {onPopIn && (
-            <button className="ib" onClick={onPopIn} aria-label={t("chatPane.popIn")} title={t("chatPane.popIn")}>
-              <Icon name="popin" />
-            </button>
-          )}
-          <button className="ib" onClick={onClose} aria-label={t("chatPane.close")} title={t("common.close")}>
-            <Icon name="x" />
           </button>
         </header>
         <div className="chat-scope">
@@ -484,7 +466,7 @@ export function ChatPane({
             </button>
           </div>
         </form>
-      </aside>
+      </section>
       {deleting && (
         <ConfirmDialog
           title={t("chatPane.confirmDelete")}

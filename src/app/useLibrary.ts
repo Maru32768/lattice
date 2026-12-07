@@ -6,9 +6,8 @@ type Count = { name: string; count: number };
 
 /**
  * The library as the backend has it: articles, feeds and their folders, tags, groups, relevance.
- * The chat window lists no articles (`withArticles` false): it skips the largest read on every change.
  */
-export function useLibrary(fail: (e: unknown) => void, withArticles = true) {
+export function useLibrary(fail: (e: unknown) => void) {
   const [articles, setArticles] = useState<ArticleRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   /** Every read of a refresh has settled: the chat's scopes wait for the tags, groups, feeds and folders. */
@@ -29,7 +28,7 @@ export function useLibrary(fail: (e: unknown) => void, withArticles = true) {
   const listSeq = useRef(0);
   const refresh = () => {
     const seq = ++listSeq.current;
-    const list = withArticles ? api.listArticles({ kind: "all" }, sortRef.current) : Promise.resolve([]);
+    const list = api.listArticles({ kind: "all" }, sortRef.current);
     const reads = [
       list.then((a) => {
         if (seq !== listSeq.current) {

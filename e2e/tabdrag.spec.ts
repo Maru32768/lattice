@@ -195,7 +195,7 @@ test("a tab handed to this window during a drag opens at its slot at once, and t
 
 test("split into panes, a tab dropped on the other pane's strip moves there, and an empty strip marks the slot", async ({ app }) => {
   await openTwo(app);
-  await app.getByRole("button", { name: "右に分割" }).click();
+  await app.keyboard.press("Control+\\");
   const panes = app.locator(".dpane");
   await expect(panes).toHaveCount(2);
   const right = Number(await panes.nth(1).getAttribute("data-pane-id"));
@@ -219,7 +219,7 @@ test("split into panes, a tab dropped on the other pane's strip moves there, and
 /** Opens a and b in the first pane and c in a pane split off to its right; returns that pane's id. */
 async function splitThree(app: Page) {
   await openTwo(app);
-  await app.getByRole("button", { name: "右に分割" }).click();
+  await app.keyboard.press("Control+\\");
   await (await listRow(app, c.title!)).click();
   const panes = app.locator(".dpane");
   await expect(panes.nth(1).locator(".tab-t")).toHaveText([c.title!]);

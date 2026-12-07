@@ -6,7 +6,7 @@ import { allTabs, close, docOf, open, serialize, single, tabById, webviewKeys, t
 import type { DropTarget } from "../layout/TabStrip";
 import { TAB_DRAG_END, TAB_DRAG_TAKE, type Take } from "../layout/tabDrag";
 import { HOST, IS_MAIN, STORAGE } from "./host";
-import { CHAT, MAIN, nextDocLabel, openWindows, storageKeys, toMain, toWindow, windowKey } from "./windows";
+import { MAIN, nextDocLabel, openWindows, storageKeys, toMain, toWindow, windowKey } from "./windows";
 
 /** This pop-out is done: its storage key goes first, so it is not restored at the next start. */
 function closeWindow() {
@@ -21,15 +21,8 @@ function closeWindow() {
   windows.close().catch(() => {});
 }
 
-/** The chat window's メインウィンドウに戻す: the pane docks back in main. */
-export function dockChat() {
-  void toMain({ kind: "chatDocked" });
-  closeWindow();
-}
-
 /**
- * The windows (G52): tabs popped out to document windows or sent between them, the chat docked
- * in main or in its own window, and a pop-out closing. `layout` is this window's, `forgetPage`
+ * The windows (G52): tabs popped out to document windows or sent between them, and a pop-out closing. `layout` is this window's, `forgetPage`
  * lets a page tab leave with its webview.
  */
 export function useWindows({
@@ -43,9 +36,6 @@ export function useWindows({
   forgetPage: (t: Tab) => void;
   fail: (e: unknown) => void;
 }) {
-  const [chatOpen, setChatOpen] = useState(false);
-  /** The chat is in its own window (main only; restored from storage at startup). */
-  const [chatWindow, setChatWindow] = useState(() => IS_MAIN && openWindows(storageKeys()).includes(CHAT));
   /** This window gave a dragged tab away: it stays open, even empty, until the drag ends, since the tab may come back. */
   const [kept, setKept] = useState(false);
 
@@ -110,30 +100,12 @@ export function useWindows({
   /** Document window: the tab goes back to the main window's focused pane. */
   const returnTab = (tab: Id) => sendTab(tab, MAIN);
 
-  /** × or Alt+F4 on a pop-out: a document window's tabs close with it (メインウィンドウに戻す hands them back); the chat window just closes. */
+  /** × or Alt+F4 on a pop-out: a document window's tabs close with it (メインウィンドウに戻す hands them back). */
   async function closeRequested() {
-    if (HOST.kind === "doc") {
-      // Closed before close_window, which would otherwise park them in main with no tab to show them.
-      await Promise.all(webviewKeys(layout).map((k) => browser.close(k).catch(() => {})));
-    } else if (HOST.kind === "chat") {
-      void toMain({ kind: "chatClosed" });
-    }
+    // Closed before close_window, which would otherwise park them in main with no tab to show them.
+    await Promise.all(webviewKeys(layout).map((k) => browser.close(k).catch(() => {})));
     closeWindow();
   }
-
-  /** Main: the chat dock moves to its own window. */
-  function popOutChat() {
-    try {
-      localStorage.setItem(windowKey(CHAT), "1");
-    } catch (e) {
-      return fail(e);
-    }
-    setChatOpen(false);
-    setChatWindow(true);
-    windows.open(CHAT).catch(fail);
-  }
-
-  const toggleChat = () => (chatWindow ? void windows.open(CHAT).catch(fail) : setChatOpen((o) => !o));
 
   const onCloseRequested = useEffectEvent(closeRequested);
   useEffect(() => {
@@ -160,5 +132,5 @@ export function useWindows({
     }
   }, [empty, kept]);
 
-  return { chatOpen, setChatOpen, chatWindow, setChatWindow, popOutDoc, popOutTab, passTab, sendTab, returnTab, closeRequested, popOutChat, toggleChat };
+  return { popOutDoc, popOutTab, passTab, sendTab, returnTab, closeRequested };
 }

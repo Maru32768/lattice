@@ -181,5 +181,19 @@ test("right-click on a tab: the article's menu; an unsaved page's tab offers wha
   await app.evaluate(() => window.__e2e.emit("main-request", { kind: "open", docs: [{ kind: "page", url: "https://example.com/unsaved" }] }));
   const page = app.locator(".dpane").first().getByRole("tab").last();
   await page.click({ button: "right" });
-  await expect(menu(app).getByRole("menuitem")).toHaveText(["新しいタブで開く", "別ウィンドウで開く", "URLをコピー"]);
+  await expect(menu(app).getByRole("menuitem")).toHaveText(["新しいタブで開く", "URLをコピー", "別ウィンドウで開く", "右に分割", "下に分割", "閉じる"]);
+  await menu(app).getByRole("menuitem", { name: "右に分割" }).click();
+  await expect(app.locator(".dpane"), "the tab in a pane of its own").toHaveCount(2);
+  await expect(app.locator(".dpane").nth(1).getByRole("tab")).toHaveCount(1);
+  await app.locator(".dpane").nth(1).getByRole("tab").click({ button: "right" });
+  await menu(app).getByRole("menuitem", { name: "閉じる" }).click();
+  await expect(app.locator(".dpane")).toHaveCount(1);
+});
+
+test("a view's tab has only the menu's ways to place it", async ({ app }) => {
+  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.getByRole("tab", { name: "設定" }).click({ button: "right" });
+  await expect(menu(app).getByRole("menuitem")).toHaveText(["別ウィンドウで開く", "右に分割", "下に分割", "閉じる"]);
+  await menu(app).getByRole("menuitem", { name: "右に分割" }).click();
+  await expect(app.locator(".dpane"), "its pane's only tab: an empty pane beside it").toHaveCount(2);
 });

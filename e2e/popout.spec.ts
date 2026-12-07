@@ -1,13 +1,12 @@
 // Pop-out windows (G52) over the mock: each window is one page started as `?window=<label>`; what
 // crosses windows (the window commands, `emit_to` requests, storage keys) is read from the calls.
-import { test, expect, list, callsOf, chatScope, scopeDialog } from "./harness.ts";
-import { ARTICLES, CHAT_MESSAGES } from "./fixtures.ts";
+import { test, expect, list, callsOf, chatScope, pickScope, scopeDialog } from "./harness.ts";
+import { ARTICLES, CHAT_THREADS } from "./fixtures.ts";
 import { NO_FACETS, scopeKey } from "../src/library/library.ts";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 const [a, b] = ARTICLES;
 const DOC = "lattice.window.doc-1";
-const CHAT = "lattice.window.chat";
 const row = (page: Page, title: string) => list(page).locator(".row", { hasText: title });
 const titles = (page: Page) => page.locator(".dpane").first().getByRole("tab").locator(".tab-t");
 const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.getItem(k), key);
@@ -17,6 +16,11 @@ const seed = (page: Page, entries: Record<string, string>) =>
       localStorage.setItem(k, v);
     }
   }, entries);
+/** `item` from the context menu of `tab`. */
+async function tabMenu(page: Page, tab: Locator, item: string) {
+  await tab.click({ button: "right" });
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+}
 /** The payloads of the `main-request` events this window sent to the main window. */
 const requests = async (page: Page) =>
   ((await callsOf(page, "plugin:event|emit_to")) as { target: { label: string }; event: string; payload: unknown }[])
@@ -27,7 +31,7 @@ test("別ウィンドウで開く moves the tab to a new document window whose l
   await row(app, a.title!).click();
   await row(app, b.title!).click({ modifiers: ["Control"] });
   await app.locator(".dpane").first().getByRole("tab").nth(1).click();
-  await app.getByRole("button", { name: "別ウィンドウで開く" }).click();
+  await tabMenu(app, app.locator(".dpane").first().getByRole("tab").nth(1), "別ウィンドウで開く");
   await expect(titles(app)).toHaveText([a.title!]);
   expect(await callsOf(app, "open_window")).toEqual([{ label: "doc-1" }]);
   expect(JSON.parse((await stored(app, DOC))!)).toMatchObject({ root: { kind: "pane", tabs: [{ kind: "reader", articleId: b.id }] } });
@@ -44,7 +48,7 @@ test("a Reader moved to another window closes the webview it kept for the tab's 
   const [{ tab }] = (await callsOf(app, "browser_open")) as { tab: string }[];
   await app.getByRole("button", { name: "Reader", exact: true }).click();
   await expect(app.locator(".art-title")).toHaveText(a.title!);
-  await app.getByRole("button", { name: "別ウィンドウで開く" }).click();
+  await tabMenu(app, app.getByRole("tab").first(), "別ウィンドウで開く");
   // The new window opens the Reader alone; no window would ever show that webview again.
   expect(JSON.parse((await stored(app, DOC))!)).toMatchObject({ root: { kind: "pane", tabs: [{ kind: "reader", articleId: a.id }] } });
   await expect.poll(() => callsOf(app, "browser_close")).toEqual([{ tab }]);
@@ -67,14 +71,15 @@ test("a document window shows only its tabs, hands one back to the main window, 
   await shell.goto("/?window=doc-1");
   await expect(shell.locator(".art-title")).toHaveText(a.title!);
   await expect(shell.locator(".nav, [data-pane='list'], .chat")).toHaveCount(0);
-  await expect(shell.getByRole("button", { name: "別ウィンドウで開く" })).toHaveCount(0);
   const reported = async () => (await requests(shell)).filter((r) => (r as { kind: string }).kind === "openDocs").at(-1);
   await expect
     .poll(reported, "its saved articles, for the chat; the page not in the library is left out")
     .toEqual({ kind: "openDocs", label: "doc-1", docs: [{ id: a.id, title: a.title }] });
 
-  await shell.getByRole("button", { name: "メインウィンドウに戻す" }).click();
-  expect((await requests(shell)).filter((r) => !["pageLang", "openDocs"].includes((r as { kind: string }).kind))).toEqual([
+  await shell.getByRole("tab").first().click({ button: "right" });
+  await expect(shell.getByRole("menuitem", { name: "別ウィンドウで開く" })).toHaveCount(0);
+  await shell.getByRole("menuitem", { name: "メインウィンドウに戻す" }).click();
+  expect((await requests(shell)).filter((r) => !["pageLang", "openDocs", "docsWanted"].includes((r as { kind: string }).kind))).toEqual([
     { kind: "open", docs: [{ kind: "reader", articleId: a.id }] },
   ]);
   await expect(titles(shell)).toHaveText(["P"]);
@@ -159,104 +164,64 @@ test("closing a document window also closes the webview its Reader keeps for the
   expect(await callsOf(shell, "browser_close"), "closed, not parked in main").toEqual([{ tab }]);
 });
 
-test("the main window restores pop-outs at startup, keeps the chat in its window, and opens what comes back", async ({ shell }) => {
-  await seed(shell, { [DOC]: JSON.stringify({ root: { kind: "pane", id: 1, tabs: [], active: null }, focused: 1 }), [CHAT]: "1" });
+test("the main window restores its document windows at startup, no window of the chat alone, and opens what comes back", async ({ shell }) => {
+  await seed(shell, { [DOC]: JSON.stringify({ root: { kind: "pane", id: 1, tabs: [], active: null }, focused: 1 }), "lattice.window.chat": "1" });
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-  expect(await callsOf(shell, "open_window")).toEqual(expect.arrayContaining([{ label: "doc-1" }, { label: "chat" }]));
-
-  const chatButton = shell.locator(".nav").getByRole("button", { name: "対話" });
-  await expect(chatButton).toHaveAttribute("aria-pressed", "true");
-  const chatOpens = async () => (await callsOf(shell, "open_window")).filter((c) => (c as { label: string }).label === "chat").length;
-  const before = await chatOpens();
-  await chatButton.click();
-  await expect(shell.locator(".chat")).toHaveCount(0);
-  expect(await chatOpens(), "brought to the front, not docked").toBe(before + 1);
+  // StrictMode runs the startup effect twice.
+  expect(new Set((await callsOf(shell, "open_window")).map((c) => (c as { label: string }).label))).toEqual(new Set(["doc-1"]));
 
   await shell.evaluate((id) => window.__e2e.emit("main-request", { kind: "open", docs: [{ kind: "reader", articleId: id }] }), b.id);
   await expect(titles(shell)).toHaveText([b.title!]);
-  await shell.evaluate(() => window.__e2e.emit("main-request", { kind: "chatDocked" }));
-  await expect(shell.locator(".chat")).toBeVisible();
-  await expect(shell.getByRole("button", { name: "別ウィンドウで開く" }).last()).toBeVisible();
 });
 
-test("the chat dock pops out from its header and saves the open-window marker", async ({ app }) => {
+test("a conversation is a tab: it moves to a document window like any other, with its thread and scope", async ({ app }) => {
   await app.locator(".nav").getByRole("button", { name: "対話" }).click();
-  await app.locator(".chat").getByRole("button", { name: "別ウィンドウで開く" }).click();
+  await app.getByRole("button", { name: "会話を選ぶ" }).click();
+  await app.getByRole("menuitemradio", { name: "MVCCとVACUUMの関係" }).click();
+  await pickScope(app, "全記事");
+  await tabMenu(app, app.getByRole("tab", { name: "対話" }), "別ウィンドウで開く");
   await expect(app.locator(".chat")).toHaveCount(0);
-  expect(await callsOf(app, "open_window")).toEqual([{ label: "chat" }]);
-  expect(await stored(app, CHAT)).toBe("1");
+  expect(await callsOf(app, "open_window")).toEqual([{ label: "doc-1" }]);
+  const thread = CHAT_THREADS.find((t) => t.title === "MVCCとVACUUMの関係")!;
+  expect(JSON.parse((await stored(app, DOC))!)).toMatchObject({
+    root: { kind: "pane", tabs: [{ kind: "research", threadId: thread.id, scopeKey: "all" }] },
+  });
 });
 
-test("the chat window syncs article scopes, sends citations to main and docks back", async ({ shell }) => {
-  await seed(shell, { [CHAT]: "1" });
-  await shell.goto("/?window=chat");
-  const q = shell.getByLabel("質問", { exact: true });
-  await expect(q).toBeVisible();
-  await expect(shell.locator(".dpane, .nav, [data-pane='list']")).toHaveCount(0);
-  expect(await callsOf(shell, "mcp_screen"), "it shows no articles, so an agent's current never comes from it").toEqual([]);
-  await shell.evaluate(() => window.__e2e.emit("doc-current", { id: 1, title: "From main" }));
-  await expect(chatScope(shell), "the chat window asks over the main window's article").toHaveText("この記事(From main)");
+test("a conversation in a document window asks over its own articles and those of the other windows, and cites into its window", async ({ shell }) => {
+  const layout = {
+    root: {
+      kind: "pane",
+      id: 1,
+      tabs: [
+        { kind: "reader", id: 2, articleId: a.id },
+        { kind: "research", id: 3, threadId: null },
+      ],
+      active: 3,
+    },
+    focused: 1,
+  };
+  await seed(shell, { [DOC]: JSON.stringify(layout) });
+  await shell.goto("/?window=doc-1");
+  await expect(shell.getByLabel("質問", { exact: true })).toBeVisible();
+  await expect.poll(() => requests(shell), "asked main for every window's open articles").toContainEqual({ kind: "docsWanted" });
+  await expect(chatScope(shell), "the article this window showed").toHaveText(`この記事(${a.title})`);
   await shell.evaluate(() =>
     window.__e2e.emit("open-docs", [
-      { id: 1, title: "From main" },
-      { id: 2, title: "From doc-1" },
+      { id: 901, title: "From main" },
+      { id: 902, title: "From doc-2" },
     ]),
   );
   await chatScope(shell).click();
-  await expect(scopeDialog(shell).getByRole("option")).toContainText(["この記事(From main)", "開いている記事すべて(2件)", "全記事", "From main", "From doc-1"]);
+  await expect(scopeDialog(shell).getByRole("option")).toContainText(["開いている記事すべて(3件)", "全記事", a.title!, "From main", "From doc-2"]);
   await shell.keyboard.press("Escape");
 
   await shell.getByRole("button", { name: "会話を選ぶ" }).click();
   await shell.getByRole("menuitemradio", { name: "MVCCとVACUUMの関係" }).click();
   await shell.locator(".chat .answer > p .cite").first().click();
-  await expect
-    .poll(async () => (await requests(shell)).filter((r) => typeof r === "object" && r !== null && "kind" in r && r.kind === "cite"))
-    .toEqual([{ kind: "cite", citation: CHAT_MESSAGES[0].citations[0], newTab: false }]);
-
-  await shell.getByRole("button", { name: "メインウィンドウに戻す" }).click();
-  const sent = await requests(shell);
-  expect(sent[0], "asked for the current article when it started listening").toEqual({ kind: "chatReady" });
-  expect(sent.at(-1)).toEqual({ kind: "chatDocked" });
-  await expect.poll(() => callsOf(shell, "close_window")).toHaveLength(1);
-  expect(await stored(shell, CHAT)).toBeNull();
-});
-
-test("the chat window names a scope sent while its library loads once its options are in, and never as the one before", async ({ shell }) => {
-  await seed(shell, { [CHAT]: "1" });
-  await shell.addInitScript(() => {
-    window.__e2eHold = ["list_tags", "list_feed_folders"];
-  });
-  await shell.goto("/?window=chat");
-  const scope = chatScope(shell);
-  await expect(scope).toHaveText("全記事");
-  await shell.evaluate((key) => window.__e2e.emit("chat-request", { key }), JSON.stringify({ kind: "tag", name: "kafka" }));
-  await expect(scope, "not the scope it replaced").toHaveText("");
-  await shell.evaluate(() => window.__e2e.release("list_tags"));
-  const kafka = `#kafka(${ARTICLES.filter((x) => x.tags.includes("kafka")).length}件)`;
-  await expect(scope, "named by its tag while the folders are still out").toHaveText(kafka);
-  await scope.click();
-  await expect(scopeDialog(shell).getByText("読み込み中…")).toBeVisible();
-  await shell.evaluate(() => window.__e2e.release("list_feed_folders"));
-  await expect(scopeDialog(shell).locator("[role=option].act")).toHaveAccessibleName(kafka);
-});
-
-test("closing the chat window only closes it: main does not dock it, and 対話 then opens the dock", async ({ shell }) => {
-  await seed(shell, { [CHAT]: "1" });
-  await shell.goto("/?window=chat");
-  await shell.getByRole("button", { name: "対話ペインを閉じる" }).click();
-  await expect.poll(async () => (await requests(shell)).at(-1)).toEqual({ kind: "chatClosed" });
-  await expect.poll(() => callsOf(shell, "close_window")).toHaveLength(1);
-  expect(await stored(shell, CHAT), "not restored at the next start").toBeNull();
-
-  await shell.goto("/");
-  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-  await shell.evaluate(() => window.__e2e.emit("main-request", { kind: "chatClosed" }));
-  await expect(shell.locator(".chat")).toHaveCount(0);
-  const chatButton = shell.locator(".nav").getByRole("button", { name: "対話" });
-  await expect(chatButton).toHaveAttribute("aria-pressed", "false");
-  await chatButton.click();
-  await expect(shell.locator(".chat")).toBeVisible();
+  await expect(shell.locator(".dpane"), "the citation opens beside the conversation, in this window").toHaveCount(2);
+  expect((await requests(shell)).filter((r) => (r as { kind: string }).kind === "open")).toEqual([]);
 });
 
 test("only the main window sends the Page language to the pages; a pop-out takes main's choice instead of resetting it", async ({ shell }) => {
@@ -266,7 +231,7 @@ test("only the main window sends the Page language to the pages; a pop-out takes
   const lang = shell.getByRole("group", { name: "このページを翻訳" });
   await expect(lang).toBeVisible();
   expect(
-    new Set((await requests(shell)).filter((r) => (r as { kind: string }).kind !== "openDocs").map((r) => JSON.stringify(r))),
+    new Set((await requests(shell)).filter((r) => !["openDocs", "docsWanted"].includes((r as { kind: string }).kind)).map((r) => JSON.stringify(r))),
     "asked main for its choice on start",
   ).toEqual(new Set(['{"kind":"pageLang"}']));
   // Main answers with its choice (訳文): the pop-out shows it and never turns the shared overlay off.
@@ -274,12 +239,6 @@ test("only the main window sends the Page language to the pages; a pop-out takes
   await expect(lang.getByRole("button", { name: "訳文", exact: true })).toHaveAttribute("aria-pressed", "true");
   await lang.getByRole("button", { name: /混在/ }).click();
   expect(await callsOf(shell, "browser_set_translation"), "the pop-out leaves the overlay config to main").toEqual([]);
-
-  const chat = await shell.context().newPage();
-  await chat.goto("/?window=chat");
-  await expect(chat.getByLabel("質問", { exact: true })).toBeVisible();
-  expect(await callsOf(chat, "browser_set_translation")).toEqual([]);
-  await chat.close();
 });
 
 test("the main window sends the Page language to the pages, and a choice made in a pop-out", async ({ app }) => {

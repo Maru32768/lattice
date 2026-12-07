@@ -9,8 +9,7 @@ import { NavFolders } from "./NavFolders";
 import type { FeedOrder } from "../feeds/feedFolders";
 import { Menu, type MenuItem } from "../ui/Popover";
 import { useT, type PlainKey } from "../i18n";
-
-export type Screen = "library" | "feeds" | "organize" | "jobs" | "import" | "settings" | "vocab";
+import type { ToolKind } from "../layout/layout";
 
 export interface NavCounts {
   recent: number;
@@ -80,16 +79,15 @@ function AddMenu({ add }: { add: AddActions }) {
 }
 
 export function Nav({
-  screen,
+  view,
   scope,
   counts,
   feeds,
   folders,
   groups,
   jobFailures,
-  chatOpen,
   onScope,
-  onScreen,
+  onView,
   onChat,
   onOrganize,
   onCreateGroup,
@@ -108,19 +106,19 @@ export function Nav({
   importantMin,
   add,
 }: {
-  screen: Screen;
-  /** null while a management screen is shown. */
+  /** The app's view the focused tab shows, if it shows one. */
+  view: ToolKind | null;
   scope: Scope | null;
   counts: NavCounts;
   feeds: FeedRow[];
   folders: FolderRow[];
   groups: GroupRow[];
   jobFailures: number;
-  chatOpen: boolean;
   onScope: (s: Scope) => void;
-  onScreen: (s: Screen) => void;
+  /** Shows the app's view in a tab. */
+  onView: (v: ToolKind) => void;
   onChat: () => void;
-  /** Opens the group management screen; `group`: the group whose description to edit. */
+  /** Opens the group management tab; `group`: the group whose description to edit. */
   onOrganize: (group?: number) => void;
   onCreateGroup: (name: string) => void;
   onRenameGroup: (id: number, name: string) => void;
@@ -152,8 +150,8 @@ export function Nav({
       <span className="n">{n(count)}</span>
     </button>
   );
-  const tool = (s: Screen, label: string, icon: IconName, badge?: React.ReactNode) => (
-    <button className={`ni${screen === s ? " on" : ""}`} onClick={() => onScreen(s)} aria-current={screen === s ? "page" : undefined}>
+  const tool = (s: ToolKind, label: string, icon: IconName, badge?: React.ReactNode) => (
+    <button className={`ni${view === s ? " on" : ""}`} onClick={() => onView(s)} aria-current={view === s ? "page" : undefined}>
       <Icon name={icon} />
       <span className="label">{label}</span>
       {badge}
@@ -189,7 +187,7 @@ export function Nav({
 
         <div className="sec">
           {t("common.source")}
-          <button className="link" onClick={() => onScreen("feeds")} aria-label={t("nav.manageSources")} title={t("nav.manageSources")}>
+          <button className="link" onClick={() => onView("feeds")} aria-label={t("nav.manageSources")} title={t("nav.manageSources")}>
             {t("nav.manage")}
           </button>
         </div>
@@ -219,16 +217,16 @@ export function Nav({
           </div>
         )}
         {item({ kind: "feed", id: null }, t("common.manual"), counts.manual, <Icon name="manual" />)}
-        {screen === "feeds" && tool("feeds", t("nav.manageFeeds"), "gear")}
+        {view === "feeds" && tool("feeds", t("nav.manageFeeds"), "gear")}
       </div>
 
       <div className="nav-foot">
-        <button className={`ni${chatOpen ? " on" : ""}`} onClick={onChat} aria-pressed={chatOpen}>
+        <button className={`ni${view === "research" ? " on" : ""}`} onClick={onChat} aria-current={view === "research" ? "page" : undefined}>
           <Icon name="chat" />
           <span className="label">{t("common.chat")}</span>
         </button>
         <div className="sec">{t("nav.learn")}</div>
-        {tool("vocab", t("vocabView.title"), "vocab")}
+        {tool("knowledge", t("vocabView.title"), "vocab")}
         <div className="nav-sys">
           {tool("jobs", t("common.jobs"), "jobs", jobFailures > 0 && <span className="bd err push">{t("nav.failed", { n: n(jobFailures) })}</span>)}
           {tool("settings", t("common.settings"), "gear")}
@@ -239,21 +237,19 @@ export function Nav({
 }
 
 export function NavRail({
-  screen,
+  view,
   scope,
-  chatOpen,
   onOpen,
   onScope,
-  onScreen,
+  onView,
   onChat,
   add,
 }: {
-  screen: Screen;
+  view: ToolKind | null;
   scope: Scope | null;
-  chatOpen: boolean;
   onOpen: () => void;
   onScope: (s: Scope) => void;
-  onScreen: (s: Screen) => void;
+  onView: (v: ToolKind) => void;
   onChat: () => void;
   add: AddActions;
 }) {
@@ -272,15 +268,21 @@ export function NavRail({
       {btn({ kind: "all" }, t("common.allArticles"), "all")}
       {btn({ kind: "unread" }, t("common.unread"), "unread")}
       {btn({ kind: "favorites" }, t("common.favorites"), "star")}
-      <button className={`ib${chatOpen ? " acc" : ""}`} onClick={onChat} aria-label={t("common.chat")} title={t("common.chat")} aria-pressed={chatOpen}>
+      <button
+        className={`ib${view === "research" ? " acc" : ""}`}
+        onClick={onChat}
+        aria-label={t("common.chat")}
+        title={t("common.chat")}
+        aria-current={view === "research" ? "page" : undefined}
+      >
         <Icon name="chat" />
       </button>
       <button
-        className={`ib${screen === "settings" ? " on" : ""}`}
-        onClick={() => onScreen("settings")}
+        className={`ib${view === "settings" ? " on" : ""}`}
+        onClick={() => onView("settings")}
         aria-label={t("common.settings")}
         title={t("common.settings")}
-        aria-current={screen === "settings" ? "page" : undefined}
+        aria-current={view === "settings" ? "page" : undefined}
       >
         <Icon name="gear" />
       </button>

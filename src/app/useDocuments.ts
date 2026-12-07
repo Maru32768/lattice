@@ -22,15 +22,13 @@ import {
 } from "../layout/layout";
 import { useLatest } from "../lib/useLatest";
 import { forgetTabPlace, readingPlaces } from "../reader/useReadingPlace";
-import { HOST, STORAGE } from "./host";
+import { STORAGE } from "./host";
 
 /** The documents: the pane tree with its tabs, the article views its Reader and saved Page tabs show, and the pages' webviews. */
 export function useDocuments(fail: (e: unknown) => void) {
   const [layout, setLayout] = useState<Workspace>(() => loadLayout(STORAGE));
   useEffect(() => {
-    if (HOST.kind !== "chat") {
-      saveLayout(layout, STORAGE);
-    }
+    saveLayout(layout, STORAGE);
   }, [layout]);
   const layoutRef = useLatest(layout);
   /** Article views of the open Reader tabs, by article id. */
@@ -147,7 +145,7 @@ export function useDocuments(fail: (e: unknown) => void) {
 
   // Reader tabs and saved Page tabs (their summary, H13) need their article views; views of closed tabs are dropped.
   const readerIds = useMemo(
-    () => [...new Set(allTabs(layout).flatMap((t) => (t.kind === "reader" ? [t.articleId] : t.saved != null ? [t.saved] : [])))],
+    () => [...new Set(allTabs(layout).flatMap((t) => (t.kind === "reader" ? [t.articleId] : t.kind === "page" && t.saved != null ? [t.saved] : [])))],
     [layout],
   );
   const readerKey = readerIds.join(",");

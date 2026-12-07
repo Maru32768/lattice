@@ -96,12 +96,6 @@ test("the search and command box sits in the title bar, not in the nav (H9)", as
   await expect(app.locator(".nav-rail").getByRole("button", { name: /検索/ })).toHaveCount(0);
 });
 
-test("the chat window has no command center (H9)", async ({ shell }) => {
-  await shell.goto("/?window=chat");
-  await expect(shell.getByLabel("質問", { exact: true })).toBeVisible();
-  await expect(commandCenter(shell)).toHaveCount(0);
-});
-
 test("the nav's ＋ holds the empty library's ways in, with PDF; the palette keeps them too", async ({ app }) => {
   await expect(app.locator(".nav-head").getByRole("button")).toHaveCount(2);
   const add = app.locator(".nav-head").getByRole("button", { name: "記事を追加" });
@@ -305,7 +299,7 @@ test("a document window's tab strips are its title bar: they drag it, and the to
   expect(await drags()).toBe(before);
 
   // Split side by side: both strips drag the window, and the controls move to the right one.
-  await strips.getByRole("button", { name: "右に分割" }).click();
+  await shell.keyboard.press("Control+\\");
   await expect(strips).toHaveCount(2);
   await expect(strips.nth(0).getByRole("button", { name: "閉じる", exact: true })).toHaveCount(0);
   await expect(strips.nth(1).getByRole("button", { name: "閉じる", exact: true })).toBeVisible();

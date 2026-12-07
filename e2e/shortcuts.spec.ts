@@ -3,13 +3,25 @@ import { test, expect, callsOf, list } from "./harness.ts";
 async function openShortcuts(page: import("@playwright/test").Page) {
   await page.locator(".nav").getByRole("button", { name: "設定" }).click();
   await page.getByRole("navigation", { name: "設定カテゴリ" }).getByRole("button", { name: "ショートカット" }).click();
-  await expect(page.locator(".stg main h1")).toHaveText("ショートカット");
+  await expect(page.locator(".stg main h1")).toHaveText("キーボード");
 }
 
-const row = (page: import("@playwright/test").Page, label: string) =>
-  page.locator(".stg .set").filter({ has: page.locator(".h").getByText(label, { exact: true }) });
+/** The ショートカット setting, apart from Vim's beside it in the same section. */
+const keys = (page: import("@playwright/test").Page) => page.locator("#stg-shortcuts");
 
-const tab = (page: import("@playwright/test").Page, name: string) => page.getByRole("tab", { name: new RegExp(`^${name} \\d+`) });
+const row = (page: import("@playwright/test").Page, label: string) =>
+  keys(page)
+    .locator(".set")
+    .filter({ has: page.locator(".h").getByText(label, { exact: true }) });
+
+const tab = (page: import("@playwright/test").Page, name: string) => keys(page).getByRole("tab", { name: new RegExp(`^${name} \\d+`) });
+
+/** Back to the library: the settings tab closes. */
+/** Esc in the settings: the keyboard goes back to the list. */
+async function closeSettings(page: import("@playwright/test").Page) {
+  await page.keyboard.press("Escape");
+  await expect(list(page)).toBeVisible();
+}
 
 test("a recorded key runs the action, survives a reload, and can be removed", async ({ app }) => {
   await openShortcuts(app);
@@ -22,8 +34,7 @@ test("a recorded key runs the action, survives a reload, and can be removed", as
   await app.keyboard.press("Enter");
   await expect(next.locator(".kbd.key")).toHaveText(["j×", "↓×", "n×"]);
 
-  await app.keyboard.press("Escape");
-  await expect(list(app)).toBeVisible();
+  await closeSettings(app);
   await app.keyboard.press("n");
   await expect(list(app).locator(".row.cur")).toHaveCount(1);
 
@@ -48,8 +59,7 @@ test("a two-key binding starts from any key and runs only after both", async ({ 
   await app.keyboard.press("q");
   await expect(next.locator(".kbd.key")).toHaveText(["j×", "↓×", "g › q×"]);
 
-  await app.keyboard.press("Escape");
-  await expect(list(app)).toBeVisible();
+  await closeSettings(app);
   const cursor = list(app).locator(".row.cur");
   await app.keyboard.press("q");
   await expect(cursor).toHaveCount(0);
@@ -69,8 +79,7 @@ async function bindSpaceH(page: import("@playwright/test").Page) {
   await page.keyboard.press("Space");
   await page.keyboard.press("h");
   await expect(help.locator(".kbd.key")).toHaveText(["?×", "Ctrl A › ?×", "Space › h×"]);
-  await page.keyboard.press("Escape");
-  await expect(list(page)).toBeVisible();
+  await closeSettings(page);
 }
 
 test("Space records as a first key, and its binding runs outside fields while a field still types the space", async ({ app }) => {
@@ -135,8 +144,7 @@ test("the default keys after Ctrl+A can be removed, and a single key under a fir
   await expect(fav.locator(".kbd.key")).toHaveText(["s×", "Ctrl A×"]);
   await expect(fav.getByRole("note")).toHaveText("Ctrl Aはプレフィックスなので、「お気に入り」は入力欄とWebページの外で2回続けて押すと働きます");
 
-  await app.keyboard.press("Escape");
-  await expect(list(app)).toBeVisible();
+  await closeSettings(app);
   await app.keyboard.press("Control+a");
   await expect(app.locator(".prefix-hint")).toBeVisible();
   await expect(app.locator(".prefix-hint")).not.toContainText("ペインを下に分割");
@@ -174,8 +182,7 @@ test("the prefix is one key for every two-step key under it: a new one moves the
   await expect(down.locator(".kbd.key")).toHaveText(["Ctrl -×", 'Ctrl B › "×']);
   await expect(down.getByRole("button", { name: "既定に戻す" }), "the key moved with the prefix, it was not changed").toBeHidden();
 
-  await app.keyboard.press("Escape");
-  await expect(list(app)).toBeVisible();
+  await closeSettings(app);
   const panes = app.locator(".dpane");
   await expect(panes).toHaveCount(1);
   await app.keyboard.press("Control+a");
@@ -187,8 +194,7 @@ test("the prefix is one key for every two-step key under it: a new one moves the
   await openShortcuts(app);
   await app.getByRole("button", { name: "すべて既定に戻す" }).click();
   await expect(row(app, "プレフィックス").locator(".kbd")).toHaveText("Ctrl A");
-  await app.keyboard.press("Escape");
-  await expect(list(app)).toBeVisible();
+  await closeSettings(app);
   await app.keyboard.press("Control+a");
   await app.keyboard.press('"');
   await expect(panes).toHaveCount(3);
@@ -219,7 +225,7 @@ test("Esc stops recording a prefix and keeps it, Undo after Reset all brings it 
 
 test("actions are in a tab each by what they are for, the row names where it runs, and the same key in two places is no conflict", async ({ app }) => {
   await openShortcuts(app);
-  await expect(app.getByRole("tab")).toHaveText(["全般 7", "一覧 13", "記事 12", "本文 22", "タブ 7", "ペイン 18"]);
+  await expect(keys(app).getByRole("tab")).toHaveText(["全般 7", "一覧 13", "記事 12", "本文 22", "タブ 7", "ペイン 18"]);
   await expect(tab(app, "全般")).toHaveAttribute("aria-selected", "true");
   const panel = app.getByRole("tabpanel");
   await expect(panel).toHaveAccessibleName("全般 7");
@@ -232,7 +238,7 @@ test("actions are in a tab each by what they are for, the row names where it run
     "進む(アプリ内の履歴)",
     "全画面表示",
   ]);
-  await expect(app.locator(".stg main h2"), "Vim has its own section").toHaveCount(0);
+  await expect(app.locator("#stg-shortcuts").locator("h2"), "Vim has its own section").toHaveText(["ショートカット"]);
 
   await tab(app, "一覧").click();
   await expect(tab(app, "一覧")).toHaveAttribute("aria-selected", "true");
@@ -244,8 +250,8 @@ test("actions are in a tab each by what they are for, the row names where it run
   await tab(app, "本文").click();
   await expect(row(app, "下へスクロール").locator(".kbd.key").first()).toHaveText("j×");
   await expect(row(app, "下へスクロール").getByRole("note")).toHaveCount(0);
-  await expect(app.locator(".stg main .kbd.key.clash")).toHaveCount(0);
-  await expect(app.getByRole("tab").locator(".mark"), "nothing changed, nothing overlaps").toHaveCount(0);
+  await expect(keys(app).locator(".kbd.key.clash")).toHaveCount(0);
+  await expect(keys(app).getByRole("tab").locator(".mark"), "nothing changed, nothing overlaps").toHaveCount(0);
   await expect(row(app, "下へスクロール").getByRole("button", { name: "既定に戻す" }), "nothing to reset").toBeHidden();
 });
 
@@ -264,7 +270,7 @@ test("the arrow keys, Home and End move between the tabs, and Tab goes on into t
   await expect(tab(app, "全般")).toBeFocused();
   await app.keyboard.press("End");
   await expect(tab(app, "ペイン")).toBeFocused();
-  await expect(app.getByRole("tab").and(app.locator('[tabindex="0"]')), "one tab in the Tab order").toHaveCount(1);
+  await expect(keys(app).getByRole("tab").and(app.locator('[tabindex="0"]')), "one tab in the Tab order").toHaveCount(1);
   await app.keyboard.press("Tab");
   await expect.poll(() => app.evaluate(() => !!document.activeElement?.closest("[role='tabpanel']"))).toBe(true);
 });
@@ -273,10 +279,10 @@ test("the search finds actions in every tab by name or key, under their tab's na
   await openShortcuts(app);
   await tab(app, "ペイン").click();
   const find = app.getByRole("textbox", { name: "操作の名前かキーで探す" });
-  const names = app.locator(".stg main .set .h > span:first-child");
+  const names = keys(app).locator(".set .h > span:first-child");
   await find.fill("先頭");
-  await expect(app.getByRole("tablist"), "whatever the tab").toHaveCount(0);
-  await expect(app.locator(".stg main h2")).toHaveText(["一覧", "本文"]);
+  await expect(keys(app).getByRole("tablist"), "whatever the tab").toHaveCount(0);
+  await expect(keys(app).locator("section h2")).toHaveText(["一覧", "本文"]);
   await expect(names).toHaveText(["一覧の先頭へ", "本文の先頭へ"]);
   await find.fill("shift g");
   await expect(names).toHaveText(["一覧の末尾へ", "本文の末尾へ"]);
@@ -295,7 +301,7 @@ test("pressing a key finds the actions it runs; its keys do not run them", async
   await openShortcuts(app);
   await app.getByRole("button", { name: "キーを押して探す" }).click();
   const field = app.getByRole("textbox", { name: "キーを押して探す" });
-  const names = app.locator(".stg main .set .h > span:first-child");
+  const names = keys(app).locator(".set .h > span:first-child");
   await expect(field).toBeFocused();
   await expect(field).toHaveAttribute("placeholder", "探すキーを押してください(Escで終了)");
 
@@ -317,7 +323,7 @@ test("pressing a key finds the actions it runs; its keys do not run them", async
   await expect(names).toHaveText(["コマンドパレット"]);
 
   await app.keyboard.press("Control+a");
-  await expect(app.locator(".stg main h2"), "what starts with it").toHaveText(["全般", "本文", "タブ", "ペイン"]);
+  await expect(keys(app).locator("section h2"), "what starts with it").toHaveText(["全般", "本文", "タブ", "ペイン"]);
   await app.keyboard.press("z");
   await expect(field).toHaveValue("Ctrl A › z");
   await expect(names).toHaveText(["フォーカスモード"]);
@@ -342,7 +348,7 @@ test("pressing a key finds the actions it runs; its keys do not run them", async
 
   await app.keyboard.press("Escape");
   await expect(field).toHaveValue("");
-  await expect(app.getByRole("tablist")).toBeVisible();
+  await expect(keys(app).getByRole("tablist")).toBeVisible();
   await app.keyboard.press("Escape");
   await expect(app.getByRole("textbox", { name: "操作の名前かキーで探す" }), "back to finding by name").toBeFocused();
   await expect(app.getByRole("button", { name: "キーを押して探す" })).toHaveAttribute("aria-pressed", "false");
@@ -376,7 +382,7 @@ test("a key bound to two actions is flagged on the rows and their tabs, and Esc 
   await expect(tab(app, "全般")).toHaveAccessibleName("全般 7");
   await app.getByRole("button", { name: "すべて既定に戻す" }).click();
   await expect(fav.locator(".kbd.key")).toHaveText(["s×"]);
-  await expect(app.getByRole("tab").locator(".mark")).toHaveCount(0);
+  await expect(keys(app).getByRole("tab").locator(".mark")).toHaveCount(0);
 });
 
 test("a key two list actions share is no conflict for the document's action with the same key", async ({ page }) => {
@@ -469,7 +475,7 @@ async function addKey(page: import("@playwright/test").Page, label: string, key:
 }
 
 const loadFile = (page: import("@playwright/test").Page, value: unknown) =>
-  page
+  keys(page)
     .getByLabel("ファイルから読み込む")
     .setInputFiles({ name: "lattice-shortcuts.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(value)) });
 
@@ -547,7 +553,7 @@ test("loading a file replaces the keys, and undo brings back the earlier ones", 
   await app.keyboard.press("Enter");
   await expect(read.locator(".kbd.key")).toHaveText(["m×"]);
   await expect(app.getByRole("button", { name: "すべて既定に戻す" })).toBeDisabled();
-  await expect(app.getByLabel("ファイルから読み込む"), "with nothing left to reset, the keyboard goes on to the load button").toBeFocused();
+  await expect(keys(app).getByLabel("ファイルから読み込む"), "with nothing left to reset, the keyboard goes on to the load button").toBeFocused();
 });
 
 test("a file that is not a shortcuts file, not text or too large is refused and changes nothing", async ({ app }) => {
@@ -556,10 +562,14 @@ test("a file that is not a shortcuts file, not text or too large is refused and 
   await addKey(app, "お気に入り", "x");
   await loadFile(app, { read: ["Q"], version: 4 });
   await expect(app.getByRole("alert")).toHaveText("このファイルは使えません");
-  await app.getByLabel("ファイルから読み込む").setInputFiles({ name: "binary", mimeType: "", buffer: Buffer.from([0xff, 0xfe, 0x00]) });
+  await keys(app)
+    .getByLabel("ファイルから読み込む")
+    .setInputFiles({ name: "binary", mimeType: "", buffer: Buffer.from([0xff, 0xfe, 0x00]) });
   await expect(app.getByRole("alert")).toHaveText("UTF-8のテキストファイルではありません");
   const big = JSON.stringify({ format: "lattice.shortcuts", version: 4, read: ["Q"] }) + " ".repeat(1024 * 1024);
-  await app.getByLabel("ファイルから読み込む").setInputFiles({ name: "big.json", mimeType: "application/json", buffer: Buffer.from(big) });
+  await keys(app)
+    .getByLabel("ファイルから読み込む")
+    .setInputFiles({ name: "big.json", mimeType: "application/json", buffer: Buffer.from(big) });
   await expect(app.getByRole("alert"), "a shortcuts file over the limit").toHaveText("ファイルが大きすぎます(1 MBまで)");
   await expect(row(app, "お気に入り").locator(".kbd.key")).toHaveText(["s×", "x×"]);
   await expect(row(app, "既読 / 未読").locator(".kbd.key")).toHaveText(["m×"]);
@@ -586,7 +596,7 @@ test("export writes the changed keys, shows where, and the file loads them back"
   await app.getByRole("button", { name: "すべて既定に戻す" }).click();
   await expect(row(app, "お気に入り").locator(".kbd.key")).toHaveText(["s×"]);
   await expect(app.getByRole("status"), "the reset replaces the export's message").toHaveText("すべて既定に戻しました");
-  await app
+  await keys(app)
     .getByLabel("ファイルから読み込む")
     .setInputFiles({ name: "lattice-shortcuts.json", mimeType: "application/json", buffer: Buffer.from(calls[0].json) });
   await expect(row(app, "お気に入り").locator(".kbd.key")).toHaveText(["s×", "x×"]);

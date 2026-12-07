@@ -10,7 +10,7 @@ const shows = (page: Page) =>
     window.__e2e.calls.filter((c) => c.cmd === "browser_set_bounds" || c.cmd === "browser_hide").map((c) => (c.cmd === "browser_hide" ? "hide" : "show")),
   );
 
-test("leaving the library hides the page, and coming back shows it with no hide sent after the show", async ({ shell }) => {
+test("a view's tab over the page hides it, and coming back shows it with no hide sent after the show", async ({ shell }) => {
   await shell.addInitScript((l) => localStorage.setItem("lattice.layout", l), JSON.stringify(LAYOUT));
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
@@ -21,7 +21,7 @@ test("leaving the library hides the page, and coming back shows it with no hide 
   await navItem(shell, "処理状況").click();
   await expect.poll(async () => (await shows(shell)).at(-1)).toBe("hide");
   const before = (await shows(shell)).length;
-  await navItem(shell, "すべての記事").click();
+  await shell.locator(".dpane").getByRole("tab").first().click();
   await expect.poll(async () => (await shows(shell)).slice(before)).toContain("show");
   await shell.waitForTimeout(300);
   const after = (await shows(shell)).slice(before);
