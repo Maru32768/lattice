@@ -83,3 +83,18 @@ test("the global filter lives in Settings › 取り込みフィルタ", async (
   await filter.getByRole("button", { name: "除外分を再評価" }).click();
   expect(await callsOf(app, "reevaluate_rejected")).toEqual([{ feedId: null }]);
 });
+
+test("canceling feed deletion with Esc stays on the feeds screen and keeps an open filter edit", async ({ app }) => {
+  await openFeeds(app);
+  await app.getByRole("button", { name: "Rust Blogの名前・アイコン・取り込みフィルタを編集" }).click();
+  const filter = app.getByRole("region", { name: "このフィードの取り込みフィルタ" });
+  await filter.getByLabel("本文の最短文字数").fill("420");
+
+  await app.getByRole("button", { name: "Rust Blogを削除" }).click();
+  const dialog = app.getByRole("alertdialog", { name: "フィード「Rust Blog」を削除しますか？" });
+  await expect(dialog).toBeVisible();
+  await app.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(app.locator("main.manage h1")).toHaveText("フィードを管理");
+  await expect(filter.getByLabel("本文の最短文字数")).toHaveValue("420");
+});

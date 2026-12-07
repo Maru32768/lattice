@@ -690,9 +690,14 @@ test("serving to a phone shows the QR code, warns about the open network, and a 
   await app.locator(".nav").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("スマホで読む", { exact: true }).click();
   await expect(app.getByRole("img", { name: "スマホで開くQRコード" })).toHaveCount(0);
+  const saveLive = app.getByRole("button", { name: "保存", exact: true }).first();
+  await expect(saveLive).toBeDisabled();
   await app.getByLabel("このPCから配信").selectOption("lan");
   await expect(app.getByText("暗号化されません")).toBeVisible();
-  await app.getByRole("button", { name: "保存", exact: true }).first().click();
+  await expect(saveLive).toBeEnabled();
+  await saveLive.click();
+  await expect(app.getByRole("status")).toHaveText("保存しました");
+  await expect(saveLive).toBeDisabled();
   await expect(app.getByRole("img", { name: "スマホで開くQRコード" })).toBeVisible();
   await expect(app.getByText("http://192.168.0.2:8787/", { exact: true })).toBeVisible();
   await expect(app.getByText("#t=")).toHaveCount(0);
