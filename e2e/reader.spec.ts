@@ -288,8 +288,29 @@ test("the ratio slider and Smart Mix are offered with 混在, and 対訳 pairs e
   await expect(pair).toContainText(translatable[0].text);
   await expect(app.locator(`#b-${blocks[4].id} .bi`), "code stays one column").toHaveCount(0);
   await expect(pair).toHaveCSS("display", "grid");
+  await sidePanel(app, "学習");
+  await expect(pair, "the companion beside it narrows the text: one under the other").toHaveCSS("display", "flex");
+  await app.getByRole("button", { name: "サイドパネルを閉じる" }).click();
+  await expect(pair).toHaveCSS("display", "grid");
   await app.setViewportSize({ width: 640, height: 900 });
   await expect(pair, "a narrow pane: the translation under its original").toHaveCSS("display", "flex");
+});
+
+test("対訳 stacks each pair while the stickies' column narrows the text beside it", async ({ app }) => {
+  await app.setViewportSize({ width: 1440, height: 900 });
+  await invoke(app, "sticky_ask", {
+    articleId: snapshot.id,
+    blockId: blocks[1].id,
+    parent: null,
+    origin: "text",
+    kind: "term",
+    quote: "snapshot",
+    question: "",
+  });
+  await open(app, snapshot.title!);
+  await app.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "対訳", exact: true }).click();
+  await expect(app.locator(".stickies[data-beside]")).toHaveCount(1);
+  await expect(app.locator(`#b-${translatable[0].id} .bi`)).toHaveCSS("display", "flex");
 });
 
 test("flipping English to the translation signals its word; reading on without a flip counts a clean read", async ({ app }) => {

@@ -420,8 +420,10 @@
 .blk.flip:hover, .blk.flip:focus-visible { background: var(--blk-hover); }
 .bi { display: flex; flex-direction: column; gap: 4px; }
 .bi-tr { padding-left: 12px; border-left: 2px solid var(--line2); color: var(--prose-dim); font-size: .94em; }
-@container (min-width: 720px) {
-  .reader.bilingual { max-width: max(var(--prose-w, 680px), 1200px); }
+@container (min-width: 720px) { .reader.bilingual { max-width: max(var(--prose-w, 680px), 1200px); } }
+/* Side by side by the text's own width: the pane's also holds the companion and the stickies' column. */
+.reader.bilingual { container: reader / inline-size; }
+@container reader (min-width: 720px) {
   .bi { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
   .bi-tr { padding-left: 0; border-left: 0; font-size: inherit; }
 }
