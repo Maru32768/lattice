@@ -112,6 +112,29 @@ test("the Pad tab and the drawer's pad share the writing, the save and the choic
   await expect(app.getByRole("tab", { name: /MVCC調査のPad/ })).toHaveCount(1);
 });
 
+test("Vim: the Pad tab takes a pad saved elsewhere while nothing is written, and typing after it saves from that one", async ({ shell }) => {
+  await shell.addInitScript(() => localStorage.setItem("lattice.chatVim", "on"));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await showDesk(shell, "MVCC調査");
+  await list(shell).getByRole("group", { name: "MVCC調査の説明とPad" }).getByRole("button", { name: "タブで開く" }).click();
+  const view = shell.locator(".pad-view");
+  const editor = view.getByRole("textbox", { name: "Pad" });
+  await expect(editor).toBeVisible();
+
+  await invoke(shell, "set_workbench_pad", { id: MVCC, body: "theirs", revision: 1 });
+  await shell.evaluate(() => window.__e2e.emit("article-changed", 0));
+  await expect(editor).toHaveText("theirs");
+
+  await editor.focus();
+  await shell.keyboard.type("X");
+  await expect(editor, "the editor stays as typing begins").toHaveText("theirsX");
+  await expect(editor).toBeFocused();
+  await view.getByRole("button", { name: "保存", exact: true }).click();
+  await expect.poll(async () => (await callsOf(shell, "set_workbench_pad")).at(-1)).toEqual({ id: MVCC, body: "theirsX", revision: 2 });
+  await expect(view.getByRole("alert")).toHaveCount(0);
+});
+
 test("the palette switches workbench", async ({ app }) => {
   await app.keyboard.press("Control+p");
   await app.keyboard.type("机を切り替え MVCC");

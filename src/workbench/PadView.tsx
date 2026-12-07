@@ -20,11 +20,17 @@ export function PadView({
   const vimOn = useVimEnabled();
   const [vimMode, setVimMode] = useState("NORMAL");
   const state = usePad(desk?.id ?? -1);
+  // The stored revision the Vim editor last took from outside: it keeps its own text, so a pad saved elsewhere while
+  // nothing is written here makes it anew, but a save of this window's does not (that would lose the cursor).
+  const [outside, setOutside] = useState(desk?.pad_revision ?? 0);
   if (!desk) {
     return <p className="doc-empty muted">{t("padView.gone")}</p>;
   }
   const { draft, error } = state;
   const pad = storedPad(desk, state);
+  if (!draft && pad.revision !== outside && state.saved?.revision !== pad.revision) {
+    setOutside(pad.revision);
+  }
   const newer = isNewer(desk, state);
   const text = draft?.body ?? pad.body;
   const changed = draft != null && draft.body !== pad.body;
@@ -64,7 +70,7 @@ export function PadView({
       {vimOn ? (
         <Suspense fallback={<div className="pad-text vim-editor" />}>
           <VimEditor
-            key={`${desk.id}:${state.epoch}`}
+            key={`${desk.id}:${state.epoch}:${outside}`}
             className="pad-text vim-editor"
             initial={text}
             label={t("deskHeader.pad")}
