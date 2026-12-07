@@ -21,7 +21,8 @@ test("an English WebView starts in English and sends the language choice", async
 test("the Reader, jobs, feeds, organize and vocabulary screens read in English", async ({ app }) => {
   await list(app).locator(".row").first().click();
   await expect(app.getByRole("button", { name: "Ask", exact: true })).toHaveAttribute("title", "Chat about this article");
-  await expect(app.getByRole("region", { name: "Summary" })).toBeVisible();
+  await app.locator(".docbar").getByRole("button", { name: "Side panel", exact: true }).click();
+  await expect(app.getByRole("complementary", { name: "Side panel" }).getByRole("tab")).toHaveText(["Note", "Summary & outline", "Details"]);
   await expect(app.getByRole("group", { name: "Language shown" })).toContainText("Original");
 
   await openJobs(app);

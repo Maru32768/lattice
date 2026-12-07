@@ -30,8 +30,9 @@
   -webkit-font-smoothing: antialiased;
   font-variant-ligatures: none; /* JetBrains Mono would join the slashes of URLs */
 }
+/* The Aa popover's theme (src/reader/typography.ts) on <html data-theme>; none follows the OS between the paper above and dark. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --bg: #18191B; --panel: #1F2022; --raise: #26272A; --doc: #1C1D1F;
     --ink: #E8E6E1; --ink2: #C3C1BB; --ink3: #9A9893; --ink4: #6E6F73; --on-ink: #18191B;
     --line: #2E2F32; --line2: #3B3C40; --line3: #2A2B2E;
@@ -48,6 +49,35 @@
     --scrim: rgba(0, 0, 0, .45); --shadow: rgba(0, 0, 0, .4); --shadow2: rgba(0, 0, 0, .2);
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+  --bg: #18191B; --panel: #1F2022; --raise: #26272A; --doc: #1C1D1F;
+  --ink: #E8E6E1; --ink2: #C3C1BB; --ink3: #9A9893; --ink4: #6E6F73; --on-ink: #18191B;
+  --line: #2E2F32; --line2: #3B3C40; --line3: #2A2B2E;
+  --hover: #2A2B2E; --active: #313236; --sel: #2B2C30; --sunken: #2A2B2E; --field: #2A2B2E; --foot: #222326;
+  --chip-hover: #55565B; --check: #6A6C70; --disabled: #5A5B5F; --zero: #7A7C80;
+  --acc: #8FB0E8; --acc-soft: #22304A; --acc-line: #34486E; --acc-ink: #B9CDF2; --acc-ink2: #93AEDD;
+  --opt-act: #253046; --bar: #2E2F33; --bar-fill: #5D6E92;
+  --tr: #D9A35A; --tr-soft: #3A2E1C; --tr-ink: #E3B877; --tr-ink2: #E3B877; --tr-dot: #A07A45; --tr-line: #A07A45;
+  --err: #E8826F; --err-soft: #3D2420; --err-ink: #F0A99B; --err-row: #2C1E1C; --err-line: #6A3A33; --err-att: #C0796D;
+  --ok: #6DB27B; --ok-ink: #8CCB98; --warn: #D9A35A; --warn-row: #2C261B;
+  --mark: #5A4720; --cite-blk: #1F2A3D; --hit-sel: #2F3034; --blk-hover: #25262A;
+  --prog: #333438;
+  --prose-ink: #E3E1DC; --prose-dim: #A9A7A2; --code-bg: #232427; --code-ink: #DADAD6;
+  --scrim: rgba(0, 0, 0, .45); --shadow: rgba(0, 0, 0, .4); --shadow2: rgba(0, 0, 0, .2);
+  color-scheme: dark;
+}
+:root[data-theme="white"] {
+  --bg: #F4F4F4; --panel: #ECECEC; --raise: #FFFFFF; --doc: #FFFFFF;
+  --line: #E3E3E3; --line2: #D0D0D0; --line3: #EDEDED;
+  --hover: #E8E8E8; --active: #E2E2E2; --sel: #E9E9E9; --sunken: #F0F0F0; --field: #F5F5F5; --foot: #FAFAFA;
+  --prose-ink: #1A1A1A; --code-bg: #F0F0F0;
+}
+:root[data-theme="sepia"] {
+  --bg: #EFE6D2; --panel: #E8DEC8; --raise: #FBF5E6; --doc: #F6EEDB;
+  --ink: #2E2416; --ink2: #4F4231; --ink3: #6E5F4B; --line: #DDD0B5; --line2: #CDBF9F; --line3: #E7DCC4;
+  --hover: #E6DABF; --active: #E0D3B6; --sel: #E8DDC4; --sunken: #EADFC6; --field: #F1E8D4; --foot: #F7F0DF;
+  --prose-ink: #3B2F1E; --prose-dim: #6B5A42; --code-bg: #E9DEC4; --code-ink: #3A2E1E; --blk-hover: #EDE2C9;
 }
 
 * { box-sizing: border-box; }

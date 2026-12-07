@@ -1,0 +1,72 @@
+import { useEffect } from "react";
+import { readPref, savePref, useSynced } from "../lib/prefs.ts";
+
+export const THEMES = ["system", "paper", "white", "sepia", "dark"] as const;
+export type Theme = (typeof THEMES)[number];
+export const STEPS = ["narrow", "normal", "wide"] as const;
+export type Step = (typeof STEPS)[number];
+
+/** How the Reader's text looks, and the app's colors (`system` follows the OS between paper and dark). */
+export interface Typography {
+  theme: Theme;
+  font: "serif" | "sans";
+  size: number;
+  lineHeight: Step;
+  width: Step;
+}
+
+export const MIN_SIZE = 14;
+export const MAX_SIZE = 22;
+export const DEFAULT: Typography = { theme: "system", font: "serif", size: 17, lineHeight: "normal", width: "normal" };
+const LINE_HEIGHTS: Record<Step, string> = { narrow: "1.55", normal: "1.78", wide: "2.0" };
+const WIDTHS: Record<Step, string> = { narrow: "580px", normal: "680px", wide: "820px" };
+
+const KEY = "lattice.typography";
+
+const pick = <T extends string>(of: readonly T[], v: unknown, d: T): T => (of.includes(v as T) ? (v as T) : d);
+
+/** The stored value, each part checked: one another version wrote, or none, falls back to the default. */
+export function parseTypography(raw: string | null): Typography {
+  let v: Partial<Record<keyof Typography, unknown>> = {};
+  try {
+    v = (JSON.parse(raw ?? "{}") as typeof v | null) ?? {};
+  } catch {
+    // A broken value is no value.
+  }
+  const size = typeof v.size === "number" && Number.isInteger(v.size) ? Math.min(MAX_SIZE, Math.max(MIN_SIZE, v.size)) : DEFAULT.size;
+  return {
+    theme: pick(THEMES, v.theme, DEFAULT.theme),
+    font: pick(["serif", "sans"] as const, v.font, DEFAULT.font),
+    size,
+    lineHeight: pick(STEPS, v.lineHeight, DEFAULT.lineHeight),
+    width: pick(STEPS, v.width, DEFAULT.width),
+  };
+}
+
+/** Puts `t` on the document: the theme for theme.css, the rest as the variables `.reader` and `.prose` read. */
+function apply(t: Typography) {
+  const root = document.documentElement;
+  if (t.theme === "system") {
+    delete root.dataset.theme;
+  } else {
+    root.dataset.theme = t.theme;
+  }
+  root.style.setProperty("--prose-font", t.font === "sans" ? "var(--sans)" : "var(--serif)");
+  root.style.setProperty("--prose-size", `${t.size}px`);
+  root.style.setProperty("--prose-lh", LINE_HEIGHTS[t.lineHeight]);
+  root.style.setProperty("--prose-w", WIDTHS[t.width]);
+}
+
+const load = () => parseTypography(readPref(KEY));
+
+/** The typography as saved, kept on the document; the setter saves it for every window. */
+export function useTypography() {
+  const [value, setValue] = useSynced(KEY, load);
+  useEffect(() => apply(value), [value]);
+  const set = (t: Typography) => {
+    setValue(t);
+    apply(t);
+    savePref(KEY, JSON.stringify(t));
+  };
+  return [value, set] as const;
+}

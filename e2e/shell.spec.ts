@@ -1,5 +1,5 @@
 // The title bar, the toolbars and the Reader / Page parity (H8–H14).
-import { test, expect, list, callsOf, navItem, openPage, toRoot } from "./harness.ts";
+import { test, expect, list, callsOf, navItem, openPage, toRoot, sidePanel } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 
@@ -188,31 +188,26 @@ test("Ctrl+T opens the search engine's start page in a new tab, as the tab strip
   await expect(app.locator("input.url-pill")).toBeFocused();
 });
 
-test("a saved article's summary shows in a strip above its page; it can be generated there (H13)", async ({ app }) => {
+test("a saved article's summary shows in the side panel beside its page; it can be generated there (H13)", async ({ app }) => {
   await openPage(app, snapshot.title!);
-  const toggle = app.locator(".docbar").getByRole("button", { name: "要約", exact: true });
-  await toggle.click();
+  const toggle = app.locator(".docbar").getByRole("button", { name: "サイドパネル", exact: true });
+  const side = await sidePanel(app, "要約･目次");
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  const strip = app.locator(".summary-strip");
-  // Closed at first: the summary's first line, opened to the whole on a click.
-  const row = strip.locator(".summary-row");
-  await expect(row).toHaveAttribute("aria-expanded", "false");
-  await row.click();
-  await expect(strip).toContainText("write skewは防げない");
-  // The strip sits above the placeholder the webview follows.
-  expect((await strip.boundingBox())!.y).toBeLessThan((await app.locator(".page-host").boundingBox())!.y);
+  await expect(side).toContainText("write skewは防げない");
+  // The panel sits beside the placeholder the webview follows, which gives way to it.
+  const host = (await app.locator(".page-host").boundingBox())!;
+  expect((await side.boundingBox())!.x).toBeGreaterThanOrEqual(host.x + host.width - 1);
 
   await openPage(app, ARTICLES.find((a) => a.id !== SNAPSHOT_ID && a.fetch_status === "ok" && !a.original_url.startsWith("local:"))!.title!);
-  await expect(app.locator(".docbar").getByRole("button", { name: "要約", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await app.locator(".summary-strip").getByRole("button", { name: "要約を作成" }).click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await side.getByRole("button", { name: "要約を作成" }).click();
   await expect.poll(async () => (await callsOf(app, "summarize_article")).length).toBe(1);
 });
 
 test("an unsaved page has no summary (H13)", async ({ app }) => {
   await app.evaluate(() => window.__e2e.emit("main-request", { kind: "open", docs: [{ kind: "page", url: "https://example.com/unsaved" }] }));
   await expect(app.locator(".docbar").getByRole("button", { name: "オフライン用に保存" })).toBeVisible();
-  await expect(app.locator(".docbar").getByRole("button", { name: "要約", exact: true })).toHaveCount(0);
-  await expect(app.locator(".summary-strip")).toHaveCount(0);
+  await expect(app.locator(".docbar").getByRole("button", { name: "サイドパネル", exact: true })).toHaveCount(0);
 });
 
 /** The right end of the toolbar, and the ⋯ menu's items, by name. */
@@ -230,16 +225,15 @@ test("the Reader and the Page toolbars carry the same article actions in the sam
   const reader = await tools(app);
   await openPage(app, snapshot.title!);
   const page = await tools(app);
-  expect(reader.buttons).toEqual(["お気に入り(s)", "既読にする(m)", "質問", "メモ", "フォーカスモード(Ctrl A › z)", expect.stringMatching(/^その他/)]);
-  // Page adds its summary strip's toggle before フォーカス.
-  expect(page.buttons).toEqual([...reader.buttons.slice(0, 4), "要約", ...reader.buttons.slice(4)]);
+  expect(reader.buttons).toEqual(["お気に入り(s)", "既読にする(m)", "質問", "サイドパネル", "フォーカスモード(Ctrl A › z)", expect.stringMatching(/^その他/)]);
+  expect(page.buttons).toEqual(reader.buttons);
   expect(reader.items[1]).toBe("描画して取り込み直す");
   expect(page.items[1]).toBe("表示中のページで取り込み直す");
   expect(page.items.toSpliced(1, 1)).toEqual(reader.items.toSpliced(1, 1));
   expect(reader.items.slice(-3)).toEqual(["URLをコピー", "エージェント用にコピー", "ライブラリから削除…"]);
 
   // The memo opens beside the page, as it does beside the Reader.
-  await app.locator(".docbar").getByRole("button", { name: "メモ", exact: true }).click();
+  await app.locator(".docbar").getByRole("button", { name: "サイドパネル", exact: true }).click();
   await expect(app.locator(".qz-panel")).toBeVisible();
   const host = (await app.locator(".page-host").boundingBox())!,
     panel = (await app.locator(".qz-panel").boundingBox())!;

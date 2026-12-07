@@ -1,5 +1,5 @@
 // Menus and popovers on Radix (H22–H24): the webview gate, outside presses, Escape and placement.
-import { test, expect, list, listCount, callsOf, openPage, listActions } from "./harness.ts";
+import { test, expect, list, listCount, callsOf, openPage, listActions, sidePanel } from "./harness.ts";
 import { ARTICLES, GROUPS } from "./fixtures.ts";
 import type { Locator } from "@playwright/test";
 
@@ -126,7 +126,7 @@ test("a menu over no webview is drawn in the frame it first appears (H22)", asyn
 test("a press outside in the app DOM closes the group picker and a menu (H23)", async ({ app }) => {
   const a = ARTICLES.find((x) => x.groups.includes(GROUPS[0].id))!;
   await list(app).locator(".row", { hasText: a.title! }).click();
-  const chip = app.locator(".art-chips").getByRole("button", { name: "＋ グループ" });
+  const chip = (await sidePanel(app, "情報")).getByRole("button", { name: "＋ グループ" });
   const picker = app.getByRole("dialog", { name: "グループ" });
   await chip.click();
   await expect(picker.getByRole("combobox")).toBeFocused();
@@ -162,7 +162,7 @@ test("a click in a page in another pane closes a popover; the focus a page gets 
   await app.keyboard.press("Control+\\");
   await expect(app.locator(".dpane")).toHaveCount(2);
   await list(app).locator(".row").nth(1).click();
-  const chip = app.locator(".dpane").nth(1).locator(".art-chips").getByRole("button", { name: "＋ グループ" });
+  const chip = (await sidePanel(app.locator(".dpane").nth(1), "情報")).getByRole("button", { name: "＋ グループ" });
   const picker = app.getByRole("dialog", { name: "グループ" });
   await chip.click();
   await expect(picker).toBeVisible();

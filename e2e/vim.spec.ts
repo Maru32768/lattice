@@ -111,9 +111,9 @@ test(":w saves and :q closes the note", async ({ page }) => {
   await chat(page);
   await (await listRow(page, title)).click();
   await expect(page.locator(".art-title")).toHaveText(title);
-  const button = page.getByRole("button", { name: "メモ", exact: true });
+  const button = page.getByRole("button", { name: "サイドパネル", exact: true });
   await button.click();
-  const panel = page.getByRole("complementary", { name: "メモ" });
+  const panel = page.getByRole("complementary", { name: "サイドパネル" });
   const note = panel.getByRole("textbox", { name: "メモ" });
   await expect(note).toBeFocused();
   await expect(panel.locator(".vim-mode")).toHaveText("INSERT");
@@ -136,8 +136,8 @@ test(":w saves and :q closes the note", async ({ page }) => {
 
 test("the textarea's note still works next to it: Vim off, autosave as before", async ({ app }) => {
   await (await listRow(app, title)).click();
-  await app.getByRole("button", { name: "メモ", exact: true }).click();
-  const note = app.getByRole("complementary", { name: "メモ" }).getByRole("textbox", { name: "メモ" });
+  await app.getByRole("button", { name: "サイドパネル", exact: true }).click();
+  const note = app.getByRole("complementary", { name: "サイドパネル" }).getByRole("textbox", { name: "メモ" });
   await expect(note).toHaveJSProperty("tagName", "TEXTAREA");
   await note.fill("plain");
   await expect.poll(async () => (await callsOf(app, "set_article_note")).at(-1)).toMatchObject({ body: "plain" });

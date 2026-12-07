@@ -21,6 +21,7 @@ import {
 import { BrowserView } from "../browser/BrowserView";
 import type { IconName } from "../ui/Icon";
 import { autoTranslates, translateOnSwitch, type LanguageMode } from "../reader/mixed";
+import { useTypography } from "../reader/typography";
 
 import { replayWord } from "../vocab/speech";
 import { ChatPane } from "../chat/ChatPane";
@@ -86,6 +87,7 @@ import {
   nextAsk,
   openTool,
   panes,
+  pickReaderLang,
   replaceTab,
   split,
   swap,
@@ -97,6 +99,7 @@ import {
   type Id,
   type Pane,
   type PageTab,
+  type ReaderLang,
   type Side,
   type Tab,
   type ToolDoc,
@@ -228,6 +231,8 @@ export default function App() {
   const { jobFailures, loadJobs } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
   const { vocab, marksOn, setMarks, marks, loadVocab, saveWordSeq, saveWord } = useVocab();
+  // Puts the saved theme and text settings on the document, and follows another window's change of them.
+  useTypography();
   const { layout, setLayout, layoutRef, views, setViews, viewsRef, loadView, refreshSaved, forgetPage } = useDocuments(fail);
   useScreen(layout);
   const [pageLang, setPageLang] = usePageLang(t, fail);
@@ -320,9 +325,13 @@ export default function App() {
   const [saving, setSaving] = useState<Id | null>(null);
   /** URLs from the palette currently being saved to the library: fetching can take a while and overlap. */
   const [indexing, setIndexing] = useState(0);
-  // The Reader keeps its own mode; the mixed ratio is the Page's (`pageLang.percent`), one setting for both.
-  const [mode, setMode] = useState<LanguageMode>("mixed");
-  const setPercent = (percent: number) => setPageLang({ ...pageLang, percent });
+  /** The Reader language last picked, which a Reader tab follows until it picks its own (`pickReaderLang`). */
+  const [lastLang, setLastLang] = useState<ReaderLang>({ mode: "mixed", percent: 70 });
+  const readerLangOf = (tab: Tab | undefined) => (tab?.kind === "reader" || tab?.kind === "page" ? tab.readerLang : undefined) ?? lastLang;
+  function setReaderLang(tab: Id, lang: ReaderLang) {
+    setLayout((l) => pickReaderLang(l, tab, lang, lastLang));
+    setLastLang(lang);
+  }
 
   const { scoped, shown, groups, order, counts, articleById } = useLibraryView({
     articles,
@@ -713,9 +722,8 @@ export default function App() {
   function nudgeRatio(delta: number) {
     if (cur?.kind === "page") {
       setPageLang({ mode: "mixed", percent: Math.max(0, Math.min(100, pageLang.percent + delta)) });
-    } else {
-      setMode("mixed");
-      setPercent(Math.max(0, Math.min(100, pageLang.percent + delta)));
+    } else if (cur?.kind === "reader") {
+      setReaderLang(cur.id, { mode: "mixed", percent: Math.max(0, Math.min(100, readerLangOf(cur).percent + delta)) });
       translateOnPick(curView, "mixed");
     }
   }
@@ -754,11 +762,8 @@ export default function App() {
   function setLang(m: LanguageMode, p?: number) {
     if (cur?.kind === "page") {
       setPageLang({ mode: m, percent: p ?? pageLang.percent });
-    } else {
-      setMode(m);
-      if (p != null) {
-        setPercent(p);
-      }
+    } else if (cur?.kind === "reader") {
+      setReaderLang(cur.id, { mode: m, percent: p ?? readerLangOf(cur).percent });
       translateOnPick(curView, m);
     }
   }
@@ -1600,13 +1605,10 @@ export default function App() {
         act={articleActs(a, false)}
         focus={tab.focus}
         matches={tab === cur ? readerMatches : undefined}
-        mode={mode}
-        percent={pageLang.percent}
+        mode={readerLangOf(tab).mode}
+        percent={readerLangOf(tab).percent}
         onLang={(m, p) => {
-          setMode(m);
-          if (p !== pageLang.percent) {
-            setPercent(p);
-          }
+          setReaderLang(tab.id, { mode: m, percent: p });
           translateOnPick(v, m);
         }}
         onPage={() => openPage(pageUrl(a), undefined, a, "active", pane.id)}

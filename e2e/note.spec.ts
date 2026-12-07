@@ -10,9 +10,9 @@ async function open(page: Page, id: number) {
 
 test("メモ: written beside the Reader, saved as you type, back when the article opens again", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
-  const button = app.getByRole("button", { name: "メモ", exact: true });
+  const button = app.getByRole("button", { name: "サイドパネル", exact: true });
   await button.click();
-  const panel = app.getByRole("complementary", { name: "メモ" });
+  const panel = app.getByRole("complementary", { name: "サイドパネル" });
   await panel.getByRole("textbox", { name: "メモ" }).fill("2PLと比べる");
   await expect(panel.getByRole("status")).toHaveText("保存しました");
   expect((await callsOf(app, "set_article_note")).at(-1)).toEqual({ id: SNAPSHOT_ID, body: "2PLと比べる", revision: 0 });
@@ -22,7 +22,7 @@ test("メモ: written beside the Reader, saved as you type, back when the articl
   await expect(button, "the toolbar marks an article with a memo").toHaveClass(/\bon\b/);
 
   await open(app, 2);
-  await expect(app.getByRole("button", { name: "メモ", exact: true })).not.toHaveClass(/\bon\b/);
+  await expect(app.getByRole("button", { name: "サイドパネル", exact: true })).not.toHaveClass(/\bon\b/);
   await open(app, SNAPSHOT_ID);
   await button.click();
   await expect(panel.getByRole("textbox", { name: "メモ" })).toHaveValue("2PLと比べる");
@@ -31,9 +31,9 @@ test("メモ: written beside the Reader, saved as you type, back when the articl
 test("メモ: a save that failed is sent again on the way out, says so when the panel comes back, and the alert goes once it lands", async ({ app }) => {
   const saves = async () => (await callsOf(app, "set_article_note")).length;
   await open(app, SNAPSHOT_ID);
-  const button = app.getByRole("button", { name: "メモ", exact: true });
+  const button = app.getByRole("button", { name: "サイドパネル", exact: true });
   await button.click();
-  const panel = app.getByRole("complementary", { name: "メモ" });
+  const panel = app.getByRole("complementary", { name: "サイドパネル" });
   const note = panel.getByRole("textbox", { name: "メモ" });
   await note.fill("the disk is full");
   await expect(panel.getByRole("alert")).toBeVisible();
@@ -67,9 +67,9 @@ const holdNotes = (app: Page) =>
 
 test("メモ: a failure that comes in after the panel was remounted reaches the panel that is open, and it can try again", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
-  const button = app.getByRole("button", { name: "メモ", exact: true });
+  const button = app.getByRole("button", { name: "サイドパネル", exact: true });
   await button.click();
-  const panel = app.getByRole("complementary", { name: "メモ" });
+  const panel = app.getByRole("complementary", { name: "サイドパネル" });
   const note = panel.getByRole("textbox", { name: "メモ" });
   await holdNotes(app);
   await note.fill("the disk is full");
@@ -88,9 +88,9 @@ test("メモ: a failure that comes in after the panel was remounted reaches the 
 
 test("メモ: a retry that lands after a remount clears the alert of the panel that is open", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
-  const button = app.getByRole("button", { name: "メモ", exact: true });
+  const button = app.getByRole("button", { name: "サイドパネル", exact: true });
   await button.click();
-  const panel = app.getByRole("complementary", { name: "メモ" });
+  const panel = app.getByRole("complementary", { name: "サイドパネル" });
   const note = panel.getByRole("textbox", { name: "メモ" });
   await note.fill("the disk is full");
   await expect(panel.getByRole("alert")).toBeVisible();
@@ -107,9 +107,9 @@ test("メモ: a retry that lands after a remount clears the alert of the panel t
 
 test("メモ: a failed save never comes back over newer text queued behind it", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
-  const button = app.getByRole("button", { name: "メモ", exact: true });
+  const button = app.getByRole("button", { name: "サイドパネル", exact: true });
   await button.click();
-  const panel = app.getByRole("complementary", { name: "メモ" });
+  const panel = app.getByRole("complementary", { name: "サイドパネル" });
   const note = panel.getByRole("textbox", { name: "メモ" });
   await holdNotes(app);
   await note.fill("the disk is full");
@@ -127,8 +127,8 @@ test("メモ: a failed save never comes back over newer text queued behind it", 
 
 test("メモ: text typed again while an earlier save of it is on its way is still saved last", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
-  await app.getByRole("button", { name: "メモ", exact: true }).click();
-  const note = app.getByRole("complementary", { name: "メモ" }).getByRole("textbox", { name: "メモ" });
+  await app.getByRole("button", { name: "サイドパネル", exact: true }).click();
+  const note = app.getByRole("complementary", { name: "サイドパネル" }).getByRole("textbox", { name: "メモ" });
   await holdNotes(app);
   await note.fill("first");
   await note.blur();
@@ -162,11 +162,11 @@ const twoPanels = async (page: Page, opened = 2) => {
   await page.addInitScript((layout) => localStorage.setItem("lattice.layout", layout), JSON.stringify(sameArticle));
   await page.goto("/");
   await expect(list(page).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-  const toggles = [0, 1].map((i) => page.locator(".dpane").nth(i).getByRole("button", { name: "メモ", exact: true }));
+  const toggles = [0, 1].map((i) => page.locator(".dpane").nth(i).getByRole("button", { name: "サイドパネル", exact: true }));
   for (const toggle of toggles.slice(0, opened)) {
     await toggle.click();
   }
-  const panels = [0, 1].map((i) => page.locator(".dpane").nth(i).getByRole("complementary", { name: "メモ" }));
+  const panels = [0, 1].map((i) => page.locator(".dpane").nth(i).getByRole("complementary", { name: "サイドパネル" }));
   return { toggles, panels, notes: panels.map((panel) => panel.getByRole("textbox", { name: "メモ" })) };
 };
 const savedBodies = async (page: Page) => (await callsOf(page, "set_article_note")).map((s) => (s as { body: string }).body);
@@ -181,7 +181,7 @@ test("メモ: in a narrow pane the panel covers the article at the pane's full w
   await expect(pane.locator(".doc-scroll")).toBeHidden();
   await notes[0].focus();
   await expect(notes[0]).toHaveCSS("outline-style", "solid");
-  await panels[0].getByRole("button", { name: "メモを閉じる" }).click();
+  await panels[0].getByRole("button", { name: "サイドパネルを閉じる" }).click();
   await expect(pane.locator(".doc-scroll")).toBeVisible();
 });
 
@@ -232,8 +232,8 @@ for (const vim of [false, true]) {
     );
     await page.goto("/");
     await expect(list(page).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-    await page.locator(".dpane").first().getByRole("button", { name: "メモ", exact: true }).click();
-    const note = page.getByRole("complementary", { name: "メモ" }).getByRole("textbox", { name: "メモ" });
+    await page.locator(".dpane").first().getByRole("button", { name: "サイドパネル", exact: true }).click();
+    const note = page.getByRole("complementary", { name: "サイドパネル" }).getByRole("textbox", { name: "メモ" });
     await expect(note).toBeFocused();
     return note;
   };
@@ -272,13 +272,13 @@ for (const vim of [false, true]) {
 
 const stored = (page: Page) => storedNote(page, SNAPSHOT_ID);
 const memoPanel = (page: Page) => {
-  const panel = page.getByRole("complementary", { name: "メモ" });
+  const panel = page.getByRole("complementary", { name: "サイドパネル" });
   return { panel, note: panel.getByRole("textbox", { name: "メモ" }) };
 };
 
 test("メモ: what another window saves or adds comes in where nothing here is unsent, with the keyboard kept, and the toolbar marks it", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
-  const button = app.getByRole("button", { name: "メモ", exact: true });
+  const button = app.getByRole("button", { name: "サイドパネル", exact: true });
   await expect(button).not.toHaveClass(/\bon\b/);
   await invoke(app, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 0 });
   await expect(button, "with the panel closed").toHaveClass(/\bon\b/);
@@ -300,7 +300,7 @@ test("Vim: the memo's own saves keep its editor and the cursor, and another wind
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   await open(shell, SNAPSHOT_ID);
-  await shell.getByRole("button", { name: "メモ", exact: true }).click();
+  await shell.getByRole("button", { name: "サイドパネル", exact: true }).click();
   const { panel, note } = memoPanel(shell);
   await expect(note).toBeFocused();
   // An editor made again is a new element, without this.
@@ -327,7 +327,7 @@ test("メモ: typing not yet saved when another window's save comes stays under 
   app,
 }) => {
   await open(app, SNAPSHOT_ID);
-  await app.getByRole("button", { name: "メモ", exact: true }).click();
+  await app.getByRole("button", { name: "サイドパネル", exact: true }).click();
   const { panel, note } = memoPanel(app);
   await expect(note).toBeFocused();
   await typedAsAnotherSaves(app, SNAPSHOT_ID, "mine", "theirs", 0);
@@ -362,7 +362,7 @@ test("メモ: a save waiting behind a refused one is dropped when the panel take
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   await open(shell, SNAPSHOT_ID);
-  await shell.getByRole("button", { name: "メモ", exact: true }).click();
+  await shell.getByRole("button", { name: "サイドパネル", exact: true }).click();
   const { panel, note } = memoPanel(shell);
   const sent = async () => (await callsOf(shell, "set_article_note")).length;
   await note.fill("a");
@@ -393,7 +393,7 @@ test("メモ: a save waiting when the saved memo is loaded is dropped, and does 
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   await open(shell, SNAPSHOT_ID);
-  await shell.getByRole("button", { name: "メモ", exact: true }).click();
+  await shell.getByRole("button", { name: "サイドパネル", exact: true }).click();
   const { panel, note } = memoPanel(shell);
   const sent = async () => (await callsOf(shell, "set_article_note")).length;
   await note.fill("a");
@@ -428,7 +428,7 @@ test("メモ: a save waiting when the panel comes up again on a newer memo is dr
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   await open(shell, SNAPSHOT_ID);
-  const button = shell.getByRole("button", { name: "メモ", exact: true });
+  const button = shell.getByRole("button", { name: "サイドパネル", exact: true });
   await button.click();
   const { panel, note } = memoPanel(shell);
   const sent = async () => (await callsOf(shell, "set_article_note")).length;
@@ -475,7 +475,7 @@ test("Vim: a save refused for another window's that landed first comes back unde
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   await open(shell, SNAPSHOT_ID);
-  await shell.getByRole("button", { name: "メモ", exact: true }).click();
+  await shell.getByRole("button", { name: "サイドパネル", exact: true }).click();
   const { panel, note } = memoPanel(shell);
   await expect(note).toBeFocused();
   await note.evaluate((el) => void ((el as { first?: boolean }).first = true));
@@ -506,7 +506,7 @@ test("Vim: a save refused for another window's that landed first comes back unde
 
 test("メモ: a memo cleared to spaces counts as saved, so another window's save then comes in without a warning", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
-  await app.getByRole("button", { name: "メモ", exact: true }).click();
+  await app.getByRole("button", { name: "サイドパネル", exact: true }).click();
   const { panel, note } = memoPanel(app);
   await note.fill("first");
   await expect(panel.getByRole("status")).toHaveText("保存しました");
@@ -519,7 +519,7 @@ test("メモ: a memo cleared to spaces counts as saved, so another window's save
 
 test("メモ: spaces typed into a blank memo are not sent, so they raise no revision for another window to warn of", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
-  await app.getByRole("button", { name: "メモ", exact: true }).click();
+  await app.getByRole("button", { name: "サイドパネル", exact: true }).click();
   const { panel, note } = memoPanel(app);
   await note.fill("  ");
   await note.blur();
@@ -530,7 +530,7 @@ test("メモ: spaces typed into a blank memo are not sent, so they raise no revi
 
 test("メモ: spaces typed over the memo as another window clears it take the cleared memo without a warning", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
-  await app.getByRole("button", { name: "メモ", exact: true }).click();
+  await app.getByRole("button", { name: "サイドパネル", exact: true }).click();
   const { panel, note } = memoPanel(app);
   await note.fill("first");
   await expect(panel.getByRole("status")).toHaveText("保存しました");
@@ -543,7 +543,7 @@ test("メモ: spaces typed over the memo as another window clears it take the cl
 
 test("メモ: the warning comes back with the panel, over the typing it keeps", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
-  const button = app.getByRole("button", { name: "メモ", exact: true });
+  const button = app.getByRole("button", { name: "サイドパネル", exact: true });
   await button.click();
   const { panel, note } = memoPanel(app);
   await expect(note).toBeFocused();

@@ -349,8 +349,9 @@
 .matches .chip { padding: 0 6px; }
 .doc-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 
-.reader { max-width: 680px; margin: 0 auto; padding: 40px 48px 120px; }
-.prose { font-family: var(--serif); font-size: 17px; line-height: 1.78; color: var(--prose-ink); }
+/* --prose-*: the Aa popover's settings (src/reader/typography.ts). */
+.reader { max-width: var(--prose-w, 680px); margin: 0 auto; padding: 40px 48px 120px; }
+.prose { font-family: var(--prose-font, var(--serif)); font-size: var(--prose-size, 17px); line-height: var(--prose-lh, 1.78); color: var(--prose-ink); }
 .art-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--ink3); }
 .art-meta .src { color: var(--ink2); font-weight: 500; }
 .art-title { margin: 10px 0 14px; font-size: 30px; line-height: 1.3; font-weight: 600; letter-spacing: -.005em; text-wrap: balance; color: var(--ink); }
@@ -364,7 +365,15 @@
 .art-relevance { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 10px 0 0; font-size: 12.5px; color: var(--ink2); }
 .imp-score { font: 600 11px var(--mono); color: var(--acc-ink); }
 
-.summary-strip { flex: none; max-height: 40%; overflow-y: auto; margin: 0 10px; padding: 4px 14px; background: var(--raise); border: 1px solid var(--line); border-top: 0; }
+.tldr { margin: 0 0 24px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); }
+.tldr .summary-row .cap { font: 600 11px var(--mono); letter-spacing: .04em; }
+.tldr .summary-body, .tldr .summary-note { padding-left: 0; }
+.ty-btn { min-width: 30px; justify-content: center; font: 600 13px var(--serif); }
+.ty-pop { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.ty-row { display: flex; align-items: center; gap: 10px; }
+.ty-label { flex: none; width: 72px; font-size: 12px; color: var(--ink3); }
+.ty-row .seg { flex-wrap: wrap; }
+.ty-size { display: inline-flex; align-items: center; padding: 0 8px; font-size: 12px; }
 .summary-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 26px; padding: 0; border: 0; background: transparent; text-align: left; font-size: 13px; color: var(--ink2); }
 .summary-row .cap { flex: none; font-size: 11px; letter-spacing: .06em; color: var(--ink3); }
 .summary-row .first { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

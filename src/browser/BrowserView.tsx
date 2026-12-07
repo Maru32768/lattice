@@ -1,12 +1,15 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { browser, isLocal, isPdfPage, type ArticleRow, type ArticleView, type Bounds, type OverlayLabels } from "../api";
+import { api, browser, isLocal, isPdfPage, type ArticleRow, type ArticleView, type Bounds, type OverlayLabels } from "../api";
 import type { LanguageMode } from "../reader/mixed";
 import type { PageTab } from "../layout/layout";
-import { ArticleTools, LangSeg, Summary, ViewSeg, type DocActions } from "../reader/Reader";
-import { useSidePanel } from "../reader/sidePanel";
-import { NotePanel } from "../reader/NotePanel";
-import { Menu, pageDrawn, useCovered } from "../ui/Popover";
+import { ArticleTools, LangSeg, ViewSeg, type DocActions } from "../reader/Reader";
+import { useCompanion, type CompanionTab } from "../reader/sidePanel";
+import { CompanionPanel, SummaryPane } from "../reader/CompanionPanel";
+import { NotePanel, addToNote } from "../reader/NotePanel";
+import { StickyDeck } from "../reader/StickyColumn";
+import { useStickies } from "../reader/useStickies";
+import { Menu, pageDrawn, useCovered, type MenuItem } from "../ui/Popover";
 import { Icon } from "../ui/Icon";
 import { getEngine, homeOf, toNavigation } from "./engines";
 import { useT, type T } from "../i18n";
@@ -36,23 +39,12 @@ function boundsOf(el: HTMLElement | null): Bounds | null {
   return r ? { x: r.left, y: r.top, width: r.width, height: r.height } : null;
 }
 
-const failedOf = (v: ArticleView) => v.article.fetch_status === "failed" || v.article.extraction_status === "failed";
-const SUMMARY_KEY = "lattice.pageSummary";
-/** Whether the Page view shows the saved article's summary strip: a per-device choice. */
-function summaryShown() {
-  try {
-    return localStorage.getItem(SUMMARY_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-function showSummary(on: boolean) {
-  try {
-    localStorage.setItem(SUMMARY_KEY, on ? "1" : "0");
-  } catch {
-    /* the choice lasts for this view only */
-  }
-  return on;
+const PAGE_TABS: readonly CompanionTab[] = ["note", "summary", "stickies"];
+
+/** The saved article's tools on the Page toolbar, the companion marked when the article has stickies for its deck. */
+function SavedTools(props: { view: ArticleView; act: DocActions; companion: boolean; onCompanion: () => void; rerender?: MenuItem }) {
+  const stickies = useStickies(props.view.article.id).saved.length > 0;
+  return <ArticleTools {...props} stickies={stickies} />;
 }
 
 export interface PageLang {
@@ -177,7 +169,7 @@ export function BrowserView({
   saving: boolean;
   /** The group a save also puts the page in (the one whose list is open). */
   saveGroup: string | null;
-  /** Grows when the summary shortcut asks this tab to show or hide its summary strip. */
+  /** Grows when the summary shortcut asks this tab to show or hide the companion's summary. */
   summaryRequest: number;
   lang: PageLang;
   /** Opens an http(s) URL typed in the URL bar or the home page. */
@@ -195,19 +187,16 @@ export function BrowserView({
   // Open app overlays (palette, popover, menu): the native webview would hide any it overlaps, so a still of it stands in.
   const covered = useCovered(host);
   const [still, setStill] = useState<string | null>(null);
-  const [summary, setSummary] = useState(summaryShown);
-  /** The strip was shown by the shortcut: it opens to the full text, since that is what the key is for. */
-  const [summaryByKey, setSummaryByKey] = useState(false);
+  const companion = useCompanion(tab.id, PAGE_TABS);
   const seenSummary = useRef(summaryRequest);
+  const onSummaryKey = useEffectEvent(() => companion.toggleTab("summary"));
   useEffect(() => {
     if (summaryRequest > seenSummary.current) {
-      setSummaryByKey(true);
-      setSummary((s) => showSummary(!s));
+      onSummaryKey();
     }
     seenSummary.current = summaryRequest;
   }, [summaryRequest]);
   const [editAt, setEditAt] = useState(0);
-  const [panel, togglePanel, closePanel] = useSidePanel(saved?.id ?? 0);
   /** The page as drawn now, decoded; null while it loads or off Windows. */
   const grab = useEffectEvent(async () => {
     const png = tab.loading ? null : await browser.capture(id).catch(() => null);
@@ -489,31 +478,15 @@ export function BrowserView({
           </span>
         )}
         {shown && shownAct ? (
-          <ArticleTools
+          <SavedTools
             view={shown}
             act={shownAct}
-            panel={panel}
-            onPanel={togglePanel}
+            companion={companion.open}
+            onCompanion={companion.toggle}
             rerender={
               pdf ? undefined : { label: saving ? t("browserView.saving") : t("browserView.saveRendered"), onSelect: onSave, disabled: saving || loading }
             }
-          >
-            {!failedOf(shown) && (
-              <button
-                className={`tb${summary ? " on" : ""}`}
-                aria-pressed={summary}
-                aria-label={t("reader.summary")}
-                title={t("browserView.summaryHint")}
-                onClick={() => {
-                  setSummaryByKey(false);
-                  setSummary(showSummary(!summary));
-                }}
-              >
-                <Icon name="summary" />
-                <span className="lbl">{t("reader.summary")}</span>
-              </button>
-            )}
-          </ArticleTools>
+          />
         ) : (
           !saved &&
           !pdf && (
@@ -550,17 +523,29 @@ ${t("browserView.addToGroup", { name: saveGroup })}`
       >
         <b />
       </div>
-      {/* A strip above the page; the webview shrinks to the placeholder below it. */}
-      {summary && shown && !failedOf(shown) && (
-        <div className="summary-strip">
-          <Summary view={shown} onSummarize={shownAct!.onSummarize} onSource={(b) => shownAct!.onFocusBlock(b, "summary")} initialOpen={summaryByKey} />
-        </div>
-      )}
       <div className="doc-body">
         <div ref={host} className="page-host" data-page-key={id}>
           {still && <img className="page-still" src={still} alt="" />}
         </div>
-        {panel === "note" && shown && <NotePanel key={shown.article.id} view={shown} onClose={closePanel} />}
+        {/* Beside the page; the webview shrinks to the placeholder. */}
+        {companion.open && shown && shownAct && (
+          <CompanionPanel tabs={PAGE_TABS} tab={companion.tab} onTab={companion.show} onClose={companion.close}>
+            {companion.tab === "note" ? (
+              <NotePanel key={shown.article.id} view={shown} onClose={companion.close} />
+            ) : companion.tab === "summary" ? (
+              <SummaryPane view={shown} onSummarize={shownAct.onSummarize} onSource={(b) => shownAct.onFocusBlock(b, "summary")} />
+            ) : (
+              <StickyDeck
+                key={shown.article.id}
+                article={shown.article.id}
+                blocks={shown.blocks}
+                onSource={(b) => shownAct.onFocusBlock(b, "sticky")}
+                onNote={(text) => addToNote(shown, text)}
+                onWord={(word) => api.vocabAdd(word)}
+              />
+            )}
+          </CompanionPanel>
+        )}
       </div>
     </div>
   );

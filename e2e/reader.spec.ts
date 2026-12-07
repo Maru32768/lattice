@@ -69,41 +69,43 @@ test("a summary's sentences and points go to the blocks they cite, and a number 
   await summary.getByRole("button", { name: "出典3へ" }).click();
   await expect(app.locator("#b-106")).toHaveClass(/is-cite/);
   await expect(app.locator("#b-106 .blk-label")).toHaveText("要約の出典");
-  // The summary is pinned above the text, so it stays in view beside the block it cites.
+  // The side panel opens at the summary, so it stays in view beside the block it cites.
+  const side = app.getByRole("tabpanel", { name: "要約･目次" });
   await expect(app.locator("#b-106")).toBeInViewport();
-  await expect(summary.getByRole("button", { name: "出典3へ" })).toBeInViewport();
+  await expect(side.getByRole("button", { name: "出典3へ" })).toBeInViewport();
 
-  // From the Page view's strip, a citation opens the Reader at its block, with the summary open.
+  // The tab's Page view keeps the side panel at the summary; a citation there opens the Reader at its block.
   await app.keyboard.press("g");
   await app.keyboard.press("v");
-  await app.keyboard.press("g");
-  await app.keyboard.press("y");
-  await app.locator(".summary-strip").getByRole("button", { name: "出典2へ" }).click();
+  await expect(app.locator(".page-host")).toBeVisible();
+  await side.getByRole("button", { name: "出典2へ" }).click();
   await expect(app.locator("#b-103")).toHaveClass(/is-cite/);
   await expect(app.locator("#b-103 .blk-label")).toHaveText("要約の出典");
-  await expect(app.locator(".summary-strip .summary-body")).toContainText("MVCCで実装する");
+  await expect(side.locator(".summary-body")).toContainText("MVCCで実装する");
   // Not the place this tab's Reader kept at the jump before.
   await expect(app.locator("#b-103")).toBeInViewport({ ratio: 1 });
 });
 
-test("g y opens and closes the summary, in the Reader and as the Page view's strip", async ({ app }) => {
+test("g y opens and closes the side panel's summary, in the Reader and the Page view", async ({ app }) => {
   const press = async (...keys: string[]) => {
     for (const k of keys) {
       await app.keyboard.press(k);
     }
   };
+  const side = app.getByRole("tabpanel", { name: "要約･目次" });
   await open(app, snapshot.title!);
   await press("g", "y");
-  await expect(app.locator(".summary-body")).toContainText("MVCCで実装する");
+  await expect(side.locator(".summary-body")).toContainText("MVCCで実装する");
   await press("g", "y");
-  await expect(app.locator(".summary-body")).toHaveCount(0);
+  await expect(side).toHaveCount(0);
 
   await press("g", "v");
-  await expect(app.locator(".summary-strip")).toHaveCount(0);
+  await expect(app.locator(".page-host")).toBeVisible();
+  await expect(side).toHaveCount(0);
   await press("g", "y");
-  await expect(app.locator(".summary-strip .summary-body"), "shown by the key: opened to the text").toContainText("MVCCで実装する");
+  await expect(side.locator(".summary-body")).toContainText("MVCCで実装する");
   await press("g", "y");
-  await expect(app.locator(".summary-strip")).toHaveCount(0);
+  await expect(side).toHaveCount(0);
 });
 
 const other = ARTICLES.find((a) => a.id !== SNAPSHOT_ID && a.fetch_status === "ok" && a.title)!;
@@ -134,7 +136,7 @@ test("the Reader keeps the article before, toolbar and all, until the next one's
   await expect(shell.locator(".art-title")).toHaveText(other.title!);
 });
 
-test("the Page view keeps the summary strip until the next article's view comes", async ({ shell }) => {
+test("the Page view keeps the side panel's summary until the next article's view comes", async ({ shell }) => {
   const views = await holdingViews(shell);
   await (await listRow(shell, snapshot.title!)).click();
   await views.release();
@@ -143,14 +145,15 @@ test("the Page view keeps the summary strip until the next article's view comes"
   await shell.keyboard.press("v");
   await shell.keyboard.press("g");
   await shell.keyboard.press("y");
-  await expect(shell.locator(".summary-strip .summary-body")).toContainText("MVCCで実装する");
+  const side = shell.getByRole("tabpanel", { name: "要約･目次" });
+  await expect(side.locator(".summary-body")).toContainText("MVCCで実装する");
 
   await (await listRow(shell, other.title!)).click();
   await views.reads(2);
-  await expect(shell.locator(".summary-strip .summary-body"), "the article before's, beside its page").toContainText("MVCCで実装する");
+  await expect(side.locator(".summary-body"), "the article before's, beside its page").toContainText("MVCCで実装する");
   await views.release();
-  await expect(shell.locator(".summary-strip"), "the next article's, which has no summary yet").not.toContainText("MVCCで実装する");
-  await expect(shell.locator(".summary-strip")).toBeVisible();
+  await expect(side, "the next article's, which has no summary yet").not.toContainText("MVCCで実装する");
+  await expect(side.getByRole("button", { name: "要約を作成" })).toBeVisible();
 });
 
 const untranslated = ARTICLES.find((a) => a.id % 3 === 0 && a.fetch_status === "ok" && a.title && a.language !== "ja")!;

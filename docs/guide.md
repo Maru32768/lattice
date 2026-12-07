@@ -228,7 +228,7 @@ An article opens where you last read it, in either view, also after Lattice star
 
 Imported Markdown and EPUBs have no original web page, so they have no Page view. The Page view of a PDF shows the saved original. This works offline, for a PDF imported from a file and for one saved from a URL. Here you can check the original layout and equations. **Mixed** and **Translated** draw the translation over the original's paragraphs, except on pages set in vertical Japanese. Formulas are not sent to the AI provider: they go into the translation as the paper sets them. Zoom with `Ctrl`+wheel. `Ctrl`+`+` zooms in and `Ctrl`+`0` zooms back. The ☰ at the top left opens the contents. When a PDF has no bookmarks, Lattice builds them from its headings. **Page layout** at the top left (below the ☰ when there are contents) chooses how the pages are shown: **Scroll**, **One page**, **Two pages**, **Two pages, first page alone**, **Two pages, right to left** or **Two pages, right to left, first page alone**. Except in **Scroll**, each page or spread fits the height of the Page view and appears alone on the screen. `←`, `→`, `Space`, similar keys and the wheel turn one page or spread at a time. Zooming in switches to **Scroll**. The right-to-left spreads lay their pages out from the right, and `←` turns forward. Clicking a link inside the PDF goes to its place, and the back button returns. With **Mixed** or **Translated** on, **Translate this page** at the top right of a page translates only that page, including a paragraph that runs on to another page. When the page is done, pointing at it shows **Translate this page again**. If that fails, the old translation stays saved, and the same button shows it again.
 
-**The toolbar.** Both views have the same buttons at the right end of the toolbar: **Favorite**, **Mark as read**, **Ask**, **Quiz**, **Note**, focus mode and the ⋯ menu. The ⋯ menu has:
+**The toolbar.** Both views have the same buttons at the right end of the toolbar: **Favorite**, **Mark as read**, **Ask**, **Quiz**, **Side panel**, focus mode and the ⋯ menu. **Text and theme** (Aa) on the Reader toolbar sets the color theme (System, Paper, White, Sepia or Dark), the typeface, text size, line spacing and text width. The ⋯ menu has:
 
 - **Re-extract**: rebuilds the article from the saved HTML, PDF, EPUB or Markdown without going online. Use it after a Lattice update improves text extraction.
 - The import-again actions (see [Pages that don't extract well](#pages-that-dont-extract-well))
@@ -298,16 +298,16 @@ When the server is not running (or is still loading the model), translation fail
 
 ### Summaries
 
-Click **Summarize** under **Summary** at the top of the Reader, and the AI summarizes the article. The summary shows only its first line; click it to read all of it. The summary stays at the top as you scroll the article.
+In the Reader, the summary appears at the start of the article, under the title, as **TL;DR**. It shows only its first line; click it to read all of it. If there is no summary yet, click **Side panel** on the toolbar and then **Summarize** on its **Summary & outline** tab, and the AI summarizes the article.
 
-- In an open summary, the numbers after a sentence or key point refer to the passages it comes from. To go to a passage in the Reader, click its number. In the Page view's summary, a click also switches to the Reader and opens the summary there.
+- In an open summary, the numbers after a sentence or key point refer to the passages it comes from. Click a number to go to its passage in the Reader. The side panel's **Summary & outline** opens too, so you can read the summary and the passage side by side.
 - A number in the summary that the article does not contain gets a wavy underline and is listed below the summary. A number rounded from one in the article, or converted to another unit, is underlined and listed too.
 - For an article over 100,000 characters, Lattice sends the start and the end to the AI and leaves out the middle.
 - **Extra instructions for summaries** in **Settings › Summaries & chat** adds instructions for summaries only.
 - **Summarize automatically** in **Settings › Summaries & chat** writes a summary for each newly saved article, for **All articles** or only for those rated at or above an importance, such as **Importance 4 or higher** (the summary then waits for the rating, so it needs **About you** and **Rate newly saved articles**). It is **Off** by default, because each summary is an LLM call.
 - If the article's text or the summary settings change after a summary is made, or an app update changes how summaries are made, the summary says so. To update it, click **Regenerate** in the open summary, or **Regenerate the summary** in the ⋯ menu. Summaries are never regenerated on their own.
 
-In the Page view of a saved article, **Summary** in the toolbar shows the same summary above the page. Press `g y` to open or close the summary: in the Page view it shows the whole summary above the page, and pressing it again closes it.
+The side panel's **Summary & outline** shows the summary and an outline made from the article's headings. Click a heading in the outline to go to it (the outline is in the Reader only). Press `g y` to open or close **Summary & outline**.
 
 ### See search matches in an article
 
@@ -456,8 +456,8 @@ Classification groups up to 20 unclassified articles into one call. To stop it, 
 
 Once you have written [About you](#write-about-you), the AI provider rates each newly saved article from 1 to 5 for how important it is to you, with a one-line reason. It weighs both how close the article is to your interests and what you would gain from reading it, judged against what About you says you value. So a basic article on one of your topics can rate lower than an insightful one from a neighboring field. The five levels are **Not for you**, **Low priority**, **Read if interested**, **Worth reading soon** and **Must read**.
 
-- In the article list, articles rated 4 or 5 have a mark. Hold the pointer over it to see the reason. The Reader shows the rating and reason under the title.
-- You can pick the importance by hand under the title in the Reader. Your pick overrides the AI rating and stays when articles are rated again. Pick **Leave it to AI** to go back to the AI rating.
+- In the article list, articles rated 4 or 5 have a mark. Hold the pointer over it to see the reason. The Reader shows the rating and reason on the side panel's **Details** tab.
+- You can pick the importance by hand on the side panel's **Details** tab in the Reader. Your pick overrides the AI rating and stays when articles are rated again. Pick **Leave it to AI** to go back to the AI rating.
 - The list's **Important 4+** chip narrows it to articles rated at least **Lowest importance in Important** in **Settings › Importance** (4 by default). The number beside **Inbox** counts those articles too.
 - To stop rating, turn off **Rate newly saved articles** in **Settings › Importance**.
 
@@ -642,9 +642,9 @@ Stickies appear in a column to the right of the text, each at the height of the 
 
 ### Notes
 
-Click **Note** on the Reader or Page toolbar to open a note beside the article. Each article has one note in plain text. Lattice saves it when you stop typing and shows **Saved** above it.
+Click **Side panel** on the Reader or Page toolbar to open the side panel beside the article. On its **Note** tab, each article has one note in plain text. Lattice saves it when you stop typing and shows **Saved** above it. Each document pane has its own side panel. In the Reader it also has **Details** (tags, groups, importance and the original URL), and in the Page view **Stickies** (the article's stickies).
 
-- An article with a note has **Note** highlighted on its toolbar.
+- An article with a note (in the Page view, also one with stickies) has a mark on **Side panel** on its toolbar.
 - With [Vim key bindings](#vim-key-bindings) on, the note takes Vim keys.
 - The note and the quiz open in the same place. Opening one closes the other.
 - An article open in two windows has one note. A window loads the note immediately when another window saves it. If what you typed in a window is not saved yet, the window keeps it and tells you that another window saved the note. Click **Save mine over it** or **Load the saved note**.
@@ -1113,7 +1113,7 @@ All of Lattice's data is in one SQLite database file: articles, the fetched HTML
 - **Logs** stay in `%LOCALAPPDATA%\Lattice\logs` even when you move the data folder (a portable copy uses `data\logs`).
 - **Development builds** (built from source) use a separate `Lattice Dev` folder. Their data, logs and built-in browser logins are not shared with release builds. Data in folders used by older test builds is not moved automatically.
 
-**Settings stored on this computer only.** These settings are kept outside the database, so they are not in backups and do not carry over to another computer: recent searches, the Page view's summary button, which folders are expanded, whether a PDF's **Contents** is open and how its pages are shown, each list's filters, where you left each list and article, and each window's tabs and panes. **Start Lattice when Windows starts** and the location of the data folder are also recorded on this computer. The other settings in Settings, including shortcuts and Vim, are saved in the database.
+**Settings stored on this computer only.** These settings are kept outside the database, so they are not in backups and do not carry over to another computer: recent searches, which folders are expanded, whether a PDF's **Contents** is open and how its pages are shown, each list's filters, where you left each list and article, and each window's tabs and panes. **Start Lattice when Windows starts** and the location of the data folder are also recorded on this computer. The other settings in Settings, including shortcuts and Vim, are saved in the database.
 
 ### Unused translations
 

@@ -13,6 +13,7 @@ export const SYNCED = [
   "lattice.translateOnSwitch",
   "lattice.vocabMarks",
   "lattice.importNoAutoTranslate",
+  "lattice.typography",
 ] as const;
 type SyncedKey = (typeof SYNCED)[number];
 

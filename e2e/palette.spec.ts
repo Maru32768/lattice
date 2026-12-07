@@ -1,4 +1,4 @@
-import { test, expect, list, listCount, callsOf } from "./harness.ts";
+import { test, expect, list, listCount, callsOf, sidePanel } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 
 const palette = (page: import("@playwright/test").Page) => page.getByRole("dialog", { name: "コマンドパレット" });
@@ -98,13 +98,12 @@ test("a pasted URL of a saved article offers its Reader view first", async ({ ap
 test("closing the palette gives the focus back without scrolling the article to it", async ({ app }) => {
   await app.setViewportSize({ width: 1440, height: 400 });
   await list(app).locator(".row", { hasText: ARTICLES[0].title! }).click();
-  const add = app.locator(".art-chips").getByRole("button", { name: "＋ グループ" });
+  const add = (await sidePanel(app, "情報")).getByRole("button", { name: "＋ グループ" });
   await add.click();
   await app.keyboard.press("Escape");
   await expect(add).toBeFocused();
   const doc = app.locator(".doc-scroll").first();
   await doc.evaluate((e) => (e.scrollTop = e.scrollHeight / 2));
-  await expect(add).not.toBeInViewport();
   const top = await doc.evaluate((e) => e.scrollTop);
 
   await app.keyboard.press("Control+p");

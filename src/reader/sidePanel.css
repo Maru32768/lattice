@@ -1,4 +1,4 @@
-/* The Reader's side panel (メモ, src/reader/NotePanel.tsx). Tokens from theme.css. */
+/* The companion beside a document (src/reader/CompanionPanel.tsx): メモ, 要約･目次, 情報, the sticky deck. Tokens from theme.css. */
 
 /* Reader: the article and the panel side by side */
 .doc-body { flex: 1; min-height: 0; display: flex; }
@@ -19,8 +19,35 @@
 .qz-panel .push { margin-left: auto; }
 .qz-note { margin: 0; font-size: 12px; }
 .docbar .tb.qz-open { background: var(--active); color: var(--ink); }
-@container (max-width: 960px) { .docbar .tb.qz-btn .lbl { display: none; } }
+/* What the companion holds (a memo, stickies) is marked by a dot, not a color, so the open state still shows. */
+.docbar .tb.qz-btn { position: relative; }
+.docbar .tb.qz-btn.on::after { content: ""; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--acc); }
 
+.cp-tabs { display: flex; align-items: stretch; align-self: stretch; gap: 2px; min-width: 0; overflow-x: auto; }
+.cp-tab { padding: 0 8px; border: 0; border-bottom: 2px solid transparent; background: none; font-size: 12.5px; color: var(--ink3); white-space: nowrap; }
+.cp-tab:hover { color: var(--ink); }
+.cp-tab.on { border-bottom-color: var(--acc); color: var(--ink); font-weight: 600; }
+.cp-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.cp-body:not(.cp-note) { padding: 4px 0 16px; }
+.cp-sec { margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line3); font-size: 13px; }
+.cp-sec:last-child { border-bottom: 0; }
+.cp-sec h3 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--ink3); }
+.cp-sec.summary .summary-body, .cp-sec.summary .summary-note { padding-left: 0; }
+.cp-meta { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; font-size: 12.5px; }
+.cp-meta dt { color: var(--ink3); }
+.cp-meta dd { margin: 0; min-width: 0; color: var(--ink2); }
+.cp-meta .with-ico { display: flex; align-items: center; gap: 6px; }
+.cp-url { overflow-wrap: anywhere; font-size: 11.5px; user-select: text; }
+.outline { display: flex; flex-direction: column; }
+.outline-h { padding: 3px 0; border: 0; background: none; text-align: left; font-size: 12.5px; line-height: 1.5; color: var(--ink2); }
+.outline-h:hover { color: var(--acc); }
+.outline-h.l3 { padding-left: 14px; }
+.outline-h.l4 { padding-left: 28px; font-size: 12px; color: var(--ink3); }
+.sticky-deck { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.sticky-deck > .muted { margin: 0; font-size: 12.5px; }
+
+.note-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.note-h { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 22px; padding: 4px 12px 0; }
 .note-text { flex: 1; min-height: 0; resize: none; border: 0; outline: none; padding: 14px 16px; background: transparent; color: var(--ink); font: 13px/1.8 var(--sans); }
 .note-text::placeholder { color: var(--ink3); }
 .note-panel .note-text:focus-within { outline: 2px solid var(--acc); outline-offset: -2px; }

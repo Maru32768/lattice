@@ -23,6 +23,7 @@ import {
   pageByKey,
   panes,
   parse,
+  pickReaderLang,
   resize,
   serialize,
   single,
@@ -75,6 +76,26 @@ test("open: fills the empty pane, then replaces the active tab; a new tab goes r
   assert.deepEqual(picture(l), ["5* 2 4 3"], "a tab dropped from another window takes its slot");
   l = open(l, reader(6), "new", undefined, 99);
   assert.deepEqual(picture(l), ["5 2 4 3 6*"], "a slot past the end appends");
+});
+
+test("pickReaderLang: one tab's pick leaves the other tabs' Readers as they were, and its page keeps it for the tab's next Reader", () => {
+  let l = open(single(), reader(1));
+  l = split(l, 1, "row");
+  l = open(l, reader(2), "active", l.focused);
+  const [a, b] = allTabs(l).map((t) => t.id);
+  const was = { mode: "mixed" as const, percent: 70 };
+  l = pickReaderLang(l, a, { mode: "original", percent: 70 }, was);
+  const langOf = (id: number) => {
+    const t = tabById(l, id)?.tab;
+    return t?.kind === "reader" || t?.kind === "page" ? t.readerLang : undefined;
+  };
+  assert.deepEqual(langOf(a), { mode: "original", percent: 70 });
+  assert.deepEqual(langOf(b), was, "the other pane keeps what it showed");
+  l = open(l, page("https://example.com/"), "active", tabById(l, a)!.pane.id);
+  l = open(l, reader(3), "active", tabById(l, a)!.pane.id);
+  assert.deepEqual(langOf(a), { mode: "original", percent: 70 }, "kept through the page the tab showed");
+  l = open(l, reader(4), "new", tabById(l, b)!.pane.id);
+  assert.equal(langOf(allTabs(l).find((t) => t.kind === "reader" && t.articleId === 4)!.id), undefined, "a new tab follows the last pick");
 });
 
 test("open: a page in its own tab keeps the webview (same id) and bumps seq; the same URL is a no-op", () => {

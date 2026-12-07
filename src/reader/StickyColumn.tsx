@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { Block, Sticky, StickyMessage, VocabAdded, VocabCapture } from "../api";
 import { splitCitations } from "../chat/chat";
@@ -496,7 +496,83 @@ interface Spot {
   "data-suffix": string | undefined;
   "data-pinned": true | undefined;
   "data-held": true | undefined;
-  style: { left: number };
+  style: { left?: number; marginLeft?: number };
+}
+
+/**
+ * The article's stickies as a deck in the companion, for a view with no margin beside its text (Page, PDF). Asked on in
+ * the Reader, which keeps the column; each card shows its passage there.
+ */
+export function StickyDeck({
+  article,
+  blocks,
+  onSource,
+  onNote,
+  onWord,
+}: {
+  article: number;
+  blocks: Block[];
+  /** Shows a block in the Reader: a card's passage, or a block an answer cites. */
+  onSource: (block: number) => void;
+  onNote: (text: string) => Promise<string | null>;
+  onWord: (word: VocabCapture) => Promise<VocabAdded>;
+}) {
+  const t = useT();
+  const root = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState<number | null>(null);
+  const { saved, asks, folded, drafts, error } = useStickies(article);
+  const cards = cardsOf(saved, [], blocks);
+  const followUps = new Map(asks.filter(isFollowUp).map((f) => [f.sticky, f]));
+  useEffect(() => {
+    root.current?.querySelector<HTMLElement>("[data-opened] textarea")?.focus();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the follow-up just opened takes the keyboard
+  }, [opened]);
+  return (
+    <div className="sticky-deck" ref={root} aria-label={t("stickies.title")}>
+      {error && (
+        <p className="error-text" role="alert">
+          {t("stickies.loadFailed", { error: t.msg(error) })}
+        </p>
+      )}
+      {cards.length === 0 && !error && <p className="muted">{t("companion.noStickies")}</p>}
+      {cards.map(
+        (c) =>
+          "sticky" in c && (
+            <SavedCard
+              key={c.key}
+              spot={{
+                "data-block": c.blockId ?? undefined,
+                "data-quote": c.sticky.quote,
+                "data-code": undefined,
+                "data-child": undefined,
+                "data-of-answer": undefined,
+                "data-prefix": undefined,
+                "data-suffix": undefined,
+                "data-pinned": undefined,
+                "data-held": undefined,
+                style: { marginLeft: INDENT * Math.min(c.depth, DEEPEST) },
+              }}
+              article={article}
+              sticky={c.sticky}
+              hasChildren={cards.some((child) => child.parent === c.key)}
+              folded={folded.some((s) => isSame(s, c.sticky))}
+              followUp={followUps.get(c.sticky.id)}
+              draft={drafts.get(c.sticky.id)}
+              word={null}
+              opened={opened}
+              blocks={blocks}
+              onOpen={setOpened}
+              onCancel={(ask) => dropAsk(article, ask)}
+              onFold={(sticky, folds) => foldSticky(article, sticky, folds)}
+              onSource={onSource}
+              onNote={onNote}
+              onWord={onWord}
+              onShow={c.blockId == null ? undefined : () => onSource(c.blockId!)}
+            />
+          ),
+      )}
+    </div>
+  );
 }
 
 /** The keyboard goes back to the article from a card that loses what had it, or goes. */
@@ -561,6 +637,7 @@ function SavedCard({
   onSource,
   onNote,
   onWord,
+  onShow,
 }: {
   spot: Spot;
   article: number;
@@ -579,6 +656,8 @@ function SavedCard({
   onSource: (block: number) => void;
   onNote: (text: string) => Promise<string | null>;
   onWord: (word: VocabCapture) => Promise<VocabAdded>;
+  /** Shows its passage in the Reader (the deck). */
+  onShow?: () => void;
 }) {
   const t = useT();
   const [deleting, setDeleting] = useState(false);
@@ -621,6 +700,11 @@ function SavedCard({
         >
           <Icon name={folded ? "down" : "up"} size="sm" />
         </button>
+        {onShow && (
+          <button className="ib" onClick={onShow} aria-label={t("stickies.showInReader")} title={t("stickies.showInReader")}>
+            <Icon name="reader" size="sm" />
+          </button>
+        )}
         <button className="ib" ref={remove} onClick={() => setDeleting(true)} aria-label={t("stickies.delete")} title={t("stickies.delete")}>
           <Icon name="x" size="sm" />
         </button>

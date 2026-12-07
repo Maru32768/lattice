@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { GroupRow } from "../api";
 import { Popover } from "../ui/Popover";
 import { PickList } from "../ui/PickList";
@@ -171,31 +171,28 @@ export function GroupChips({
   ids,
   onToggle,
   onCreate,
-  request,
-  pin,
+  asked,
+  onAsked,
 }: {
   groups: GroupRow[];
   /** The groups the article is in. */
   ids: number[];
   onToggle: (id: number, on: boolean) => void;
   onCreate: (name: string) => Promise<number>;
-  request: number;
-  /**
-   * Where the palette's request opens the picker: under the Reader's toolbar. The palette asks wherever the article is
-   * read, and scrolling the article up to its chips would move the place read.
-   */
-  pin: React.RefObject<HTMLElement | null>;
+  /** The palette asks to open the picker; `onAsked` once it is open. */
+  asked: boolean;
+  onAsked: () => void;
 }) {
   const t = useT();
   const [open, setOpen] = useState<{ anchor: HTMLElement; palette: boolean } | null>(null);
-  // Only a request made while mounted: the Reader remounts per article, and other tabs see it drop to 0.
-  const seen = useRef(request);
+  const add = useRef<HTMLButtonElement>(null);
+  const answered = useEffectEvent(onAsked);
   useEffect(() => {
-    if (request > seen.current && pin.current) {
-      setOpen({ anchor: pin.current, palette: true });
+    if (asked && add.current) {
+      setOpen({ anchor: add.current, palette: true });
+      answered();
     }
-    seen.current = request;
-  }, [request, pin]);
+  }, [asked]);
   return (
     <>
       {groups
@@ -210,6 +207,7 @@ export function GroupChips({
           </span>
         ))}
       <button
+        ref={add}
         className="chip dashed"
         aria-haspopup="dialog"
         aria-expanded={!!open}

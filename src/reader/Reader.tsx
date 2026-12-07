@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   api,
@@ -11,25 +11,23 @@ import {
   type ScreenPassage,
   type Sticky,
   type StickyKind,
-  type SummaryItem,
   type VocabCapture,
 } from "../api";
-import { citeNumbers, gapAfter, markNumbers, unverifiedNumbers } from "./summary";
 import { translatedShare } from "../overlay/logic";
 import { type LanguageMode, type Piece, TRANSLATABLE, blockPieces, nothingToTranslate, translatedSentences, translationProgress } from "./mixed";
-import { RELEVANCE_LABELS } from "../library/library";
 import { Menu, type MenuItem } from "../ui/Popover";
 import { ActionKey, Icon, Kbd, useKeyTitle } from "../ui/Icon";
 import { Favicon } from "../ui/Favicon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { useSidePanel, type SidePanel } from "./sidePanel";
+import { useCompanion, type CompanionTab } from "./sidePanel";
+import { CompanionPanel, InfoPane, SummaryPane, TldrCard, busy } from "./CompanionPanel";
+import { TypographyButton } from "./TypographyPopover";
 import { NotePanel, addToNote, useHasNote } from "./NotePanel";
 import { StickyColumn, type Opened } from "./StickyColumn";
 import { contextOf } from "./passage";
 import { MAX_QUOTE, STICKY_KINDS, explanationOf, type Passage } from "./stickies";
 import { openAsk } from "./useStickies";
 import { useReadingPlace } from "./useReadingPlace";
-import { GroupChips } from "../library/GroupPicker";
 import { articleRef } from "../lib/articleRef";
 import { selectPassage } from "../app/useScreen";
 import { useLatest } from "../lib/useLatest";
@@ -51,8 +49,6 @@ export interface Focus {
   summary?: boolean;
   seq: number;
 }
-
-const busy = (j?: JobRow) => j?.status === "running" || (j?.status === "pending" && !j.last_error);
 
 /** Stored copy only (as a data: URL, loaded when scrolled near); the app never loads remote images.
  * `imagesJob` changes when the download job progresses, so a block still showing the link retries. */
@@ -354,25 +350,26 @@ export interface DocActions {
 }
 
 /**
- * The right end of both toolbars: ☆ 既読 対話 メモ (the view's own toggles) フォーカス ⋯.
+ * The right end of both toolbars: ☆ 既読 対話 (the view's own toggles) サイドパネル フォーカス ⋯.
  * `rerender` is ⋯'s re-import from a rendered page: the Reader renders it in the background, the
  * Page view takes the page as shown.
  */
 export function ArticleTools({
   view,
   act,
-  panel,
-  onPanel,
+  companion,
+  onCompanion,
+  stickies,
   rerender,
-  children,
 }: {
   view: ArticleView;
   act: DocActions;
-  /** The panel open beside the article. */
-  panel: SidePanel | null;
-  onPanel: (p: SidePanel) => void;
+  /** Whether the companion is open beside the article. */
+  companion: boolean;
+  onCompanion: () => void;
+  /** The article has stickies the companion's deck shows. */
+  stickies?: boolean;
   rerender?: MenuItem;
-  children?: React.ReactNode;
 }) {
   const t = useT();
   const keyTitle = useKeyTitle();
@@ -415,16 +412,14 @@ export function ArticleTools({
         <span className="lbl">{t("reader.ask")}</span>
       </button>
       <button
-        className={`tb qz-btn${panel === "note" ? " qz-open" : noted ? " on" : ""}`}
-        onClick={() => onPanel("note")}
-        aria-pressed={panel === "note"}
-        aria-label={t("notePanel.title")}
-        title={t("reader.noteHint")}
+        className={`tb qz-btn${companion ? " qz-open" : ""}${noted || stickies ? " on" : ""}`}
+        onClick={onCompanion}
+        aria-pressed={companion}
+        aria-label={t("companion.title")}
+        title={t("companion.hint")}
       >
-        <Icon name="note" />
-        <span className="lbl">{t("notePanel.title")}</span>
+        <Icon name="panel" />
       </button>
-      {children}
       <button
         className="tb"
         onClick={act.onFocusMode}
@@ -577,192 +572,7 @@ function TranslationStatus({
   );
 }
 
-function TagAdder({ onAdd }: { onAdd: (name: string) => void }) {
-  const t = useT();
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState("");
-  if (!editing) {
-    return (
-      <button className="chip dashed" onClick={() => setEditing(true)} aria-label={t("reader.addTag")}>
-        {t("reader.addTagButton")}
-      </button>
-    );
-  }
-  const close = () => {
-    setValue("");
-    setEditing(false);
-  };
-  return (
-    <form
-      className="chip-edit"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (value.trim()) {
-          onAdd(value.trim());
-        }
-        setValue("");
-      }}
-    >
-      <input
-        className="input sm mono"
-        value={value}
-        autoFocus
-        aria-label={t("reader.tagToAdd")}
-        placeholder={t("reader.tagPlaceholder")}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={close}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-          }
-        }}
-      />
-    </form>
-  );
-}
-
-/** A sentence or key point of a summary: the numbers the article lacks marked, then a button to each block it cites. */
-function SummaryText({ item, cites, view, onSource }: { item: SummaryItem; cites: Map<number, number>; view: ArticleView; onSource: (block: number) => void }) {
-  const t = useT();
-  return (
-    <>
-      {markNumbers(item).map((p, i) =>
-        p.mark ? (
-          <mark key={i} className="unverified" title={t("reader.summaryUnverified")}>
-            {p.text}
-          </mark>
-        ) : (
-          p.text
-        ),
-      )}
-      {item.block_ids
-        .filter((id) => cites.has(id))
-        .map((id) => (
-          <button
-            key={id}
-            className="cite"
-            onClick={() => onSource(id)}
-            title={view.blocks.find((b) => b.id === id)?.text.slice(0, 200)}
-            aria-label={t("reader.summaryCite", { n: cites.get(id)! })}
-          >
-            {cites.get(id)}
-          </button>
-        ))}
-    </>
-  );
-}
-
-/**
- * The summary row, opened to the full text on a click or the summary shortcut (`request` grows), closed at first
- * unless `initialOpen` (the Page view's strip shown by the shortcut, the Reader opened at a summary's source).
- * `onSource` shows a block the summary cites.
- */
-export function Summary({
-  view,
-  onSummarize,
-  onSource,
-  request,
-  initialOpen,
-}: {
-  view: ArticleView;
-  onSummarize: () => void;
-  onSource: (block: number) => void;
-  request?: number;
-  initialOpen?: boolean;
-}) {
-  const t = useT();
-  const [open, setOpen] = useState(initialOpen === true);
-  // Only a request made while mounted: the Reader remounts per article, and other tabs see it drop to 0.
-  const seen = useRef(request ?? 0);
-  useEffect(() => {
-    if ((request ?? 0) > seen.current) {
-      setOpen((o) => !o);
-    }
-    seen.current = request ?? 0;
-  }, [request]);
-  const job = view.jobs.find((j) => j.type === "summarize");
-  const running = busy(job);
-  const failed = job && job.last_error && !running && job.status !== "succeeded";
-  const s = view.summary;
-  const first =
-    s?.text
-      .split("\n")
-      .map((l) => l.replace(/^\s*[-・*]\s*/, "").trim())
-      .find(Boolean) ?? "";
-  const items = s?.items;
-  const cites = items ? citeNumbers(items, view.blocks) : new Map<number, number>();
-  const unverified = items ? unverifiedNumbers(items) : [];
-  return (
-    <section className="summary" aria-label={t("reader.summary")}>
-      {s ? (
-        <button className="summary-row" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-          <span className="cap">{t("reader.summary")}</span>
-          <span className="first">{open ? "" : first}</span>
-          <Icon name={open ? "up" : "down"} />
-        </button>
-      ) : (
-        <div className="summary-row">
-          <span className="cap">{t("reader.summary")}</span>
-          {running ? (
-            <span className="muted">{t("reader.summarizing")}</span>
-          ) : (
-            <button className="tb" onClick={onSummarize}>
-              {t("reader.summarize")}
-            </button>
-          )}
-        </div>
-      )}
-      {s && open && (
-        <div className="summary-body">
-          {items ? (
-            <>
-              <p>
-                {items.summary.map((item, i) => (
-                  <Fragment key={i}>
-                    {gapAfter(items.summary[i - 1]?.text)}
-                    <SummaryText item={item} cites={cites} view={view} onSource={onSource} />
-                  </Fragment>
-                ))}
-              </p>
-              {items.key_points.length > 0 && (
-                <ul className="summary-points">
-                  {items.key_points.map((item, i) => (
-                    <li key={i}>
-                      <SummaryText item={item} cites={cites} view={view} onSource={onSource} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {unverified.length > 0 && (
-                <p className="summary-unverified">{t("reader.summaryUnverifiedList", { numbers: unverified.join(t("reader.summaryNumberSeparator")) })}</p>
-              )}
-            </>
-          ) : (
-            <p>{s.text}</p>
-          )}
-          <div className="summary-meta">
-            <span>{t("reader.generated", { date: new Date(s.created_at).toLocaleDateString(locale(t.lang), { month: "2-digit", day: "2-digit" }) })}</span>
-            {running ? (
-              <span>{t("quizPanel.regenerating")}</span>
-            ) : (
-              <button className="tb" onClick={onSummarize}>
-                {t("quizPanel.regenerate")}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-      {s?.stale && <div className="summary-note muted">{t("reader.summaryStale")}</div>}
-      {failed && (
-        <div className="summary-note error-text" title={t.msg(job.last_error)}>
-          {t("reader.summaryFailed", { last_error: t.msg(job.last_error) })}
-        </div>
-      )}
-    </section>
-  );
-}
+const READER_TABS: readonly CompanionTab[] = ["note", "summary", "info"];
 
 export function Reader({
   tabId,
@@ -812,9 +622,9 @@ export function Reader({
   groups: GroupRow[];
   onGroup: (id: number, add: boolean) => void;
   onCreateGroup: (name: string) => Promise<number>;
-  /** Opens the group picker when it grows (palette). */
+  /** Opens the group picker, in the companion's 情報, when it grows (palette). */
   groupRequest: number;
-  /** Grows when the summary shortcut asks this tab to open or close its summary. */
+  /** Grows when the summary shortcut asks this tab to open or close the companion's summary. */
   summaryRequest: number;
 }) {
   const t = useT();
@@ -823,7 +633,33 @@ export function Reader({
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
   /** The sentence whose other language is shown under its block. */
   const [pop, setPop] = useState<{ block: number; piece: number } | null>(null);
-  const [panel, togglePanel, closePanel] = useSidePanel(a.id);
+  const companion = useCompanion(tabId, READER_TABS);
+  /** The palette asked for the group picker, which the companion's 情報 opens. */
+  const [pickGroups, setPickGroups] = useState(false);
+  const seenGroup = useRef(groupRequest);
+  const seenSummary = useRef(summaryRequest);
+  const onRequests = useEffectEvent(() => {
+    // Only a request made while mounted: the Reader remounts per article, and other tabs see it drop to 0.
+    if (groupRequest > seenGroup.current) {
+      companion.show("info");
+      setPickGroups(true);
+    }
+    if (summaryRequest > seenSummary.current) {
+      companion.toggleTab("summary");
+    }
+    seenGroup.current = groupRequest;
+    seenSummary.current = summaryRequest;
+  });
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a grown request is the trigger
+  useEffect(() => onRequests(), [groupRequest, summaryRequest]);
+  // A summary's source shown: the summary beside it, to read both together.
+  const summarySeq = focus?.summary ? focus.seq : 0;
+  const onSummaryFocus = useEffectEvent(() => companion.showFor(summarySeq, "summary"));
+  useEffect(() => {
+    if (summarySeq) {
+      onSummaryFocus();
+    }
+  }, [summarySeq]);
   const timers = useRef({ show: 0, hide: 0, cap: 0, pick: 0 });
   const blocksEl = useRef<HTMLDivElement>(null);
   /** What was selected as the press that is held began, and none where it may select the same again: on the text, or the answer, it is of. */
@@ -858,8 +694,6 @@ export function Reader({
   const translating = busy(job);
   const images = view.jobs.find((j) => j.type === "images");
   const imagesJob = images && `${images.status}:${images.attempt_count}`;
-  const classify = view.jobs.find((j) => j.type === "classify");
-  const classifying = busy(classify);
   const rendering = busy(view.jobs.find((j) => j.type === "render"));
   const reextract = useReextractProgress(a.id);
   const chars = blocks.reduce((n, b) => n + b.text.length, 0);
@@ -874,7 +708,6 @@ export function Reader({
   }, [focusBlock, focus?.seq, blocks.length]);
   // After the effect above: a kept place wins over a request the reader has moved on from.
   const scrollEl = useReadingPlace(tabId, a.id, focus?.seq, blocks);
-  const pin = useRef<HTMLDivElement>(null);
 
   const shows = (id: number, i: number) => selected.has(`${id}:${i}`) !== flipped.has(`${id}:${i}`);
   /** Whether any sentence of the block shows its translation (its marker, and what flipping the block does). */
@@ -1179,21 +1012,9 @@ export function Reader({
             </button>
           </span>
         )}
-        <ArticleTools view={view} act={act} panel={panel} onPanel={togglePanel} />
+        <TypographyButton />
+        <ArticleTools view={view} act={act} companion={companion.open} onCompanion={companion.toggle} />
       </div>
-      <div ref={pin} />
-      {/* Above the scroller, so a citation's block and the summary are in view together. */}
-      {!failed && (
-        <div className="summary-strip">
-          <Summary
-            view={view}
-            onSummarize={act.onSummarize}
-            onSource={(b) => act.onFocusBlock(b, "summary")}
-            request={summaryRequest}
-            initialOpen={focus?.summary}
-          />
-        </div>
-      )}
 
       <div className="doc-body">
         <div
@@ -1243,54 +1064,7 @@ export function Reader({
               )}
             </div>
             <h1 className="prose art-title">{a.title ?? a.original_url}</h1>
-            <div className="art-chips">
-              {a.tags.map((tag) => (
-                <span key={tag} className="chip mono">
-                  {tag}
-                  <button className="x" onClick={() => onTag(tag, false)} aria-label={t("reader.removeTag", { tag })}>
-                    <Icon name="x" size="sm" />
-                  </button>
-                </span>
-              ))}
-              <TagAdder onAdd={(tag) => onTag(tag, true)} />
-              <GroupChips groups={groups} ids={a.groups} onToggle={onGroup} onCreate={onCreateGroup} request={groupRequest} pin={pin} />
-              {!failed && (
-                <label className="chip sel-chip" title={t("reader.relevanceHint")}>
-                  {t("reader.relevance", { score: a.relevance ?? "–" })}
-                  {a.relevance_manual && ` · ${t("reader.manual")}`}
-                  <select
-                    value={a.relevance_manual ? (a.relevance ?? "") : ""}
-                    aria-label={t("common.relevance")}
-                    onChange={(e) => onRelevance(e.target.value ? Number(e.target.value) : null)}
-                  >
-                    <option value="">{t("reader.relevanceAuto", { x: a.relevance_ai ?? t("library.relevanceNone") })}</option>
-                    {RELEVANCE_LABELS.map((l, i) => (
-                      <option key={l} value={i + 1}>
-                        {i + 1} {t(l)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {!failed && (
-                <span className="chip-cap">
-                  {classifying && t("reader.classifying")}
-                  {classify?.last_error && !classifying && classify.status !== "succeeded" && (
-                    <span className="error-text" title={t.msg(classify.last_error)}>
-                      {t("reader.classifyFailed", { last_error: t.msg(classify.last_error) })}
-                    </span>
-                  )}
-                </span>
-              )}
-            </div>
-
-            {a.relevance_reason && (
-              <p className="art-relevance">
-                <span className="imp-score">{t("reader.relevanceAi", { score: a.relevance_ai ?? "–" })}</span>
-                {a.relevance_reason}
-                {a.relevance_stale && <span className="muted">{t("reader.relevanceStale")}</span>}
-              </p>
-            )}
+            {!failed && <TldrCard view={view} onSummarize={act.onSummarize} onSource={(b) => act.onFocusBlock(b, "summary")} />}
 
             {failed && (
               <div className="promoted">
@@ -1396,7 +1170,31 @@ export function Reader({
             }
           />
         </div>
-        {panel === "note" && <NotePanel key={a.id} view={view} onClose={closePanel} />}
+        {companion.open && (
+          <CompanionPanel tabs={READER_TABS} tab={companion.tab} onTab={companion.show} onClose={companion.close}>
+            {companion.tab === "note" ? (
+              <NotePanel key={a.id} view={view} onClose={companion.close} />
+            ) : companion.tab === "summary" ? (
+              <SummaryPane
+                view={view}
+                onSummarize={act.onSummarize}
+                onSource={(b) => act.onFocusBlock(b, "summary")}
+                onHeading={(b) => blocksEl.current?.querySelector(`#b-${b}`)?.scrollIntoView({ block: "start" })}
+              />
+            ) : (
+              <InfoPane
+                view={view}
+                onTag={onTag}
+                onRelevance={onRelevance}
+                groups={groups}
+                onGroup={onGroup}
+                onCreateGroup={onCreateGroup}
+                pickGroups={pickGroups}
+                onPickedGroups={() => setPickGroups(false)}
+              />
+            )}
+          </CompanionPanel>
+        )}
       </div>
       {cap &&
         createPortal(

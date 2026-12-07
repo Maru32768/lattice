@@ -1,4 +1,4 @@
-import { test, expect, callsOf, list, listCount, showImportant, listActions, startPicking } from "./harness.ts";
+import { test, expect, callsOf, list, listCount, showImportant, listActions, startPicking, sidePanel } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 
 const all = ARTICLES.length;
@@ -51,7 +51,7 @@ test("sorting and filtering by importance; the Reader shows the reason", async (
     .click();
 
   await list(app).locator(".row", { hasText: stale.title! }).click();
-  const line = app.locator(".art-relevance");
+  const line = (await sidePanel(app, "情報")).locator(".art-relevance");
   await expect(line).toContainText(`AIの判定${stale.relevance}/5`);
   await expect(line).toContainText(stale.relevance_reason!);
   await expect(line).toContainText("以前の基準で判定");
@@ -119,17 +119,18 @@ test("saving a profile and going straight back to the list offers rating the pic
 
 test("picking an importance by hand overrides the AI's, until it is left to AI again", async ({ app }) => {
   await list(app).locator(".row", { hasText: low.title! }).click();
-  const pick = app.getByRole("combobox", { name: "重要度", exact: true });
+  const info = await sidePanel(app, "情報");
+  const pick = info.getByRole("combobox", { name: "重要度", exact: true });
   await expect(pick).toHaveValue("");
   await pick.selectOption("5");
   expect((await callsOf(app, "set_relevance")).at(-1)).toEqual({ id: low.id, score: 5 });
-  await expect(app.locator(".art-chips")).toContainText("重要度5/5 · 手動");
-  await expect(app.locator(".art-relevance"), "the AI's own rating stays in view").toContainText(`AIの判定${low.relevance}/5`);
+  await expect(info.locator(".cp-relevance")).toContainText("重要度5/5 · 手動");
+  await expect(info.locator(".art-relevance"), "the AI's own rating stays in view").toContainText(`AIの判定${low.relevance}/5`);
   await expect(list(app).locator(".row", { hasText: low.title! }).locator(".imp")).toHaveText("重要5");
   await importantAre(app, important.length + 1);
 
   await pick.selectOption({ label: `AIの判定に任せる(${low.relevance})` });
-  await expect(app.locator(".art-chips")).toContainText(`重要度${low.relevance}/5`);
-  await expect(app.locator(".art-chips")).not.toContainText("重要度2/5 · 手動");
+  await expect(info.locator(".cp-relevance")).toContainText(`重要度${low.relevance}/5`);
+  await expect(info.locator(".cp-relevance")).not.toContainText("重要度2/5 · 手動");
   await importantAre(app, important.length);
 });

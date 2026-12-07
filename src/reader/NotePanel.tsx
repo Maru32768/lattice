@@ -1,8 +1,6 @@
 import { Suspense, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type ArticleView, type Note } from "../api";
-import { Icon } from "../ui/Icon";
-import "./sidePanel.css";
 import { useT } from "../i18n";
 import { VimEditor, VimMode, useVimEnabled } from "../vim/vim";
 
@@ -24,7 +22,7 @@ const memos = new Map<number, Memo>();
 const failedSaves = new Map<number, string>();
 /** The open panels, told how each save ended: the panel that sent it may be gone by then after a pane swap, and two panes can show one article. */
 const panels = new Set<(id: number, error: string | null, body: string) => void>();
-/** Told when a copy changes other than by typing in a panel (`addToNote`, another window's save): the panels show it or warn, the toolbar marks メモ. */
+/** Told when a copy changes other than by typing in a panel (`addToNote`, another window's save): the panels show it or warn, the toolbar marks サイドパネル. */
 const changed = new Set<(id: number) => void>();
 const tellChanged = (id: number) => changed.forEach((f) => f(id));
 /** Saves and adds run one at a time, in order: two in flight could land out of order and keep the older text. */
@@ -127,7 +125,7 @@ function added(note: Note, shown: string, base: Note, based: boolean) {
   }
 }
 
-/** Whether the article has a memo: the toolbar marks メモ. */
+/** Whether the article has a memo: the toolbar marks サイドパネル. */
 export const useHasNote = (view: ArticleView) =>
   useSyncExternalStore(
     (f) => {
@@ -180,7 +178,7 @@ export function addToNote(view: ArticleView, text: string) {
   return ended;
 }
 
-/** メモ beside the Reader: the user's plain-text note on the article, saved as they type. */
+/** メモ in the side panel: the user's plain-text note on the article, saved as they type. `onClose`: Vim's `:q`. */
 export function NotePanel({ view, onClose }: { view: ArticleView; onClose: () => void }) {
   const t = useT();
   const id = view.article.id;
@@ -197,7 +195,7 @@ export function NotePanel({ view, onClose }: { view: ArticleView; onClose: () =>
   const vimOn = useVimEnabled();
   const [vimMode, setVimMode] = useState("INSERT");
   const timer = useRef(0);
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   /** Text typed but not yet sent. */
   const pending = useRef(failedSaves.has(id) ? text : null);
 
@@ -301,17 +299,12 @@ export function NotePanel({ view, onClose }: { view: ArticleView; onClose: () =>
   useEffect(() => () => flushOnLeave(), []);
 
   return (
-    <aside ref={panel} className="qz-panel note-panel" aria-label={t("notePanel.title")}>
-      <div className="qz-h">
-        <Icon name="note" />
-        <span className="qz-title">{t("notePanel.title")}</span>
+    <div ref={panel} className="note-panel">
+      <div className="note-h">
         <span className="qz-n" role="status">
           {status === "saving" ? t("notePanel.saving") : status === "saved" ? t("notePanel.saved") : ""}
         </span>
         {vimOn && <VimMode mode={vimMode} />}
-        <button className="ib push" onClick={onClose} aria-label={t("notePanel.close")} title={t("common.close")}>
-          <Icon name="x" />
-        </button>
       </div>
       {theirs && (
         <div className="note warn col note-newer" role="alert">
@@ -359,6 +352,6 @@ export function NotePanel({ view, onClose }: { view: ArticleView; onClose: () =>
           {t.msg(error)}
         </p>
       )}
-    </aside>
+    </div>
   );
 }

@@ -1,4 +1,4 @@
-import { test, expect, navItem, list, listCount, callsOf, chatScope, scopeDialog, toRoot, startPicking } from "./harness.ts";
+import { test, expect, navItem, list, listCount, callsOf, chatScope, scopeDialog, toRoot, startPicking, sidePanel } from "./harness.ts";
 import type { Page } from "@playwright/test";
 import { ARTICLES, GROUPS } from "./fixtures.ts";
 
@@ -64,23 +64,22 @@ test("a drawer workbench is a scope; workbenches are renamed and deleted there (
   await expect(navItem(app, mvcc.name)).toHaveCount(0);
 });
 
-test("the Reader's group chips: pick a group, create one, remove one", async ({ app }) => {
+test("the Reader's group chips, in its side panel's 情報: pick a group, create one, remove one", async ({ app }) => {
   const a = members(mvcc.id)[0];
   await list(app).locator(".row", { hasText: a.title! }).click();
-  const chips = app.locator(".art-chips");
+  const chips = (await sidePanel(app, "情報")).locator(".cp-groups");
   await expect(chips.locator(".chip", { hasText: mvcc.name })).toBeVisible();
 
   const add = chips.getByRole("button", { name: "＋ グループ" });
   await add.click();
   await expect(picker(app)).toBeInViewport();
   const { x, y } = (await picker(app).boundingBox())!;
-  const before = (await add.boundingBox())!;
   await picker(app)
     .getByRole("option", { name: new RegExp(rust.name) })
     .click();
   await expect(chips.locator(".chip", { hasText: rust.name })).toBeVisible();
-  expect((await add.boundingBox())!, "the new chip moves the ＋ button").not.toMatchObject({ x: before.x, y: before.y });
-  expect((await picker(app).boundingBox())!, "but not the picker").toMatchObject({ x, y });
+  await frames(app);
+  expect((await picker(app).boundingBox())!, "a pick leaves the picker where it was").toMatchObject({ x, y });
   await expect(picker(app).getByRole("option", { name: new RegExp(rust.name) }), "a picked group stays listed, checked").toHaveAttribute(
     "aria-selected",
     "true",
@@ -105,37 +104,26 @@ test("the Reader's group chips: pick a group, create one, remove one", async ({ 
   await expect.poll(() => callsOf(app, "group_remove")).toEqual([{ id: mvcc.id, articles: [a.id] }]);
 });
 
-test("the Reader's group picker opens under its chip, and moves with it when the article scrolls and the window narrows", async ({ app }) => {
+test("the Reader's group picker opens under its chip, and stays there as the window narrows", async ({ app }) => {
   await app.setViewportSize({ width: 1440, height: 600 });
   await list(app)
     .locator(".row", { hasText: members(mvcc.id)[0].title! })
     .click();
-  const chip = app.locator(".art-chips").getByRole("button", { name: "＋ グループ" });
+  const chip = (await sidePanel(app, "情報")).getByRole("button", { name: "＋ グループ" });
   await chip.click();
   await expect(picker(app)).toBeInViewport();
   const under = async () => {
     const c = (await chip.boundingBox())!;
     const p = (await picker(app).boundingBox())!;
     return {
-      gap: Math.round(p.y - c.y - c.height),
+      // Below it, or above where the window has no room below.
+      gap: [Math.round(p.y - c.y - c.height), Math.round(c.y - p.y - p.height)].includes(4),
       overlaps: p.x < c.x + c.width && c.x < p.x + p.width,
       inWindow: p.x + p.width <= app.viewportSize()!.width,
     };
   };
-  const right = { gap: 4, overlaps: true, inWindow: true };
-  await expect.poll(under, "it opens just under its chip").toEqual(right);
-
-  await app.locator(".art-title").hover();
-  await app.mouse.wheel(0, 120);
-  await expect
-    .poll(() =>
-      app
-        .locator(".doc-scroll")
-        .first()
-        .evaluate((e) => e.scrollTop),
-    )
-    .toBeGreaterThan(0);
-  await expect.poll(under, "the article scrolls it with the chip").toEqual(right);
+  const right = { gap: true, overlaps: true, inWindow: true };
+  await expect.poll(under, "it opens just by its chip").toEqual(right);
 
   const wide = (await chip.boundingBox())!.x;
   await app.setViewportSize({ width: 1100, height: 600 });
@@ -143,39 +131,11 @@ test("the Reader's group picker opens under its chip, and moves with it when the
   await expect.poll(under, "and the picker with it").toEqual(right);
 });
 
-test("picks that rewrap the Reader's chips at the top of the view leave its group picker where it was", async ({ app }) => {
-  await app.setViewportSize({ width: 900, height: 400 });
-  await list(app)
-    .locator(".row", { hasText: members(mvcc.id)[0].title! })
-    .click();
-  const add = app.locator(".art-chips").getByRole("button", { name: "＋ グループ" });
-  // What is at the top of the view is what Chromium holds in place as the chips above and around it rewrap.
-  await add.evaluate((el) => {
-    const box = el.closest(".doc-scroll")!;
-    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top;
-  });
-  const edge = await add.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest(".doc-scroll")!.getBoundingClientRect().top));
-  expect(edge, "the article scrolls far enough to put ＋ at the top of the view").toBe(0);
-  await add.click();
-  await expect(picker(app)).toBeInViewport();
-  const { x, y } = (await picker(app).boundingBox())!;
-  const before = (await add.boundingBox())!.y;
-  for (const g of [rust, empty]) {
-    await picker(app)
-      .getByRole("option", { name: new RegExp(g.name) })
-      .click();
-    await expect(app.locator(".art-chips .chip", { hasText: g.name })).toBeVisible();
-    await frames(app);
-    expect((await picker(app).boundingBox())!, `picking ${g.name} leaves the picker where it was`).toMatchObject({ x, y });
-  }
-  expect((await add.boundingBox())!.y, "the picks moved the ＋ button down a line").toBeGreaterThan(before);
-});
-
 test("closing the Reader's group picker gives the article its scroll anchoring back", async ({ app }) => {
-  await app.setViewportSize({ width: 610, height: 400 });
+  await app.setViewportSize({ width: 1100, height: 400 });
   const a = members(mvcc.id)[0];
   await list(app).locator(".row", { hasText: a.title! }).click();
-  await app.locator(".art-chips").getByRole("button", { name: "＋ グループ" }).click();
+  await (await sidePanel(app, "情報")).getByRole("button", { name: "＋ グループ" }).click();
   await expect(picker(app)).toBeVisible();
   await app.keyboard.press("Escape");
   await expect(picker(app)).toBeHidden();
@@ -218,16 +178,14 @@ async function addFromPalette(app: Page) {
   await expect(picker(app)).toBeInViewport();
 }
 
-test("the palette's この記事をグループに追加… opens the picker under the Reader's toolbar, and leaves the article and the focus where they were", async ({
+test("the palette's この記事をグループに追加… opens the picker in the side panel's 情報, and leaves the article and the focus where they were", async ({
   app,
 }) => {
-  await app.setViewportSize({ width: 610, height: 400 });
+  await app.setViewportSize({ width: 1100, height: 400 });
   const a = members(mvcc.id)[0];
   await list(app).locator(".row", { hasText: a.title! }).click();
   const doc = app.locator(".doc-scroll").first();
   await doc.evaluate((e) => (e.scrollTop = e.scrollHeight / 2));
-  const chips = app.locator(".art-chips");
-  await expect(chips).not.toBeInViewport();
   await expect.poll(() => storedPlace(app, a.id), "the place is saved once scrolling rests").not.toBeNull();
   /** The block at the top of the article's view, and how far the view starts into it. */
   const read = () =>
@@ -241,28 +199,23 @@ test("the palette's この記事をグループに追加… opens the picker und
     const now = await read();
     return { block: now.block, near: Math.abs(now.into - was.into) <= 1 };
   };
-  const top = await doc.evaluate((e) => e.scrollTop);
   const focused = await app.evaluateHandle(() => document.activeElement);
-  const high = (await chips.boundingBox())!.height;
 
   await addFromPalette(app);
-  const bar = app.locator(".docbar").first();
+  const chip = app.getByRole("tabpanel", { name: "情報" }).getByRole("button", { name: "＋ グループ" });
   await expect
     .poll(async () => {
-      const b = (await bar.boundingBox())!;
+      const c = (await chip.boundingBox())!;
       const p = (await picker(app).boundingBox())!;
-      return { gap: Math.round(p.y - b.y - b.height), overlaps: p.x < b.x + b.width && b.x < p.x + p.width };
-    }, "under the toolbar")
-    .toEqual({ gap: 4, overlaps: true });
-  expect(await doc.evaluate((e) => e.scrollTop), "without scrolling the article to its chips").toBe(top);
+      return { gap: [Math.round(p.y - c.y - c.height), Math.round(c.y - p.y - p.height)].includes(4), overlaps: p.x < c.x + c.width && c.x < p.x + p.width };
+    }, "by the side panel's ＋ グループ")
+    .toEqual({ gap: true, overlaps: true });
   await expect(picker(app).getByRole("combobox")).toBeFocused();
-  // Two groups: one chip still fits the lines the article's chips take.
   for (const g of [rust, empty]) {
     await picker(app)
       .getByRole("option", { name: new RegExp(g.name) })
       .click();
   }
-  await expect.poll(async () => (await chips.boundingBox())!.height, "the new chips take another line, above the view").toBeGreaterThan(high);
   await app.keyboard.press("Escape");
   await expect(picker(app)).toBeHidden();
   await expect.poll(kept, "the text stays where it was read").toEqual({ block: was.block, near: true });

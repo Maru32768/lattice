@@ -2,6 +2,7 @@
 // with an ordered tab list and an active tab. One pane is focused: that is where documents open.
 // Every operation is a pure function (Workspace, …) => Workspace.
 import type { Focus } from "../reader/Reader";
+import type { LanguageMode } from "../reader/mixed";
 import { isPdfPage } from "../api.ts";
 import type { ImportTab } from "../import/ImportView";
 import type { SettingsBlock, SettingsSection } from "../settings/sections";
@@ -12,11 +13,19 @@ export type Dir = "row" | "column";
 export type Zone = "center" | "left" | "right" | "top" | "bottom";
 export type Side = "left" | "right" | "up" | "down";
 
+/** The Reader's 原文 / 混在 NN% / 訳文. */
+export interface ReaderLang {
+  mode: LanguageMode;
+  percent: number;
+}
+
 export interface ReaderTab {
   kind: "reader";
   id: Id;
   articleId: number;
   focus?: Focus;
+  /** This tab's Reader language; none follows the last one picked. */
+  readerLang?: ReaderLang;
   /** The webview of the Page this Reader replaced, hidden meanwhile: the tab's Page comes back in it without being created and loaded again. */
   page?: Pick<PageTab, "key" | "seq" | "url" | "saved">;
   /** The tab this one was opened behind (`openBehind`): its later ones go after this, in click order. */
@@ -49,6 +58,8 @@ export interface PageTab {
   translating?: { done: number; total: number };
   /** The tab this one was opened behind (`openBehind`): its later ones go after this, in click order. */
   opener?: Id;
+  /** The Reader language of the tab, kept while it shows a page. */
+  readerLang?: ReaderLang;
 }
 
 export type KnowledgeTab = "concepts" | "vocab";
@@ -246,8 +257,9 @@ function tabFor(doc: Doc, id: Id, prev?: Tab): Tab {
       : prev?.kind === "reader"
         ? prev.page
         : undefined;
+  const readerLang = prev?.kind === "reader" || prev?.kind === "page" ? prev.readerLang : undefined;
   if (doc.kind === "reader") {
-    return { kind: "reader", id, articleId: doc.articleId, focus: doc.focus && { ...doc.focus, seq: ++jumps }, page: kept };
+    return { kind: "reader", id, articleId: doc.articleId, focus: doc.focus && { ...doc.focus, seq: ++jumps }, page: kept, readerLang };
   }
   // A page replacing a page, or a Reader that replaced one, keeps the webview; one arriving from another window brings its own.
   const own = doc.key && prev?.kind !== "page" ? undefined : kept;
@@ -268,6 +280,7 @@ function tabFor(doc: Doc, id: Id, prev?: Tab): Tab {
     edit: doc.edit,
     loading: true,
     saved: doc.saved ?? null,
+    readerLang,
   };
 }
 
@@ -534,6 +547,22 @@ export function update(l: Workspace, tab: Id, patch: Partial<Omit<PageTab, "kind
     return l;
   }
   return replacePane(l, { ...hit.pane, tabs: hit.pane.tabs.map((t) => (t.id === tab && t.kind === "page" ? { ...t, ...patch } : t)) });
+}
+
+/**
+ * Tab `tab` picks `lang` for its Reader. The tabs that followed the last pick keep `was`: what one pane picks never
+ * changes another's Reader, and a tab opened later starts from `lang`.
+ */
+export function pickReaderLang(l: Workspace, tab: Id, lang: ReaderLang, was: ReaderLang): Workspace {
+  return {
+    ...l,
+    root: mapPanes(l.root, (p) => ({
+      ...p,
+      tabs: p.tabs.map((t) =>
+        t.kind !== "reader" && t.kind !== "page" ? t : t.id === tab ? { ...t, readerLang: lang } : t.readerLang ? t : { ...t, readerLang: was },
+      ),
+    })),
+  };
 }
 
 /** The page reported where it is: a new URL drops the old title until the page sets its own. */

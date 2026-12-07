@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { NOW } from "./fixtures.ts";
 import type { ArticleView } from "../src/api.ts";
 
@@ -142,6 +142,16 @@ export async function openPage(app: Page, title?: string) {
   await expect.poll(async () => (await callsOf(app, "browser_open")).length).toBeGreaterThan(0);
   const { tab, url } = (await callsOf(app, "browser_open")).at(-1) as { tab: string; url: string };
   await app.evaluate((p) => window.__e2e.emit("browser-page", p), { tab, url, loading: false, can_go_back: false, can_go_forward: false });
+}
+
+/** The document's side panel in `within` (a pane, or the only one), opened at `tab` ("メモ", "要約･目次", "情報", "付箋"). */
+export async function sidePanel(within: Page | Locator, tab: string) {
+  const panel = within.getByRole("complementary", { name: "サイドパネル" });
+  if ((await panel.count()) === 0) {
+    await within.locator(".docbar").getByRole("button", { name: "サイドパネル", exact: true }).click();
+  }
+  await panel.getByRole("tab", { name: tab }).click();
+  return panel.getByRole("tabpanel", { name: tab });
 }
 
 /** Selects `word` inside block `block` as a mouse would, ending with mouseup. */

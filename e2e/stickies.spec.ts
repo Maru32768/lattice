@@ -1154,7 +1154,7 @@ for (const translated of [false, true]) {
       return (view.y - b.y) / b.height;
     };
     const before = await share();
-    const note = shell.locator(".docbar").getByRole("button", { name: "メモ", exact: true });
+    const note = shell.locator(".docbar").getByRole("button", { name: "サイドパネル", exact: true });
     for (let i = 0; i < 2; i++) {
       await note.click();
       await expect.poll(async () => (await boxOf(doc(shell))).width).toBeLessThan(width);
@@ -1682,7 +1682,7 @@ test("in a narrow pane stickies that come all at once leave the text at the top 
     await boxOf(cards(shell).first()),
     await boxOf(cards(shell).nth(1)),
     await boxOf(shell.locator(`#b-${LONG_ID * 100 + 1}`)),
-    await boxOf(shell.locator(".art-chips")),
+    await boxOf(shell.locator(".art-title")),
   ];
   expect(first.y, "the one without a block is above the article's first").toBeGreaterThanOrEqual(chips.y + chips.height);
   expect(heading.y).toBeGreaterThanOrEqual(first.y + first.height);
@@ -3954,8 +3954,8 @@ test("a follow-up, and a child, fold no other sticky", async ({ shell }) => {
 });
 
 const draftField = (sticky: Locator) => sticky.getByRole("textbox", { name: "メモの下書き" });
-const memoButton = (page: Page) => page.getByRole("button", { name: "メモ", exact: true });
-const memoField = (page: Page) => page.getByRole("complementary", { name: "メモ" }).getByRole("textbox", { name: "メモ" });
+const memoButton = (page: Page) => page.getByRole("button", { name: "サイドパネル", exact: true });
+const memoField = (page: Page) => page.getByRole("complementary", { name: "サイドパネル" }).getByRole("textbox", { name: "メモ" });
 const lastMemo = async (page: Page) => (await callsOf(page, "set_article_note")).at(-1);
 const storedMemo = async (page: Page) => (await storedNote(page, SNAPSHOT_ID)).body;
 const DRAFTED = /^「.+」の下書き。答え1件から。$/;
@@ -4107,7 +4107,7 @@ test("メモに下書き: a memo that cannot be saved says so in the sticky, and
   await expect(sticky.getByRole("alert")).toHaveText(/append_article_note failed/);
   await expect(draftField(sticky), "it is in the memo already, not to be added twice").toHaveCount(0);
   await memoButton(shell).click();
-  const panel = shell.getByRole("complementary", { name: "メモ" });
+  const panel = shell.getByRole("complementary", { name: "サイドパネル" });
   await expect(panel.getByRole("alert")).toBeVisible();
   await expect(memoField(shell)).toHaveValue(DRAFTED);
   await shell.evaluate(() => void (window.__e2eFail = []));
@@ -4129,7 +4129,7 @@ test("メモに足す after typing that cannot be saved adds the text, says why 
   await sticky.getByRole("button", { name: "メモに足す" }).click();
   await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
   expect(await storedMemo(shell)).toBe(draft);
-  const panel = shell.getByRole("complementary", { name: "メモ" });
+  const panel = shell.getByRole("complementary", { name: "サイドパネル" });
   await expect(panel.getByRole("alert")).toHaveCount(1);
   await expect(panel.getByRole("alert"), "no other window saved it").not.toContainText("ほかのウィンドウ");
   await expect(memoField(shell)).toHaveValue(`the disk is full\n\n${draft}`);
@@ -4157,7 +4157,7 @@ test("メモに足す after another window saved the memo puts the text after wh
   await letEventsGo();
   await frames(app);
   await expect(memoField(app), "the events that come late change nothing").toHaveValue(`X\n\n${draft}`);
-  await expect(app.getByRole("complementary", { name: "メモ" }).getByRole("alert")).toHaveCount(0);
+  await expect(app.getByRole("complementary", { name: "サイドパネル" }).getByRole("alert")).toHaveCount(0);
 });
 
 test("メモに足す after another window's save this window has not heard of keeps what is typed while the text is added, under the warning", async ({
@@ -4181,7 +4181,7 @@ test("メモに足す after another window's save this window has not heard of k
   await shell.evaluate(() => window.__e2e.release("append_article_note"));
   await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
   await expect(memoField(shell), "what was typed meanwhile stays").toHaveValue(`${draft}!`);
-  await expect(shell.getByRole("complementary", { name: "メモ" }).getByRole("alert")).toContainText("ほかのウィンドウで保存されました");
+  await expect(shell.getByRole("complementary", { name: "サイドパネル" }).getByRole("alert")).toContainText("ほかのウィンドウで保存されました");
   expect(await storedMemo(shell)).toBe(`X\n\n${draft}`);
   await letEventsGo();
 });
@@ -4196,7 +4196,7 @@ test("メモに足す while the memo warns of another window's save keeps the ty
   await memoButton(app).click();
   await expect(memoField(app)).toBeFocused();
   await typedAsAnotherSaves(app, SNAPSHOT_ID, "mine", "theirs", 0);
-  const warning = app.getByRole("complementary", { name: "メモ" }).getByRole("alert");
+  const warning = app.getByRole("complementary", { name: "サイドパネル" }).getByRole("alert");
   await expect(warning).toContainText("ほかのウィンドウで保存されました");
   await sticky.getByRole("button", { name: "メモに足す" }).click();
   await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
@@ -4223,7 +4223,7 @@ test("メモに足す, then loading the saved memo before the add lands, shows t
   await memoButton(shell).click();
   await expect(memoField(shell)).toBeFocused();
   await typedAsAnotherSaves(shell, SNAPSHOT_ID, "mine", "theirs", 0);
-  const warning = shell.getByRole("complementary", { name: "メモ" }).getByRole("alert");
+  const warning = shell.getByRole("complementary", { name: "サイドパネル" }).getByRole("alert");
   await expect(warning).toContainText("ほかのウィンドウで保存されました");
   await sticky.getByRole("button", { name: "メモに足す" }).click();
   await expect(memoField(shell)).toHaveValue(`mine\n\n${draft}`);
@@ -4262,7 +4262,7 @@ test("メモに足す, then loading the saved memo while a save ahead of the add
   await expect(memoField(shell)).toHaveValue(`mine\n\n${draft}`);
   // "mine" is refused for X; the save of "mine" before the add goes out next, and is held.
   await shell.evaluate(() => window.__e2e.release("set_article_note"));
-  const warning = shell.getByRole("complementary", { name: "メモ" }).getByRole("alert");
+  const warning = shell.getByRole("complementary", { name: "サイドパネル" }).getByRole("alert");
   await expect(warning).toContainText("ほかのウィンドウで保存されました");
   await expect.poll(sent).toBe(3);
   await warning.getByRole("button", { name: "保存されたメモを読み込む" }).click();
@@ -4317,7 +4317,7 @@ test("メモに足す after typing that cannot be saved, and another window's sa
   await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
   expect(await storedMemo(app)).toBe(`X\n\n${draft}`);
   await letEventsGo();
-  const panel = app.getByRole("complementary", { name: "メモ" });
+  const panel = app.getByRole("complementary", { name: "サイドパネル" });
   await expect(memoField(app)).toHaveValue(`the disk is full\n\n${draft}`);
   await expect(panel.getByRole("alert").filter({ hasText: "ほかのウィンドウで保存されました" })).toHaveCount(1);
   await app.evaluate(() => void ((window as unknown as { __diskFreed: boolean }).__diskFreed = true));
@@ -4342,7 +4342,7 @@ test("ここでの入力で上書き while メモに足す is on its way, with t
   await memoField(shell).fill("a");
   await expect.poll(async () => (await storedNote(shell, SNAPSHOT_ID)).revision).toBe(1);
   await typedAsAnotherSaves(shell, SNAPSHOT_ID, "b", "X", 1);
-  const panel = shell.getByRole("complementary", { name: "メモ" });
+  const panel = shell.getByRole("complementary", { name: "サイドパネル" });
   const warning = panel.getByRole("alert");
   await expect(warning).toContainText("ほかのウィンドウで保存されました");
   await memoField(shell).fill("a");
@@ -4409,7 +4409,7 @@ test("メモに下書き: the memo panel of another article in another pane keep
   const other = app.locator(".dpane").nth(1);
   await (await listRow(app, titleOf(LONG_ID))).click();
   await expect(other.locator(".art-title")).toHaveText(titleOf(LONG_ID));
-  await other.getByRole("button", { name: "メモ", exact: true }).click();
+  await other.getByRole("button", { name: "サイドパネル", exact: true }).click();
   await memoField(app).fill("長い記事のメモ");
   await sticky.getByRole("button", { name: "メモに足す" }).click();
   await expect(sticky.getByRole("status")).toHaveText("メモに足しました");
