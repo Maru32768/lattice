@@ -4,7 +4,7 @@ import { browser, isLocal, isPdfPage, type ArticleRow, type ArticleView, type Bo
 import type { LanguageMode } from "../reader/mixed";
 import type { PageTab } from "../layout/layout";
 import { ArticleTools, LangSeg, Summary, ViewSeg, type DocActions } from "../reader/Reader";
-import { QuizPanel, useSidePanel } from "../quiz/QuizPanel";
+import { useSidePanel } from "../reader/sidePanel";
 import { NotePanel } from "../reader/NotePanel";
 import { Menu, pageDrawn, useCovered } from "../ui/Popover";
 import { Icon } from "../ui/Icon";
@@ -560,15 +560,6 @@ ${t("browserView.addToGroup", { name: saveGroup })}`
         <div ref={host} className="page-host" data-page-key={id}>
           {still && <img className="page-still" src={still} alt="" />}
         </div>
-        {panel === "quiz" && shown && shownAct && (
-          <QuizPanel
-            key={shown.article.id}
-            view={shown}
-            onSource={(b) => shownAct.onFocusBlock(b, "quiz")}
-            onReviewChanged={shownAct.onReviewChanged}
-            onClose={closePanel}
-          />
-        )}
         {panel === "note" && shown && <NotePanel key={shown.article.id} view={shown} onClose={closePanel} />}
       </div>
     </div>

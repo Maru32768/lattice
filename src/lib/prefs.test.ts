@@ -28,8 +28,8 @@ test("a cached value with no row goes to the library, one key at a time", () => 
 
 test("nothing is written when neither has a value or both agree", () => {
   assert.deepEqual(planSync(cache(), {}, cache()), { cache: {}, db: {} });
-  const local = cache({ "lattice.vocabAutoplay": "off" });
-  assert.deepEqual(planSync(local, { "lattice.vocabAutoplay": "off", "lattice.chatVim": "" }, local), { cache: {}, db: {} });
+  const local = cache({ "lattice.importNoAutoTranslate": "off" });
+  assert.deepEqual(planSync(local, { "lattice.importNoAutoTranslate": "off", "lattice.chatVim": "" }, local), { cache: {}, db: {} });
 });
 
 test("a key changed while the rows were on their way keeps its change", () => {

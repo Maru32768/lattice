@@ -3,7 +3,7 @@ import type { ArticleRow, GroupRow } from "../bindings";
 import { useT } from "../i18n";
 import { NO_KEPT, activeDims, facetLabel, scopeLabel } from "../library/library";
 import { relTime } from "../lib/time";
-import { Dif, Icon } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import { Importance, badge, mmdd } from "../library/rowMeta";
 import { type Chat, discardUnsent, submit } from "./client";
 import { listChat } from "./chatScope";
@@ -198,14 +198,13 @@ export function ListPage({
             <li key={a.id} data-id={a.id}>
               <a href={`#/a/${a.id}`} onClick={() => onOpen(a)} className={a.read_status === "unread" ? "unread" : ""}>
                 <span className="m-title">{a.title ?? a.original_url}</span>
-                {/* As the PC's row has it (ListPane): site, date, difficulty, importance, favorite, a badge, then the tags. */}
+                {/* As the PC's row has it (ListPane): site, date, importance, favorite, a badge, then the tags. */}
                 <span className="m-meta">
                   <span className="m-site">
                     {icons[a.domain] && <img className="m-fav" src={icons[a.domain]} alt="" />}
                     {a.feed_title ?? a.site_name ?? (a.domain || t("common.local"))}
                   </span>
                   <span>{mmdd(a.saved_at)}</span>
-                  {a.difficulty != null && <Dif d={a.difficulty} />}
                   <Importance a={a} />
                   {a.favorite && <span aria-label={t("mobile.favorites")}>★</span>}
                   {badgeOf(a)}

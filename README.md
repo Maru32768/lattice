@@ -22,9 +22,9 @@ This way of reading is inspired by [Mazelingo](https://github.com/Yeq6X/mazeling
 
 - **Collect.** Add articles in any of these ways: paste a URL, save the page you are viewing in the built-in browser, subscribe to RSS / Atom feeds, or import bookmarks, URL lists, Markdown, PDF papers and EPUB books. Pages that build their text with JavaScript are rendered before Lattice extracts it. Feeds can have filters that choose which entries get imported.
 - **Read.** The Reader shows the extracted text and the Page view opens the original page; both support the partial translation above. The AI also writes summaries. Articles open in tabs, which you can split into panes or move to their own windows.
-- **Organize.** The AI assigns a genre, tags and a difficulty (you can change them later). It also rates how important each article is to you, given your interests. You can also gather articles into your own groups, and narrow the list by stacking conditions such as genre, tag and unread.
+- **Organize.** The AI adds tags (you can change them later). It also rates how important each article is to you, given your interests. You can also gather articles into your own groups, and narrow the list by stacking conditions such as tag, source and unread.
 - **Search and ask.** Search matches both keywords and meaning, so a Japanese query finds the matching passage in an English article. Ask a question in the chat pane and the AI answers only from your saved articles. Click a citation in the answer to jump to the paragraph it relied on.
-- **Learn.** The AI writes quizzes that check what you read. Save unknown English words together with the sentence they came from. Review quizzes and words with the same kind of spaced repetition as Anki.
+- **Learn.** Save unknown English words together with the sentence they came from, and export them to Anki.
 - **Keep your data.** All data is in one SQLite file. Lattice can back it up on your computer, back it up automatically to Cloudflare R2, and export it as JSON.
 
 ## Install
@@ -42,7 +42,7 @@ To build from source, see the [developer guide](docs/development.md).
 
 ## Getting started
 
-1. Open **Settings** with the gear at the bottom left, and set up at least one provider under **AI providers**. Translation, summaries, classification, chat and quizzes need one. Saving, reading and full-text search work without one.
+1. Open **Settings** with the gear at the bottom left, and set up at least one provider under **AI providers**. Translation, summaries, classification and chat need one. Saving, reading and full-text search work without one.
 2. Press `Ctrl+P`, paste an article's URL and choose **Save to library (import)**. In Lattice, the library is the set of articles you have saved.
 3. Open the article from the list and switch between **Original**, **Mixed** and **Translated** in the toolbar. Switching to **Mixed** or **Translated** starts translating an article that is not translated yet.
 

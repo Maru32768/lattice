@@ -14,7 +14,7 @@ test("an English WebView starts in English and sends the language choice", async
   await expect(list(app).locator(".count")).toBeVisible();
 });
 
-test("the Reader, jobs, feeds and review screens read in English", async ({ app }) => {
+test("the Reader, jobs, feeds, organize and vocabulary screens read in English", async ({ app }) => {
   await list(app).locator(".row").first().click();
   await expect(app.getByRole("button", { name: "Ask", exact: true })).toHaveAttribute("title", "Chat about this article");
   await expect(app.getByRole("region", { name: "Summary" })).toBeVisible();
@@ -32,12 +32,10 @@ test("the Reader, jobs, feeds and review screens read in English", async ({ app 
 
   await app.locator(".nav").getByRole("button", { name: "Manage groups" }).click();
   await expect(app.locator("main.organize h1")).toHaveText("Organize");
-  expect(await app.locator("main.organize").innerText(), "no Japanese on the Organize screen but the fixtures' names").not.toMatch(/分類|グループ|ジャンル|件/);
-  await app.getByRole("group", { name: "Kind" }).getByRole("button", { name: "Genres" }).click();
-  await expect(app.getByRole("textbox", { name: "Name of the genre to add" })).toBeVisible();
+  expect(await app.locator("main.organize").innerText(), "no Japanese on the Organize screen but the fixtures' names").not.toMatch(/分類|グループ|件/);
 
-  await app.locator(".nav").getByRole("button", { name: "Today's review" }).click();
-  await expect(app.locator("main.manage h1")).toHaveText("Today's review");
+  await app.locator(".nav").getByRole("button", { name: "Vocabulary" }).click();
+  await expect(app.locator("main.manage h1")).toHaveText("Vocabulary");
 });
 
 test("every settings section has an English title, and a backend error is shown in English", async ({ app }) => {
@@ -55,7 +53,6 @@ test("every settings section has an English title, and a backend error is shown 
     "Browser",
     "Auto-classification",
     "Importance",
-    "Review",
     "Display language",
     "Shortcuts",
     "Startup & taskbar",
@@ -72,9 +69,12 @@ test("every settings section has an English title, and a backend error is shown 
       .click();
     await expect(app.locator(".stg main h1")).toHaveText(title);
   }
-  await nav.getByRole("button", { name: "Review" }).click();
-  await app.getByLabel("Shortest interval", { exact: true }).fill("0");
-  await expect(app.getByRole("alert")).toHaveText("The shortest interval is 1 minute to 30 days", { useInnerText: true });
+  await nav.getByRole("button", { name: "Translation" }).click();
+  await app.getByRole("combobox", { name: "Translation engine" }).selectOption({ label: "Local translation server" });
+  const url = app.getByRole("textbox", { name: "Translation server URL" });
+  await url.fill("127.0.0.1:8077");
+  await app.locator(".set.wide").filter({ has: url }).getByRole("button", { name: "Save" }).click();
+  await expect(app.getByRole("alert")).toHaveText("The translation server URL is not valid (for example http://127.0.0.1:8077)", { useInnerText: true });
 });
 
 test("the command palette matches English commands", async ({ app }) => {

@@ -1,4 +1,4 @@
-/* Tokens and shared primitives (the design boards' .ni .sec .chip .kbd .ib .tb .seg .btn .bd .dif …).
+/* Tokens and shared primitives (the design boards' .ni .sec .chip .kbd .ib .tb .seg .btn .bd …).
    Every color goes through a token so the dark palette below covers the whole app. */
 :root {
   --bg: #F6F5F1; --panel: #EEEDE8; --raise: #FFFFFF; --doc: #FBFAF7;
@@ -12,7 +12,7 @@
   --err: #A3352A; --err-soft: #F6E2DE; --err-ink: #6F241C; --err-row: #FBF3F1; --err-line: #D9B2AB; --err-att: #C0796D;
   --ok: #4F8A5B; --ok-ink: #2F5F3A; --warn: #B07A2A; --warn-row: #FBF7EF;
   --mark: #F1E2C6; --cite-blk: #E8EDF6; --hit-sel: #E6E4DC; --blk-hover: #EFECE4;
-  --dif-on: #5A5C61; --prog: #E6E3DB;
+  --prog: #E6E3DB;
   --prose-ink: #202124; --prose-dim: #5A5B5F; --code-bg: #EDEBE4; --code-ink: #2A2B2E;
   --scrim: rgba(27, 28, 30, .18); --shadow: rgba(30, 28, 24, .12); --shadow2: rgba(30, 28, 24, .06);
   --cap-close: #C42B1C; --cap-close-down: #C83C31; --cap-close-ink: #FFFFFF;
@@ -43,7 +43,7 @@
     --err: #E8826F; --err-soft: #3D2420; --err-ink: #F0A99B; --err-row: #2C1E1C; --err-line: #6A3A33; --err-att: #C0796D;
     --ok: #6DB27B; --ok-ink: #8CCB98; --warn: #D9A35A; --warn-row: #2C261B;
     --mark: #5A4720; --cite-blk: #1F2A3D; --hit-sel: #2F3034; --blk-hover: #25262A;
-    --dif-on: #C3C1BB; --prog: #333438;
+    --prog: #333438;
     --prose-ink: #E3E1DC; --prose-dim: #A9A7A2; --code-bg: #232427; --code-ink: #DADAD6;
     --scrim: rgba(0, 0, 0, .45); --shadow: rgba(0, 0, 0, .4); --shadow2: rgba(0, 0, 0, .2);
     color-scheme: dark;
@@ -140,14 +140,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 .btn.danger { border-color: var(--err-line); color: var(--err); }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
-/* Status badge (only for abnormal states) and difficulty dots */
+/* Status badge (only for abnormal states) */
 .bd { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 4px; font-size: 11px; white-space: nowrap; }
 .bd.err { background: var(--err-soft); color: var(--err); }
 .bd.run { background: var(--acc-soft); color: var(--acc-ink); }
 .bd.warn { background: var(--tr-soft); color: var(--tr-ink); }
-.dif { display: inline-flex; gap: 2px; align-items: center; }
-.dif i { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--line2); }
-.dif i.f { background: var(--dif-on); }
 
 .note { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 6px; font-size: 12.5px; line-height: 1.6; }
 .note.err { background: var(--err-soft); color: var(--err-ink); }

@@ -34,7 +34,7 @@ struct Cli {
     /// Allow saving, tagging, renaming and other changes that delete no article, group, feed or folder (or set LATTICE_ALLOW_WRITE=1)
     #[arg(long, global = true)]
     allow_write: bool,
-    /// Also allow deleting articles, groups, feeds and folders, and merging genres
+    /// Also allow deleting articles, groups, feeds and folders
     #[arg(long, global = true)]
     allow_delete: bool,
     #[command(subcommand)]

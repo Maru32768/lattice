@@ -19,7 +19,6 @@ const TYPES: { type: string; label: PlainKey; about: PlainKey; hint?: PlainKey }
   { type: "embed", label: "jobsView.embed", about: "jobsView.embedAbout" },
   { type: "translate", label: "jobsView.translate", about: "jobsView.translateAbout" },
   { type: "summarize", label: "jobsView.summarize", about: "jobsView.summarizeAbout" },
-  { type: "quiz", label: "jobsView.quiz", about: "jobsView.quizAbout" },
   { type: "vocab", label: "jobsView.vocab", about: "jobsView.vocabAbout" },
   { type: "classify", label: "jobsView.classify", about: "jobsView.classifyAbout", hint: "jobsView.classifyHint" },
   { type: "relevance", label: "jobsView.relevance", about: "jobsView.relevanceAbout", hint: "jobsView.classifyHint" },

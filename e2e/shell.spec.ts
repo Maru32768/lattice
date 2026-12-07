@@ -146,7 +146,7 @@ test("the collapsed nav's rail goes back to all the articles and to the settings
 
 test("only the nav's lists scroll: the footer holds chat, learning, jobs and settings in view", async ({ app }) => {
   const nav = app.locator(".nav");
-  await expect(nav.locator(".nav-foot .ni .label")).toHaveText(["対話", "今日の復習", "単語帳", "処理状況", "設定"]);
+  await expect(nav.locator(".nav-foot .ni .label")).toHaveText(["対話", "単語帳", "処理状況", "設定"]);
   await expect(nav.locator(".nav-foot .sec")).toHaveText("学ぶ");
   await expect(nav.getByText("ツール", { exact: true })).toHaveCount(0);
   await expect(nav.locator(".ni", { hasText: "一括インポート" })).toHaveCount(0);
@@ -249,24 +249,16 @@ test("the Reader and the Page toolbars carry the same article actions in the sam
   const reader = await tools(app);
   await openPage(app, snapshot.title!);
   const page = await tools(app);
-  expect(reader.buttons).toEqual([
-    "お気に入り(s)",
-    "既読にする(m)",
-    "質問",
-    "理解度チェック",
-    "メモ",
-    "フォーカスモード(Ctrl A › z)",
-    expect.stringMatching(/^その他/),
-  ]);
+  expect(reader.buttons).toEqual(["お気に入り(s)", "既読にする(m)", "質問", "メモ", "フォーカスモード(Ctrl A › z)", expect.stringMatching(/^その他/)]);
   // Page adds its summary strip's toggle before フォーカス.
-  expect(page.buttons).toEqual([...reader.buttons.slice(0, 5), "要約", ...reader.buttons.slice(5)]);
+  expect(page.buttons).toEqual([...reader.buttons.slice(0, 4), "要約", ...reader.buttons.slice(4)]);
   expect(reader.items[1]).toBe("描画して取り込み直す");
   expect(page.items[1]).toBe("表示中のページで取り込み直す");
   expect(page.items.toSpliced(1, 1)).toEqual(reader.items.toSpliced(1, 1));
   expect(reader.items.slice(-3)).toEqual(["URLをコピー", "エージェント用にコピー", "ライブラリから削除…"]);
 
-  // The quiz opens beside the page, as it does beside the Reader.
-  await app.locator(".docbar").getByRole("button", { name: "理解度チェック" }).click();
+  // The memo opens beside the page, as it does beside the Reader.
+  await app.locator(".docbar").getByRole("button", { name: "メモ", exact: true }).click();
   await expect(app.locator(".qz-panel")).toBeVisible();
   const host = (await app.locator(".page-host").boundingBox())!,
     panel = (await app.locator(".qz-panel").boundingBox())!;

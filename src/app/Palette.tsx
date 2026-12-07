@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, siteOf, type ArticleRow, type FeedRow, type FolderRow, type GroupRow } from "../api";
 import { feedName } from "../library/groups";
-import { activeDims, countBy, facetLabel, genreSwatch, groupName, scopeLabel, type Facets, type Scope } from "../library/library";
+import { activeDims, countBy, facetLabel, groupName, scopeLabel, type Facets, type Scope } from "../library/library";
 import { filterKey } from "../library/scopes";
 import { coverStyle, useCover } from "../ui/Popover";
 import { Marked } from "../ui/PickList";
@@ -52,7 +52,6 @@ const GROUPS = {
   articles: "common.articles",
   tags: "palette.tags",
   sources: "palette.sources",
-  genres: "palette.genres",
 } as const satisfies Record<string, PlainKey | null>;
 
 interface Item {
@@ -179,7 +178,6 @@ export function Palette({
   const known = lookup && lookup.url === url ? lookup.article : null;
 
   const tagCounts = useMemo(() => [...countBy(all, "tags")].sort((a, b) => b[1] - a[1]), [all]);
-  const genreCounts = useMemo(() => [...countBy(all, "genres")].sort((a, b) => b[1] - a[1]), [all]);
   const unreadByFeed = useMemo(
     () =>
       countBy(
@@ -195,12 +193,6 @@ export function Palette({
       { label: t("palette.showFavorites"), keys: "favorites star", icon: "star", run: () => actions.scope({ kind: "favorites" }) },
       { label: t("palette.showRecent"), keys: "recent", icon: "recent", run: () => actions.scope({ kind: "recent" }) },
       { label: t("palette.showAll"), keys: "all", icon: "all", run: () => actions.scope({ kind: "all" }) },
-      ...genreCounts.map(([g]): Command => ({
-        label: t("palette.genreCommand", { name: g ?? t("common.unclassified") }),
-        keys: `genre ${g ?? t("common.unclassified")}`,
-        icon: "filter",
-        run: () => actions.scope({ kind: "genre", name: g }),
-      })),
       ...feeds.map((f): Command => ({
         label: t("palette.sourceCommand", { name: feedName(f) }),
         keys: `source feed ${feedName(f)} ${f.title ?? ""} ${f.url}`,
@@ -238,7 +230,6 @@ export function Palette({
       },
       { label: t("palette.langOriginal"), keys: "original", icon: "translate", run: () => actions.lang("original") },
       { label: t("palette.langTranslated"), keys: "translated", icon: "translate", run: () => actions.lang("translated") },
-      { label: t("palette.review"), keys: `review quiz ${t("palette.aliasQuiz")}`, icon: "review", run: () => actions.screen("review") },
       { label: t("palette.vocab"), keys: `vocab words ${t("palette.aliasVocab")}`, icon: "vocab", run: () => actions.screen("vocab") },
       { label: t("palette.jobs"), keys: "jobs", icon: "jobs", run: () => actions.screen("jobs") },
       {
@@ -272,12 +263,12 @@ export function Palette({
         run: () => onAction(a.id),
       })),
     ],
-    [genreCounts, feeds, folders, groups, actions, onAction, bindings, t],
+    [feeds, folders, groups, actions, onAction, bindings, t],
   );
 
   const items: Item[] = useMemo(() => {
     const out: Item[] = [];
-    const prefix = /^(#|@|g:|t:|>|\?)/.exec(raw)?.[1] ?? "";
+    const prefix = /^(#|@|t:|>|\?)/.exec(raw)?.[1] ?? "";
     const text = raw.slice(prefix.length).trim();
     const tl = text.toLowerCase();
     const has = (s: string) => s.toLowerCase().includes(tl);
@@ -381,10 +372,10 @@ export function Palette({
       const words = tl.split(/\s+/).filter(Boolean);
       const num = words.map(Number).find((n) => Number.isInteger(n) && n >= 0 && n <= 100) ?? null;
       const terms = words.filter((w) => !/^\d+$/.test(w));
-      // Per-genre, per-source and per-group commands only once the query asks for them.
+      // Per-source and per-group commands only once the query asks for them.
       const exactName = (c: Command) => !!tl && c.keys.split(" ").includes(tl);
       const cmds = commands
-        .filter((c) => (terms.length ? terms.every((w) => `${c.label} ${c.keys}`.toLowerCase().includes(w)) : !/^(genre|source|group) /.test(c.keys)))
+        .filter((c) => (terms.length ? terms.every((w) => `${c.label} ${c.keys}`.toLowerCase().includes(w)) : !/^(source|group) /.test(c.keys)))
         .sort((a, b) => Number(exactName(b)) - Number(exactName(a)));
       const shownCmds = !prefix && text ? cmds.slice(0, 3) : cmds;
       for (const c of shownCmds) {
@@ -466,25 +457,8 @@ export function Palette({
         });
       }
     }
-    if (!prefix ? text : prefix === "g:") {
-      for (const [g, n] of genreCounts.filter(([g]) => has(g ?? t("common.unclassified"))).slice(0, prefix ? 12 : LIMIT)) {
-        const add = () => actions.facets({ ...facets, genres: facets.genres.includes(g) ? facets.genres : [...facets.genres, g] });
-        out.push({
-          group: "genres",
-          label: (
-            <>
-              <span className="sw" style={{ background: genreSwatch(g) }} />
-              <Marked text={g ?? t("common.unclassified")} q={text} />
-            </>
-          ),
-          right: t("palette.articleCount", { n }),
-          run: () => actions.scope({ kind: "genre", name: g }),
-          stack: add,
-        });
-      }
-    }
     return out;
-  }, [raw, url, known, commands, tabs, all, shown, feeds, folders, groups, scope, facets, tagCounts, genreCounts, unreadByFeed, actions, t]);
+  }, [raw, url, known, commands, tabs, all, shown, feeds, folders, groups, scope, facets, tagCounts, unreadByFeed, actions, t]);
 
   useEffect(() => {
     list.current?.querySelectorAll(".it")[act]?.scrollIntoView({ block: "nearest" });
@@ -624,9 +598,6 @@ export function Palette({
           </span>
           <span>
             <b>@</b> {t("palette.ftSources")}
-          </span>
-          <span>
-            <b>g:</b> {t("palette.ftGenres")}
           </span>
           <span>
             <b>t:</b> {t("palette.ftTabs")}

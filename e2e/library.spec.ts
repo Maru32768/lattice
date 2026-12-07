@@ -20,16 +20,10 @@ test("sidebar counts each scope, and a scope narrows the list", async ({ app }) 
   await expect(listCount(app)).toHaveText(`${unread} / ${unread}`);
   // The list is virtualized: the count line, not the mounted rows, says how many it holds.
 
-  const db = count((a) => a.genre === "データベース");
-  await navItem(app, "データベース").click();
-  await expect(list(app).getByRole("heading", { level: 1 })).toHaveText("データベース");
-  await expect(listCount(app)).toHaveText(`${db} / ${db}`);
-
-  // 未分類 and the two smallest genres sit behind the expander.
-  await expect(navItem(app, "ネットワーク")).toHaveCount(0);
-  await app.getByRole("button", { name: /他\d+ジャンル/ }).click();
-  await navItem(app, "ネットワーク").click();
-  await expect(listCount(app)).toHaveText("1 / 1");
+  const manual = count((a) => a.feed_id == null);
+  await navItem(app, "手動追加").click();
+  await expect(list(app).getByRole("heading", { level: 1 })).toHaveText("手動追加");
+  await expect(listCount(app)).toHaveText(`${manual} / ${manual}`);
 });
 
 test("facets AND across dimensions, show counts in the set, and clear", async ({ app }) => {
@@ -43,14 +37,14 @@ test("facets AND across dimensions, show counts in the set, and clear", async ({
   await expect(sources).toBeHidden();
   await expect(list(app).locator(".chip.on")).toHaveText(/ソースPostgres Weekly/);
 
-  const hard = count((a) => a.feed_id === 1 && a.difficulty === 4);
-  await list(app).getByRole("button", { name: "難易度", exact: true }).click();
-  await app.getByRole("dialog", { name: "難易度で絞り込む" }).getByRole("button", { name: /上級/ }).click();
+  const readHere = count((a) => a.feed_id === 1 && a.read_status === "read");
+  await list(app).getByRole("button", { name: "状態", exact: true }).click();
+  await app.getByRole("dialog", { name: "状態で絞り込む" }).getByRole("button", { name: /既読/ }).click();
   await app.keyboard.press("Escape");
-  await expect(listCount(app)).toHaveText(`${hard} / ${all}`);
+  await expect(listCount(app)).toHaveText(`${readHere} / ${all}`);
 
   await list(app).getByRole("button", { name: "ソースの絞り込みを解除" }).click();
-  await expect(listCount(app)).toHaveText(`${count((a) => a.difficulty === 4)} / ${all}`);
+  await expect(listCount(app)).toHaveText(`${count((a) => a.read_status === "read")} / ${all}`);
   await list(app)
     .getByRole("button", { name: /クリア/ })
     .click();

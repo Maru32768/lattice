@@ -4,15 +4,7 @@ export type ArticleRow = { id: number, original_url: string, canonical_url: stri
 /**
  * Ids of the groups the article is in (`groups.rs`).
  */
-groups: Array<number>, genre: string | null, 
-/**
- * The user chose the genre; auto classification leaves it alone.
- */
-genre_manual: boolean, 
-/**
- * 1 (入門) to 5 (専門).
- */
-difficulty: number | null, difficulty_manual: boolean, feed_id: number | null, feed_title: string | null, 
+groups: Array<number>, feed_id: number | null, feed_title: string | null, 
 /**
  * The folder of the article's feed (feed_folders.rs).
  */

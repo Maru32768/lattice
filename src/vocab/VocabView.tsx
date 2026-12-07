@@ -1,21 +1,13 @@
 import { useState } from "react";
 import { api, type VocabContext, type VocabEntry } from "../api";
-import { shownEntries, findWord, type VocabSort } from "./vocab";
-import { relTime } from "../lib/time";
+import { shownEntries, findWord } from "./vocab";
 import { Menu } from "../ui/Popover";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Switch } from "../ui/SetRow";
 import "../ui/manage.css";
 import "./vocab.css";
-import { useT, type PlainKey, type T } from "../i18n";
-
-const SORTS: { sort: VocabSort; label: PlainKey }[] = [
-  { sort: "added", label: "vocabView.sortAdded" },
-  { sort: "due", label: "vocabView.sortDue" },
-];
-
-const dueLabel = (unix: number, t: T) => (unix * 1000 <= Date.now() ? t("quizReview.dueNow") : relTime(new Date(unix * 1000).toISOString(), t));
+import { useT } from "../i18n";
 
 /** The captured sentence, the form in bold. Page text: text nodes only. */
 function Context({ c }: { c: VocabContext }) {
@@ -66,7 +58,7 @@ function MeaningEdit({ entry, onSave, onCancel }: { entry: VocabEntry; onSave: (
   );
 }
 
-/** 単語帳: the words captured in the Reader and pages, with search, sort, editing and the CSV export. */
+/** 単語帳: the words captured in the Reader and pages, with search, editing and the CSV export. */
 export function VocabView({
   entries,
   marks,
@@ -85,12 +77,11 @@ export function VocabView({
 }) {
   const t = useT();
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<VocabSort>("added");
   const [editing, setEditing] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<VocabEntry | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const shown = shownEntries(entries, query, sort);
+  const shown = shownEntries(entries, query);
 
   async function act(task: () => Promise<unknown>) {
     setError(null);
@@ -109,9 +100,7 @@ export function VocabView({
       <span className="bd run">{t("vocabView.pending")}</span>
     ) : e.state === "failed" ? (
       <span className="bd err">{t("vocabView.failed")}</span>
-    ) : (
-      e.due_at != null && <span className="muted">{dueLabel(e.due_at, t)}</span>
-    );
+    ) : null;
 
   return (
     <main className="manage">
@@ -130,13 +119,6 @@ export function VocabView({
             placeholder={t("vocabView.search")}
             aria-label={t("vocabView.search")}
           />
-          <select className="input sm" value={sort} onChange={(e) => setSort(e.target.value as VocabSort)} aria-label={t("vocabView.sort")}>
-            {SORTS.map((s) => (
-              <option key={s.sort} value={s.sort}>
-                {t(s.label)}
-              </option>
-            ))}
-          </select>
           <span className="marks">
             <Switch id="vocab-marks" checked={marks} onChange={onMarks} />
             <label htmlFor="vocab-marks">{t("vocabView.marks")}</label>
@@ -168,7 +150,7 @@ export function VocabView({
                   <th>{t("vocabView.word")}</th>
                   <th>{t("vocabView.meaning")}</th>
                   <th>{t("vocabCard.context")}</th>
-                  <th>{t("quizReview.nextDue")}</th>
+                  <th>{t("library.state")}</th>
                   <th>
                     <span className="vh">{t("common.actions")}</span>
                   </th>

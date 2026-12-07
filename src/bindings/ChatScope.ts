@@ -3,6 +3,6 @@ import type { ArticleFilter } from "./ArticleFilter";
 
 /**
  * What a question may draw on. Every kind reduces to a set of article ids (`None` = all);
- * every inbox filter (tag, genre, feed, ...) is a scope.
+ * every inbox filter (tag, feed, ...) is a scope.
  */
 export type ChatScope = { "kind": "article", id: number, } | { "kind": "articles", ids: Array<number>, } | { "kind": "filter", filter: ArticleFilter, };

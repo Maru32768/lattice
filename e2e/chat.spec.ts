@@ -327,11 +327,11 @@ test("an open scope list holds still while the library changes, and lists the ch
 test("a failed library read leaves the chat scope loading until the other reads are in", async ({ shell }) => {
   await shell.addInitScript(() => {
     window.__e2eHold = ["list_tags"];
-    window.__e2eFail = ["list_genres"];
+    window.__e2eFail = ["relevance_status"];
   });
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-  await expect(shell.getByRole("alert"), "the failed read is reported").toContainText("list_genres failed");
+  await expect(shell.getByRole("alert"), "the failed read is reported").toContainText("relevance_status failed");
   await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
   await chatScope(shell).click();
   const picker = scopeDialog(shell);

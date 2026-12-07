@@ -10,7 +10,6 @@ import { RelevanceSettings } from "./RelevanceSettings";
 import { FilterEditor } from "../feeds/FeedFilterEditor";
 import { RenderSettings } from "./RenderSettings";
 import { ImageSettings } from "./ImageSettings";
-import { QuizSettings } from "./QuizSettings";
 import { BackupSection } from "./BackupSection";
 import { MobileSettings } from "./MobileSettings";
 import { McpSettings } from "./McpSettings";
@@ -70,8 +69,6 @@ function Body({ id, onChanged, onOpenUrl, onFeeds }: { id: SettingsSection; onCh
       );
     case "images":
       return <ImageSettings />;
-    case "review":
-      return <QuizSettings />;
     case "language":
       return <LanguageSettings />;
     case "shortcuts":

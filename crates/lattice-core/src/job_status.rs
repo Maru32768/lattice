@@ -171,7 +171,7 @@ mod tests {
         let ok = Providers { llm: Fake::new(), embedder: NoEmbed, http: crate::fetch::client() };
         assert!(run_next(&s, &ok, &[classify::JOB_TYPE], &|_| {}).await.unwrap());
         assert_eq!(ok.llm.calls.lock().unwrap().len(), 1, "the retried jobs run as one batch");
-        assert!(ids.iter().all(|&id| s.article_row(id).unwrap().unwrap().genre.is_some()));
+        assert!(ids.iter().all(|&id| !s.article_row(id).unwrap().unwrap().tags.is_empty()));
 
         let summary_job = s.get_article(ids[0], "ja").unwrap().unwrap().jobs.into_iter().find(|j| j.job_type == "summarize").unwrap();
         assert!(cancel(&s, summary_job.id).unwrap());

@@ -11,7 +11,6 @@ const SECTIONS = [
   "ブラウザ",
   "自動分類",
   "重要度",
-  "復習",
   "表示言語",
   "ショートカット",
   "Vim",
@@ -30,7 +29,7 @@ test("every settings section renders, and Esc goes back to the library", async (
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   const heading = app.locator(".stg main h1");
   await expect(nav.locator(".ni .label")).toHaveText(SECTIONS);
-  await expect(nav.locator(".sec")).toHaveText(["AI", "集める", "読む", "整理", "学ぶ", "アプリ", "データ"]);
+  await expect(nav.locator(".sec")).toHaveText(["AI", "集める", "読む", "整理", "アプリ", "データ"]);
   await expect(nav.getByRole("button", { name: "フィード →" })).toHaveCount(0);
   const section = (title: string) => nav.locator(".ni").filter({ has: app.locator(".label").getByText(title, { exact: true }) });
   for (const title of SECTIONS) {
@@ -769,7 +768,7 @@ test("Tailscale Serve is turned on from the screen, and its address becomes the 
   await expect
     .poll(() => callsOf(app, "mobile_save").then((c) => c.at(-1)))
     .toEqual({
-      settings: { mode: "local", port: 8787, public_url: "https://desktop.example.ts.net/" },
+      settings: { mode: "local", port: 8787, public_url: "https://desktop.example.ts.net/", ai: false },
     });
   await app.getByLabel("ポート").fill("9000");
   await expect(app.getByRole("button", { name: "公開をやめる" }), "stopping does not depend on the port").toBeEnabled();

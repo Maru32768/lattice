@@ -49,7 +49,6 @@ import { runReextract } from "../lib/pdfProgress";
 import { MATCH_LABEL, SearchPane } from "../search/SearchPane";
 import { Reader, WordMarksContext, type DocActions, type Focus } from "../reader/Reader";
 import { Nav, NavRail, type AddActions, type Screen } from "../library/Nav";
-import type { OrganizeTab } from "../library/OrganizeView";
 import { ListPane, ListRail, type Grouping } from "../library/ListPane";
 import { getEngine, homeOf } from "../browser/engines";
 import { ContextMenu, CoverContext, coverRect, type MenuItem } from "../ui/Popover";
@@ -110,20 +109,18 @@ const chunkSettings = () => import("../settings/SettingsView");
 const chunkFeeds = () => import("../feeds/FeedsView");
 const chunkOrganize = () => import("../library/OrganizeView");
 const chunkJobs = () => import("../jobs/JobsView");
-const chunkQuiz = () => import("../quiz/QuizReview");
 const chunkVocab = () => import("../vocab/VocabView");
 const ImportView = lazy(() => chunkImport().then((m) => ({ default: m.ImportView })));
 const SettingsView = lazy(() => chunkSettings().then((m) => ({ default: m.SettingsView })));
 const FeedsView = lazy(() => chunkFeeds().then((m) => ({ default: m.FeedsView })));
 const OrganizeView = lazy(() => chunkOrganize().then((m) => ({ default: m.OrganizeView })));
 const JobsView = lazy(() => chunkJobs().then((m) => ({ default: m.JobsView })));
-const QuizReview = lazy(() => chunkQuiz().then((m) => ({ default: m.QuizReview })));
 const VocabView = lazy(() => chunkVocab().then((m) => ({ default: m.VocabView })));
 // Loaded on demand, the settings screen stayed blank for a moment the first time it opened; fetch them once the
 // main window is idle so the first open is instant too.
 requestIdleCallback(() => {
   if (IS_MAIN) {
-    for (const chunk of [chunkSettings, chunkFeeds, chunkOrganize, chunkImport, chunkJobs, chunkQuiz, chunkVocab]) {
+    for (const chunk of [chunkSettings, chunkFeeds, chunkOrganize, chunkImport, chunkJobs, chunkVocab]) {
       chunk().catch(() => {});
     }
   }
@@ -178,12 +175,14 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(String(e));
 
-  const { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, genres, groupRows, relevance, sort, setSort, now, refresh, refreshSoon } =
-    useLibrary(fail, HOST.kind !== "chat");
+  const { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, groupRows, relevance, sort, setSort, now, refresh, refreshSoon } = useLibrary(
+    fail,
+    HOST.kind !== "chat",
+  );
   const articlesRef = useLatest(articles);
-  const { jobFailures, reviewDue, loadReview, loadJobs } = useActivity(IS_MAIN);
+  const { jobFailures, loadJobs } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
-  const { vocab, marksOn, setMarks, marks, loadVocab, saveWordSeq, saveWord } = useVocab(() => void loadReview());
+  const { vocab, marksOn, setMarks, marks, loadVocab, saveWordSeq, saveWord } = useVocab();
   const { layout, setLayout, layoutRef, views, setViews, viewsRef, loadView, refreshSaved, forgetPage } = useDocuments(fail);
   useScreen(layout);
   const [pageLang, setPageLang] = usePageLang(t, fail);
@@ -252,7 +251,6 @@ export default function App() {
   const [keyHelp, setKeyHelp] = useState(false);
   const [paneNumbers, setPaneNumbers] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("provider");
-  const [organizeTab, setOrganizeTab] = useState<OrganizeTab>("groups");
   /** The group whose description the Organize screen focuses once. */
   const [describing, setDescribing] = useState<number | null>(null);
   const [importTab, setImportTab] = useState<ImportTab>("urls");
@@ -304,8 +302,8 @@ export default function App() {
     hitGroups,
     flatHits,
   } = useSearch(shown, fail);
-  const chatGroups = useMemo(() => filterGroups(groupRows, genres, feeds, tags, t, folders), [groupRows, genres, feeds, tags, t, folders]);
-  const searchGroups = useMemo(() => filterGroups(groupRows, genres, feeds, [], t, folders), [groupRows, genres, feeds, t, folders]);
+  const chatGroups = useMemo(() => filterGroups(groupRows, feeds, tags, t, folders), [groupRows, feeds, tags, t, folders]);
+  const searchGroups = useMemo(() => filterGroups(groupRows, feeds, [], t, folders), [groupRows, feeds, t, folders]);
 
   // The focused pane's active tab is what shortcuts, the chat and the list selection refer to.
   const cur = activeTab(focusedPane(layout));
@@ -543,9 +541,6 @@ export default function App() {
     tags: (ids) => setTagPick({ el: from, ids }),
     rename: (a) => setTitleEdit({ el: from, article: a }),
     relevance: (ids, score) => void actOn(ids, (id) => api.setRelevance(id, score)),
-    difficulty: (ids, level) => void actOn(ids, (id) => api.setDifficulty(id, level)),
-    genre: (ids, name) => void actOn(ids, (id) => api.setGenre(id, name)),
-    genres: genres.map((g) => g.name),
     openNew: (a) => openArticle(a, "new"),
     popOut: IS_MAIN ? (a) => void win.popOutDoc({ kind: "reader", articleId: a.id }) : undefined,
     page: (a) => openPage(pageUrl(a), undefined, a),
@@ -1176,13 +1171,11 @@ export default function App() {
         folders={folders}
         groups={groupRows}
         jobFailures={jobFailures}
-        reviewDue={reviewDue}
         chatOpen={chatShown}
         onScope={setScope}
         onScreen={setScreen}
         onChat={win.toggleChat}
-        onOrganize={(tab, group) => {
-          setOrganizeTab(tab);
+        onOrganize={(group) => {
           setDescribing(group ?? null);
           setScreen("organize");
         }}
@@ -1284,7 +1277,6 @@ export default function App() {
         onCopyUrl: () => copyUrl(a.original_url),
         onCopyRef: () => copyUrl(articleRef(a.id)),
         onDelete: () => setDeleting({ articles: [a], page }),
-        onReviewChanged: () => void loadReview(),
         onFocusBlock: (block, from) =>
           openReader(a.id, { block, label: t(`reader.${from}Source`), terms: [], tone: "cite", summary: from === "summary" }, "active", pane.id),
       };
@@ -1341,8 +1333,6 @@ export default function App() {
         onRetry={vAct(() => api.saveUrl(a.original_url))}
         onTranslate={vAct(api.translateArticle)}
         onTag={(name, add) => act(() => (add ? api.addTag(a.id, name) : api.removeTag(a.id, name)), a.id)}
-        onGenre={(name) => act(() => api.setGenre(a.id, name), a.id)}
-        onDifficulty={(level) => act(() => api.setDifficulty(a.id, level), a.id)}
         onRelevance={(score) => act(() => api.setRelevance(a.id, score), a.id)}
         saveWordSeq={saveWordSeq}
         onVocabChanged={loadVocab}
@@ -1427,7 +1417,7 @@ export default function App() {
               ) : (
                 nav
               ))}
-            {(screen === "import" || screen === "feeds" || screen === "organize" || screen === "jobs" || screen === "review" || screen === "vocab") && (
+            {(screen === "import" || screen === "feeds" || screen === "organize" || screen === "jobs" || screen === "vocab") && (
               <div className="main" data-pane="doc">
                 <Suspense fallback={null}>
                   {screen === "import" && (
@@ -1456,8 +1446,6 @@ export default function App() {
                   )}
                   {screen === "organize" && (
                     <OrganizeView
-                      tab={organizeTab}
-                      onTab={setOrganizeTab}
                       groups={groupRows}
                       onCreateGroup={createGroup}
                       onRenameGroup={(id, name) => api.renameGroup(id, name).then(refresh)}
@@ -1465,19 +1453,9 @@ export default function App() {
                       describing={describing}
                       onDescribed={() => setDescribing(null)}
                       onDeleteGroup={deleteGroup}
-                      onChanged={refresh}
                     />
                   )}
                   {screen === "jobs" && <JobsView onChanged={loadJobs} />}
-                  {screen === "review" && (
-                    <QuizReview
-                      onChanged={loadVocab}
-                      onOpenPage={(url, text) => openPage(url, text)}
-                      onOpen={(id, block, label) =>
-                        openReader(id, block == null ? undefined : { block, label: label ?? t("reader.quizSource"), terms: [], tone: "cite" })
-                      }
-                    />
-                  )}
                   {screen === "vocab" && <VocabView entries={vocab} marks={marksOn} onMarks={setMarks} onChanged={loadVocab} onSource={openContext} />}
                 </Suspense>
               </div>

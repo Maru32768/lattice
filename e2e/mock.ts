@@ -25,10 +25,8 @@ import type {
   OpmlFeed,
   Reevaluated,
   RejectedEntry,
-  ReviewAnswer,
   LlmSettings,
   ProviderHealth,
-  Quiz,
   McpApproval,
   McpEdit,
   McpEdited,
@@ -45,9 +43,6 @@ import type {
   StickyMessage,
   R2Status,
   RelevanceStatus,
-  ReviewItem,
-  ReviewOverview,
-  ReviewSettings,
   SearchHit,
   SearchResult,
   Settings,
@@ -65,16 +60,12 @@ import {
   FOLDERS,
   GROUPS,
   JOBS,
-  NEW_PREVIEWS,
   NOW,
-  QUIZ,
   REJECTED,
-  REVIEW,
   SUMMARIES,
   VOCAB,
   blocksOf,
   jobsOf,
-  type QuizCard,
 } from "./fixtures.ts";
 import { folderTree, placeFeeds } from "../src/feeds/feedFolders.ts";
 
@@ -134,18 +125,9 @@ function settleJob({ id }: { id: number }): boolean {
   jobs.counts = jobs.counts.map((c) => (c.job_type === j.job_type && c.state === state ? { ...c, count: c.count - 1 } : c)).filter((c) => c.count > 0);
   return true;
 }
-/** Quizzes by article; review cards by question id (`due`: in today's queue). */
-const quizzes = new Map<number, Quiz>([[1, structuredClone(QUIZ)]]);
-const cards = new Map<number, { item: QuizCard; due: boolean }>(REVIEW.map((r) => [r.id, { item: structuredClone(r), due: true }]));
-/** The vocabulary, and its cards by id: a saved word's card, due at once, stands in for the enrichment job. */
+/** The vocabulary: a saved word stands in for the enrichment job with its meaning at once. */
 const vocab = structuredClone(VOCAB);
-const vocabCards = new Map<number, { entry_id: number; due: boolean }>([[31, { entry_id: 2, due: false }]]);
 const entry = (id: number) => vocab.find((e) => e.id === id) ?? reject("vocab.gone");
-const vocabItem = (id: number, c: { entry_id: number }): Extract<ReviewItem, { type: "vocab" }> => {
-  const { id: _, state: _s, suspended: _u, created_at: _c, due_at: _d, contexts, ...sense } = entry(c.entry_id);
-  return { ...sense, type: "vocab", id, entry_id: c.entry_id, context: contexts[0], new: true, previews: NEW_PREVIEWS };
-};
-const dueVocab = () => [...vocabCards].filter(([, c]) => c.due && !entry(c.entry_id).suspended);
 let network: NetworkSettings = { mode: "public", allow: [], deny: [] };
 let unusedTranslations = 12;
 /** What a Page view translated since: a test sets `window.__moreUnused`. */
@@ -184,7 +166,6 @@ const store = {
     gemini_key: null,
     anthropic_key: "stored",
   } as LlmSettings,
-  review: { new_per_day: 20, reviews_per_day: 200, min_interval_minutes: 1440, max_interval_days: 365 },
   mobile: {
     settings: { mode: "off", port: 8787, public_url: "", ai: false },
     running: false,
@@ -267,8 +248,6 @@ function matches(a: ArticleRow, f: ArticleFilter | null): boolean {
       return a.favorite;
     case "tag":
       return a.tags.includes(f.name);
-    case "genre":
-      return a.genre === f.name;
     case "feed":
       return a.feed_id === f.id;
     case "group":
@@ -284,7 +263,6 @@ const SORTERS: Record<ArticleSort, (a: ArticleRow, b: ArticleRow) => number> = {
   saved_desc: (a, b) => b.saved_at.localeCompare(a.saved_at) || b.id - a.id,
   saved_asc: (a, b) => a.saved_at.localeCompare(b.saved_at) || a.id - b.id,
   published_desc: (a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? "") || b.id - a.id,
-  difficulty_asc: (a, b) => (a.difficulty ?? 9) - (b.difficulty ?? 9) || b.id - a.id,
   relevance_desc: (a, b) => (b.relevance ?? 0) - (a.relevance ?? 0) || b.saved_at.localeCompare(a.saved_at) || b.id - a.id,
   title_asc: (a, b) => (a.title ?? a.original_url).toLowerCase().localeCompare((b.title ?? b.original_url).toLowerCase()) || a.id - b.id,
 };
@@ -359,9 +337,6 @@ function stickyMessage(articleId: number, blockId: number | null, question: stri
     citations: [...(block ? [citation(1, block.id, block.text), citation(3, block.id, "what it said then")] : []), citation(2, 999_999, "gone")],
   };
 }
-/** Genres added in settings ahead of any article. */
-const addedGenres = new Set<string>();
-
 /** Articles whose translation was queued: their view shows the job waiting. */
 const translating = new Set<number>();
 
@@ -383,45 +358,6 @@ function view(id: number): ArticleView | null {
       : jobsOf(a),
     summary: summary ? { ...summary, created_at: new Date(NOW).toISOString(), stale: false } : null,
     note: noteOf(id),
-  };
-}
-
-const articleCards = (id: number) => [...cards.values()].filter((c) => c.item.article_id === id);
-
-/** A generated quiz: one recall question per prose block of the article. */
-function generateQuiz(id: number): Quiz {
-  const blocks = blocksOf(article(id)).filter((b) => b.kind === "paragraph");
-  return {
-    id: 100 + id,
-    created_at: new Date(NOW).toISOString(),
-    stale: false,
-    in_review: 0,
-    questions: blocks.map((b, i) => ({
-      id: id * 1000 + i,
-      kind: "recall",
-      question: `${i + 1}段落目の要点は？`,
-      answer: b.text,
-      explanation: "",
-      block_ids: [b.id],
-    })),
-  };
-}
-
-function reviewOverview(): ReviewOverview {
-  const byArticle = new Map<number, QuizCard[]>();
-  for (const { item } of cards.values()) {
-    byArticle.set(item.article_id, [...(byArticle.get(item.article_id) ?? []), item]);
-  }
-  const tomorrow = NOW / 1000 + 86_400;
-  return {
-    due: [...cards.values()].filter((c) => c.due).length + dueVocab().length,
-    next_due_at: [...cards.values()].some((c) => !c.due) ? tomorrow : null,
-    articles: [...byArticle].map(([id, items]) => ({
-      article_id: id,
-      title: items[0].article_title,
-      cards: items.length,
-      next_due_at: articleCards(id).some((c) => c.due) ? NOW / 1000 : tomorrow,
-    })),
   };
 }
 
@@ -448,10 +384,6 @@ function addArticle(url: string, title: string | null, extra: Partial<ArticleRow
     favorite: false,
     tags: [],
     groups: [],
-    genre: null,
-    genre_manual: false,
-    difficulty: null,
-    difficulty_manual: false,
     feed_id: null,
     feed_title: null,
     folder_id: null,
@@ -586,48 +518,6 @@ export const handlers = {
   translation_status: () =>
     [...translating].map((id) => ({ article_id: id, running: false, done: 0, total: blocksOf(articles.find((a) => a.id === id)!).length })),
   summarize_article: none,
-  quiz_article: ({ id }: { id: number }) => void quizzes.set(id, generateQuiz(id)),
-  get_quiz: ({ id }: { id: number }): Quiz | null => {
-    const q = quizzes.get(id);
-    return q ? { ...q, in_review: articleCards(id).length } : null;
-  },
-  review_add: ({ quizId, answers }: { quizId: number; answers: ReviewAnswer[] }): number => {
-    const [id, quiz] = [...quizzes].find(([, q]) => q.id === quizId)!;
-    const a = article(id);
-    for (const q of quiz.questions) {
-      if (cards.has(q.id)) {
-        continue;
-      }
-      const answered = answers.some((x) => x.question_id === q.id);
-      cards.set(q.id, {
-        item: { ...q, type: "quiz", article_id: id, article_title: a.title ?? a.original_url, new: !answered, previews: NEW_PREVIEWS },
-        due: !answered,
-      });
-    }
-    return articleCards(id).length;
-  },
-  review_grade: ({ questionId }: { questionId: number }) => {
-    const c = cards.get(questionId);
-    if (!c) {
-      reject("quiz.cardRemoved");
-    }
-    c.due = false;
-  },
-  review_remove_card: ({ questionId }: { questionId: number }) => void cards.delete(questionId),
-  review_remove_article: ({ articleId }: { articleId: number }) => {
-    for (const c of articleCards(articleId)) {
-      cards.delete(c.item.id);
-    }
-  },
-  review_queue: (): ReviewItem[] => [...[...cards.values()].filter((c) => c.due).map((c) => c.item), ...dueVocab().map(([id, c]) => vocabItem(id, c))],
-  review_overview: reviewOverview,
-  get_review_settings: (): ReviewSettings => store.review,
-  set_review_settings: ({ settings }: { settings: ReviewSettings }) => {
-    if (settings.min_interval_minutes < 1) {
-      reject("quiz.minRange");
-    }
-    store.review = settings;
-  },
   vocab_add: ({ capture: c }: { capture: VocabCapture }): { entry_id: number; new: boolean } => {
     if (!/[A-Za-z]/.test(c.surface)) {
       reject("vocab.notEnglish");
@@ -667,10 +557,8 @@ export const handlers = {
       state: "ready",
       suspended: false,
       created_at: new Date(NOW).toISOString(),
-      due_at: NOW / 1000,
       contexts: [context],
     });
-    vocabCards.set(100 + id, { entry_id: id, due: true });
     return { entry_id: id, new: true };
   },
   vocab_list: (): VocabEntry[] => [...vocab].sort((a, b) => b.id - a.id),
@@ -683,20 +571,8 @@ export const handlers = {
   vocab_suspend: ({ id, suspended }: { id: number; suspended: boolean }) => void (entry(id).suspended = suspended),
   vocab_delete: ({ id }: { id: number }) => {
     vocab.splice(vocab.indexOf(entry(id)), 1);
-    for (const [k, c] of vocabCards) {
-      if (c.entry_id === id) {
-        vocabCards.delete(k);
-      }
-    }
   },
   vocab_retry: ({ id }: { id: number }) => void (entry(id).state = "pending"),
-  vocab_grade: ({ cardId }: { cardId: number }) => {
-    const c = vocabCards.get(cardId);
-    if (!c) {
-      reject("quiz.cardRemoved");
-    }
-    c.due = false;
-  },
   export_vocab_csv: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-vocab-20261020T030000Z.csv",
   search_blocks: ({ query, filter, articles }: { query: string; filter: ArticleFilter | null; articles?: number[] | null }): SearchResult =>
     search(query, filter, articles ?? null),
@@ -854,13 +730,7 @@ export const handlers = {
     // The backend looks the URL up without its fragment.
     return articles.find((a) => (pdf ? a.id === Number(pdf[1]) : a.original_url === url.split("#")[0])) ?? null;
   },
-  list_genres: (): TagCount[] => {
-    const used = counts(articles.map((a) => a.genre));
-    const extra = [...addedGenres].filter((g) => !used.some((u) => u.name.toLowerCase() === g.toLowerCase())).map((name) => ({ name, count: 0 }));
-    return [...used, ...extra];
-  },
   set_articles_on_screen: none,
-  add_genre: ({ name }: { name: string }) => void addedGenres.add(name.trim()),
   set_article_note: ({ id, body, revision }: { id: number; body: string; revision: number }) => {
     if (body.includes("the disk is full") && !(window as unknown as { __diskFreed?: boolean }).__diskFreed) {
       reject("file.tooLarge", { max: 1 });
@@ -877,24 +747,6 @@ export const handlers = {
     }
     const was = noteOf(id).body.trimEnd();
     return writeNote(id, was ? `${was}\n\n${text}` : text);
-  },
-  set_genre: ({ id, name }: { id: number; name: string }) => {
-    const a = article(id);
-    a.genre = name || null;
-    a.genre_manual = true;
-  },
-  rename_genre: ({ from, to }: { from: string; to: string }) => {
-    for (const a of articles) {
-      if (a.genre === from) {
-        a.genre = to;
-      }
-    }
-  },
-  delete_genre: none,
-  set_difficulty: ({ id, level }: { id: number; level: number | null }) => {
-    const a = article(id);
-    a.difficulty = level;
-    a.difficulty_manual = level != null;
   },
   set_relevance: ({ id, score }: { id: number; score: number | null }) => {
     const a = article(id);
@@ -933,7 +785,7 @@ export const handlers = {
   get_custom_instructions: (): CustomInstructions => store.custom,
   set_custom_instructions: ({ settings }: { settings: CustomInstructions }) => void (store.custom = settings),
   classify_article: none,
-  classify_unclassified: (): number => articles.filter((a) => a.genre == null).length,
+  classify_unclassified: (): number => articles.filter((a) => a.tags.length === 0).length,
   get_auto_classify: (): boolean => store.autoClassify,
   set_auto_classify: ({ on }: { on: boolean }) => void (store.autoClassify = on),
   relevance_status: (): RelevanceStatus => {

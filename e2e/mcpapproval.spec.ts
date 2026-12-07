@@ -73,8 +73,9 @@ test("a title of any length leaves the URL and both answers on screen", async ({
 });
 
 test("every name keeps to lines of its own, which scroll, so a long second name leaves the answers on screen too", async ({ app }) => {
-  const long = "A genre an agent named long ".repeat(250);
-  await ask(app, [{ id: 1, registration: "Claude Code", deletion: { kind: "genre", from: long, into: long, articles: 2 }, deadline_ms: NOW + 90_000 }]);
+  const long = "A feed an agent named long ".repeat(250);
+  const url = `https://example.com/${"long/".repeat(400)}feed.xml`;
+  await ask(app, [{ id: 1, registration: "Claude Code", deletion: { kind: "feed", title: long, url, articles: 2 }, deadline_ms: NOW + 90_000 }]);
   const dialog = dialogOf(app);
   await expect(dialog.locator("bdi")).toHaveCount(2);
   await expect(dialog.getByRole("button", { name: "拒否" })).toBeInViewport({ ratio: 1 });
@@ -171,7 +172,6 @@ test("each kind of deletion says what goes and what stays, and the time left cou
     by(1, { kind: "group", name: "Reading", articles: 2 }),
     by(2, { kind: "feed", title: "Example feed", url: "https://example.com/feed.xml", articles: 5 }),
     by(3, { kind: "folder", name: "Tech", feeds: 3 }),
-    by(4, { kind: "genre", from: "Databases", into: "Storage", articles: 4 }),
   ]);
   const dialog = dialogOf(app);
   const deny = dialog.getByRole("button", { name: "拒否" });
@@ -179,7 +179,6 @@ test("each kind of deletion says what goes and what stays, and the time left cou
     [["Reading"], "中の記事2件はライブラリに残ります。"],
     [["Example feed", "https://example.com/feed.xml"], "記事5件は削除されず「手動追加」に移ります。"],
     [["Tech"], "中のフィード3件は残り、フォルダなしになります。"],
-    [["Databases", "Storage"], "記事4件を統合先のジャンルに移し、このジャンルを削除します。"],
   ] as const;
   for (const [names, stays] of expected) {
     await expect(dialog.locator("bdi")).toHaveText([...names]);
@@ -188,7 +187,7 @@ test("each kind of deletion says what goes and what stays, and the time left cou
     await deny.click();
   }
   await expect(dialog).toBeHidden();
-  expect((await callsOf(app, "mcp_answer")).map((c) => (c as { allow: boolean }).allow)).toEqual([false, false, false, false]);
+  expect((await callsOf(app, "mcp_answer")).map((c) => (c as { allow: boolean }).allow)).toEqual([false, false, false]);
 
   await ask(app, [article(5, "Soon", "https://example.com/soon", 2_500)]);
   await expect(dialog).toContainText("答えなければ、3秒後に拒否します。");

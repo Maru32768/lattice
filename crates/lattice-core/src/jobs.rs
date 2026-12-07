@@ -19,14 +19,13 @@ use crate::ingest;
 use crate::llm::LlmProvider;
 use crate::segments::Target;
 use crate::store::{JobRow, Store};
-use crate::{classify, favicons, feed_filter, images, quiz, relevance, render, summarize, translate, vocab};
+use crate::{classify, favicons, feed_filter, images, relevance, render, summarize, translate, vocab};
 
-pub const LLM_JOBS: &[&str] =
-    &[translate::JOB_TYPE, summarize::JOB_TYPE, classify::JOB_TYPE, quiz::JOB_TYPE, vocab::JOB_TYPE, relevance::JOB_TYPE, feed_filter::JOB_TYPE];
+pub const LLM_JOBS: &[&str] = &[translate::JOB_TYPE, summarize::JOB_TYPE, classify::JOB_TYPE, vocab::JOB_TYPE, relevance::JOB_TYPE, feed_filter::JOB_TYPE];
 /// Translation has its own pool of runners (`run_translate_worker`), so the rest of the LLM jobs run
 /// on the general LLM runner without waiting behind it.
 pub const TRANSLATE_JOBS: &[&str] = &[translate::JOB_TYPE];
-pub const OTHER_LLM_JOBS: &[&str] = &[summarize::JOB_TYPE, classify::JOB_TYPE, quiz::JOB_TYPE, vocab::JOB_TYPE, relevance::JOB_TYPE, feed_filter::JOB_TYPE];
+pub const OTHER_LLM_JOBS: &[&str] = &[summarize::JOB_TYPE, classify::JOB_TYPE, vocab::JOB_TYPE, relevance::JOB_TYPE, feed_filter::JOB_TYPE];
 pub const LOCAL_JOBS: &[&str] = &[embed::JOB_TYPE];
 /// Re-extracting a whole library after an extractor change takes a while: a runner of its own, so that the embeddings of
 /// articles saved meanwhile do not wait behind it.
@@ -48,7 +47,7 @@ pub(crate) const ABANDONED_AFTER: Duration = Duration::from_secs(HEARTBEAT.as_se
 
 /// The jobs a reader waits for on the article in front of them (classification runs in batches
 /// across articles, so it stays in the queue).
-pub const FOREGROUND_JOBS: &[&str] = &[translate::JOB_TYPE, summarize::JOB_TYPE, quiz::JOB_TYPE];
+pub const FOREGROUND_JOBS: &[&str] = &[translate::JOB_TYPE, summarize::JOB_TYPE];
 
 pub struct Providers<L, E> {
     pub llm: L,
@@ -193,8 +192,8 @@ pub async fn run_article<L: LlmProvider, E: EmbeddingProvider>(
 }
 
 /// Asked for again while running, these run once more when they finish, as what they read may have
-/// changed: a run with nothing left to do costs nothing. The paid jobs (a summary, a classification, a
-/// quiz) are not here: several events can ask for one, and a second run would pay again.
+/// changed: a run with nothing left to do costs nothing. The paid jobs (a summary, a classification) are
+/// not here: several events can ask for one, and a second run would pay again.
 pub(crate) const RUN_AGAIN_IF_ASKED: &[&str] = &[translate::JOB_TYPE, ingest::JOB_TYPE, images::JOB_TYPE, embed::JOB_TYPE];
 
 /// How many articles a batched job (classify, relevance) takes on its `attempt`th try, out of `full`.
@@ -298,7 +297,6 @@ async fn run_job<L: LlmProvider, E: EmbeddingProvider>(
         }
         summarize::JOB_TYPE => summarize::run(store, &p.llm, article_id).await,
         classify::JOB_TYPE => classify::run(store, &p.llm, article_id, job.attempt_count).await,
-        quiz::JOB_TYPE => quiz::run(store, &p.llm, article_id).await,
         relevance::JOB_TYPE => relevance::run(store, &p.llm, article_id, job.attempt_count).await,
         embed::JOB_TYPE => embed::run(store, &p.embedder, article_id).await,
         ingest::JOB_TYPE => {

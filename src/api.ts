@@ -23,7 +23,6 @@ import type {
   FeedFilter,
   FeedRow,
   FolderRow,
-  Grade,
   GroupRow,
   ImageSettings,
   ImportSummary,
@@ -37,7 +36,6 @@ import type {
   OverlayLabels,
   PickedDir,
   Progress,
-  Quiz,
   R2Settings,
   McpApproval,
   Screen,
@@ -57,10 +55,6 @@ import type {
   Reevaluated,
   RejectedEntry,
   RelevanceStatus,
-  ReviewAnswer,
-  ReviewItem,
-  ReviewOverview,
-  ReviewSettings,
   SearchResult,
   Settings,
   TagCount,
@@ -132,20 +126,6 @@ export const api = {
   /** `on`: automatic translation of this article is off, and what it has queued or running is taken back. */
   setTranslateManual: (id: number, on: boolean) => invoke<void>("set_translate_manual", { id, on }),
   summarizeArticle: (id: number) => invoke<void>("summarize_article", { id }),
-  /** Queues the quiz job (generate, or regenerate). */
-  quizArticle: (id: number) => invoke<void>("quiz_article", { id }),
-  /** The article's newest quiz. */
-  quiz: (id: number) => invoke<Quiz | null>("get_quiz", { id }),
-  /** Adds the quiz's questions to review; `answers` count as their first review. Returns the article's cards in review. */
-  reviewAdd: (quizId: number, answers: ReviewAnswer[]) => invoke<number>("review_add", { quizId, answers }),
-  reviewGrade: (questionId: number, grade: Grade) => invoke<void>("review_grade", { questionId, grade }),
-  reviewRemoveCard: (questionId: number) => invoke<void>("review_remove_card", { questionId }),
-  reviewRemoveArticle: (articleId: number) => invoke<void>("review_remove_article", { articleId }),
-  /** Today's cards, within the daily limits. */
-  reviewQueue: () => invoke<ReviewItem[]>("review_queue"),
-  reviewOverview: () => invoke<ReviewOverview>("review_overview"),
-  reviewSettings: () => invoke<ReviewSettings>("get_review_settings"),
-  setReviewSettings: (settings: ReviewSettings) => invoke<void>("set_review_settings", { settings }),
   vocabAdd: (capture: VocabCapture) => invoke<VocabAdded>("vocab_add", { capture }),
   vocabList: () => invoke<VocabEntry[]>("vocab_list"),
   vocabSetMeaning: (id: number, meaning: string) => invoke<void>("vocab_set_meaning", { id, meaning }),
@@ -153,7 +133,6 @@ export const api = {
   vocabDelete: (id: number) => invoke<void>("vocab_delete", { id }),
   /** Asks the LLM again about a failed word. */
   vocabRetry: (id: number) => invoke<void>("vocab_retry", { id }),
-  vocabGrade: (cardId: number, grade: Grade) => invoke<void>("vocab_grade", { cardId, grade }),
   /** Writes an Anki-importable CSV into the exports folder; returns its path. */
   exportVocabCsv: () => invoke<string>("export_vocab_csv"),
   search: (query: string, articles: number[]) => invoke<SearchResult>("search_blocks", { query, articles }),
@@ -232,18 +211,12 @@ export const api = {
   uiPrefs: (keys: readonly string[]) => invoke<Record<string, string>>("get_ui_prefs", { keys }),
   setUiPrefs: (prefs: Record<string, string>) => invoke<void>("set_ui_prefs", { prefs }),
   articleForUrl: (url: string) => invoke<ArticleRow | null>("article_for_url", { url }),
-  listGenres: () => invoke<TagCount[]>("list_genres"),
-  setGenre: (id: number, name: string) => invoke<void>("set_genre", { id, name }),
-  renameGenre: (from: string, to: string) => invoke<void>("rename_genre", { from, to }),
-  addGenre: (name: string) => invoke<void>("add_genre", { name }),
   /** The articles this window shows: the reserved job slot works on them first. */
   setArticlesOnScreen: (ids: number[]) => invoke<void>("set_articles_on_screen", { ids }),
-  deleteGenre: (name: string) => invoke<void>("delete_genre", { name }),
   /** Refused, with the memo as stored, when another save landed since `revision`; `note-changed` follows a save that lands. */
   setArticleNote: (id: number, body: string, revision: number) => invoke<NoteSave>("set_article_note", { id, body, revision }),
   /** `text` after the memo as stored, a blank line between; `note-changed` follows. */
   appendArticleNote: (id: number, text: string) => invoke<Note>("append_article_note", { id, text }),
-  setDifficulty: (id: number, level: number | null) => invoke<void>("set_difficulty", { id, level }),
   setRelevance: (id: number, score: number | null) => invoke<void>("set_relevance", { id, score }),
   /** 翻訳エンジン and the local translation server's URL. */
   translateEngine: () => invoke<EngineSettings>("get_translate_engine"),

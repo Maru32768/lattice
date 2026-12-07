@@ -5,19 +5,18 @@ import { api, type ArticleRow, type ArticleSort, type FeedRow, type FolderRow, t
 type Count = { name: string; count: number };
 
 /**
- * The library as the backend has it: articles, feeds and their folders, tags, genres, groups, relevance.
+ * The library as the backend has it: articles, feeds and their folders, tags, groups, relevance.
  * The chat window lists no articles (`withArticles` false): it skips the largest read on every change.
  */
 export function useLibrary(fail: (e: unknown) => void, withArticles = true) {
   const [articles, setArticles] = useState<ArticleRow[]>([]);
   const [loaded, setLoaded] = useState(false);
-  /** Every read of a refresh has settled: the chat's scopes wait for the tags, genres, groups, feeds and folders. */
+  /** Every read of a refresh has settled: the chat's scopes wait for the tags, groups, feeds and folders. */
   const [settled, setSettled] = useState(false);
   const [feeds, setFeeds] = useState<FeedRow[]>([]);
   /** Feed folders (H25), in the user's order. */
   const [folders, setFolders] = useState<FolderRow[]>([]);
   const [tags, setTags] = useState<Count[]>([]);
-  const [genres, setGenres] = useState<Count[]>([]);
   /** The user's groups (G53). */
   const [groupRows, setGroupRows] = useState<GroupRow[]>([]);
   const [relevance, setRelevance] = useState<RelevanceStatus | null>(null);
@@ -43,7 +42,6 @@ export function useLibrary(fail: (e: unknown) => void, withArticles = true) {
       api.listFeeds().then(setFeeds),
       api.listFeedFolders().then(setFolders),
       api.listTags().then(setTags),
-      api.listGenres().then(setGenres),
       api.listGroups().then(setGroupRows),
       api.relevanceStatus().then(setRelevance),
     ];
@@ -77,5 +75,5 @@ export function useLibrary(fail: (e: unknown) => void, withArticles = true) {
     return () => void sub.then((f) => f());
   }, []);
 
-  return { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, genres, groupRows, relevance, sort, setSort, now, refresh, refreshSoon };
+  return { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, groupRows, relevance, sort, setSort, now, refresh, refreshSoon };
 }

@@ -185,9 +185,9 @@ test("the filter sheet narrows the list as the PC's filters do, and the bar says
       applied_ops: [],
       groups: [{ id: 7, name: "あとで読む", created_at: "2026-11-01T00:00:00Z", count: 1 }],
       articles: [
-        row(1, "Postgres MVCC", { genre: "データベース", tags: ["postgres", "mvcc"], groups: [7] }),
-        row(2, "SQLite WAL", { genre: "データベース", tags: ["sqlite"] }),
-        row(3, "CSS grid", { genre: "フロントエンド", tags: ["css"], read_status: "read" }),
+        row(1, "Postgres MVCC", { feed_id: 1, feed_title: "DB Weekly", tags: ["postgres", "mvcc"], groups: [7] }),
+        row(2, "SQLite WAL", { feed_id: 1, feed_title: "DB Weekly", tags: ["sqlite"] }),
+        row(3, "CSS grid", { feed_id: 2, feed_title: "CSS Weekly", tags: ["css"], read_status: "read" }),
       ],
     },
   });
@@ -196,12 +196,12 @@ test("the filter sheet narrows the list as the PC's filters do, and the bar says
   const sheet = page.getByRole("dialog", { name: "絞り込み" });
   await sheet.getByRole("region", { name: "表示" }).getByRole("button", { name: "すべての記事", exact: true }).click();
   await sheet
-    .getByRole("region", { name: "ジャンル" })
-    .getByRole("button", { name: /データベース/ })
+    .getByRole("region", { name: "ソース" })
+    .getByRole("button", { name: /DB Weekly/ })
     .click();
   await expect(sheet.getByRole("button", { name: "2件を表示" })).toBeVisible();
   await expect(
-    sheet.getByRole("region", { name: "ジャンル" }).getByRole("button", { name: /フロントエンド/ }),
+    sheet.getByRole("region", { name: "ソース" }).getByRole("button", { name: /CSS Weekly/ }),
     "its own choice does not hide the others",
   ).toContainText("1");
   await sheet.getByRole("region", { name: "表示" }).getByRole("button", { name: "あとで読む", exact: true }).click();
@@ -209,7 +209,7 @@ test("the filter sheet narrows the list as the PC's filters do, and the bar says
   await expect(sheet).toBeHidden();
   await expect(page.getByRole("link")).toHaveCount(1);
   await expect(page.getByRole("link", { name: /Postgres MVCC/ })).toBeVisible();
-  await expect(page.getByRole("banner")).toContainText("あとで読む · データベース · 1件");
+  await expect(page.getByRole("banner")).toContainText("あとで読む · DB Weekly · 1件");
   await page.getByRole("button", { name: "絞り込み", exact: true }).click();
   await sheet.getByRole("button", { name: "絞り込みを解除" }).click();
   await sheet.getByRole("button", { name: "閉じる" }).click();
@@ -348,15 +348,12 @@ test("a row shows what the PC's row shows", async ({ page }) => {
       generated_at: Math.floor(Date.now() / 1000),
       ui_language: "ja",
       applied_ops: [],
-      articles: [
-        row(1, "First article", { feed_title: "Rust Blog", difficulty: 3, relevance: 5, favorite: true, tags: ["rust", "async"], fetch_status: "failed" }),
-      ],
+      articles: [row(1, "First article", { feed_title: "Rust Blog", relevance: 5, favorite: true, tags: ["rust", "async"], fetch_status: "failed" })],
     },
   });
   const link = page.getByRole("link", { name: /First article/ });
   await expect(link).toContainText("Rust Blog");
   await expect(link).toContainText("11/01");
-  await expect(link.getByRole("img", { name: /難易度/ })).toBeVisible();
   await expect(link).toContainText("重要5");
   await expect(link).toContainText("★");
   await expect(link).toContainText("取得失敗");
@@ -1125,7 +1122,7 @@ const longArticle = (n: number) => ({
   ...ARTICLE,
   blocks: Array.from({ length: n }, (_, i) => {
     const source = `Paragraph ${i} has a sentence that runs on for a while, long enough to fill four lines of the phone's screen when it is read in English.`;
-    const translation = `段落${i}の文は、スマホの画面で2行にわたるほど長く続きます。`;
+    const translation = `段落${i}の文は、スマホの画面で2行にわたるほど長く続きます。` as string | null;
     return { id: 100 + i, ordinal: i, kind: "paragraph", text: source, attrs: {}, translation, units: [{ source, translation }] };
   }),
 });

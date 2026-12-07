@@ -17,7 +17,7 @@ const row = (id: number, title: string) => ({
 const ROWS = [row(1, "First article"), row(2, "Second article")];
 const GROUPS = [{ id: 5, name: "DB班", description: null, count: 1 }];
 const ALL = { kind: "filter", filter: { kind: "all" } };
-const NO_FACETS = { genres: [], tags: [], tagMode: "all", feeds: [], groups: [], difficulty: [], relevance: [], state: [] };
+const NO_FACETS = { tags: [], tagMode: "all", feeds: [], groups: [], relevance: [], state: [] };
 
 const article = {
   format: 1,

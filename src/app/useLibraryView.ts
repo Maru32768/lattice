@@ -38,7 +38,7 @@ export function useLibraryView({
   // The sidebar's order: each folder's feeds, then the loose ones.
   const feedOrder = useMemo(() => feedGroups(folderTree(feeds, folders, new Map())).flatMap((o) => o.ids), [feeds, folders]);
   const groups: Group<ArticleRow>[] = useMemo(
-    () => (group === "none" ? [{ key: "all", label: "", articles: shown }] : groupArticles(shown, group, t, feedOrder)),
+    () => (group === "none" ? [{ key: "all", label: "", articles: shown }] : groupArticles(shown, t, feedOrder)),
     [shown, group, t, feedOrder],
   );
   const order = useMemo(() => flatten(groups), [groups]);
@@ -62,7 +62,6 @@ export function useLibraryView({
       favorites,
       all: articles.length,
       manual,
-      genres: [...countBy(articles, "genres")].sort((a, b) => (a[0] == null ? 1 : b[0] == null ? -1 : b[1] - a[1])),
       feedUnread: countBy(unread, "feeds"),
     };
   }, [articles, now, importantMin]);

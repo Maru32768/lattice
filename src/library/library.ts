@@ -11,7 +11,6 @@ export type Scope =
   | { kind: "unread" }
   | { kind: "favorites" }
   | { kind: "all" }
-  | { kind: "genre"; name: string | null } // null = 未分類
   | { kind: "feed"; id: number | null } // null = 手動追加
   | { kind: "group"; id: number }
   | { kind: "folder"; id: number } // a feed folder's feeds
@@ -21,30 +20,26 @@ export type ArticleState = "unread" | "read" | "favorite" | "issue";
 
 /** FACETS layer: AND across dimensions, OR within one (tags: tagMode). Empty array = dimension off. */
 export interface Facets {
-  genres: (string | null)[];
   tags: string[];
   tagMode: "all" | "any";
   feeds: (number | null)[];
   groups: number[];
-  difficulty: (number | null)[]; // null = 未判定
   relevance: (number | null)[]; // importance 1-5; null = 未判定
   state: ArticleState[]; // issue = fetch/extraction failed or thin
 }
 
-export type Dim = "genres" | "tags" | "groups" | "feeds" | "difficulty" | "relevance" | "state";
+export type Dim = "tags" | "groups" | "feeds" | "relevance" | "state";
 export type DimValue<D extends Dim> = Facets[D][number];
 
-export const DIMS: Dim[] = ["genres", "tags", "groups", "feeds", "difficulty", "relevance", "state"];
+export const DIMS: Dim[] = ["tags", "groups", "feeds", "relevance", "state"];
 export const DIM_LABELS: Record<Dim, PlainKey> = {
-  genres: "common.genre",
   tags: "common.tag",
   groups: "common.group",
   feeds: "common.source",
-  difficulty: "common.difficulty",
   relevance: "common.relevance",
   state: "library.state",
 };
-export const NO_FACETS: Facets = { genres: [], tags: [], tagMode: "all", feeds: [], groups: [], difficulty: [], relevance: [], state: [] };
+export const NO_FACETS: Facets = { tags: [], tagMode: "all", feeds: [], groups: [], relevance: [], state: [] };
 
 /** Facets read back from storage: each dimension a list, and a tag mode. */
 export const isFacets = (v: unknown): v is Facets => {
@@ -73,14 +68,6 @@ export const goneKeys = (gone: Gone) =>
     ...[...gone.folder].map((id) => scopeKey({ kind: "folder", id })),
   ]);
 
-/** Mirrors classify.rs DIFFICULTIES (1-5), judged for a working software engineer. */
-export const DIFFICULTY_LABELS: PlainKey[] = [
-  "library.difficulty1",
-  "library.difficulty2",
-  "library.difficulty3",
-  "library.difficulty4",
-  "library.difficulty5",
-];
 /** Mirrors relevance.rs SCORES (1-5), judged against the 「自分について」 profile. */
 export const RELEVANCE_LABELS: PlainKey[] = ["library.relevance1", "library.relevance2", "library.relevance3", "library.relevance4", "library.relevance5"];
 export const STATE_LABELS: Record<ArticleState, PlainKey> = {
@@ -104,8 +91,6 @@ export function inScope(a: ArticleRow, s: Scope, now: number): boolean {
       return a.read_status === "unread";
     case "favorites":
       return a.favorite;
-    case "genre":
-      return a.genre === s.name;
     case "feed":
       return a.feed_id === s.id;
     case "group":
@@ -121,16 +106,12 @@ export function inScope(a: ArticleRow, s: Scope, now: number): boolean {
 export function valuesOf<D extends Dim>(a: ArticleRow, dim: D): DimValue<D>[] {
   const v = ((): unknown[] => {
     switch (dim) {
-      case "genres":
-        return [a.genre];
       case "tags":
         return a.tags;
       case "groups":
         return a.groups;
       case "feeds":
         return [a.feed_id];
-      case "difficulty":
-        return [a.difficulty];
       case "relevance":
         return [a.relevance];
       case "state":
@@ -200,13 +181,10 @@ export function countBy<D extends Dim>(rows: ArticleRow[], dim: D): Map<DimValue
 
 const STATE_ORDER = ["unread", "read", "favorite", "issue"] as const;
 
-/** Every value a dimension can take in the library (tags/genres/feeds from the articles themselves). */
+/** Every value a dimension can take in the library (tags/feeds from the articles themselves). */
 export function universe(dim: Dim, all: ArticleRow[]): DimValue<Dim>[] {
   if (dim === "state") {
     return [...STATE_ORDER];
-  }
-  if (dim === "difficulty") {
-    return [...DIFFICULTY_LABELS.map((_, i) => i + 1), null];
   }
   if (dim === "relevance") {
     return [...RELEVANCE_LABELS.map((_, i) => 5 - i), null];
@@ -260,8 +238,6 @@ export function scopeLabel(s: Scope, all: ArticleRow[], groups: GroupRow[], t: T
       return t("common.favorites");
     case "all":
       return t("common.allArticles");
-    case "genre":
-      return s.name ?? t("common.unclassified");
     case "feed": {
       const f = s.id == null ? undefined : feeds.find((x) => x.id === s.id);
       return f ? feedName(f) : valueLabel("feeds", s.id, all, groups, t);
@@ -294,8 +270,6 @@ function feedTitles(all: ArticleRow[]) {
 
 export function valueLabel<D extends Dim>(dim: D, v: DimValue<D>, all: ArticleRow[], groups: GroupRow[], t: T): string {
   switch (dim) {
-    case "genres":
-      return (v as string | null) ?? t("common.unclassified");
     case "tags":
       return v as string;
     case "groups":
@@ -305,10 +279,6 @@ export function valueLabel<D extends Dim>(dim: D, v: DimValue<D>, all: ArticleRo
         return t("common.manual");
       }
       return feedTitles(all).get(v as number) ?? t("library.feedDeleted");
-    }
-    case "difficulty": {
-      const label = v == null ? "library.difficultyNone" : DIFFICULTY_LABELS[(v as number) - 1];
-      return label ? t(label) : String(v);
     }
     case "relevance": {
       const label = v == null ? "library.relevanceNone" : RELEVANCE_LABELS[(v as number) - 1];
@@ -331,15 +301,3 @@ export function toFilter(s: Scope): ArticleFilter {
 }
 
 export const sameScope = (a: Scope, b: Scope) => JSON.stringify(a) === JSON.stringify(b);
-
-/** Stable swatch per genre name, from the boards' palette (genres have no stored color). */
-export function genreSwatch(name: string | null): string {
-  if (name == null) {
-    return "var(--line2)";
-  }
-  let h = 0;
-  for (const c of name) {
-    h = (h * 31 + c.codePointAt(0)!) >>> 0;
-  }
-  return `var(--sw${(h % 6) + 1})`;
-}

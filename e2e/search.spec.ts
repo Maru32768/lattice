@@ -60,7 +60,7 @@ test("the search scope picker shows the list's scope, with the chat's groups but
   const scope = app.getByLabel("検索範囲");
   await expect(scope.locator("option:checked")).toHaveText("重要");
   const labels = await scope.locator("optgroup").evaluateAll((gs) => gs.map((g) => g.getAttribute("label")));
-  expect(labels).toEqual(["グループ", "ジャンル", "ソース"]);
+  expect(labels).toEqual(["グループ", "ソース"]);
   await scope.selectOption({ label: "手動追加" });
   await expect(scope.locator("option:checked")).toHaveText("手動追加");
 });

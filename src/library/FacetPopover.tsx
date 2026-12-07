@@ -163,7 +163,7 @@ function DimFilter({ dim, facets, onFacets, base, all, groups, anchor, onClose }
   const counts = useMemo(() => countBy(base, dim), [base, dim]);
   const opts: Opt[] = useMemo(() => {
     const values = universe(dim, all).map((v) => ({ v, label: valueLabel(dim, v, all, groups, t), count: counts.get(v) ?? 0 }));
-    return dim === "state" || dim === "difficulty" || dim === "relevance" ? values : values.sort((a, b) => b.count - a.count);
+    return dim === "state" || dim === "relevance" ? values : values.sort((a, b) => b.count - a.count);
   }, [dim, all, groups, counts, t]);
   const active = opts[Math.min(act, opts.length - 1)];
 

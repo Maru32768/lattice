@@ -44,7 +44,6 @@ test("the library's settings win over the ones cached on this PC", async ({ shel
       "lattice.chatVim": "",
       "lattice.vocabMarks": "off",
       "lattice.searchEngine": JSON.stringify({ id: "google", custom: "" }),
-      "lattice.vocabAutoplay": "off",
       "lattice.chatSendKey": "enter",
     },
   );
@@ -58,8 +57,6 @@ test("the library's settings win over the ones cached on this PC", async ({ shel
   await expect(keysOf(shell, "既読 / 未読"), "the cached change gives way to the library's set").toHaveText(["m×"]);
   await section(shell, "ブラウザ");
   await expect(shell.getByLabel("検索エンジン"), "the URL bar searches with the library's engine").toHaveValue("google");
-  await section(shell, "復習");
-  await expect(shell.getByRole("switch", { name: "単語カードの発音を自動で再生" })).not.toBeChecked();
   await section(shell, "要約・対話");
   await expect(shell.getByLabel("送信キー")).toHaveValue("enter");
 
@@ -98,10 +95,6 @@ test("each of the other settings goes to the library when it changes", async ({ 
   await section(app, "翻訳");
   await app.getByRole("switch", { name: "表示を切り替えたら自動で翻訳" }).uncheck();
   await expect.poll(() => lastSaved(app)).toEqual({ prefs: { "lattice.translateOnSwitch": "off" } });
-
-  await section(app, "復習");
-  await app.getByRole("switch", { name: "単語カードの発音を自動で再生" }).uncheck();
-  await expect.poll(() => lastSaved(app)).toEqual({ prefs: { "lattice.vocabAutoplay": "off" } });
 
   await section(app, "要約・対話");
   await app.getByLabel("送信キー").selectOption("enter");

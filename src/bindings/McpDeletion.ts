@@ -3,4 +3,4 @@
 /**
  * What a deletion removes, for the user to approve: read from the library, never the names an agent sent.
  */
-export type McpDeletion = { "kind": "article", title: string | null, url: string, } | { "kind": "group", name: string, articles: number, } | { "kind": "feed", title: string | null, url: string, articles: number, } | { "kind": "folder", name: string, feeds: number, } | { "kind": "genre", from: string, into: string, articles: number, };
+export type McpDeletion = { "kind": "article", title: string | null, url: string, } | { "kind": "group", name: string, articles: number, } | { "kind": "feed", title: string | null, url: string, articles: number, } | { "kind": "folder", name: string, feeds: number, };

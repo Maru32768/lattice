@@ -524,8 +524,8 @@ pub(crate) mod tests {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|a| json!({"i": a["i"], "genre": "database", "tags": ["sql", " "], "difficulty": if a["i"] == 1 { 9 } else { 4 }}))
-                    .chain([json!({"i": 99, "genre": "Injected", "tags": []})])
+                    .map(|a| json!({"i": a["i"], "tags": ["sql", " "]}))
+                    .chain([json!({"i": 99, "tags": ["injected"]})])
                     .collect();
                 return Ok(Completion { value: json!({ "items": items }), model: Some("fake-1".into()), provider: "fake".into() });
             }

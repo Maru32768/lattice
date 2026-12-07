@@ -173,12 +173,9 @@ export function markWords(text: string, m: WordMarks | null): { v: string; meani
   return out;
 }
 
-export type VocabSort = "added" | "due";
-
-/** The 単語帳 rows: matching `query` in a headword, meaning, definition or captured form; newest or soonest due first. */
-export function shownEntries(entries: VocabEntry[], query: string, sort: VocabSort): VocabEntry[] {
+/** The 単語帳 rows: matching `query` in a headword, meaning, definition or captured form; newest first. */
+export function shownEntries(entries: VocabEntry[], query: string): VocabEntry[] {
   const q = collapse(query).toLowerCase();
   const hit = (e: VocabEntry) => !q || [e.headword, e.meaning, e.definition, ...e.contexts.map((c) => c.surface)].some((s) => s.toLowerCase().includes(q));
-  const due = (e: VocabEntry) => e.due_at ?? Number.MAX_SAFE_INTEGER;
-  return entries.filter(hit).sort(sort === "due" ? (a, b) => due(a) - due(b) || b.id - a.id : (a, b) => b.id - a.id);
+  return entries.filter(hit).sort((a, b) => b.id - a.id);
 }

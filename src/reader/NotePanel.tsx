@@ -2,7 +2,7 @@ import { Suspense, useEffect, useEffectEvent, useRef, useState, useSyncExternalS
 import { listen } from "@tauri-apps/api/event";
 import { api, type ArticleView, type Note } from "../api";
 import { Icon } from "../ui/Icon";
-import "../quiz/quiz.css";
+import "./sidePanel.css";
 import { useT } from "../i18n";
 import { VimEditor, VimMode, useVimEnabled } from "../vim/vim";
 

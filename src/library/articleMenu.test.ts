@@ -14,9 +14,6 @@ const actions: ArticleActions = {
   tags: noop,
   rename: noop,
   relevance: noop,
-  difficulty: noop,
-  genre: noop,
-  genres: ["Database", "Web"],
   openNew: noop,
   popOut: noop,
   page: noop,
@@ -37,8 +34,6 @@ test("one article gets every action; picked ones only those that apply to all at
     "articleMenu.rename",
     "-",
     "common.relevance",
-    "common.difficulty",
-    "common.genre",
     "-",
     "articleMenu.openNewTab",
     "tabStrip.popOut",
@@ -56,23 +51,18 @@ test("one article gets every action; picked ones only those that apply to all at
     "articleMenu.editTags",
     "-",
     "common.relevance",
-    "common.difficulty",
-    "common.genre",
     "-",
     "browserView.remove",
   ]);
 });
 
-test("importance, difficulty and genre are submenus whose choice is checked only when every article has it", () => {
+test("importance is a submenu whose choice is checked only when every article has it", () => {
   const sub = (items: (MenuItem | string)[], label: string) => (items.find((i) => typeof i !== "string" && i.label === label) as MenuItem).items!;
   const checked = (items: (MenuItem | string)[]) => items.filter((i): i is MenuItem => typeof i !== "string" && !!i.checked).map((i) => i.label);
-  const a = row(1, { relevance: 5, relevance_manual: true, relevance_ai: 2, difficulty: 3, genre: "Web" });
-  const b = row(2, { relevance: 5, relevance_manual: true, relevance_ai: 4, difficulty: 3, genre: "Database" });
+  const a = row(1, { relevance: 5, relevance_manual: true, relevance_ai: 2 });
+  const b = row(2, { relevance: 5, relevance_manual: true, relevance_ai: 4 });
   const menu = articleMenu([a, b], actions, t);
   assert.deepEqual(checked(sub(menu, "common.relevance")), ["5 library.relevance5"]);
-  assert.deepEqual(checked(sub(menu, "common.difficulty")), ["3 library.difficulty3"]);
-  assert.deepEqual(checked(sub(menu, "common.genre")), [], "mixed genres: none checked");
-  assert.deepEqual(labels(sub(menu, "common.genre")), ["common.unclassified", "-", "Database", "Web"]);
 
   let got: [number[], number | null] | null = null;
   const pick = articleMenu([a, b], { ...actions, relevance: (ids, score) => (got = [ids, score]) }, t);

@@ -43,10 +43,6 @@ const row = (id: number, p: Partial<ArticleRow> = {}): ArticleRow => ({
   favorite: false,
   tags: [],
   groups: [],
-  genre: null,
-  genre_manual: false,
-  difficulty: null,
-  difficulty_manual: false,
   feed_id: null,
   feed_title: null,
   folder_id: null,
@@ -63,10 +59,10 @@ const row = (id: number, p: Partial<ArticleRow> = {}): ArticleRow => ({
   ...p,
 });
 const all = [
-  row(1, { genre: "Database", tags: ["postgres", "mvcc"], feed_id: 7, feed_title: "Planet PostgreSQL", difficulty: 4, groups: [1, 2] }),
-  row(2, { genre: "Database", tags: ["postgres"], read_status: "read", favorite: true, saved_at: "2026-09-01T00:00:00.000Z", groups: [2] }),
-  row(3, { genre: "Linux", tags: ["ebpf"], feed_id: 7, feed_title: "Planet PostgreSQL", thin: true }),
-  row(4, { tags: ["mvcc"], extraction_status: "failed", difficulty: 1 }),
+  row(1, { tags: ["postgres", "mvcc"], feed_id: 7, feed_title: "Planet PostgreSQL", groups: [1, 2] }),
+  row(2, { tags: ["postgres"], read_status: "read", favorite: true, saved_at: "2026-09-01T00:00:00.000Z", groups: [2] }),
+  row(3, { tags: ["ebpf"], feed_id: 7, feed_title: "Planet PostgreSQL", thin: true }),
+  row(4, { tags: ["mvcc"], extraction_status: "failed" }),
 ];
 const ids = (rows: ArticleRow[]) => rows.map((a) => a.id);
 const f = (p: Partial<Facets>): Facets => ({ ...NO_FACETS, ...p });
@@ -78,9 +74,8 @@ const groups = [
   { id: 3, name: "Empty", created_at: "", count: 0, description: null },
 ];
 
-test("scopes: recent is the last 7 days; genre/feed null are 未分類/手動追加", () => {
+test("scopes: recent is the last 7 days; feed null is 手動追加", () => {
   assert.deepEqual(ids(all.filter((a) => inScope(a, { kind: "recent" }, NOW))), [1, 3, 4]);
-  assert.deepEqual(ids(all.filter((a) => inScope(a, { kind: "genre", name: null }, NOW))), [4]);
   assert.deepEqual(ids(all.filter((a) => inScope(a, { kind: "feed", id: null }, NOW))), [2, 4]);
   assert.deepEqual(ids(all.filter((a) => inScope(a, { kind: "favorites" }, NOW))), [2]);
   assert.deepEqual(ids(all.filter((a) => inScope(a, { kind: "group", id: 2 }, NOW))), [1, 2]);
@@ -116,21 +111,19 @@ test("importance: 重要 keeps scores at or above its minimum, the facet has 未
 test("facets: AND across dimensions, OR within, tags by tagMode", () => {
   assert.deepEqual(ids(all.filter((a) => matches(a, f({ tags: ["postgres", "mvcc"] })))), [1]);
   assert.deepEqual(ids(all.filter((a) => matches(a, f({ tags: ["postgres", "mvcc"], tagMode: "any" })))), [1, 2, 4]);
-  assert.deepEqual(ids(all.filter((a) => matches(a, f({ genres: ["Linux", null] })))), [3, 4]);
-  assert.deepEqual(ids(all.filter((a) => matches(a, f({ genres: ["Database"], state: ["read"] })))), [2]);
+  assert.deepEqual(ids(all.filter((a) => matches(a, f({ feeds: [7, null], state: ["unread"] })))), [1, 3, 4]);
+  assert.deepEqual(ids(all.filter((a) => matches(a, f({ tags: ["postgres"], state: ["read"] })))), [2]);
   assert.deepEqual(ids(all.filter((a) => matches(a, f({ state: ["issue"] })))), [3, 4]);
-  assert.deepEqual(ids(all.filter((a) => matches(a, f({ difficulty: [null] })))), [2, 3]);
   assert.deepEqual(toggle(toggle(NO_FACETS, "feeds", 7), "feeds", 7).feeds, []);
 });
 
 test("popover counts: own dimension removed, except tags in all mode", () => {
-  const genre = facetBase(all, f({ genres: ["Database"] }), "genres");
+  const feeds = facetBase(all, f({ feeds: [7] }), "feeds");
   assert.deepEqual(
-    [...countBy(genre, "genres")],
+    [...countBy(feeds, "feeds")],
     [
-      ["Database", 2],
-      ["Linux", 1],
-      [null, 1],
+      [7, 2],
+      [null, 2],
     ],
   );
   const tags = countBy(facetBase(all, f({ tags: ["postgres"] }), "tags"), "tags");
@@ -173,10 +166,8 @@ test("labels and backend filters", () => {
   assert.equal(valueLabel("feeds", 99, all, groups, en), "Deleted feed", "a facet value left after its feed was deleted");
   const feed = { id: 99, url: "https://example.org/feed", title: "Example", custom_title: null };
   assert.equal(scopeLabel({ kind: "feed", id: 99 }, all, groups, en, [], [feed as FeedRow]), "Example", "a feed with no articles yet");
-  assert.equal(valueLabel("difficulty", 4, all, groups, ja), "上級");
-  assert.equal(valueLabel("difficulty", null, all, groups, en), "Not rated");
   assert.deepEqual(toFilter({ kind: "recent" }), { kind: "all" });
-  assert.deepEqual(toFilter({ kind: "genre", name: null }), { kind: "genre", name: null });
+  assert.deepEqual(toFilter({ kind: "feed", id: null }), { kind: "feed", id: null });
 });
 
 test("kept: an article read while listed stays in that view only", () => {
@@ -187,7 +178,7 @@ test("kept: an article read while listed stays in that view only", () => {
   const k = keep(NO_KEPT, viewKey(unread, NO_FACETS), 1);
   assert.deepEqual(ids(listed(read1, unread, NO_FACETS, NOW, k).shown), [1, 3, 4]);
   assert.deepEqual(ids(listed(read1, unread, NO_FACETS, NOW, k).scoped), [1, 3, 4]);
-  assert.deepEqual(ids(listed(read1, unread, f({ genres: ["Linux"] }), NOW, k).shown), [3], "another facet drops it");
+  assert.deepEqual(ids(listed(read1, unread, f({ tags: ["ebpf"] }), NOW, k).shown), [3], "another facet drops it");
   assert.deepEqual(ids(listed(read1, { kind: "all" }, state, NOW, k).shown), [3, 4], "another scope drops it");
   const k2 = keep(NO_KEPT, viewKey({ kind: "all" }, state), 1);
   assert.deepEqual(ids(listed(read1, { kind: "all" }, state, NOW, k2).shown), [1, 3, 4], "状態=未読 keeps it too");

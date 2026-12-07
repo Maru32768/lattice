@@ -46,11 +46,11 @@ test("a write that fails does not stop the ones after it", async () => {
     sent.push(args);
     return sent.length === 1 ? Promise.reject(new Error("disk full")) : Promise.resolve(null);
   };
-  savePref("lattice.vocabAutoplay", "off");
-  savePref("lattice.vocabAutoplay", "on");
+  savePref("lattice.importNoAutoTranslate", "off");
+  savePref("lattice.importNoAutoTranslate", "on");
   await tick();
   await tick();
-  assert.deepEqual(sent, [{ prefs: { "lattice.vocabAutoplay": "off" } }, { prefs: { "lattice.vocabAutoplay": "on" } }]);
+  assert.deepEqual(sent, [{ prefs: { "lattice.importNoAutoTranslate": "off" } }, { prefs: { "lattice.importNoAutoTranslate": "on" } }]);
 });
 
 test("a setting changed while the start-up sync waits for the rows keeps its change, in the cache and the library", async () => {

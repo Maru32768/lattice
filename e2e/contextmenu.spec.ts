@@ -18,8 +18,6 @@ test("right-click on a row: favorite, read state, a new tab, and delete with con
     "タグを編集…",
     "タイトルを変更…",
     "重要度",
-    "難易度",
-    "ジャンル",
     "新しいタブで開く",
     "別ウィンドウで開く",
     "Pageで開く",
@@ -42,8 +40,8 @@ test("right-click on a row: favorite, read state, a new tab, and delete with con
   expect(await callsOf(app, "delete_articles")).toEqual([]);
 });
 
-test("right-click on a row sets the importance, difficulty and genre from submenus, and edits tags", async ({ app }) => {
-  const a = shown.find((x) => x.genre !== "フロントエンド")!;
+test("right-click on a row sets the importance from a submenu, and edits tags", async ({ app }) => {
+  const a = shown[0];
   const open = async () => {
     await row(app, a.title!).click({ button: "right" });
     return menu(app);
@@ -54,16 +52,6 @@ test("right-click on a row sets the importance, difficulty and genre from submen
   await expect(m).toBeHidden();
   expect((await callsOf(app, "set_relevance")).at(-1)).toEqual({ id: a.id, score: 5 });
   await expect(row(app, a.title!).locator(".imp")).toHaveText("重要5");
-
-  m = await open();
-  await m.getByRole("menuitem", { name: "難易度" }).click();
-  await app.getByRole("menu", { name: "難易度" }).getByRole("menuitemradio", { name: /^2 / }).click();
-  expect((await callsOf(app, "set_difficulty")).at(-1)).toEqual({ id: a.id, level: 2 });
-
-  m = await open();
-  await m.getByRole("menuitem", { name: "ジャンル" }).hover();
-  await app.getByRole("menu", { name: "ジャンル" }).getByRole("menuitemradio", { name: "フロントエンド" }).click();
-  expect((await callsOf(app, "set_genre")).at(-1)).toEqual({ id: a.id, name: "フロントエンド" });
 
   m = await open();
   await m.getByRole("menuitem", { name: "タグを編集…" }).click();
@@ -163,7 +151,7 @@ test("with rows picked, the menu applies the bulk actions to all of them", async
   await row(app, b.title!).click({ button: "right" });
   const m = menu(app);
   await expect(m).toContainText("2件");
-  await expect(m.getByRole("menuitem")).toHaveCount(8);
+  await expect(m.getByRole("menuitem")).toHaveCount(6);
   await m.getByRole("menuitem", { name: "グループに追加…" }).click();
   await expect(app.getByRole("dialog")).toBeVisible();
   await app.keyboard.press("Escape");

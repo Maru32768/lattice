@@ -72,6 +72,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../db/migrations/00051_article_ids.sql"),
     include_str!("../db/migrations/00052_sticky_context.sql"),
     include_str!("../db/migrations/00053_pdf_regions.sql"),
+    include_str!("../db/migrations/00054_drop_legacy_classify_and_quiz.sql"),
 ];
 /// After this migration every article's `content_hash` is recomputed (`rehash_content`). Not after 38 or 39, whose
 /// definitions 43 replaced: a library before 43 recomputes once. The files of 38 and 39 still say they recompute;
@@ -193,12 +194,6 @@ pub struct ArticleRow {
     pub tags: Vec<String>,
     /// Ids of the groups the article is in (`groups.rs`).
     pub groups: Vec<i64>,
-    pub genre: Option<String>,
-    /// The user chose the genre; auto classification leaves it alone.
-    pub genre_manual: bool,
-    /// 1 (入門) to 5 (専門).
-    pub difficulty: Option<i64>,
-    pub difficulty_manual: bool,
     pub feed_id: Option<i64>,
     pub feed_title: Option<String>,
     /// The folder of the article's feed (feed_folders.rs).
@@ -234,10 +229,6 @@ pub enum ArticleFilter {
     Tag {
         name: String,
     },
-    /// `None`: 未分類.
-    Genre {
-        name: Option<String>,
-    },
     /// `None`: 手動追加 (not from a feed).
     Feed {
         id: Option<i64>,
@@ -264,8 +255,6 @@ fn filter_cond(filter: &ArticleFilter) -> (&'static str, Option<rusqlite::types:
         ArticleFilter::Tag { name } => {
             ("EXISTS (SELECT 1 FROM article_tags x JOIN tags t ON t.id = x.tag_id WHERE x.article_id = articles.id AND t.name = ?1)", Some(name.clone().into()))
         }
-        ArticleFilter::Genre { name: Some(n) } => ("genre_id = (SELECT id FROM genres WHERE name = ?1)", Some(n.clone().into())),
-        ArticleFilter::Genre { name: None } => ("genre_id IS NULL", None),
         ArticleFilter::Feed { id: Some(id) } => ("feed_id = ?1", Some((*id).into())),
         ArticleFilter::Feed { id: None } => ("feed_id IS NULL", None),
         ArticleFilter::Group { id } => ("EXISTS (SELECT 1 FROM group_articles WHERE article_id = articles.id AND group_id = ?1)", Some((*id).into())),
@@ -283,8 +272,6 @@ pub enum ArticleSort {
     SavedAsc,
     /// Articles without a published date come last.
     PublishedDesc,
-    /// Easiest first; articles without a difficulty come last.
-    DifficultyAsc,
     /// Most important first; unscored articles come last.
     RelevanceDesc,
     /// By the title the list shows, ignoring ASCII case.
@@ -464,8 +451,7 @@ const ARTICLE_COLS: &str = concat!(
     "id, original_url, canonical_url, domain,
     coalesce(title, (SELECT title FROM feed_items WHERE feed_id = articles.feed_id AND normalized_url = articles.normalized_url)) AS shown_title, author, site_name, published_at, language, saved_at, fetch_status, extraction_status, last_error, read_status, favorite,
     (SELECT json_group_array(name) FROM (SELECT t.name FROM article_tags x JOIN tags t ON t.id = x.tag_id WHERE x.article_id = articles.id ORDER BY t.name)),
-    (SELECT name FROM genres WHERE id = articles.genre_id), genre_source IS 'manual', feed_id,
-    (SELECT coalesce(custom_title, title, url) FROM feeds WHERE id = articles.feed_id), text_length, difficulty, difficulty_source IS 'manual',
+    feed_id, (SELECT coalesce(custom_title, title, url) FROM feeds WHERE id = articles.feed_id), text_length,
     (SELECT content_type FROM snapshots WHERE article_id = articles.id ORDER BY id DESC LIMIT 1),
     (SELECT json_group_array(group_id) FROM (SELECT group_id FROM group_articles WHERE article_id = articles.id ORDER BY group_id)),
     ",
@@ -478,7 +464,7 @@ const ARTICLE_COLS: &str = concat!(
 );
 
 fn article_row(r: &rusqlite::Row) -> Result<ArticleRow> {
-    let snapshot_type: Option<String> = r.get(23)?;
+    let snapshot_type: Option<String> = r.get(19)?;
     Ok(ArticleRow {
         id: r.get(0)?,
         original_url: r.get(1)?,
@@ -496,33 +482,29 @@ fn article_row(r: &rusqlite::Row) -> Result<ArticleRow> {
         read_status: r.get(13)?,
         favorite: r.get(14)?,
         tags: from_json_col(r, 15, str::to_string)?,
-        groups: from_json_col(r, 24, str::to_string)?,
-        genre: r.get(16)?,
-        genre_manual: r.get(17)?,
-        difficulty: r.get(21)?,
-        difficulty_manual: r.get(22)?,
-        feed_id: r.get(18)?,
-        feed_title: r.get(19)?,
-        folder_id: r.get(28)?,
+        groups: from_json_col(r, 20, str::to_string)?,
+        feed_id: r.get(16)?,
+        feed_title: r.get(17)?,
+        folder_id: r.get(24)?,
         // A short imported file is complete, and so is a PDF; only a page can have more text than
         // was extracted.
         thin: r.get::<_, String>(11)? == "ok"
-            && r.get::<_, Option<i64>>(20)?.unwrap_or(0) < THIN_TEXT_CHARS
+            && r.get::<_, Option<i64>>(18)?.unwrap_or(0) < THIN_TEXT_CHARS
             && !r.get::<_, String>(1)?.starts_with("local:")
             && snapshot_type.as_deref() != Some(crate::pdf::CONTENT_TYPE),
         from_feed: snapshot_type.as_deref() == Some(FEED_CONTENT_TYPE),
         pdf: snapshot_type.as_deref() == Some(crate::pdf::CONTENT_TYPE),
-        relevance: r.get(25)?,
-        relevance_reason: r.get(26)?,
-        relevance_stale: r.get(27)?,
-        relevance_manual: r.get(29)?,
-        relevance_ai: r.get(30)?,
-        translate_manual: r.get(31)?,
-        auto_title: r.get(32)?,
+        relevance: r.get(21)?,
+        relevance_reason: r.get(22)?,
+        relevance_stale: r.get(23)?,
+        relevance_manual: r.get(25)?,
+        relevance_ai: r.get(26)?,
+        translate_manual: r.get(27)?,
+        auto_title: r.get(28)?,
     })
 }
 
-/// The text quizzes and translations read (`PROSE_KINDS`): no images, code or tables.
+/// The text translations read (`PROSE_KINDS`): no images, code or tables.
 fn prose(blocks: &[Block]) -> impl Iterator<Item = &str> {
     blocks.iter().filter(|b| PROSE_KINDS.contains(&b.kind.as_str())).map(|b| b.text.as_str())
 }
@@ -538,15 +520,14 @@ fn all_text(blocks: &[Block]) -> impl Iterator<Item = &str> {
 /// The same, as stored.
 const STORED_TEXT: &str = "SELECT text FROM blocks WHERE article_id = ?1 AND kind != 'image' ORDER BY ordinal";
 
-/// What says a summary or quiz is out of date: the words of the text. Not the images in it, nor where its paragraphs
+/// What says a summary is out of date: the words of the text. Not the images in it, nor where its paragraphs
 /// break, which a newer extractor may place otherwise around an image: joined with nothing between them, as Japanese
 /// breaks where there is no space.
 fn text_hash<'a>(texts: impl Iterator<Item = &'a str>) -> String {
     sha256_hex(texts.flat_map(str::split_whitespace).collect::<String>())
 }
 
-/// Of the text a summary reads, code and tables included (`summary_source`). A quiz reads only the prose, so a change
-/// to code or a table alone makes it out of date too.
+/// Of the text a summary reads, code and tables included (`summary_source`).
 fn content_hash(blocks: &[Block]) -> String {
     text_hash(all_text(blocks))
 }
@@ -1071,7 +1052,6 @@ impl Store {
             ArticleSort::SavedAsc => "saved_at, id",
             // shortcut: published_at is whatever the page declared (usually ISO 8601); normalize at extraction if odd formats show up.
             ArticleSort::PublishedDesc => "published_at DESC, saved_at DESC, id DESC", // NULLs sort last when descending
-            ArticleSort::DifficultyAsc => "difficulty IS NULL, difficulty, saved_at DESC, id DESC",
             ArticleSort::RelevanceDesc => concat!(crate::relevance::score_sql!(), " DESC NULLS LAST, saved_at DESC, id DESC"),
             ArticleSort::TitleAsc => "coalesce(shown_title, original_url) COLLATE NOCASE, id",
         };
@@ -1096,7 +1076,7 @@ impl Store {
     }
 
     /// Deletes an article and everything hanging off it. Snapshots, blocks (with their FTS rows
-    /// and embeddings), jobs, tag links, summaries, classifications and image mappings cascade;
+    /// and embeddings), jobs, tag links, summaries and image mappings cascade;
     /// image bytes go by trigger; translations of its blocks and of its Page view that no other
     /// article's block has and no other article's Page view owns, and tags no other article uses,
     /// are deleted here. Feed items stay, so the feed does not import the article again, and chat
@@ -1873,7 +1853,7 @@ mod tests {
         .unwrap();
         let s = Store::init(conn).unwrap();
         let rows = s.list_articles(&ArticleFilter::All).unwrap();
-        assert_eq!((rows.len(), rows[0].thin, rows[0].genre.as_deref()), (1, true, None), "text_length backfilled");
+        assert_eq!((rows.len(), rows[0].thin), (1, true), "text_length backfilled");
         assert_eq!(s.get_article(1, "ja").unwrap().unwrap().blocks.len(), 1);
         assert_eq!(s.setting("claude_model").unwrap().as_deref(), Some("sonnet"));
     }
@@ -1899,18 +1879,54 @@ mod tests {
     }
 
     #[test]
-    fn quiz_migration_upgrades_an_existing_library() {
-        let at = MIGRATIONS.iter().position(|m| m.contains("CREATE TABLE quizzes")).unwrap();
+    fn genres_difficulty_and_quizzes_go_and_the_rest_of_an_article_stays() {
+        let at = MIGRATIONS.iter().position(|m| m.contains("DROP TABLE IF EXISTS quizzes")).unwrap();
         let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
         for sql in &MIGRATIONS[..at] {
             conn.execute_batch(sql).unwrap();
         }
         conn.pragma_update(None, "user_version", at as i64).unwrap();
-        conn.execute_batch("INSERT INTO articles (original_url, normalized_url, domain) VALUES ('https://a.dev/1', 'https://a.dev/1', 'a.dev');").unwrap();
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO genres (id, name) VALUES (1, 'Database');
+             INSERT INTO articles (id, original_url, normalized_url, domain, genre_id, genre_source, difficulty, difficulty_source)
+                 VALUES (1, 'https://a.dev/1', 'https://a.dev/1', 'a.dev', 1, 'manual', 3, 'auto');
+             INSERT INTO tags (id, name) VALUES (1, 'sql');
+             INSERT INTO article_tags (article_id, tag_id) VALUES (1, 1);
+             INSERT INTO classifications (article_id, genre, tags, provider, prompt_version) VALUES (1, 'Database', '[]', 'p', 'v');
+             INSERT INTO summaries (article_id, type, text, source_hash, provider, prompt_version) VALUES (1, 'summary', 'S', 'h', 't', 'v');
+             INSERT INTO quizzes (id, article_id, source_hash, provider, prompt_version) VALUES (1, 1, 'h', 'fake', 'quiz-v1');
+             INSERT INTO quiz_questions (id, quiz_id, ordinal, kind, question, options, answer, explanation, block_ids) VALUES (1, 1, 0, 'recall', 'q', '[]', 'a', '', '[]');
+             INSERT INTO review_cards (question_id, ease, interval_minutes, reps, lapses, due_at) VALUES (1, 2500, 0, 0, 0, 0);
+             INSERT INTO review_log (question_id, grade, prev_interval_minutes, interval_minutes, ease, reviewed_at) VALUES (1, 'good', 0, 1440, 2500, 0);
+             INSERT INTO vocab_entries (id, headword, state, meaning) VALUES (1, 'skew', 'ready', '歪み');
+             INSERT INTO vocab_contexts (entry_id, surface, sentence, article_id) VALUES (1, 'skew', 'Write skew.', 1);
+             INSERT INTO vocab_cards (id, entry_id, kind, ease, interval_minutes, reps, lapses, due_at) VALUES (1, 1, 'meaning', 2500, 0, 0, 0, 0);
+             INSERT INTO vocab_log (card_id, grade, prev_interval_minutes, interval_minutes, ease, reviewed_at) VALUES (1, 'good', 0, 1440, 2500, 0);
+             INSERT INTO processing_jobs (type, article_id, params, dedup_key) VALUES ('quiz', 1, '{}', 'quiz:1'), ('summarize', 1, '{}', 'summarize:1');",
+        )
+        .unwrap();
         let s = Store::init(conn).unwrap();
-        assert_eq!(s.list_articles(&ArticleFilter::All).unwrap().len(), 1);
-        assert!(crate::quiz::get(&s, 1).unwrap().is_none());
-        assert_eq!(crate::review::overview(&s, 0).unwrap().due, 0);
+        let a = s.article_row(1).unwrap().unwrap();
+        assert_eq!(a.tags, ["sql"]);
+        let c = s.conn();
+        let count = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT count(*) FROM summaries"), 1);
+        assert_eq!(count("SELECT count(*) FROM vocab_contexts WHERE article_id = 1"), 1, "words keep their article");
+        assert_eq!(count("SELECT count(*) FROM processing_jobs WHERE type = 'quiz'"), 0);
+        assert_eq!(count("SELECT count(*) FROM processing_jobs"), 1);
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM sqlite_schema WHERE name IN ('genres', 'classifications', 'quizzes', 'quiz_questions', 'review_cards', 'review_log', 'vocab_cards', 'vocab_log')"
+            ),
+            0
+        );
+        assert_eq!(count("SELECT count(*) FROM pragma_table_info('articles') WHERE name LIKE 'genre%' OR name LIKE 'difficulty%'"), 0);
+        assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check"), 0);
+        assert_eq!(c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
+        drop(c);
+        assert!(s.delete_article(1).unwrap());
+        assert!(s.article_row(1).unwrap().is_none(), "articles can still be deleted with the foreign keys on");
     }
 
     #[test]
@@ -1930,39 +1946,6 @@ mod tests {
         .unwrap();
         let s = Store::init(conn).unwrap();
         assert!(crate::vocab::list(&s).unwrap().is_empty());
-        assert_eq!(crate::review::overview(&s, 0).unwrap().due, 1, "the quiz card is still due");
-    }
-
-    #[test]
-    fn cloze_cards_go_and_meaning_cards_keep_their_history() {
-        let at = MIGRATIONS.iter().position(|m| m.contains("DELETE FROM vocab_cards WHERE kind = 'cloze'")).unwrap();
-        let conn = Connection::open_in_memory().unwrap();
-        for sql in &MIGRATIONS[..at] {
-            conn.execute_batch(sql).unwrap();
-        }
-        conn.pragma_update(None, "user_version", at as i64).unwrap();
-        conn.execute_batch(
-            "INSERT INTO vocab_entries (id, headword, state, meaning) VALUES (1, 'skew', 'ready', '歪み');
-             INSERT INTO vocab_contexts (entry_id, surface, sentence) VALUES (1, 'skew', 'Write skew.');
-             INSERT INTO vocab_cards (id, entry_id, kind, ease, interval_minutes, reps, lapses, due_at) VALUES
-                 (10, 1, 'cloze', 2500, 1440, 1, 0, 100), (11, 1, 'meaning', 2600, 4320, 2, 0, 200);
-             INSERT INTO vocab_log (card_id, grade, prev_interval_minutes, interval_minutes, ease, reviewed_at) VALUES
-                 (10, 'good', 0, 1440, 2500, 50), (11, 'good', 0, 1440, 2500, 60), (11, 'easy', 1440, 4320, 2600, 70);",
-        )
-        .unwrap();
-        let s = Store::init(conn).unwrap();
-        let c = s.conn();
-        let cards: Vec<(i64, String, i64, i64, i64)> = c
-            .prepare("SELECT id, kind, ease, interval_minutes, due_at FROM vocab_cards")
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        assert_eq!(cards, [(11, "meaning".to_string(), 2600, 4320, 200)]);
-        let log: Vec<i64> =
-            c.prepare("SELECT reviewed_at FROM vocab_log ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
-        assert_eq!(log, [60, 70], "the cloze card's answer went with it");
     }
 
     #[test]
@@ -2077,9 +2060,7 @@ mod tests {
                  (1, 4, 'table', 'p99\t12 ms', 'h6'), (2, 0, 'paragraph', 'Some words', 'h4');
              INSERT INTO summaries (article_id, type, text, source_hash, provider, prompt_version) VALUES
                  (1, 'summary', 'Current then.', 'of then', 't', 'v'), (1, 'summary', 'Stale then.', 'older', 't', 'v'),
-                 (2, 'summary', 'Current then.', 'of then', 't', 'v');
-             INSERT INTO quizzes (article_id, source_hash, provider, prompt_version) VALUES
-                 (1, 'of then', 't', 'v'), (1, 'older', 't', 'v');",
+                 (2, 'summary', 'Current then.', 'of then', 't', 'v');",
         )
         .unwrap();
         let s = Store::init(conn).unwrap();
@@ -2099,15 +2080,6 @@ mod tests {
             .map(Result::unwrap)
             .collect();
         assert_eq!(current, [true, false, true]);
-        let quizzes: Vec<bool> = s
-            .conn()
-            .prepare("SELECT z.source_hash = a.content_hash FROM quizzes z JOIN articles a ON a.id = z.article_id ORDER BY z.id")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert_eq!(quizzes, [true, false], "quizzes move as summaries do");
     }
 
     #[test]
@@ -2321,8 +2293,7 @@ mod tests {
         s.enqueue_job("translate", a, "{}", "translate:a").unwrap();
         crate::images::save(&s, a, "https://a.dev/x.png", "image/png", b"\x89PNG only-a").unwrap();
         s.exec_for_test(&format!(
-            "INSERT INTO classifications (article_id, genre, tags, provider, prompt_version) VALUES ({a}, 'Database', '[]', 'p', 'v');
-             INSERT INTO feeds (url) VALUES ('https://a.dev/feed');
+            "INSERT INTO feeds (url) VALUES ('https://a.dev/feed');
              INSERT INTO feed_items (feed_id, normalized_url) VALUES (1, 'https://a.dev/1');
              UPDATE articles SET feed_id = 1 WHERE id = {a};"
         ));
@@ -2330,7 +2301,7 @@ mod tests {
         assert!(s.delete_article(a).unwrap());
         assert!(!s.delete_article(a).unwrap(), "already gone");
         let count = |sql: &str| s.conn().query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
-        for table in ["snapshots", "blocks", "processing_jobs", "article_tags", "summaries", "classifications", "article_images"] {
+        for table in ["snapshots", "blocks", "processing_jobs", "article_tags", "summaries", "article_images"] {
             assert_eq!(count(&format!("SELECT count(*) FROM {table} WHERE article_id NOT IN (SELECT id FROM articles)")), 0, "{table}");
         }
         assert_eq!(count("SELECT count(*) FROM embeddings WHERE block_id NOT IN (SELECT id FROM blocks)"), 0);
@@ -2717,7 +2688,7 @@ mod tests {
     }
 
     #[test]
-    fn genre_and_feed_filters_restrict_lists_and_search() {
+    fn feed_filters_restrict_lists_and_search() {
         use std::collections::HashSet;
         let s = Store::open_in_memory().unwrap();
         for u in ["https://a.dev/1", "https://a.dev/2", "https://a.dev/3"] {
@@ -2728,18 +2699,15 @@ mod tests {
         }
         s.exec_for_test(
             "INSERT INTO feeds (url) VALUES ('https://a.dev/feed');
-             UPDATE articles SET genre_id = (SELECT id FROM genres WHERE name = 'Database') WHERE id IN (1, 3);
              UPDATE articles SET feed_id = 1 WHERE id = 2;",
         );
         let ids = |f: ArticleFilter| s.list_articles(&f).unwrap().iter().map(|a| a.id).collect::<Vec<_>>();
         let set = |f: ArticleFilter| s.article_ids(&f).unwrap().map(|v| v.into_iter().collect::<HashSet<_>>());
-        let db = ArticleFilter::Genre { name: Some("database".into()) };
-        assert_eq!(ids(db.clone()), [3, 1], "genre names match case-insensitively");
-        assert_eq!(ids(ArticleFilter::Genre { name: None }), [2]);
+        let db = ArticleFilter::Feed { id: None };
         assert_eq!(ids(ArticleFilter::Feed { id: Some(1) }), [2]);
-        assert_eq!(ids(ArticleFilter::Feed { id: None }), [3, 1]);
+        assert_eq!(ids(db.clone()), [3, 1]);
         assert_eq!(set(db.clone()), Some(HashSet::from([1, 3])));
-        assert_eq!(set(ArticleFilter::Genre { name: Some("Linux".into()) }), Some(HashSet::new()));
+        assert_eq!(set(ArticleFilter::Feed { id: Some(9) }), Some(HashSet::new()));
         assert_eq!(set(ArticleFilter::All), None, "unfiltered stays on the fast path");
 
         let restricted = s.article_ids(&db).unwrap();
@@ -2763,8 +2731,6 @@ mod tests {
         assert_eq!(ids(ArticleSort::SavedDesc), [3, 2, 1]);
         assert_eq!(ids(ArticleSort::SavedAsc), [1, 2, 3]);
         assert_eq!(ids(ArticleSort::PublishedDesc), [1, 3, 2], "undated last");
-        s.exec_for_test("UPDATE articles SET difficulty = 4 WHERE id = 1; UPDATE articles SET difficulty = 2 WHERE id = 2;");
-        assert_eq!(ids(ArticleSort::DifficultyAsc), [2, 1, 3], "unrated last");
         s.exec_for_test("UPDATE articles SET title = 'beta' WHERE id = 1; UPDATE articles SET title = 'Alpha' WHERE id = 3;");
         assert_eq!(ids(ArticleSort::TitleAsc), [3, 1, 2], "case-insensitive; untitled by its URL");
     }

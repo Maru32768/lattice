@@ -9,18 +9,11 @@ export type FilterGroup = PickSection;
 export const filterKey = (f: ArticleFilter) => JSON.stringify(f);
 export const parseFilterKey = (k: string) => JSON.parse(k) as ArticleFilter;
 
-/** Group / genre / feed (and feed folder) / tag filters as sections of the search and chat scope pickers. Empty genres are left out. */
-export function filterGroups(groups: GroupRow[], genres: TagCount[], feeds: FeedRow[], tags: TagCount[], t: T, folders: FolderRow[] = []): FilterGroup[] {
+/** Group / feed (and feed folder) / tag filters as sections of the search and chat scope pickers. */
+export function filterGroups(groups: GroupRow[], feeds: FeedRow[], tags: TagCount[], t: T, folders: FolderRow[] = []): FilterGroup[] {
   const opt = (f: ArticleFilter, label: string) => ({ key: filterKey(f), label });
   return [
     { label: t("common.group"), options: groups.map((g) => opt({ kind: "group", id: g.id }, t("scopes.option", { name: g.name, count: g.count }))) },
-    {
-      label: t("common.genre"),
-      options: [
-        ...genres.filter((g) => g.count > 0).map((g) => opt({ kind: "genre", name: g.name }, t("scopes.option", { name: g.name, count: g.count }))),
-        opt({ kind: "genre", name: null }, t("common.unclassified")),
-      ],
-    },
     {
       label: t("common.source"),
       options: [

@@ -9,7 +9,7 @@ import { GroupPicker } from "./GroupPicker";
 import { Menu, openOverlays } from "../ui/Popover";
 import { getBindings } from "../lib/keys";
 import { actionFor, keyOf } from "../lib/keymap";
-import { ActionKey, Dif, Icon, Kbd } from "../ui/Icon";
+import { ActionKey, Icon, Kbd } from "../ui/Icon";
 import { Favicon } from "../ui/Favicon";
 import { onMiddle } from "../lib/middle";
 import { paneOf } from "../layout/panes";
@@ -17,20 +17,18 @@ import { useT, type PlainKey } from "../i18n";
 import { Importance, badge, mmdd } from "./rowMeta";
 import { placeStore } from "../lib/places";
 
-export type Grouping = "none" | "feed" | "genre";
+export type Grouping = "none" | "feed";
 
 export const SORTS: [ArticleSort, PlainKey][] = [
   ["saved_desc", "listPane.savedDesc"],
   ["saved_asc", "listPane.savedAsc"],
   ["published_desc", "listPane.publishedDesc"],
-  ["difficulty_asc", "listPane.difficultyAsc"],
   ["relevance_desc", "listPane.relevanceDesc"],
   ["title_asc", "listPane.titleAsc"],
 ];
 const GROUPINGS: [Grouping, PlainKey][] = [
   ["none", "common.none"],
   ["feed", "common.source"],
-  ["genre", "common.genre"],
 ];
 
 /** A list line: a group heading or an article row; the virtualized list draws only those in view. */
@@ -45,7 +43,7 @@ type Item = { kind: "head"; g: Group<ArticleRow>; depth: number; key: string } |
 const ROW_H = 104;
 const HEAD_H = 27;
 
-/** A heading's key is its path: the same genre recurs under each feed. */
+/** A heading's key is its path. */
 function itemsOf(groups: Group<ArticleRow>[], depth = 0, path = "", out: Item[] = []): Item[] {
   for (const g of groups) {
     const key = `${path}/${g.key}`;
@@ -120,7 +118,6 @@ export function ArticleRowView({
           {a.feed_title ?? a.site_name ?? siteOf(a, t)}
         </span>
         <span>{mmdd((sort === "published_desc" && a.published_at) || a.saved_at)}</span>
-        {a.difficulty != null && <Dif d={a.difficulty} />}
         <Importance a={a} />
         {a.favorite && (
           <span className="fav" role="img" aria-label={t("common.favorites")}>

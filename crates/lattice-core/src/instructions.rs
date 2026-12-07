@@ -1,5 +1,5 @@
 //! The user's own context for LLM requests (G49): one 「自分について」 profile, read by chat,
-//! quizzes, importance rating and feed filtering, plus optional extra instructions for summaries
+//! importance rating and feed filtering, plus optional extra instructions for summaries
 //! and for chat. What a request applies goes into its system prompt after the built-in rules and
 //! before the untrusted-input rule, which stays last.
 

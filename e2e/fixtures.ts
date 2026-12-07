@@ -10,10 +10,7 @@ import type {
   GroupRow,
   JobOverview,
   JobRow,
-  Quiz,
-  QuizQuestion,
   RejectedEntry,
-  ReviewItem,
   SummaryView,
   VocabEntry,
 } from "../src/api.ts";
@@ -123,71 +120,57 @@ export const FEEDS: FeedRow[] = [
 
 const FEED_DOMAIN: Record<number, string> = { 1: "postgresweekly.com", 2: "netflixtechblog.com", 3: "web.dev", 4: "zenn.dev", 5: "blog.rust-lang.org" };
 
-type Row = [
-  title: string,
-  feed: number | string | null,
-  genre: string | null,
-  tags: string[],
-  difficulty: number | null,
-  read: boolean,
-  favorite: boolean,
-  days: number,
-  extra?: Partial<ArticleRow>,
-];
+type Row = [title: string, feed: number | string | null, tags: string[], read: boolean, favorite: boolean, days: number, extra?: Partial<ArticleRow>];
 
 // feed: a feed id, or the domain of a manually added article.
 const ROWS: Row[] = [
-  ["Snapshot isolation in PostgreSQL, explained", 1, "データベース", ["postgres", "mvcc"], 3, false, true, 0],
-  ["Understanding MVCC bloat and VACUUM", 1, "データベース", ["postgres", "mvcc", "performance"], 4, false, false, 1],
-  ["Logical replication slots in production", 1, "データベース", ["postgres", "replication"], 4, true, false, 3],
-  ["Indexing JSONB columns", 1, "データベース", ["postgres", "json"], 2, true, false, 9],
-  ["Postgres 18: asynchronous I/O", 1, "データベース", ["postgres", "performance"], 3, false, false, 2],
-  ["SQLite as an application file format", "sqlite.org", "データベース", ["sqlite"], 2, true, true, 20],
-  ["How SQLite's WAL mode works", "sqlite.org", "データベース", ["sqlite", "wal"], 3, false, false, 4],
-  ["Zero-downtime migrations at Netflix", 2, "分散システム", ["kafka", "migration"], 4, false, false, 0],
-  ["Building a resilient event pipeline with Kafka", 2, "分散システム", ["kafka", "streaming"], 3, true, false, 6],
-  ["Raft consensus from scratch", "raft.github.io", "分散システム", ["raft", "consensus"], 5, false, true, 12],
-  ["Chaos engineering at scale", 2, "分散システム", ["resilience"], 3, true, false, 30],
-  ["Distributed tracing with OpenTelemetry", 2, "分散システム", ["observability", "tracing"], 2, false, false, 5],
-  ["Exactly-once semantics, demystified", 2, "分散システム", ["kafka", "streaming", "consensus"], 4, false, false, 8],
-  ["Interop 2026: what shipped", 3, "フロントエンド", ["css", "browsers"], 1, false, false, 1],
-  ["Container queries in practice", 3, "フロントエンド", ["css"], 2, true, false, 10],
-  ["Optimizing INP with scheduler.yield", 3, "フロントエンド", ["performance", "javascript"], 3, false, false, 2],
-  ["React Server Components without a framework", "overreacted.io", "フロントエンド", ["react", "javascript"], 4, false, false, 3],
-  ["View transitions for multi-page apps", 3, "フロントエンド", ["css", "browsers"], 2, true, false, 15],
-  ["WebAssembly components and WASI 0.3", "bytecodealliance.org", "フロントエンド", ["wasm", "rust"], 4, false, false, 7],
-  ["Rust 2027 edition preview", 5, "プログラミング言語", ["rust"], 2, false, false, 0],
-  ["Async closures are stable", 5, "プログラミング言語", ["rust", "async"], 3, true, false, 18],
-  ["Ownership for C++ programmers", "cppstories.com", "プログラミング言語", ["rust", "cpp"], 2, true, false, 40],
-  ["Writing a borrow-checker-friendly graph", "smallcultfollowing.com", "プログラミング言語", ["rust"], 4, false, false, 9, { thin: true }],
-  ["Supply-chain attacks on npm", "socket.dev", "セキュリティ", ["security", "javascript"], 3, false, false, 1],
-  ["Passkeys deployment checklist", "passkeys.dev", "セキュリティ", ["security", "auth"], 2, true, false, 25],
+  ["Snapshot isolation in PostgreSQL, explained", 1, ["postgres", "mvcc"], false, true, 0],
+  ["Understanding MVCC bloat and VACUUM", 1, ["postgres", "mvcc", "performance"], false, false, 1],
+  ["Logical replication slots in production", 1, ["postgres", "replication"], true, false, 3],
+  ["Indexing JSONB columns", 1, ["postgres", "json"], true, false, 9],
+  ["Postgres 18: asynchronous I/O", 1, ["postgres", "performance"], false, false, 2],
+  ["SQLite as an application file format", "sqlite.org", ["sqlite"], true, true, 20],
+  ["How SQLite's WAL mode works", "sqlite.org", ["sqlite", "wal"], false, false, 4],
+  ["Zero-downtime migrations at Netflix", 2, ["kafka", "migration"], false, false, 0],
+  ["Building a resilient event pipeline with Kafka", 2, ["kafka", "streaming"], true, false, 6],
+  ["Raft consensus from scratch", "raft.github.io", ["raft", "consensus"], false, true, 12],
+  ["Chaos engineering at scale", 2, ["resilience"], true, false, 30],
+  ["Distributed tracing with OpenTelemetry", 2, ["observability", "tracing"], false, false, 5],
+  ["Exactly-once semantics, demystified", 2, ["kafka", "streaming", "consensus"], false, false, 8],
+  ["Interop 2026: what shipped", 3, ["css", "browsers"], false, false, 1],
+  ["Container queries in practice", 3, ["css"], true, false, 10],
+  ["Optimizing INP with scheduler.yield", 3, ["performance", "javascript"], false, false, 2],
+  ["React Server Components without a framework", "overreacted.io", ["react", "javascript"], false, false, 3],
+  ["View transitions for multi-page apps", 3, ["css", "browsers"], true, false, 15],
+  ["WebAssembly components and WASI 0.3", "bytecodealliance.org", ["wasm", "rust"], false, false, 7],
+  ["Rust 2027 edition preview", 5, ["rust"], false, false, 0],
+  ["Async closures are stable", 5, ["rust", "async"], true, false, 18],
+  ["Ownership for C++ programmers", "cppstories.com", ["rust", "cpp"], true, false, 40],
+  ["Writing a borrow-checker-friendly graph", "smallcultfollowing.com", ["rust"], false, false, 9, { thin: true }],
+  ["Supply-chain attacks on npm", "socket.dev", ["security", "javascript"], false, false, 1],
+  ["Passkeys deployment checklist", "passkeys.dev", ["security", "auth"], true, false, 25],
   [
     "Memory tagging on ARM",
     "lwn.net",
-    "セキュリティ",
     ["security", "hardware"],
-    5,
     false,
     false,
     13,
     { fetch_status: "failed", extraction_status: "pending", last_error: "HTTP 403 Forbidden" },
   ],
-  ["Prompt injection in agent tools", "simonwillison.net", "セキュリティ", ["security", "llm"], 3, false, true, 2],
-  ["Retrieval-augmented generation evaluation", "eugeneyan.com", "機械学習", ["llm", "rag"], 4, false, false, 4],
-  ["Tokenizers: BPE vs unigram", "huggingface.co", "機械学習", ["llm", "nlp"], 3, true, false, 11],
-  ["Quantization for local inference", "huggingface.co", "機械学習", ["llm", "performance"], 4, false, false, 6],
-  ["PostgresのMVCCを図で理解する", 4, "データベース", ["postgres", "mvcc"], 2, false, false, 1, { language: "ja" }],
-  ["Rustの所有権を10分で", 4, "プログラミング言語", ["rust"], 1, false, false, 3, { language: "ja" }],
-  ["React 19のuseフック入門", 4, "フロントエンド", ["react"], 2, true, false, 8, { language: "ja" }],
-  ["Kafkaのパーティション設計", 4, "分散システム", ["kafka"], 3, false, false, 5, { language: "ja" }],
-  ["LLMエージェントの評価方法", 4, "機械学習", ["llm"], 3, false, false, 0, { language: "ja" }],
+  ["Prompt injection in agent tools", "simonwillison.net", ["security", "llm"], false, true, 2],
+  ["Retrieval-augmented generation evaluation", "eugeneyan.com", ["llm", "rag"], false, false, 4],
+  ["Tokenizers: BPE vs unigram", "huggingface.co", ["llm", "nlp"], true, false, 11],
+  ["Quantization for local inference", "huggingface.co", ["llm", "performance"], false, false, 6],
+  ["PostgresのMVCCを図で理解する", 4, ["postgres", "mvcc"], false, false, 1, { language: "ja" }],
+  ["Rustの所有権を10分で", 4, ["rust"], false, false, 3, { language: "ja" }],
+  ["React 19のuseフック入門", 4, ["react"], true, false, 8, { language: "ja" }],
+  ["Kafkaのパーティション設計", 4, ["kafka"], false, false, 5, { language: "ja" }],
+  ["LLMエージェントの評価方法", 4, ["llm"], false, false, 0, { language: "ja" }],
   [
     "読書メモ: Designing Data-Intensive Applications",
     "",
-    null,
     ["mvcc", "books"],
-    null,
     false,
     false,
     2,
@@ -196,17 +179,15 @@ const ROWS: Row[] = [
   [
     "",
     "example.org",
-    null,
     [],
-    null,
     false,
     false,
     0,
     { title: null, original_url: "https://example.org/drafts/pending", fetch_status: "pending", extraction_status: "pending" },
   ],
-  ["An essay on cache invalidation", "martinfowler.com", null, ["performance"], null, true, false, 16],
-  ["CRDTs for collaborative editing", "inkandswitch.com", "分散システム", ["crdt", "consensus"], 5, false, false, 21],
-  ["HTTP/3 and QUIC in production", "blog.cloudflare.com", "ネットワーク", ["http", "performance"], 3, true, false, 35],
+  ["An essay on cache invalidation", "martinfowler.com", ["performance"], true, false, 16],
+  ["CRDTs for collaborative editing", "inkandswitch.com", ["crdt", "consensus"], false, false, 21],
+  ["HTTP/3 and QUIC in production", "blog.cloudflare.com", ["http", "performance"], true, false, 35],
 ];
 
 /** Importance by article id: [score, reason, rated by earlier criteria]. */
@@ -223,7 +204,7 @@ const slug = (t: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "") || "article";
 
-export const ARTICLES: ArticleRow[] = ROWS.map(([title, feed, genre, tags, difficulty, read, favorite, days, extra], i) => {
+export const ARTICLES: ArticleRow[] = ROWS.map(([title, feed, tags, read, favorite, days, extra], i) => {
   const id = i + 1;
   const feedId = typeof feed === "number" ? feed : null;
   const domain = feedId != null ? FEED_DOMAIN[feedId] : typeof feed === "string" ? feed : "";
@@ -246,10 +227,6 @@ export const ARTICLES: ArticleRow[] = ROWS.map(([title, feed, genre, tags, diffi
     favorite,
     tags,
     groups: [],
-    genre,
-    genre_manual: false,
-    difficulty,
-    difficulty_manual: false,
     feed_id: feedId,
     feed_title: f ? (f.custom_title ?? f.title) : null,
     folder_id: null,
@@ -498,79 +475,7 @@ export const CHAT_MESSAGES: ChatMessage[] = [
   },
 ];
 
-/** The snapshot article's quiz: a multiple-choice, a recall and another multiple-choice question. */
-export const QUIZ: Quiz = {
-  id: 1,
-  created_at: daysAgo(0),
-  stale: false,
-  in_review: 0,
-  questions: [
-    {
-      id: 11,
-      kind: "choice",
-      question: "PostgreSQLはスナップショット分離を何で実装している？",
-      options: ["2相ロック", "MVCC", "WALのリプレイ", "楽観ロックだけ"],
-      answer: "MVCC",
-      explanation: "行の複数の版を持ち、各トランザクションは自分のスナップショットに見える版を読む。",
-      block_ids: [103],
-    },
-    {
-      id: 12,
-      kind: "recall",
-      question: "スナップショット分離でも起こりうる異常は？",
-      answer: "write skew",
-      explanation: "別々の行を読んで書く2つのトランザクションは、互いの書き込みを検出できない。",
-      block_ids: [106],
-    },
-    {
-      id: 13,
-      kind: "choice",
-      question: "スナップショット分離で、読み取りは書き込みを妨げる？",
-      options: ["妨げる", "妨げない", "行ロック次第", "WAL次第"],
-      answer: "妨げない",
-      explanation: "読み取りは古い版を読むので、書き込みを待たせない。",
-      block_ids: [104],
-    },
-  ],
-};
-
-/** A new card's intervals (minutes) after again / hard / good / easy with the default settings. */
-export const NEW_PREVIEWS: ReviewItem["previews"] = [1440, 1440, 1440, 5760];
-
-/** A quiz card in the review queue, tagged as `review_queue` sends it. */
-export type QuizCard = Extract<ReviewItem, { type: "quiz" }>;
-
-const card = (a: ArticleRow, q: QuizQuestion): QuizCard => ({
-  ...q,
-  type: "quiz",
-  article_id: a.id,
-  article_title: a.title!,
-  new: false,
-  previews: [1440, 2880, 8640, 11520],
-});
-
-/** Today's review: two due cards from the VACUUM article. */
-export const REVIEW: QuizCard[] = [
-  card(ARTICLES[1], {
-    id: 21,
-    kind: "recall",
-    question: "VACUUMが回収するのは何？",
-    answer: "どのスナップショットからも見えなくなった古い版の行",
-    explanation: "MVCCでは更新のたびに古い版が残る。",
-    block_ids: [202],
-  }),
-  card(ARTICLES[1], {
-    id: 22,
-    kind: "choice",
-    question: "bloatが増える主な原因は？",
-    options: ["長いトランザクション", "インデックスの不足", "WALの圧縮", "共有バッファの不足"],
-    answer: "長いトランザクション",
-    explanation: "古いスナップショットが残る間、VACUUMは版を回収できない。",
-    block_ids: [203],
-  }),
-];
-
-/** The vocabulary: a word saved from the snapshot article (its cards not due today) and one the LLM could not explain. */
+/** The vocabulary: a word saved from the snapshot article and one the LLM could not explain. */
 export const VOCAB: VocabEntry[] = [
   {
     id: 2,
@@ -583,7 +488,6 @@ export const VOCAB: VocabEntry[] = [
     state: "ready",
     suspended: false,
     created_at: daysAgo(2),
-    due_at: NOW / 1000 + 3 * 86_400,
     contexts: [
       {
         surface: "Write skew",
@@ -607,7 +511,6 @@ export const VOCAB: VocabEntry[] = [
     state: "failed",
     suspended: false,
     created_at: daysAgo(3),
-    due_at: null,
     contexts: [
       {
         surface: "bloat",

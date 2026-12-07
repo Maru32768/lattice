@@ -7,10 +7,6 @@ export type VocabEntry = { id: number,
  */
 state: "pending" | "ready" | "failed", suspended: boolean, created_at: string, 
 /**
- * The soonest of its cards (unix seconds); none before it has a meaning.
- */
-due_at: number | null, 
-/**
  * Oldest first.
  */
 contexts: Array<VocabContext>, headword: string, pos: string, 

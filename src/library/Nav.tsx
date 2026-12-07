@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FeedRow, FolderRow, GroupRow } from "../api";
-import { genreSwatch, sameScope, type Scope } from "./library";
+import { sameScope, type Scope } from "./library";
 import { Icon, type IconName } from "../ui/Icon";
 import { useBindings } from "../lib/keys";
 import { keyLabel } from "../lib/keymap";
@@ -9,9 +9,8 @@ import { NavFolders } from "./NavFolders";
 import type { FeedOrder } from "../feeds/feedFolders";
 import { Menu, type MenuItem } from "../ui/Popover";
 import { useT, type PlainKey } from "../i18n";
-import type { OrganizeTab } from "./OrganizeView";
 
-export type Screen = "library" | "feeds" | "organize" | "jobs" | "import" | "settings" | "review" | "vocab";
+export type Screen = "library" | "feeds" | "organize" | "jobs" | "import" | "settings" | "vocab";
 
 export interface NavCounts {
   recent: number;
@@ -20,11 +19,9 @@ export interface NavCounts {
   favorites: number;
   all: number;
   manual: number;
-  genres: [string | null, number][];
   feedUnread: Map<number | null, number>;
 }
 
-const GENRES_SHOWN = 6;
 /** The last entry, when present, is a tooltip saying what the list holds that its name does not. */
 const LIBRARY: [Scope, PlainKey, IconName, keyof NavCounts, PlainKey?][] = [
   [{ kind: "recent" }, "library.recent", "recent", "recent", "library.recentHint"],
@@ -90,7 +87,6 @@ export function Nav({
   folders,
   groups,
   jobFailures,
-  reviewDue,
   chatOpen,
   onScope,
   onScreen,
@@ -120,15 +116,12 @@ export function Nav({
   folders: FolderRow[];
   groups: GroupRow[];
   jobFailures: number;
-  /** Cards in today's review queue. */
-  reviewDue: number;
   chatOpen: boolean;
   onScope: (s: Scope) => void;
   onScreen: (s: Screen) => void;
   onChat: () => void;
-  /** Opens the 分類の管理 screen at a tab: each section's 管理 link. */
-  /** `group`: the group whose description to edit. */
-  onOrganize: (tab: OrganizeTab, group?: number) => void;
+  /** Opens the group management screen; `group`: the group whose description to edit. */
+  onOrganize: (group?: number) => void;
   onCreateGroup: (name: string) => void;
   onRenameGroup: (id: number, name: string) => void;
   onDeleteGroup: (id: number) => void;
@@ -150,7 +143,6 @@ export function Nav({
   add: AddActions;
 }) {
   const t = useT();
-  const [allGenres, setAllGenres] = useState(false);
   const [feedsOpen, setFeedsOpen] = useState(feedsShown);
   const on = (s: Scope) => (scope && sameScope(scope, s) ? " on" : "");
   const item = (s: Scope, label: React.ReactNode, count: number, lead: React.ReactNode, title?: string) => (
@@ -167,7 +159,6 @@ export function Nav({
       {badge}
     </button>
   );
-  const genres = allGenres ? counts.genres : counts.genres.slice(0, GENRES_SHOWN);
 
   return (
     <nav className="nav" aria-label={t("nav.nav")} data-pane="nav">
@@ -178,7 +169,7 @@ export function Nav({
           <Icon name="panel" />
         </button>
       </div>
-      {/* Only the lists scroll: the ＋ above and the footer's badges (review due, failed jobs) stay in view however many feeds there are. */}
+      {/* Only the lists scroll: the ＋ above and the footer's badge (failed jobs) stay in view however many feeds there are. */}
       <div className="nav-scroll">
         {LIBRARY.map(([s, label, icon, key, hint]) => item(s, t(label), counts[key] as number, <Icon name={icon} />, hint && t(hint)))}
         {importantMin != null && item({ kind: "important", min: importantMin }, t("library.important"), counts.important, <Icon name="flag" />)}
@@ -190,33 +181,11 @@ export function Nav({
           onCreate={onCreateGroup}
           onRename={onRenameGroup}
           onDelete={onDeleteGroup}
-          onManage={() => onOrganize("groups")}
+          onManage={() => onOrganize()}
           onMenu={onMenu}
           onCopy={onCopy}
-          onDescribe={(id) => onOrganize("groups", id)}
+          onDescribe={(id) => onOrganize(id)}
         />
-
-        <div className="sec">
-          {t("common.genre")}
-          <button className="link" onClick={() => onOrganize("genres")} aria-label={t("nav.manageGenres")} title={t("nav.manageGenres")}>
-            {t("nav.manage")}
-          </button>
-        </div>
-        {genres.map(([g, c]) =>
-          item(
-            { kind: "genre", name: g },
-            g ?? t("common.unclassified"),
-            c,
-            <span className="sw" style={{ background: genreSwatch(g) }} />,
-            g ?? t("common.unclassified"),
-          ),
-        )}
-        {counts.genres.length > GENRES_SHOWN && (
-          <button className="ni dim" onClick={() => setAllGenres((v) => !v)} aria-expanded={allGenres}>
-            <Icon name={allGenres ? "up" : "right"} />
-            {allGenres ? t("nav.collapse") : t("nav.moreGenres", { x: counts.genres.length - GENRES_SHOWN })}
-          </button>
-        )}
 
         <div className="sec">
           {t("common.source")}
@@ -259,16 +228,6 @@ export function Nav({
           <span className="label">{t("common.chat")}</span>
         </button>
         <div className="sec">{t("nav.learn")}</div>
-        {tool(
-          "review",
-          t("common.todaysReview"),
-          "review",
-          reviewDue > 0 && (
-            <span className="bd run push" aria-label={t("nav.due", { reviewDue })}>
-              {n(reviewDue)}
-            </span>
-          ),
-        )}
         {tool("vocab", t("vocabView.title"), "vocab")}
         <div className="nav-sys">
           {tool("jobs", t("common.jobs"), "jobs", jobFailures > 0 && <span className="bd err push">{t("nav.failed", { n: n(jobFailures) })}</span>)}

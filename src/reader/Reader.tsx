@@ -17,12 +17,12 @@ import {
 import { citeNumbers, gapAfter, markNumbers, unverifiedNumbers } from "./summary";
 import { translatedShare } from "../overlay/logic";
 import { type LanguageMode, type Piece, TRANSLATABLE, blockPieces, nothingToTranslate, translatedSentences, translationProgress } from "./mixed";
-import { DIFFICULTY_LABELS, RELEVANCE_LABELS, genreSwatch } from "../library/library";
+import { RELEVANCE_LABELS } from "../library/library";
 import { Menu, type MenuItem } from "../ui/Popover";
-import { ActionKey, Dif, Icon, Kbd, useKeyTitle } from "../ui/Icon";
+import { ActionKey, Icon, Kbd, useKeyTitle } from "../ui/Icon";
 import { Favicon } from "../ui/Favicon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { QuizPanel, useSidePanel, type SidePanel } from "../quiz/QuizPanel";
+import { useSidePanel, type SidePanel } from "./sidePanel";
 import { NotePanel, addToNote, useHasNote } from "./NotePanel";
 import { StickyColumn, type Opened } from "./StickyColumn";
 import { contextOf } from "./passage";
@@ -349,14 +349,12 @@ export interface DocActions {
   onCopyRef: () => void;
   /** Asks for confirmation, then removes the article from the Index. */
   onDelete: () => void;
-  /** Shows a block in the Reader, marked as the source of a summary item, a quiz answer or a sticky's. */
-  onFocusBlock: (block: number, from: "summary" | "quiz" | "sticky") => void;
-  /** Quiz cards were added to or removed from review. */
-  onReviewChanged: () => void;
+  /** Shows a block in the Reader, marked as the source of a summary item or a sticky's. */
+  onFocusBlock: (block: number, from: "summary" | "sticky") => void;
 }
 
 /**
- * The right end of both toolbars: ☆ 既読 対話 理解度チェック (the view's own toggles) フォーカス ⋯.
+ * The right end of both toolbars: ☆ 既読 対話 メモ (the view's own toggles) フォーカス ⋯.
  * `rerender` is ⋯'s re-import from a rendered page: the Reader renders it in the background, the
  * Page view takes the page as shown.
  */
@@ -416,18 +414,6 @@ export function ArticleTools({
         <Icon name="chat" />
         <span className="lbl">{t("reader.ask")}</span>
       </button>
-      {!failed && (
-        <button
-          className={`tb qz-btn${panel === "quiz" ? " qz-open" : ""}`}
-          onClick={() => onPanel("quiz")}
-          aria-pressed={panel === "quiz"}
-          aria-label={t("quizPanel.title")}
-          title={t("reader.quizHint")}
-        >
-          <Icon name="quiz" />
-          <span className="lbl">{t("quizPanel.title")}</span>
-        </button>
-      )}
       <button
         className={`tb qz-btn${panel === "note" ? " qz-open" : noted ? " on" : ""}`}
         onClick={() => onPanel("note")}
@@ -588,95 +574,6 @@ function TranslationStatus({
         {t("common.retry")}
       </button>
     </>
-  );
-}
-
-/** Genre chip that edits in place: pick or type one (pinned against auto runs), or let the LLM choose. */
-function GenreChip({
-  genre,
-  classifying,
-  onGenre,
-  onClassify,
-}: {
-  genre: string | null;
-  classifying: boolean;
-  onGenre: (name: string) => void;
-  onClassify: () => void;
-}) {
-  const t = useT();
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(genre ?? "");
-  const [genres, setGenres] = useState<string[]>([]);
-  const [prevGenre, setPrevGenre] = useState(genre);
-  if (prevGenre !== genre) {
-    setPrevGenre(genre);
-    setValue(genre ?? "");
-  }
-  const edit = () => {
-    setEditing(true);
-    api
-      .listGenres()
-      .then((g) => setGenres(g.map((x) => x.name)))
-      .catch(() => {});
-  };
-  const commit = () => {
-    setEditing(false);
-    if (value.trim() !== (genre ?? "")) {
-      onGenre(value.trim());
-    }
-  };
-  if (!editing) {
-    return (
-      <button className="chip" onClick={edit} title={t("reader.changeGenre")}>
-        <span className="sw" style={{ background: genreSwatch(genre) }} />
-        {genre ?? t("common.unclassified")}
-      </button>
-    );
-  }
-  return (
-    <form
-      className="chip-edit"
-      onSubmit={(e) => {
-        e.preventDefault();
-        commit();
-      }}
-    >
-      <input
-        className="input sm"
-        list="genre-options"
-        value={value}
-        autoFocus
-        aria-label={t("common.genre")}
-        placeholder={t("common.unclassified")}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            setValue(genre ?? "");
-            setEditing(false);
-          }
-        }}
-      />
-      <datalist id="genre-options">
-        {genres.map((g) => (
-          <option key={g} value={g} />
-        ))}
-      </datalist>
-      <button
-        type="button"
-        className="btn sm"
-        disabled={classifying}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          setEditing(false);
-          onClassify();
-        }}
-      >
-        {t("reader.autoClassify")}
-      </button>
-    </form>
   );
 }
 
@@ -881,8 +778,6 @@ export function Reader({
   onRetry,
   onTranslate,
   onTag,
-  onGenre,
-  onDifficulty,
   onRelevance,
   saveWordSeq,
   onVocabChanged,
@@ -908,8 +803,6 @@ export function Reader({
   onRetry: () => void;
   onTranslate: () => void;
   onTag: (name: string, add: boolean) => void;
-  onGenre: (name: string) => void;
-  onDifficulty: (level: number | null) => void;
   onRelevance: (score: number | null) => void;
   /** Bumped by the 単語を登録 shortcut: saves the word selected in this article, if any. */
   saveWordSeq: number;
@@ -1351,7 +1244,6 @@ export function Reader({
             </div>
             <h1 className="prose art-title">{a.title ?? a.original_url}</h1>
             <div className="art-chips">
-              {!failed && <GenreChip genre={a.genre} classifying={classifying} onGenre={onGenre} onClassify={act.onClassify} />}
               {a.tags.map((tag) => (
                 <span key={tag} className="chip mono">
                   {tag}
@@ -1362,24 +1254,6 @@ export function Reader({
               ))}
               <TagAdder onAdd={(tag) => onTag(tag, true)} />
               <GroupChips groups={groups} ids={a.groups} onToggle={onGroup} onCreate={onCreateGroup} request={groupRequest} pin={pin} />
-              {!failed && (
-                <label className="chip sel-chip" title={t("reader.difficultyHint")}>
-                  <Dif d={a.difficulty} />
-                  {t(DIFFICULTY_LABELS[(a.difficulty ?? 0) - 1] ?? "common.difficulty")}
-                  <select
-                    value={a.difficulty ?? ""}
-                    aria-label={t("common.difficulty")}
-                    onChange={(e) => onDifficulty(e.target.value ? Number(e.target.value) : null)}
-                  >
-                    <option value="">{t("library.difficultyNone")}</option>
-                    {DIFFICULTY_LABELS.map((l, i) => (
-                      <option key={l} value={i + 1}>
-                        {i + 1} {t(l)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
               {!failed && (
                 <label className="chip sel-chip" title={t("reader.relevanceHint")}>
                   {t("reader.relevance", { score: a.relevance ?? "–" })}
@@ -1400,7 +1274,7 @@ export function Reader({
               )}
               {!failed && (
                 <span className="chip-cap">
-                  {classifying ? t("reader.classifying") : a.genre_manual || a.difficulty_manual ? t("reader.manual") : t("reader.auto")}
+                  {classifying && t("reader.classifying")}
                   {classify?.last_error && !classifying && classify.status !== "succeeded" && (
                     <span className="error-text" title={t.msg(classify.last_error)}>
                       {t("reader.classifyFailed", { last_error: t.msg(classify.last_error) })}
@@ -1522,7 +1396,6 @@ export function Reader({
             }
           />
         </div>
-        {panel === "quiz" && <QuizPanel view={view} onSource={(b) => act.onFocusBlock(b, "quiz")} onReviewChanged={act.onReviewChanged} onClose={closePanel} />}
         {panel === "note" && <NotePanel key={a.id} view={view} onClose={closePanel} />}
       </div>
       {cap &&

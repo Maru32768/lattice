@@ -1,8 +1,7 @@
-// List grouping (まとめ方: ソース / ジャンル). Articles arrive already filtered and sorted; grouping keeps that order.
+// List grouping (まとめ方: ソース). Articles arrive already filtered and sorted; grouping keeps that order.
 import type { T } from "../i18n/index.ts";
 
 interface Groupable {
-  genre: string | null;
   feed_id: number | null;
   feed_title: string | null;
 }
@@ -30,24 +29,12 @@ function groupBy<A>(articles: A[], keyOf: (a: A) => [string, string]): Group<A>[
   return [...m.values()];
 }
 
-/** By label, 未分類 last. */
-const byGenre = <A extends Groupable>(articles: A[], t: T) =>
-  groupBy(articles, (a) => [`g:${a.genre?.toLowerCase() ?? ""}`, a.genre ?? t("common.unclassified")]).sort(
-    (x, y) => Number(x.key === "g:") - Number(y.key === "g:") || x.label.localeCompare(y.label),
-  );
-
-/**
- * "feed": feeds (manual additions first, then in `feedOrder`, the user's order; a feed not in it by name, last)
- * → genres → articles. "genre": genres → articles.
- */
-export function groupArticles<A extends Groupable>(articles: A[], mode: "feed" | "genre", t: T, feedOrder: number[] = []): Group<A>[] {
-  if (mode === "genre") {
-    return byGenre(articles, t);
-  }
+/** By feed: manual additions first, then in `feedOrder`, the user's order; a feed not in it by name, last. */
+export function groupArticles<A extends Groupable>(articles: A[], t: T, feedOrder: number[] = []): Group<A>[] {
   const rank = (id: number | null) => (id == null ? -1 : feedOrder.indexOf(id) + 1 || feedOrder.length + 1);
-  return groupBy(articles, (a) => [`f:${a.feed_id ?? ""}`, a.feed_title ?? t("common.manual")])
-    .sort((x, y) => rank(x.articles[0]?.feed_id ?? null) - rank(y.articles[0]?.feed_id ?? null) || x.label.localeCompare(y.label))
-    .map((f) => ({ ...f, children: byGenre(f.articles, t) }));
+  return groupBy(articles, (a) => [`f:${a.feed_id ?? ""}`, a.feed_title ?? t("common.manual")]).sort(
+    (x, y) => rank(x.articles[0]?.feed_id ?? null) - rank(y.articles[0]?.feed_id ?? null) || x.label.localeCompare(y.label),
+  );
 }
 
 /** The articles of `groups` in display order. */

@@ -8,8 +8,8 @@ const MARKS_KEY = "lattice.vocabMarks";
 /** Whether saved words are underlined in the Reader (default on). */
 const loadMarks = () => readPref(MARKS_KEY) !== "off";
 
-/** Vocabulary (G56): the book, its marks in the Reader, and the 単語を登録 shortcut. `onChanged`: the book changed, so may the due reviews. */
-export function useVocab(onChanged: () => void) {
+/** Vocabulary (G56): the book, its marks in the Reader, and the 単語を登録 shortcut. */
+export function useVocab() {
   const [vocab, setVocab] = useState<VocabEntry[]>([]);
   const [marksOn, setMarksOn] = useSynced(MARKS_KEY, loadMarks);
   const [saveWordSeq, setSaveWordSeq] = useState(0);
@@ -19,7 +19,6 @@ export function useVocab(onChanged: () => void) {
       .vocabList()
       .then(setVocab)
       .catch(() => {});
-    onChanged();
   };
   const setMarks = (on: boolean) => {
     setMarksOn(on);

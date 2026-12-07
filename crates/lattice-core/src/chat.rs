@@ -75,7 +75,7 @@ pub fn set_budget(store: &Store, b: Budget) -> std::result::Result<(), String> {
 }
 
 /// What a question may draw on. Every kind reduces to a set of article ids (`None` = all);
-/// every inbox filter (tag, genre, feed, ...) is a scope.
+/// every inbox filter (tag, feed, ...) is a scope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, rename = "ChatScope")]
 #[serde(tag = "kind", rename_all = "snake_case")]

@@ -20,7 +20,7 @@ const METHODS: [SearchMethod, PlainKey][] = [
   ["lexical", "searchPane.lexical"],
   ["semantic", "searchPane.semantic"],
 ];
-const COMPACT: Dim[] = ["genres", "tags", "groups", "feeds", "state"];
+const COMPACT: Dim[] = ["tags", "groups", "feeds", "state"];
 const SHOWN_VALUES = 3;
 
 export function Marked({ text, ts }: { text: string; ts: string[] }) {
@@ -49,7 +49,7 @@ function ScopeSelect({
         <option value={JSON.stringify({ kind: "unread" })}>{t("common.unread")}</option>
         <option value={JSON.stringify({ kind: "favorites" })}>{t("common.favorites")}</option>
         {importantMin != null && <option value={JSON.stringify({ kind: "important", min: importantMin })}>{t("library.important")}</option>}
-        {/* The group / genre / feed / folder filters are list scopes of the same shape. */}
+        {/* The group / feed / folder filters are list scopes of the same shape. */}
         <FilterOptgroups groups={filters} />
       </select>
       <Icon name="down" size="sm" />
@@ -193,7 +193,7 @@ export function SearchPane({
             <Icon name="x" />
           </button>
         </div>
-        <FacetBar facets={facets} onFacets={onFacets} scoped={scoped} all={all} groups={groups} dims={["genres", "tags", "groups", "feeds"]}>
+        <FacetBar facets={facets} onFacets={onFacets} scoped={scoped} all={all} groups={groups} dims={["tags", "groups", "feeds"]}>
           <ScopeSelect scope={scope} onScope={onScope} filters={filters} importantMin={importantMin} />
         </FacetBar>
         <div className="search-count mono">

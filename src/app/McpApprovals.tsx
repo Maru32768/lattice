@@ -27,14 +27,6 @@ function target(d: McpDeletion, t: T): { rows: [label: string, value: string][];
       return { rows: titled(t("common.feed"), d.title, d.url), desc: t("feedsView.deleteDesc", { article_count: d.articles }) };
     case "folder":
       return { rows: [[t("common.folder"), d.name]], desc: t("mcpApproval.folderDesc", { count: d.feeds }) };
-    case "genre":
-      return {
-        rows: [
-          [t("common.genre"), d.from],
-          [t("mcpApproval.into"), d.into],
-        ],
-        desc: t("mcpApproval.genreDesc", { count: d.articles }),
-      };
   }
 }
 

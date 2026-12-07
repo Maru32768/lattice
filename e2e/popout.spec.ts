@@ -225,7 +225,7 @@ test("the chat window syncs article scopes, sends citations to main and docks ba
 test("the chat window names a scope sent while its library loads once its options are in, and never as the one before", async ({ shell }) => {
   await seed(shell, { [CHAT]: "1" });
   await shell.addInitScript(() => {
-    window.__e2eHold = ["list_tags", "list_genres"];
+    window.__e2eHold = ["list_tags", "list_feed_folders"];
   });
   await shell.goto("/?window=chat");
   const scope = chatScope(shell);
@@ -234,10 +234,10 @@ test("the chat window names a scope sent while its library loads once its option
   await expect(scope, "not the scope it replaced").toHaveText("");
   await shell.evaluate(() => window.__e2e.release("list_tags"));
   const kafka = `#kafka(${ARTICLES.filter((x) => x.tags.includes("kafka")).length}件)`;
-  await expect(scope, "named by its tag while the genres are still out").toHaveText(kafka);
+  await expect(scope, "named by its tag while the folders are still out").toHaveText(kafka);
   await scope.click();
   await expect(scopeDialog(shell).getByText("読み込み中…")).toBeVisible();
-  await shell.evaluate(() => window.__e2e.release("list_genres"));
+  await shell.evaluate(() => window.__e2e.release("list_feed_folders"));
   await expect(scopeDialog(shell).locator("[role=option].act")).toHaveAccessibleName(kafka);
 });
 

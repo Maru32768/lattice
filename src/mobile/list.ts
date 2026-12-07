@@ -19,7 +19,7 @@ import { placeStore } from "../lib/places.ts";
 export const PAGE = 100;
 
 /**
- * The PC's fixed scopes, and its groups. A genre or feed scope is its facet over All articles here, so the sheet offers
+ * The PC's fixed scopes, and its groups. A feed scope is its facet over All articles here, so the sheet offers
  * those once. A group is a scope, as in the PC's sidebar: as a facet it met 未読, and a group's articles are mostly read.
  */
 export type ListScope = Extract<Scope, { kind: "unread" | "recent" | "favorites" | "all" | "group" }>;
@@ -139,8 +139,8 @@ export function options(dim: Dim, base: ArticleRow[], all: ArticleRow[], facets:
   const counts = countBy(facetBase(base, facets, dim), dim);
   const chosen = facets[dim] as DimValue<Dim>[];
   const values = universe(dim, all).filter((v) => counts.has(v) || chosen.includes(v));
-  // Fixed orders (state, difficulty, importance) read best as they are; the others go by size.
-  if (dim === "genres" || dim === "tags" || dim === "feeds" || dim === "groups") {
+  // Fixed orders (state, importance) read best as they are; the others go by size.
+  if (dim === "tags" || dim === "feeds" || dim === "groups") {
     values.sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0));
   }
   return values.map((v) => ({ v, count: counts.get(v) ?? 0 }));

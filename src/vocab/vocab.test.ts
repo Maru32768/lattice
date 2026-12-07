@@ -51,7 +51,6 @@ const entry = (id: number, headword: string, meaning: string, surfaces: string[]
   state: "ready",
   suspended: false,
   created_at: "",
-  due_at: null,
   contexts: surfaces.map((surface) => ({ surface, sentence: surface, article_id: null, block_id: null, url: null, title: null, explanation: null })),
   ...extra,
 });
@@ -76,26 +75,18 @@ test("wordMarks marks every saved form, longest first, with its meaning", () => 
   assert.deepEqual(markWords("text", null), [{ v: "text" }]);
 });
 
-test("shownEntries searches every form and sorts by added or due", () => {
-  const es = [
-    entry(1, "run", "走る", ["ran"], { due_at: 50 }),
-    entry(2, "skew", "歪み", [], { due_at: null }),
-    entry(3, "flaky", "不安定", [], { due_at: 10 }),
-  ];
+test("shownEntries searches every form, newest first", () => {
+  const es = [entry(1, "run", "走る", ["ran"]), entry(2, "skew", "歪み", []), entry(3, "flaky", "不安定", [])];
   assert.deepEqual(
-    shownEntries(es, "", "added").map((e) => e.id),
+    shownEntries(es, "").map((e) => e.id),
     [3, 2, 1],
   );
   assert.deepEqual(
-    shownEntries(es, "", "due").map((e) => e.id),
-    [3, 1, 2],
-  );
-  assert.deepEqual(
-    shownEntries(es, " RAN ", "added").map((e) => e.id),
+    shownEntries(es, " RAN ").map((e) => e.id),
     [1],
   );
   assert.deepEqual(
-    shownEntries(es, "歪", "added").map((e) => e.id),
+    shownEntries(es, "歪").map((e) => e.id),
     [2],
   );
 });

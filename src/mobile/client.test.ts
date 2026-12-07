@@ -35,9 +35,7 @@ const row = (id: number, title: string | null, more: Partial<ArticleRow> = {}) =
     favorite: false,
     tags: [],
     groups: [],
-    genre: null,
     feed_id: null,
-    difficulty: null,
     relevance: null,
     saved_at: "2026-11-01T00:00:00Z",
     ...more,
@@ -66,22 +64,22 @@ test("a view lists by scope and by title or site, without regard to case", () =>
 
 test("the filter narrows as the PC's does, and counts what each choice would leave", () => {
   const articles = [
-    row(1, "A", { genre: "DB", tags: ["sql", "mvcc"] }),
-    row(2, "B", { genre: "DB", tags: ["sql"], read_status: "read" }),
-    row(3, "C", { genre: "Web", tags: ["css"], difficulty: 2 }),
+    row(1, "A", { feed_id: 1, tags: ["sql", "mvcc"] }),
+    row(2, "B", { feed_id: 1, tags: ["sql"], read_status: "read" }),
+    row(3, "C", { feed_id: 2, tags: ["css"], relevance: 2 }),
   ];
   const view = (facets: Partial<Facets>, kept = NO_KEPT): ListView => ({ ...FIRST_VIEW, scope: { kind: "all" }, facets: { ...NO_FACETS, ...facets }, kept });
   const ids = (v: ListView) => visibleArticles(articles, v).rows.map((a) => a.id);
-  assert.deepEqual(ids(view({ genres: ["DB"] })), [1, 2]);
-  assert.deepEqual(ids(view({ genres: ["DB"], tags: ["sql", "mvcc"] })), [1], "tags: all of them");
+  assert.deepEqual(ids(view({ feeds: [1] })), [1, 2]);
+  assert.deepEqual(ids(view({ feeds: [1], tags: ["sql", "mvcc"] })), [1], "tags: all of them");
   assert.deepEqual(ids(view({ tags: ["mvcc", "css"], tagMode: "any" })), [1, 3]);
-  assert.deepEqual(ids(view({ difficulty: [null] })), [1, 2], "未判定 is a value of its own");
-  const genres = options("genres", visibleArticles(articles, view({ genres: ["Web"] })).base, articles, view({ genres: ["Web"] }).facets);
+  assert.deepEqual(ids(view({ relevance: [null] })), [1, 2], "未判定 is a value of its own");
+  const feeds = options("feeds", visibleArticles(articles, view({ feeds: [2] })).base, articles, view({ feeds: [2] }).facets);
   assert.deepEqual(
-    genres,
+    feeds,
     [
-      { v: "DB", count: 2 },
-      { v: "Web", count: 1 },
+      { v: 1, count: 2 },
+      { v: 2, count: 1 },
     ],
     "a dimension's own choice does not narrow its counts",
   );

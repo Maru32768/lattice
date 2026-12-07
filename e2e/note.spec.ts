@@ -17,10 +17,8 @@ test("メモ: written beside the Reader, saved as you type, back when the articl
   await expect(panel.getByRole("status")).toHaveText("保存しました");
   expect((await callsOf(app, "set_article_note")).at(-1)).toEqual({ id: SNAPSHOT_ID, body: "2PLと比べる", revision: 0 });
 
-  // One panel at a time: the quiz takes the memo's place.
-  await app.getByRole("button", { name: "理解度チェック", exact: true }).click();
+  await button.click();
   await expect(panel).toHaveCount(0);
-  await expect(app.getByRole("complementary", { name: "理解度チェック" })).toBeVisible();
   await expect(button, "the toolbar marks an article with a memo").toHaveClass(/\bon\b/);
 
   await open(app, 2);
@@ -141,18 +139,6 @@ test("メモ: text typed again while an earlier save of it is on its way is stil
   await expect
     .poll(async () => (await callsOf(app, "set_article_note")).map((s) => (s as { body: string }).body))
     .toEqual(["first", "first and more", "first"]);
-});
-
-test("ジャンル: a genre added ahead of any article is listed for classification", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "ジャンルを管理" }).click();
-  const name = app.getByRole("textbox", { name: "追加するジャンルの名前" });
-  await name.fill("Compilers");
-  await app.getByRole("button", { name: "追加", exact: true }).click();
-  await expect(app.getByRole("status")).toHaveText("「Compilers」を追加しました");
-  await expect(app.getByRole("combobox", { name: "Compilersの新しい名前" })).toHaveValue("Compilers");
-  await name.fill("compilers");
-  await expect(app.getByText("「Compilers」はすでにあります")).toBeVisible();
-  await expect(app.getByRole("button", { name: "追加", exact: true })).toBeDisabled();
 });
 
 const twoReaders = {

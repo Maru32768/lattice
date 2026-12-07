@@ -16,7 +16,7 @@ use lattice_core::mobile::Effects;
 use lattice_core::msg;
 use lattice_core::store::{ArticleFilter, ArticleRow, ArticleSort, Store, StoredBlock};
 use lattice_core::url_norm::normalize;
-use lattice_core::{classify, feed_folders, feeds, groups, ingest, job_status, relevance, search, stickies, summarize, translate};
+use lattice_core::{feed_folders, feeds, groups, ingest, job_status, relevance, search, stickies, summarize, translate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
@@ -40,7 +40,7 @@ pub enum Op {
     /// Hybrid search (full text and meaning) over the blocks of saved articles
     Search {
         query: String,
-        /// all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
+        /// all, unread, favorites, tag:NAME, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
         #[arg(long)]
         #[serde(default)]
         scope: Option<String>,
@@ -68,7 +68,7 @@ pub enum Op {
     },
     /// Saved articles, newest first
     List {
-        /// all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
+        /// all, unread, favorites, tag:NAME, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
         #[arg(long)]
         #[serde(default)]
         scope: Option<String>,
@@ -80,8 +80,6 @@ pub enum Op {
     Summary { id: i64 },
     /// Tags with their article counts
     Tags {},
-    /// Genres with their article counts
-    Genres {},
     /// Subscribed feeds
     Feeds {},
     /// Groups with their ids, article counts and descriptions (for --scope group:ID)
@@ -94,7 +92,7 @@ pub enum Op {
     /// Ask a question answered from saved articles, with citations (uses the app's LLM chain)
     Ask {
         question: String,
-        /// all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
+        /// all, unread, favorites, tag:NAME, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
         #[arg(long)]
         #[serde(default)]
         scope: Option<String>,
@@ -121,14 +119,6 @@ pub enum Op {
     Unfavorite { id: i64 },
     /// Give an article your own title; an empty one goes back to the title Lattice found (needs --allow-write)
     RenameArticle { id: i64, title: String },
-    /// Put an article in a genre, which auto-classification does not overwrite; an empty name takes it out (needs --allow-write)
-    SetGenre { id: i64, name: String },
-    /// Add a genre that classification may choose (needs --allow-write)
-    AddGenre { name: String },
-    /// Rename a genre; merge-genre merges it into one that exists (needs --allow-write)
-    RenameGenre { from: String, to: String },
-    /// Delete a genre that no article is in (needs --allow-write)
-    DeleteGenre { name: String },
     /// Create a group (needs --allow-write)
     CreateGroup { name: String },
     /// Rename a group (needs --allow-write)
@@ -159,7 +149,7 @@ pub enum Op {
     },
     /// Rename a feed folder (needs --allow-write)
     RenameFolder { id: i64, name: String },
-    /// Delete an article with its summary, translation, note, stickies and quiz (needs --allow-delete)
+    /// Delete an article with its summary, translation, note and stickies (needs --allow-delete)
     DeleteArticle { id: i64 },
     /// Delete a group; its articles stay (needs --allow-delete)
     DeleteGroup { id: i64 },
@@ -167,8 +157,6 @@ pub enum Op {
     RemoveFeed { id: i64 },
     /// Delete a feed folder; its feeds stay, in no folder (needs --allow-delete)
     DeleteFolder { id: i64 },
-    /// Merge a genre into another: its articles move there and it is deleted (needs --allow-delete)
-    MergeGenre { from: String, into: String },
 }
 
 impl Op {
@@ -180,7 +168,6 @@ impl Op {
             | Op::List { .. }
             | Op::Summary { .. }
             | Op::Tags {}
-            | Op::Genres {}
             | Op::Feeds {}
             | Op::Groups {}
             | Op::Jobs {}
@@ -194,10 +181,6 @@ impl Op {
             | Op::Unread { .. }
             | Op::Unfavorite { .. }
             | Op::RenameArticle { .. }
-            | Op::SetGenre { .. }
-            | Op::AddGenre { .. }
-            | Op::RenameGenre { .. }
-            | Op::DeleteGenre { .. }
             | Op::CreateGroup { .. }
             | Op::RenameGroup { .. }
             | Op::AddToGroup { .. }
@@ -206,7 +189,7 @@ impl Op {
             | Op::RenameFeed { .. }
             | Op::MoveFeed { .. }
             | Op::RenameFolder { .. } => Role::Edit,
-            Op::DeleteArticle { .. } | Op::DeleteGroup { .. } | Op::RemoveFeed { .. } | Op::DeleteFolder { .. } | Op::MergeGenre { .. } => Role::Delete,
+            Op::DeleteArticle { .. } | Op::DeleteGroup { .. } | Op::RemoveFeed { .. } | Op::DeleteFolder { .. } => Role::Delete,
         }
     }
 
@@ -229,10 +212,6 @@ impl Op {
                 let f = folder(store, *id)?;
                 Deletion::Folder { name: f.name, feeds: f.feeds }
             }
-            Op::MergeGenre { from, into } => {
-                let (from, into, articles) = classify::merge_preview(store, from, into)?;
-                Deletion::Genre { from, into, articles }
-            }
             other => return Err(format!("{other:?} deletes nothing")),
         })
     }
@@ -250,7 +229,6 @@ impl Op {
             | Op::List { .. }
             | Op::Summary { .. }
             | Op::Tags {}
-            | Op::Genres {}
             | Op::Feeds {}
             | Op::Groups {}
             | Op::Jobs {}
@@ -263,17 +241,10 @@ impl Op {
             | Op::Favorite { id }
             | Op::Unfavorite { id }
             | Op::RenameArticle { id, .. }
-            | Op::SetGenre { id, .. }
             | Op::DeleteArticle { id }
             | Op::AddToGroup { article: id, .. }
             | Op::RemoveFromGroup { article: id, .. } => article(*id),
-            Op::AddGenre { .. }
-            | Op::RenameGenre { .. }
-            | Op::DeleteGenre { .. }
-            | Op::MergeGenre { .. }
-            | Op::CreateGroup { .. }
-            | Op::RenameGroup { .. }
-            | Op::DeleteGroup { .. } => lists,
+            Op::CreateGroup { .. } | Op::RenameGroup { .. } | Op::DeleteGroup { .. } => lists,
             Op::Save { .. } => Effects { fetch: true, ..lists },
             Op::AddFeed { .. } => Effects { fetch: true, ..feeds },
             Op::RenameFeed { .. } | Op::MoveFeed { .. } | Op::RenameFolder { .. } | Op::RemoveFeed { .. } | Op::DeleteFolder { .. } => feeds,
@@ -286,29 +257,10 @@ impl Op {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, rename = "McpDeletion")]
 pub enum Deletion {
-    Article {
-        title: Option<String>,
-        url: String,
-    },
-    Group {
-        name: String,
-        articles: i64,
-    },
-    Feed {
-        title: Option<String>,
-        url: String,
-        articles: i64,
-    },
-    Folder {
-        name: String,
-        feeds: i64,
-    },
-    /// `from` goes; its articles move to `into`.
-    Genre {
-        from: String,
-        into: String,
-        articles: i64,
-    },
+    Article { title: Option<String>, url: String },
+    Group { name: String, articles: i64 },
+    Feed { title: Option<String>, url: String, articles: i64 },
+    Folder { name: String, feeds: i64 },
 }
 
 impl Deletion {
@@ -318,7 +270,6 @@ impl Deletion {
         match (self, other) {
             (Deletion::Article { url: a, .. }, Deletion::Article { url: b, .. }) | (Deletion::Feed { url: a, .. }, Deletion::Feed { url: b, .. }) => a == b,
             (Deletion::Group { name: a, .. }, Deletion::Group { name: b, .. }) | (Deletion::Folder { name: a, .. }, Deletion::Folder { name: b, .. }) => a == b,
-            (Deletion::Genre { from: a, into: x, .. }, Deletion::Genre { from: b, into: y, .. }) => a == b && x == y,
             _ => false,
         }
     }
@@ -372,8 +323,6 @@ fn parse_scope(store: &Store, scope: Option<&str>) -> Result<Scope, String> {
         Some(("unread", "")) => ArticleFilter::Unread,
         Some(("favorites", "")) => ArticleFilter::Favorites,
         Some(("tag", name)) if !name.is_empty() => ArticleFilter::Tag { name: name.into() },
-        Some(("genre", "none")) => ArticleFilter::Genre { name: None },
-        Some(("genre", name)) if !name.is_empty() => ArticleFilter::Genre { name: Some(name.into()) },
         Some(("feed", "none")) => ArticleFilter::Feed { id: None },
         Some(("feed", id)) if id.parse::<i64>().is_ok() => ArticleFilter::Feed { id: id.parse().ok() },
         Some(("group", id)) if id.parse::<i64>().is_ok() => ArticleFilter::Group { id: id.parse().map_err(err)? },
@@ -392,7 +341,7 @@ fn parse_scope(store: &Store, scope: Option<&str>) -> Result<Scope, String> {
         }
         _ => {
             return Err(format!(
-                "unknown scope {:?}: use all, unread, favorites, tag:NAME, genre:NAME, genre:none, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...] \
+                "unknown scope {:?}: use all, unread, favorites, tag:NAME, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...] \
                  or a reference copied in Lattice: lattice:group/ID, lattice:feed/ID, lattice:folder/ID",
                 scope.unwrap_or_default()
             ));
@@ -489,11 +438,6 @@ fn favorite_out(store: &Store, id: i64, favorite: bool) -> Result<Out, String> {
         "not a favorite"
     };
     Ok(Out { text: format!("{}\n{mark}", row_line(&a)), json: json!({ "article_id": id, "favorite": a.favorite }) })
-}
-
-fn genres_out(store: &Store) -> Result<Out, String> {
-    let genres = classify::list_genres(store)?;
-    Ok(Out { text: lines(&genres, |t| format!("{}\t{}", t.name, t.count)), json: json!(genres) })
 }
 
 fn groups_out(store: &Store) -> Result<Out, String> {
@@ -662,7 +606,6 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             let tags = store.list_tags().map_err(err)?;
             Ok(Out { text: lines(&tags, |t| format!("{}\t{}", t.name, t.count)), json: json!(tags) })
         }
-        Op::Genres {} => genres_out(store),
         Op::Feeds {} => {
             let feeds = feeds::list(store)?;
             Ok(Out { text: lines(&feeds, feed_line), json: json!(feeds) })
@@ -749,27 +692,6 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             let a = article(store, id)?;
             Ok(Out { text: row_line(&a), json: json!({ "article_id": id, "title": a.title, "auto_title": a.auto_title }) })
         }
-        Op::SetGenre { id, name } => {
-            article(store, id)?;
-            classify::set_genre(store, id, &name)?;
-            let a = article(store, id)?;
-            Ok(Out {
-                text: format!("{}\ngenre: {}", row_line(&a), a.genre.as_deref().unwrap_or("(none)")),
-                json: json!({ "article_id": id, "genre": a.genre }),
-            })
-        }
-        Op::AddGenre { name } => {
-            classify::add_genre(store, &name)?;
-            genres_out(store)
-        }
-        Op::RenameGenre { from, to } => {
-            classify::rename_genre(store, &from, &to, false)?;
-            genres_out(store)
-        }
-        Op::DeleteGenre { name } => {
-            classify::delete_genre(store, &name)?;
-            genres_out(store)
-        }
         Op::CreateGroup { name } => {
             let id = groups::create(store, &name)?;
             let g = groups::get(store, id)?;
@@ -833,10 +755,6 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             feed_folders::delete(store, id)?;
             folders_out(store)
         }
-        Op::MergeGenre { from, into } => {
-            classify::merge_genre(store, &from, &into)?;
-            genres_out(store)
-        }
     }
 }
 
@@ -864,8 +782,6 @@ pub(crate) mod tests {
         assert_eq!(parse_scope(&s, None).unwrap(), Scope::Filter { filter: ArticleFilter::All });
         assert_eq!(f("unread"), ArticleFilter::Unread);
         assert_eq!(f("tag:db:mvcc"), ArticleFilter::Tag { name: "db:mvcc".into() }, "only the first colon splits");
-        assert_eq!(f("genre:データベース"), ArticleFilter::Genre { name: Some("データベース".into()) });
-        assert_eq!(f("genre:none"), ArticleFilter::Genre { name: None });
         assert_eq!(f("feed:3"), ArticleFilter::Feed { id: Some(3) });
         assert_eq!(f("feed:none"), ArticleFilter::Feed { id: None });
         assert_eq!(f("group:4"), ArticleFilter::Group { id: 4 });
@@ -1211,7 +1127,6 @@ pub(crate) mod tests {
             Op::List { scope: None, limit: 10 },
             Op::Summary { id },
             Op::Tags {},
-            Op::Genres {},
             Op::Feeds {},
             Op::Groups {},
             Op::Jobs {},
@@ -1230,10 +1145,6 @@ pub(crate) mod tests {
             Op::Favorite { id },
             Op::Unfavorite { id },
             Op::RenameArticle { id, title: "Mine".into() },
-            Op::SetGenre { id, name: "Databases".into() },
-            Op::AddGenre { name: "Networking".into() },
-            Op::RenameGenre { from: "Databases".into(), to: "Storage".into() },
-            Op::DeleteGenre { name: "Databases".into() },
             Op::CreateGroup { name: "Reading".into() },
             Op::RenameGroup { id: 1, name: "Later".into() },
             Op::AddToGroup { group: 1, article: id },
@@ -1246,13 +1157,7 @@ pub(crate) mod tests {
     }
 
     fn deletions(id: i64) -> Vec<Op> {
-        vec![
-            Op::DeleteArticle { id },
-            Op::DeleteGroup { id: 1 },
-            Op::RemoveFeed { id: 1 },
-            Op::DeleteFolder { id: 1 },
-            Op::MergeGenre { from: "Databases".into(), into: "Storage".into() },
-        ]
+        vec![Op::DeleteArticle { id }, Op::DeleteGroup { id: 1 }, Op::RemoveFeed { id: 1 }, Op::DeleteFolder { id: 1 }]
     }
 
     /// What the refused calls must leave as it was.
@@ -1261,11 +1166,10 @@ pub(crate) mod tests {
             .list_articles_sorted(&ArticleFilter::All, ArticleSort::SavedDesc)
             .unwrap()
             .iter()
-            .map(|a| json!([a.id, a.title, a.read_status, a.favorite, a.tags, a.genre]))
+            .map(|a| json!([a.id, a.title, a.read_status, a.favorite, a.tags]))
             .collect();
         json!({
             "articles": articles,
-            "genres": classify::list_genres(s).unwrap(),
             "groups": groups::list(s).unwrap(),
             "feeds": feeds::list(s).unwrap(),
             "folders": feed_folders::list(s).unwrap(),
@@ -1302,8 +1206,6 @@ pub(crate) mod tests {
         let ctx = ctx();
         let s = &ctx.store;
         let id = saved(s, "https://example.com/a", "A");
-        classify::set_genre(s, id, "Databases").unwrap();
-        classify::add_genre(s, "Storage").unwrap();
         groups::create(s, "Reading").unwrap();
         feeds::add(s, "https://example.com/feed.xml", Some(feed_folders::create(s, "Tech").unwrap())).unwrap();
         let before = library(s);
@@ -1323,49 +1225,17 @@ pub(crate) mod tests {
         run(&ctx, Op::Read { id }).await.unwrap();
         run(&ctx, Op::Favorite { id }).await.unwrap();
         run(&ctx, Op::RenameArticle { id, title: "Mine".into() }).await.unwrap();
-        run(&ctx, Op::SetGenre { id, name: "Databases".into() }).await.unwrap();
         let changed = article(&ctx.store, id).unwrap();
         assert_eq!(
-            (changed.tags.clone(), changed.read_status.as_str(), changed.favorite, changed.title.as_deref(), changed.genre.as_deref(), changed.genre_manual),
-            (vec!["later".to_string()], "read", true, Some("Mine"), Some("Databases"), true)
+            (changed.tags.clone(), changed.read_status.as_str(), changed.favorite, changed.title.as_deref()),
+            (vec!["later".to_string()], "read", true, Some("Mine"))
         );
         run(&ctx, Op::Untag { id, name: "later".into() }).await.unwrap();
         run(&ctx, Op::Unread { id }).await.unwrap();
         run(&ctx, Op::Unfavorite { id }).await.unwrap();
         run(&ctx, Op::RenameArticle { id, title: String::new() }).await.unwrap();
-        run(&ctx, Op::SetGenre { id, name: String::new() }).await.unwrap();
-        run(&ctx, Op::DeleteGenre { name: "Databases".into() }).await.unwrap();
-        assert!(run(&ctx, Op::SetGenre { id: id + 1, name: "Ghost".into() }).await.is_err(), "no such article, and no genre made for it");
         assert_eq!(library(&ctx.store), before, "back as it was");
         assert!(run(&ctx, Op::Unread { id: id + 1 }).await.is_err(), "no such article");
-    }
-
-    #[tokio::test]
-    async fn genres_are_added_renamed_and_deleted_but_merged_only_on_purpose() {
-        let ctx = Ctx { role: Role::Delete, ..ctx() };
-        let s = &ctx.store;
-        let id = saved(s, "https://example.com/a", "A");
-        let count = |name: &str| classify::list_genres(s).unwrap().into_iter().find(|g| g.name == name).map(|g| g.count);
-        run(&ctx, Op::AddGenre { name: "Networking".into() }).await.unwrap();
-        run(&ctx, Op::SetGenre { id, name: "Databases".into() }).await.unwrap();
-        run(&ctx, Op::RenameGenre { from: "Networking".into(), to: "Net".into() }).await.unwrap();
-        assert_eq!((count("Networking"), count("Net")), (None, Some(0)));
-        assert!(run(&ctx, Op::RenameGenre { from: "Databases".into(), to: "net".into() }).await.is_err(), "rename does not merge");
-        assert!(run(&ctx, Op::DeleteGenre { name: "Databases".into() }).await.is_err(), "an article is in it");
-        assert!(run(&ctx, Op::MergeGenre { from: "Databases".into(), into: "Storage".into() }).await.is_err(), "no genre to merge into");
-        assert!(run(&ctx, Op::MergeGenre { from: "Nope".into(), into: "Net".into() }).await.is_err(), "no genre to merge away");
-        assert_eq!((count("Databases"), count("Net"), count("Storage")), (Some(1), Some(0), None), "nothing moved");
-        run(&ctx, Op::AddGenre { name: "Storage Engines".into() }).await.unwrap();
-        run(&ctx, Op::MergeGenre { from: "Databases".into(), into: " storage   engines ".into() }).await.unwrap();
-        assert_eq!((count("Databases"), count("Storage Engines")), (None, Some(1)), "the name is read as rename_genre reads it");
-        run(&ctx, Op::MergeGenre { from: "Storage Engines".into(), into: "net".into() }).await.unwrap();
-        assert_eq!((count("Storage Engines"), count("Net")), (None, Some(1)));
-        run(&ctx, Op::MergeGenre { from: "Net".into(), into: "net".into() }).await.unwrap();
-        assert_eq!(count("Net"), Some(1), "merged into itself, it stays");
-        assert_eq!(article(s, id).unwrap().genre.as_deref(), Some("Net"));
-        run(&ctx, Op::SetGenre { id, name: String::new() }).await.unwrap();
-        run(&ctx, Op::DeleteGenre { name: "Net".into() }).await.unwrap();
-        assert_eq!(count("Net"), None);
     }
 
     #[tokio::test]
@@ -1470,12 +1340,6 @@ pub(crate) mod tests {
         let (f, _) = feeds::add(s, "https://example.com/feed.xml", None).unwrap();
         run(&ctx, Op::MoveFeed { id: f, folder: Some("Tech".into()) }).await.unwrap();
         let folder = feed_folders::list(s).unwrap().remove(0).id;
-        run(&ctx, Op::SetGenre { id, name: "Databases".into() }).await.unwrap();
-        // Three that move and two already there: neither the other genre's count, nor the sum, nor "any at all" passes for 3.
-        for (url, genre) in [("b", "Databases"), ("c", "Databases"), ("d", "Storage Engines"), ("e", "Storage Engines")] {
-            let other = saved(s, &format!("https://example.com/{url}"), "Another");
-            run(&ctx, Op::SetGenre { id: other, name: genre.into() }).await.unwrap();
-        }
 
         assert_eq!(Op::DeleteArticle { id }.deletion(s), Ok(Deletion::Article { title: Some("Found title".into()), url: "https://example.com/a".into() }));
         assert_eq!(Op::DeleteGroup { id: g }.deletion(s), Ok(Deletion::Group { name: "Reading".into(), articles: 1 }));
@@ -1484,18 +1348,9 @@ pub(crate) mod tests {
         run(&ctx, Op::RenameFeed { id: f, name: Some("Mine".into()) }).await.unwrap();
         assert_eq!(Op::RemoveFeed { id: f }.deletion(s), Ok(feed(Some("Mine"))), "the user's name for it");
         assert_eq!(Op::DeleteFolder { id: folder }.deletion(s), Ok(Deletion::Folder { name: "Tech".into(), feeds: 1 }));
-        let merge = Op::MergeGenre { from: "databases".into(), into: " storage   engines ".into() };
-        let merged = Deletion::Genre { from: "Databases".into(), into: "Storage Engines".into(), articles: 3 };
-        assert_eq!(merge.deletion(s), Ok(merged), "the stored names, found as merge_genre finds them, and only the articles that move");
 
-        let missing = [
-            Op::DeleteArticle { id: id + 100 },
-            Op::DeleteGroup { id: g + 100 },
-            Op::RemoveFeed { id: f + 100 },
-            Op::DeleteFolder { id: folder + 100 },
-            Op::MergeGenre { from: "Nope".into(), into: "Databases".into() },
-            Op::MergeGenre { from: "Databases".into(), into: "Nope".into() },
-        ];
+        let missing =
+            [Op::DeleteArticle { id: id + 100 }, Op::DeleteGroup { id: g + 100 }, Op::RemoveFeed { id: f + 100 }, Op::DeleteFolder { id: folder + 100 }];
         for op in missing {
             assert!(op.deletion(s).is_err(), "{op:?}");
         }
@@ -1527,9 +1382,6 @@ pub(crate) mod tests {
         let folder = |name: &str, feeds| Deletion::Folder { name: name.into(), feeds };
         assert!(folder("Tech", 1).same_target(&folder("Tech", 0)));
         assert!(!folder("Tech", 1).same_target(&folder("News", 1)));
-        let genre = |from: &str, into: &str| Deletion::Genre { from: from.into(), into: into.into(), articles: 1 };
-        assert!(genre("A", "B").same_target(&genre("A", "B")));
-        assert!(!genre("A", "B").same_target(&genre("A", "C")) && !genre("A", "B").same_target(&genre("C", "B")));
         assert!(!group("Tech", 1).same_target(&folder("Tech", 1)), "another kind");
     }
 
@@ -1551,33 +1403,8 @@ pub(crate) mod tests {
         }
         // The article itself, every list (an id no article has), and whether fetchers or the feed screen must hear.
         let (one, lists, feeds) = ((7, false, false), (0, false, false), (0, false, true));
-        let expected = [
-            (0, true, false),
-            one,
-            one,
-            one,
-            one,
-            one,
-            one,
-            one,
-            one,
-            lists,
-            lists,
-            lists,
-            lists,
-            lists,
-            one,
-            one,
-            (0, true, true),
-            feeds,
-            feeds,
-            feeds,
-            one,
-            lists,
-            feeds,
-            feeds,
-            lists,
-        ];
+        let expected =
+            [(0, true, false), one, one, one, one, one, one, one, lists, lists, one, one, (0, true, true), feeds, feeds, feeds, one, lists, feeds, feeds];
         let ops: Vec<Op> = edits(7).into_iter().chain(deletions(7)).collect();
         assert_eq!(ops.len(), expected.len());
         for (op, (article, fetch, feeds)) in ops.iter().zip(expected) {

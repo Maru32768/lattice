@@ -3,4 +3,4 @@
 /**
  * Inbox views (§12). "Recently added" is `All`, which is already newest first.
  */
-export type ArticleFilter = { "kind": "all" } | { "kind": "unread" } | { "kind": "favorites" } | { "kind": "tag", name: string, } | { "kind": "genre", name: string | null, } | { "kind": "feed", id: number | null, } | { "kind": "group", id: number, } | { "kind": "folder", id: number, } | { "kind": "important", min: number, };
+export type ArticleFilter = { "kind": "all" } | { "kind": "unread" } | { "kind": "favorites" } | { "kind": "tag", name: string, } | { "kind": "feed", id: number | null, } | { "kind": "group", id: number, } | { "kind": "folder", id: number, } | { "kind": "important", min: number, };

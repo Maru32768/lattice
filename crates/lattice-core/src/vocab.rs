@@ -1,13 +1,10 @@
 //! Vocabulary (G56): words and phrases the user picks out of what they read, kept with the
-//! sentence they met them in and studied as review cards beside the quiz cards (`review.rs`).
+//! sentence they met them in.
 //!
 //! A capture lands on the entry that already has that form (as its headword or in an earlier
 //! capture), else on a new pending entry. The `vocab` job asks the LLM for the lemma and the
 //! meaning in context (the sentence is untrusted page text; the reply is validated in `parse`);
-//! an entry whose lemma is already in the book merges into it. An entry with a meaning, from the
-//! LLM or typed by the user, gets one card, Anki's basic word → meaning.
-
-use std::time::{SystemTime, UNIX_EPOCH};
+//! an entry whose lemma is already in the book merges into it.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -15,7 +12,6 @@ use serde_json::{Value, json};
 
 use crate::llm::LlmProvider;
 use crate::msg;
-use crate::srs::{self, Card, Grade};
 use crate::store::Store;
 use ts_rs::TS;
 
@@ -29,10 +25,6 @@ const MAX_FIELD: usize = 300;
 
 fn err(e: impl ToString) -> String {
     e.to_string()
-}
-
-fn unix_now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default()
 }
 
 // ---- capture ------------------------------------------------------------------------------
@@ -265,7 +257,7 @@ pub async fn run<P: LlmProvider>(store: &Store, provider: &P) -> Result<(), Stri
         let tx = conn.transaction().map_err(err)?;
         for (p, sense) in batch.iter().zip(senses) {
             match sense {
-                Some(s) => apply(&tx, p.entry_id, &s, unix_now()).map_err(err)?,
+                Some(s) => apply(&tx, p.entry_id, &s).map_err(err)?,
                 None => {
                     tx.execute("UPDATE vocab_entries SET state = 'failed' WHERE id = ?1 AND state = 'pending'", [p.entry_id]).map_err(err)?;
                 }
@@ -291,14 +283,13 @@ fn pending(store: &Store) -> Result<Vec<Pending>, String> {
 }
 
 /// The entry takes the sense, or merges its captures into the entry that already has the lemma.
-/// An entry asked again (再生成) already has its card and keeps it, with its history, rather than
-/// merge. An entry deleted while the LLM was answering stays deleted, and one whose meaning was
+/// An entry asked again (再生成) still has its old meaning and keeps its place rather than merge. An entry deleted while the LLM was answering stays deleted, and one whose meaning was
 /// typed by hand keeps it. (再生成 replaces a typed meaning, but it sets the entry pending first.)
-fn apply(c: &Connection, entry_id: i64, s: &Sense, now: i64) -> rusqlite::Result<()> {
+fn apply(c: &Connection, entry_id: i64, s: &Sense) -> rusqlite::Result<()> {
     let same: Option<i64> = c
         .query_row(
             "SELECT id FROM vocab_entries WHERE lower(headword) = lower(?1) AND id != ?2 AND state = 'ready'
-               AND NOT EXISTS (SELECT 1 FROM vocab_cards WHERE entry_id = ?2) ORDER BY id LIMIT 1",
+               AND (SELECT meaning FROM vocab_entries WHERE id = ?2) = '' ORDER BY id LIMIT 1",
             params![s.headword, entry_id],
             |r| r.get(0),
         )
@@ -309,22 +300,9 @@ fn apply(c: &Connection, entry_id: i64, s: &Sense, now: i64) -> rusqlite::Result
         }
         return Ok(());
     }
-    let n = c.execute(
+    c.execute(
         "UPDATE vocab_entries SET headword = ?2, pos = ?3, meaning = ?4, definition = ?5, ipa = ?6, example = ?7, state = 'ready' WHERE id = ?1 AND state = 'pending'",
         params![entry_id, s.headword, s.pos, s.meaning, s.definition, s.ipa, s.example],
-    )?;
-    if n > 0 {
-        add_card(c, entry_id, now)?;
-    }
-    Ok(())
-}
-
-/// The word → meaning card (`kind` 'meaning'; the cloze cards of G56 were dropped by H20).
-fn add_card(c: &Connection, entry_id: i64, now: i64) -> rusqlite::Result<()> {
-    let new = Card::NEW;
-    c.execute(
-        "INSERT OR IGNORE INTO vocab_cards (entry_id, kind, ease, interval_minutes, reps, lapses, due_at) VALUES (?1, 'meaning', ?2, ?3, ?4, ?5, ?6)",
-        params![entry_id, new.ease, new.interval, new.reps, new.lapses, now],
     )?;
     Ok(())
 }
@@ -374,8 +352,6 @@ pub struct Entry {
     pub state: String,
     pub suspended: bool,
     pub created_at: String,
-    /// The soonest of its cards (unix seconds); none before it has a meaning.
-    pub due_at: Option<i64>,
     /// Oldest first.
     pub contexts: Vec<Context>,
 }
@@ -391,21 +367,13 @@ pub fn list(store: &Store) -> Result<Vec<Entry>, String> {
     let c = store.conn();
     let mut st = c
         .prepare(&format!(
-            "SELECT e.id, {SENSE_COLS}, e.state, e.suspended, e.created_at, (SELECT min(due_at) FROM vocab_cards WHERE entry_id = e.id)
+            "SELECT e.id, {SENSE_COLS}, e.state, e.suspended, e.created_at
              FROM vocab_entries e ORDER BY e.id DESC"
         ))
         .map_err(err)?;
     let mut entries: Vec<Entry> = st
         .query_map([], |r| {
-            Ok(Entry {
-                id: r.get(0)?,
-                sense: sense_row(r, 1)?,
-                state: r.get(7)?,
-                suspended: r.get(8)?,
-                created_at: r.get(9)?,
-                due_at: r.get(10)?,
-                contexts: Vec::new(),
-            })
+            Ok(Entry { id: r.get(0)?, sense: sense_row(r, 1)?, state: r.get(7)?, suspended: r.get(8)?, created_at: r.get(9)?, contexts: Vec::new() })
         })
         .map_err(err)?
         .collect::<Result<_, _>>()
@@ -421,22 +389,19 @@ pub fn list(store: &Store) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
-/// The user's own meaning. An entry still pending or failed becomes studyable with it.
-pub fn set_meaning(store: &Store, id: i64, meaning: &str, now: i64) -> Result<(), String> {
+/// The user's own meaning. An entry still pending or failed becomes ready with it.
+pub fn set_meaning(store: &Store, id: i64, meaning: &str) -> Result<(), String> {
     let meaning = collapse(meaning);
     if meaning.is_empty() || meaning.chars().count() > MAX_FIELD {
         return Err(msg!("vocab.meaningLength", max = MAX_FIELD));
     }
-    let mut c = store.conn();
-    let tx = c.transaction().map_err(err)?;
-    if tx.execute("UPDATE vocab_entries SET meaning = ?2, state = 'ready' WHERE id = ?1", params![id, meaning]).map_err(err)? == 0 {
+    if store.conn().execute("UPDATE vocab_entries SET meaning = ?2, state = 'ready' WHERE id = ?1", params![id, meaning]).map_err(err)? == 0 {
         return Err(msg!("vocab.gone"));
     }
-    add_card(&tx, id, now).map_err(err)?;
-    tx.commit().map_err(err)
+    Ok(())
 }
 
-/// A suspended word's cards stay out of today's review, keeping their schedule.
+/// Suspending (停止) is kept on the entry; nothing schedules a word for now.
 pub fn set_suspended(store: &Store, id: i64, suspended: bool) -> Result<(), String> {
     store.conn().execute("UPDATE vocab_entries SET suspended = ?2 WHERE id = ?1", params![id, suspended]).map_err(err)?;
     Ok(())
@@ -454,67 +419,6 @@ pub fn retry(store: &Store, id: i64) -> Result<(), String> {
         enqueue(store)?;
     }
     Ok(())
-}
-
-// ---- review -------------------------------------------------------------------------------
-
-#[derive(Debug, Serialize, TS)]
-#[ts(export, rename = "VocabReviewItem")]
-pub struct ReviewItem {
-    /// The card's id.
-    pub id: i64,
-    pub entry_id: i64,
-    #[serde(flatten)]
-    pub sense: Sense,
-    /// One of the entry's captures, a different one as the card comes back.
-    pub context: Context,
-    /// Never answered.
-    pub new: bool,
-    /// Interval in minutes after each grade: again, hard, good, easy.
-    pub previews: [i64; 4],
-}
-
-pub(crate) fn review_item(c: &Connection, card_id: i64, limits: srs::Limits) -> rusqlite::Result<ReviewItem> {
-    let (entry_id, sense, card) = c.query_row(
-        &format!(
-            "SELECT k.entry_id, {SENSE_COLS}, k.ease, k.interval_minutes, k.reps, k.lapses
-             FROM vocab_cards k JOIN vocab_entries e ON e.id = k.entry_id WHERE k.id = ?1"
-        ),
-        [card_id],
-        |r| Ok((r.get::<_, i64>(0)?, sense_row(r, 1)?, Card { ease: r.get(7)?, interval: r.get(8)?, reps: r.get(9)?, lapses: r.get(10)? })),
-    )?;
-    let n: i64 = c.query_row("SELECT count(*) FROM vocab_contexts WHERE entry_id = ?1", [entry_id], |r| r.get(0))?;
-    let context = c.query_row(
-        &format!("SELECT {CONTEXT_COLS} FROM {CONTEXT_FROM} WHERE x.entry_id = ?1 ORDER BY x.id LIMIT 1 OFFSET ?2"),
-        params![entry_id, (card.reps + card.lapses) % n.max(1)],
-        |r| context_row(r, 0),
-    )?;
-    Ok(ReviewItem { id: card_id, entry_id, sense, context, new: card.interval == 0, previews: srs::schedule(card, limits).map(|c| c.interval) })
-}
-
-pub fn grade(store: &Store, card_id: i64, grade: Grade, now: i64) -> Result<(), String> {
-    let limits = crate::quiz::settings(store)?.limits();
-    let mut c = store.conn();
-    let tx = c.transaction().map_err(err)?;
-    let card = tx
-        .query_row("SELECT ease, interval_minutes, reps, lapses FROM vocab_cards WHERE id = ?1", [card_id], |r| {
-            Ok(Card { ease: r.get(0)?, interval: r.get(1)?, reps: r.get(2)?, lapses: r.get(3)? })
-        })
-        .optional()
-        .map_err(err)?
-        .ok_or_else(|| msg!("quiz.cardRemoved"))?;
-    let next = srs::next(card, grade, limits);
-    tx.execute(
-        "UPDATE vocab_cards SET ease = ?2, interval_minutes = ?3, reps = ?4, lapses = ?5, due_at = ?6 WHERE id = ?1",
-        params![card_id, next.ease, next.interval, next.reps, next.lapses, now + next.interval * 60],
-    )
-    .map_err(err)?;
-    tx.execute(
-        "INSERT INTO vocab_log (card_id, grade, prev_interval_minutes, interval_minutes, ease, reviewed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![card_id, grade.as_str(), card.interval, next.interval, next.ease, now],
-    )
-    .map_err(err)?;
-    tx.commit().map_err(err)
 }
 
 // ---- export -------------------------------------------------------------------------------
@@ -540,8 +444,8 @@ fn context_html(c: &Context) -> String {
 }
 
 /// Anki's CSV import: front, back (HTML, escaped: the text is model output over untrusted
-/// pages), tags. The back is the review card's: the definition and the example, then smaller
-/// the Japanese gloss and the captured sentences. Entries without a meaning are left out.
+/// pages), tags. The back is the definition and the example, then smaller the Japanese gloss
+/// and the captured sentences. Entries without a meaning are left out.
 pub fn to_csv(entries: &[Entry]) -> String {
     let mut out = String::from("#separator:comma\n#html:true\n#tags column:3\n");
     for e in entries.iter().filter(|e| !e.sense.meaning.is_empty()) {
@@ -696,7 +600,7 @@ mod tests {
         let es = list(&s).unwrap();
         assert_eq!(es.len(), 3);
         assert_eq!(entry(&es, "ran").contexts.len(), 2);
-        assert!(es.iter().all(|e| e.state == "pending" && e.due_at.is_none()));
+        assert!(es.iter().all(|e| e.state == "pending"));
 
         let p = crate::jobs::Providers {
             llm: llm(vec![json!({"words": [word(1, "run", "走らせる"), word(2, "run", "動き続ける")]})]),
@@ -713,7 +617,6 @@ mod tests {
         let run = entry(&es, "run");
         assert_eq!((run.state.as_str(), run.sense.meaning.as_str(), run.sense.ipa.as_str()), ("ready", "走らせる", "rʌn"));
         assert_eq!(run.contexts.iter().map(|c| c.surface.as_str()).collect::<Vec<_>>(), ["ran", "Ran", "running"]);
-        assert!(run.due_at.is_some(), "cards made");
         assert_eq!(entry(&es, "flaky").state, "failed", "left out of the reply");
 
         // Later captures of any known form join the entry without asking again.
@@ -740,59 +643,15 @@ mod tests {
     fn editing_suspending_and_deleting() {
         let s = Store::open_in_memory().unwrap();
         let id = capture(&s, &cap("flaky", "A flaky test.")).unwrap().entry_id;
-        assert!(set_meaning(&s, id, "  ", 0).unwrap_err().contains("vocab.meaningLength"));
-        set_meaning(&s, id, "不安定な", 0).unwrap();
+        assert!(set_meaning(&s, id, "  ").unwrap_err().contains("vocab.meaningLength"));
+        set_meaning(&s, id, "不安定な").unwrap();
         let e = list(&s).unwrap().remove(0);
-        assert_eq!((e.state.as_str(), e.sense.meaning.as_str(), e.due_at), ("ready", "不安定な", Some(0)));
+        assert_eq!((e.state.as_str(), e.sense.meaning.as_str()), ("ready", "不安定な"));
         set_suspended(&s, id, true).unwrap();
         assert!(list(&s).unwrap()[0].suspended);
         delete(&s, id).unwrap();
         assert!(list(&s).unwrap().is_empty());
-        assert!(set_meaning(&s, id, "x", 0).unwrap_err().contains("vocab.gone"));
-        let n: i64 = s.conn().query_row("SELECT count(*) FROM vocab_cards", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 0, "cards go with the entry");
-    }
-
-    fn vocab_queue(s: &Store, now: i64) -> Vec<i64> {
-        crate::review::queue(s, now)
-            .unwrap()
-            .into_iter()
-            .map(|i| match i {
-                crate::review::Item::Vocab(v) => v.entry_id,
-                other => panic!("{other:?}"),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn words_join_todays_review_as_one_card_within_the_shared_limits() {
-        let s = Store::open_in_memory().unwrap();
-        let (start, _) = crate::review::local_day(&s.conn(), 1_800_000_000).unwrap();
-        let (now, tomorrow) = (start + 12 * 3600, start + 36 * 3600);
-        let a = capture(&s, &cap("flaky", "A flaky test.")).unwrap().entry_id;
-        let b = capture(&s, &cap("skew", "Write skew.")).unwrap().entry_id;
-        assert!(vocab_queue(&s, now).is_empty(), "no cards before a meaning");
-        set_meaning(&s, a, "不安定な", now).unwrap();
-        set_meaning(&s, b, "歪み", now).unwrap();
-        assert_eq!(vocab_queue(&s, now), [a, b], "one word -> meaning card per word");
-        let item = match crate::review::queue(&s, now).unwrap().remove(0) {
-            crate::review::Item::Vocab(v) => v,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!((item.context.surface.as_str(), item.context.sentence.as_str(), item.new), ("flaky", "A flaky test.", true));
-        assert_eq!(item.previews[2], srs::DAY);
-
-        grade(&s, item.id, Grade::Good, now).unwrap();
-        assert_eq!(vocab_queue(&s, now), [b], "answered for today");
-        assert_eq!(vocab_queue(&s, tomorrow), [a, b], "due again tomorrow, before the new card");
-        set_suspended(&s, b, true).unwrap();
-        assert!(vocab_queue(&s, now).is_empty(), "suspended");
-
-        set_suspended(&s, b, false).unwrap();
-        crate::quiz::set_settings(&s, &crate::quiz::Settings { new_per_day: 1, ..Default::default() }).unwrap();
-        assert!(vocab_queue(&s, now).is_empty(), "today's one new card was flaky");
-        assert_eq!(crate::review::overview(&s, now).unwrap().due, 0);
-        assert!(grade(&s, 999, Grade::Good, now).unwrap_err().contains("quiz.cardRemoved"));
+        assert!(set_meaning(&s, id, "x").unwrap_err().contains("vocab.gone"));
     }
 
     #[tokio::test]
@@ -803,7 +662,7 @@ mod tests {
                 "fake"
             }
             async fn complete_json(&self, _: &str, _: &str, _: &Value) -> Result<Completion, LlmError> {
-                set_meaning(&self.0, self.1, "手で入れた意味", 0).unwrap();
+                set_meaning(&self.0, self.1, "手で入れた意味").unwrap();
                 Ok(Completion { value: json!({"words": [word(1, "skew", "ゆがみ")]}), model: None, provider: "fake".into() })
             }
         }
@@ -814,16 +673,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regenerating_redoes_the_sense_and_keeps_the_card() {
+    async fn regenerating_redoes_the_sense_and_keeps_the_entry() {
         let s = Store::open_in_memory().unwrap();
         let skew = capture(&s, &cap("skew", "Write skew.")).unwrap().entry_id;
         let run = capture(&s, &cap("run", "Please run the job.")).unwrap().entry_id;
         let ran = capture(&s, &cap("ran", "She ran the tests.")).unwrap().entry_id;
         for (id, meaning) in [(skew, "歪み"), (run, "実行する"), (ran, "走らせた")] {
-            set_meaning(&s, id, meaning, 0).unwrap();
+            set_meaning(&s, id, meaning).unwrap();
         }
-        let card: i64 = s.conn().query_row("SELECT id FROM vocab_cards WHERE entry_id = ?1", [ran], |r| r.get(0)).unwrap();
-        grade(&s, card, Grade::Good, 0).unwrap();
         retry(&s, skew).unwrap();
         retry(&s, ran).unwrap();
         assert_eq!(list(&s).unwrap().iter().filter(|e| e.state == "pending").count(), 2, "ready entries are asked again");
@@ -841,9 +698,7 @@ mod tests {
             ("ready", "スキュー", "When you run, you move fast on your feet.")
         );
         let runs: Vec<&Entry> = es.iter().filter(|e| e.sense.headword == "run").collect();
-        assert_eq!(runs.len(), 2, "the regenerated entry keeps its card rather than merging: {es:?}");
-        let n: i64 = s.conn().query_row("SELECT count(*) FROM vocab_log WHERE card_id = ?1", [card], |r| r.get(0)).unwrap();
-        assert_eq!(n, 1, "its history stays");
+        assert_eq!(runs.len(), 2, "the regenerated entry stays rather than merging: {es:?}");
     }
 
     #[test]
@@ -917,7 +772,6 @@ mod tests {
             state: "ready".into(),
             suspended: false,
             created_at: String::new(),
-            due_at: None,
             contexts: vec![ctx("a & b", None), ctx("amp b", Some("https://x.dev/?q=\"1\"")), ctx("b", Some("javascript:alert(1)"))],
         };
         let defined = Entry { sense: Sense { definition: "If you b, you do.".into(), ..e.sense.clone() }, contexts: vec![], ..e.clone() };

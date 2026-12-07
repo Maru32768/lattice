@@ -245,10 +245,13 @@ test("the palette's この記事をグループに追加… opens the picker und
     .toEqual({ gap: 4, overlaps: true });
   expect(await doc.evaluate((e) => e.scrollTop), "without scrolling the article to its chips").toBe(top);
   await expect(picker(app).getByRole("combobox")).toBeFocused();
-  await picker(app)
-    .getByRole("option", { name: new RegExp(rust.name) })
-    .click();
-  await expect.poll(async () => (await chips.boundingBox())!.height, "the new chip takes another line, above the view").toBeGreaterThan(high);
+  // Two groups: one chip still fits the lines the article's chips take.
+  for (const g of [rust, empty]) {
+    await picker(app)
+      .getByRole("option", { name: new RegExp(g.name) })
+      .click();
+  }
+  await expect.poll(async () => (await chips.boundingBox())!.height, "the new chips take another line, above the view").toBeGreaterThan(high);
   await app.keyboard.press("Escape");
   await expect(picker(app)).toBeHidden();
   await expect.poll(kept, "the text stays where it was read").toEqual({ block: was.block, near: true });

@@ -1,25 +1,15 @@
 import { useEffect, useState } from "react";
 import type { GroupRow } from "../api";
-import { GenreSettings } from "./GenreSettings";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { dropSaved } from "./drafts";
-import { useT, type PlainKey } from "../i18n";
+import { useT } from "../i18n";
 import "../ui/manage.css";
-
-export type OrganizeTab = "groups" | "genres";
 
 /** `MAX_DESCRIPTION_CHARS` in groups.rs. */
 const GROUP_DESCRIPTION_MAX = 2000;
 
-const TABS: [OrganizeTab, PlainKey, PlainKey][] = [
-  ["groups", "nav.groups", "organizeView.groupsLead"],
-  ["genres", "organizeView.genres", "organizeView.genresLead"],
-];
-
-/** The library's own categories, one tab each, every one listed with its count and managed the same way. Feeds keep their own screen. */
+/** The library's groups, listed with their counts. Feeds keep their own screen. */
 export function OrganizeView({
-  tab,
-  onTab,
   groups,
   onCreateGroup,
   onRenameGroup,
@@ -27,10 +17,7 @@ export function OrganizeView({
   onDeleteGroup,
   describing,
   onDescribed,
-  onChanged,
 }: {
-  tab: OrganizeTab;
-  onTab: (t: OrganizeTab) => void;
   groups: GroupRow[];
   onCreateGroup: (name: string) => Promise<unknown>;
   onRenameGroup: (id: number, name: string) => Promise<unknown>;
@@ -39,46 +26,30 @@ export function OrganizeView({
   /** A group whose description field takes focus, then `onDescribed`. */
   describing: number | null;
   onDescribed: () => void;
-  onChanged: () => void;
 }) {
   const t = useT();
-  const lead = TABS.find(([id]) => id === tab)![2];
   return (
     <main className="manage organize">
       <div className="wrap">
-        {/* The lead sits under the header row, so the tabs stay put whatever its length. */}
         <header className="head">
           <h1>{t("organizeView.title")}</h1>
-          <div className="acts">
-            <div className="seg" role="group" aria-label={t("organizeView.kind")}>
-              {TABS.map(([id, label]) => (
-                <button key={id} className={tab === id ? "on" : ""} aria-pressed={tab === id} onClick={() => onTab(id)}>
-                  {t(label)}
-                </button>
-              ))}
-            </div>
-          </div>
         </header>
-        <p className="sub organize-lead">{t(lead)}</p>
-        {tab === "groups" ? (
-          <Groups
-            groups={groups}
-            onCreate={onCreateGroup}
-            onRename={onRenameGroup}
-            onDescribe={onDescribeGroup}
-            onDelete={onDeleteGroup}
-            describing={describing}
-            onDescribed={onDescribed}
-          />
-        ) : (
-          <GenreSettings onChanged={onChanged} />
-        )}
+        <p className="sub organize-lead">{t("organizeView.groupsLead")}</p>
+        <Groups
+          groups={groups}
+          onCreate={onCreateGroup}
+          onRename={onRenameGroup}
+          onDescribe={onDescribeGroup}
+          onDelete={onDeleteGroup}
+          describing={describing}
+          onDescribed={onDescribed}
+        />
       </div>
     </main>
   );
 }
 
-/** Groups with counts: create, rename, describe, delete (the articles stay). Laid out like the genres. */
+/** Groups with counts: create, rename, describe, delete (the articles stay). */
 function Groups({
   groups,
   onCreate,

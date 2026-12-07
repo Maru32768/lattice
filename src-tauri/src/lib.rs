@@ -27,14 +27,13 @@ use lattice_core::jobs::{self, BULK_JOBS, LLM_JOBS, LOCAL_JOBS, NET_JOBS, OTHER_
 use lattice_core::network;
 use lattice_core::search::{self, SearchResult};
 use lattice_core::segments::{self, Unit};
-use lattice_core::srs::Grade;
 use lattice_core::stickies::{Sticky, StickyKind, StickyOrigin};
 use lattice_core::store::JobRow;
 use lattice_core::store::{ArticleFilter, ArticleRow, ArticleSort, ArticleView, Note, NoteSave, SegmentRow, Store, TagCount};
 use lattice_core::url_norm::normalize;
 use lattice_core::{
-    backup, classify, epub, export, favicons, feed_filter, feed_folders, images, instructions, markdown, pdf, quiz, r2, relevance, render, review, stickies,
-    summarize, translate, vocab,
+    backup, classify, epub, export, favicons, feed_filter, feed_folders, images, instructions, markdown, pdf, r2, relevance, render, stickies, summarize,
+    translate, vocab,
 };
 use tauri::{Emitter, Manager, State, Webview};
 use tauri_plugin_autostart::ManagerExt as _;
@@ -408,19 +407,8 @@ fn list_articles(app: State<'_, App>, filter: ArticleFilter, sort: Option<Articl
     app.store.list_articles_sorted(&filter, sort.unwrap_or_default()).map_err(err)
 }
 
-#[tauri::command(async)]
-fn list_genres(app: State<'_, App>) -> Result<Vec<TagCount>, String> {
-    classify::list_genres(&app.store)
-}
-
-/// Renaming to an existing genre merges into it.
-#[tauri::command(async)]
-fn rename_genre(app: State<'_, App>, from: String, to: String) -> Result<(), String> {
-    classify::rename_genre(&app.store, &from, &to, true)
-}
-
 /// The articles shown in this window's panes (Reader tabs and saved Page tabs in front): the
-/// reserved job slot translates (and summarizes, quizzes) them before the queue gets to them.
+/// reserved job slot translates (and summarizes) them before the queue gets to them.
 // shortcut: a window that closes leaves its last list until the app restarts; harmless, since the
 // slot only runs jobs those articles have queued. Clear it on window destroy if that ever matters.
 #[tauri::command(async)]
@@ -434,34 +422,10 @@ fn set_articles_on_screen(app: State<'_, App>, window: tauri::Window, ids: Vec<i
     app.wake_foreground.notify_one();
 }
 
-#[tauri::command(async)]
-fn add_genre(app: State<'_, App>, name: String) -> Result<(), String> {
-    classify::add_genre(&app.store, &name)
-}
-
-#[tauri::command(async)]
-fn delete_genre(app: State<'_, App>, name: String) -> Result<(), String> {
-    classify::delete_genre(&app.store, &name)
-}
-
-/// Manual choice; an empty name clears it.
-#[tauri::command(async)]
-fn set_genre(app: State<'_, App>, id: i64, name: String) -> Result<(), String> {
-    classify::set_genre(&app.store, id, &name)
-}
-
 /// The user's importance (1-5), pinned against rating runs; `None` goes back to the model's score.
 #[tauri::command(async)]
 fn set_relevance(app: State<'_, App>, id: i64, score: Option<i64>) -> Result<(), String> {
     relevance::set_manual(&app.store, id, score)?;
-    app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(())
-}
-
-/// Manual choice (1-5), pinned against auto runs; `None` clears it and queues a re-estimate.
-#[tauri::command(async)]
-fn set_difficulty(app: State<'_, App>, id: i64, level: Option<i64>) -> Result<(), String> {
-    classify::set_difficulty(&app.store, id, level)?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
     Ok(())
 }
@@ -977,52 +941,6 @@ fn summarize_article(app: State<'_, App>, id: i64) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn quiz_article(app: State<'_, App>, id: i64) -> Result<(), String> {
-    quiz::enqueue(&app.store, id)?;
-    app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(())
-}
-
-#[tauri::command(async)]
-fn get_quiz(app: State<'_, App>, id: i64) -> Result<Option<quiz::QuizView>, String> {
-    quiz::get(&app.store, id)
-}
-
-fn unix_now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
-}
-
-#[tauri::command(async)]
-fn review_add(app: State<'_, App>, quiz_id: i64, answers: Vec<quiz::Answer>) -> Result<i64, String> {
-    quiz::add(&app.store, quiz_id, &answers, unix_now())
-}
-
-#[tauri::command(async)]
-fn review_grade(app: State<'_, App>, question_id: i64, grade: Grade) -> Result<(), String> {
-    quiz::grade(&app.store, question_id, grade, unix_now())
-}
-
-#[tauri::command(async)]
-fn review_remove_card(app: State<'_, App>, question_id: i64) -> Result<(), String> {
-    quiz::remove_card(&app.store, question_id)
-}
-
-#[tauri::command(async)]
-fn review_remove_article(app: State<'_, App>, article_id: i64) -> Result<(), String> {
-    quiz::remove_article(&app.store, article_id)
-}
-
-#[tauri::command(async)]
-fn review_queue(app: State<'_, App>) -> Result<Vec<review::Item>, String> {
-    review::queue(&app.store, unix_now())
-}
-
-#[tauri::command(async)]
-fn review_overview(app: State<'_, App>) -> Result<review::Overview, String> {
-    review::overview(&app.store, unix_now())
-}
-
-#[tauri::command(async)]
 fn vocab_add(app: State<'_, App>, capture: vocab::Capture) -> Result<vocab::Added, String> {
     let added = vocab::capture(&app.store, &capture)?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
@@ -1055,7 +973,7 @@ fn vocab_list(app: State<'_, App>) -> Result<Vec<vocab::Entry>, String> {
 
 #[tauri::command(async)]
 fn vocab_set_meaning(app: State<'_, App>, id: i64, meaning: String) -> Result<(), String> {
-    vocab::set_meaning(&app.store, id, &meaning, unix_now())
+    vocab::set_meaning(&app.store, id, &meaning)
 }
 
 #[tauri::command(async)]
@@ -1076,23 +994,8 @@ fn vocab_retry(app: State<'_, App>, id: i64) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn vocab_grade(app: State<'_, App>, card_id: i64, grade: Grade) -> Result<(), String> {
-    vocab::grade(&app.store, card_id, grade, unix_now())
-}
-
-#[tauri::command(async)]
 fn export_vocab_csv(app: State<'_, App>) -> Result<String, String> {
     Ok(vocab::export_csv(&app.store, &app.data_dir.join("exports"))?.display().to_string())
-}
-
-#[tauri::command(async)]
-fn get_review_settings(app: State<'_, App>) -> Result<quiz::Settings, String> {
-    quiz::settings(&app.store)
-}
-
-#[tauri::command(async)]
-fn set_review_settings(app: State<'_, App>, settings: quiz::Settings) -> Result<(), String> {
-    quiz::set_settings(&app.store, &settings)
 }
 
 /// Turns automatic translation of one article off or back on; its open pages follow at once.
@@ -1839,15 +1742,9 @@ pub fn run() {
             set_network_settings,
             list_articles,
             list_tags,
-            list_genres,
-            set_genre,
-            rename_genre,
-            add_genre,
             set_articles_on_screen,
-            delete_genre,
             set_article_note,
             append_article_note,
-            set_difficulty,
             set_relevance,
             classify_article,
             classify_unclassified,
@@ -1917,23 +1814,12 @@ pub fn run() {
             set_translate_manual,
             translation_status,
             summarize_article,
-            quiz_article,
-            get_quiz,
-            review_add,
-            review_grade,
-            review_remove_card,
-            review_remove_article,
-            review_queue,
-            review_overview,
-            get_review_settings,
-            set_review_settings,
             vocab_add,
             vocab_list,
             vocab_set_meaning,
             vocab_suspend,
             vocab_delete,
             vocab_retry,
-            vocab_grade,
             export_vocab_csv,
             overlay_vocab,
             search_blocks,

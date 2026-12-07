@@ -5,35 +5,25 @@ import { GROUPS } from "./fixtures.ts";
 const manage = (app: Page, section: string) => app.locator(".nav").getByRole("button", { name: `${section}を管理` });
 const screen = (app: Page) => app.locator("main.organize");
 
-test("each nav section's 管理 opens its tab of one screen; Settings no longer lists genres", async ({ app }) => {
-  await expect(app.locator(".nav .sec .link")).toHaveText(["管理", "管理", "管理"]);
-  for (const [i, name] of ["グループを管理", "ジャンルを管理", "ソースを管理"].entries()) {
+test("each nav section's 管理 opens its screen", async ({ app }) => {
+  await expect(app.locator(".nav .sec .link")).toHaveText(["管理", "管理"]);
+  for (const [i, name] of ["グループを管理", "ソースを管理"].entries()) {
     await expect(app.locator(".nav .sec .link").nth(i)).toHaveAccessibleName(name);
   }
 
   await manage(app, "グループ").click();
   await expect(screen(app).locator("h1")).toHaveText("分類の管理");
-  const kind = screen(app).getByRole("group", { name: "分類の種類" });
-  await expect(kind.getByRole("button", { name: "グループ" })).toHaveAttribute("aria-pressed", "true");
   for (const g of GROUPS) {
     await expect(screen(app).getByRole("textbox", { name: `${g.name}の新しい名前` })).toHaveValue(g.name);
   }
 
-  await app.keyboard.press("Escape");
-  await manage(app, "ジャンル").click();
-  await expect(kind.getByRole("button", { name: "ジャンル" })).toHaveAttribute("aria-pressed", "true");
-  await expect(screen(app).getByRole("textbox", { name: "追加するジャンルの名前" })).toBeVisible();
-  await kind.getByRole("button", { name: "グループ" }).click();
   await expect(screen(app).getByRole("textbox", { name: "グループを作成" })).toBeVisible();
 
   await manage(app, "ソース").click();
   await expect(app.locator("main.manage h1")).toHaveText("フィードを管理");
-
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
-  await expect(app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("ジャンル", { exact: true })).toHaveCount(0);
 });
 
-test("the groups tab creates, renames and deletes groups, like the genres tab", async ({ app }) => {
+test("the groups screen creates, renames and deletes groups", async ({ app }) => {
   const [mvcc, rust] = GROUPS;
   await manage(app, "グループ").click();
   const add = screen(app).getByRole("textbox", { name: "グループを作成" });
@@ -59,22 +49,20 @@ test("the groups tab creates, renames and deletes groups, like the genres tab", 
   expect(await callsOf(app, "delete_group")).toEqual([{ id: mvcc.id }]);
 });
 
-test("a group's description is edited on the groups tab, opened from its nav menu; blank removes it", async ({ app }) => {
+test("a group's description is edited on the groups screen, opened from its nav menu; blank removes it", async ({ app }) => {
   const [mvcc, rust] = GROUPS;
-  const kind = screen(app).getByRole("group", { name: "分類の種類" });
-  await manage(app, "ジャンル").click();
-  await expect(kind.getByRole("button", { name: "ジャンル" })).toHaveAttribute("aria-pressed", "true");
+  await manage(app, "ソース").click();
   await navItem(app, rust.name).click({ button: "right" });
   await app.getByRole("menu").getByRole("menuitem", { name: "説明を編集" }).click();
-  await expect(kind.getByRole("button", { name: "グループ" }), "from the genres tab too").toHaveAttribute("aria-pressed", "true");
+  await expect(screen(app).locator("h1"), "from another screen too").toHaveText("分類の管理");
   const about = screen(app).getByRole("textbox", { name: `${rust.name}の説明` });
   await expect(about, "the menu's group, not the first").toBeFocused();
   await expect(about).toHaveValue("");
   const save = about.locator("xpath=..").getByRole("button", { name: "説明を保存" });
   await expect(save).toBeDisabled();
-  await kind.getByRole("button", { name: "ジャンル" }).click();
-  await kind.getByRole("button", { name: "グループ" }).click();
-  await expect(about, "the menu's focus is taken once, not on every return to the tab").not.toBeFocused();
+  await manage(app, "ソース").click();
+  await manage(app, "グループ").click();
+  await expect(about, "the menu's focus is taken once, not on every return to the screen").not.toBeFocused();
 
   const other = screen(app).getByRole("textbox", { name: `${mvcc.name}の説明` });
   const otherName = screen(app).getByRole("textbox", { name: `${mvcc.name}の新しい名前` });
@@ -100,7 +88,7 @@ test("a group's description is edited on the groups tab, opened from its nav men
 
   await app.keyboard.press("Escape");
   await manage(app, "グループ").click();
-  await expect(screen(app).getByRole("textbox", { name: `${rust.name}の説明` }), "管理 opens the tab without taking the focus").not.toBeFocused();
+  await expect(screen(app).getByRole("textbox", { name: `${rust.name}の説明` }), "管理 opens the screen without taking the focus").not.toBeFocused();
 });
 
 test("typing in a description while its save is on its way keeps the newer text", async ({ shell }) => {
@@ -188,18 +176,4 @@ test("a group deleted and made again by an agent, seen in one refresh, starts bl
   ).toBeTruthy();
   await expect(screen(app).getByRole("textbox", { name: "新規の説明" })).toHaveValue("");
   await expectKeptDrafts(app, kept.name);
-});
-
-test("merging a genre asks first, and keeps the other rows' unsaved names", async ({ app }) => {
-  await manage(app, "ジャンル").click();
-  await screen(app).getByRole("combobox", { name: "機械学習の新しい名前" }).fill("残る名前");
-  await screen(app).getByRole("combobox", { name: "セキュリティの新しい名前" }).fill("データベース");
-  await screen(app).getByRole("button", { name: "統合" }).click();
-  const confirm = app.getByRole("alertdialog", { name: "「セキュリティ」を「データベース」に統合しますか？" });
-  await expect(confirm).toContainText("記事4件が「データベース」に移り");
-  expect(await callsOf(app, "rename_genre"), "nothing moves before the answer").toEqual([]);
-  await confirm.getByRole("button", { name: "統合" }).click();
-  await expect(screen(app).getByRole("status")).toHaveText("「セキュリティ」を「データベース」に統合しました");
-  await expect(screen(app).getByRole("combobox", { name: "セキュリティの新しい名前" })).toHaveCount(0);
-  await expect(screen(app).getByRole("combobox", { name: "機械学習の新しい名前" }), "another row's unsaved name stays").toHaveValue("残る名前");
 });

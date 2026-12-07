@@ -14,7 +14,6 @@ export type SettingsSection =
   | "browser"
   | "classify"
   | "relevance"
-  | "review"
   | "language"
   | "shortcuts"
   | "vim"
@@ -33,7 +32,6 @@ export const GROUPS = {
   collect: "settingsView.groupCollect",
   read: "settingsView.groupRead",
   organize: "settingsView.groupOrganize",
-  learn: "nav.learn",
   app: "settingsView.groupApp",
   data: "settingsView.groupData",
 } as const satisfies Record<string, PlainKey>;
@@ -51,7 +49,6 @@ export const SECTIONS: { id: SettingsSection; group: Group; title: PlainKey; lea
   { id: "browser", group: "read", title: "settingsView.browser", lead: "settingsView.browserLead" },
   { id: "classify", group: "organize", title: "settingsView.classify" },
   { id: "relevance", group: "organize", title: "settingsView.relevance", lead: "settingsView.relevanceLead" },
-  { id: "review", group: "learn", title: "settingsView.review", lead: "settingsView.reviewLead" },
   { id: "language", group: "app", title: "language.title" },
   { id: "shortcuts", group: "app", title: "settingsView.shortcuts", lead: "settingsView.shortcutsLead" },
   { id: "vim", group: "app", title: "settingsView.vim" },

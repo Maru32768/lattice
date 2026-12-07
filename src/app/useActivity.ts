@@ -5,19 +5,13 @@ import { api, type Progress } from "../api";
 const POLL_MS = 10_000;
 
 const failedJobs = () => api.jobOverview().then((o) => o.counts.filter((c) => c.state === "failed").reduce((n, c) => n + c.count, 0));
-const dueReviews = () => api.reviewOverview().then((o) => o.due);
 
 /**
- * The sidebar's badges: failed jobs and due reviews, polled; the jobs are read again soon after an article changes.
+ * The sidebar's badge: failed jobs, polled; the jobs are read again soon after an article changes.
  * Only the main window draws them (`enabled`): pop-outs would poll the same store for nothing.
  */
 export function useActivity(enabled: boolean) {
   const [jobFailures, setJobFailures] = useState(0);
-  const [reviewDue, setReviewDue] = useState(0);
-  const loadReview = () =>
-    dueReviews()
-      .then(setReviewDue)
-      .catch(() => {});
   const loadJobs = () =>
     void failedJobs()
       .then(setJobFailures)
@@ -31,26 +25,21 @@ export function useActivity(enabled: boolean) {
       void failedJobs()
         .then(setJobFailures)
         .catch(() => {});
-    const loadDue = () =>
-      void dueReviews()
-        .then(setReviewDue)
-        .catch(() => {});
     loadJobs();
-    loadDue();
-    const polls = [window.setInterval(loadJobs, POLL_MS), window.setInterval(loadDue, POLL_MS)];
+    const poll = window.setInterval(loadJobs, POLL_MS);
     let jobTimer = 0;
     const sub = listen<number>("article-changed", () => {
       clearTimeout(jobTimer);
       jobTimer = window.setTimeout(loadJobs, 1000);
     });
     return () => {
-      polls.forEach(clearInterval);
+      clearInterval(poll);
       clearTimeout(jobTimer);
       void sub.then((f) => f());
     };
   }, [enabled]);
 
-  return { jobFailures, reviewDue, loadReview, loadJobs };
+  return { jobFailures, loadJobs };
 }
 
 /**
