@@ -117,6 +117,25 @@ const twoReaders = {
   focused: 1,
 };
 
+test("Aa in one pane's Reader starts from what another pane's changed", async ({ shell }) => {
+  await shell.setViewportSize({ width: 1600, height: 800 });
+  await shell.addInitScript((layout) => localStorage.setItem("lattice.layout", layout), JSON.stringify(twoReaders));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  const [left, right] = [0, 1].map((i) => shell.locator(".dpane").nth(i));
+  const pop = shell.getByRole("dialog", { name: "文字と配色" });
+  await right.locator(".docbar").getByRole("button", { name: "文字と配色" }).click();
+  await pop.getByRole("group", { name: "テーマ" }).getByRole("button", { name: "セピア" }).click();
+  await shell.keyboard.press("Escape");
+  await left.locator(".docbar").getByRole("button", { name: "文字と配色" }).click();
+  await expect(pop.getByRole("group", { name: "テーマ" }).getByRole("button", { name: "セピア" })).toHaveAttribute("aria-pressed", "true");
+  await pop.getByRole("button", { name: "文字を大きく" }).click();
+  await expect(pop.getByRole("status")).toHaveText("18px");
+  await expect.poll(() => shell.evaluate(() => document.documentElement.dataset.theme), "the theme stays").toBe("sepia");
+  const saved = ((await callsOf(shell, "set_ui_prefs")).at(-1) as { prefs: Record<string, string> }).prefs["lattice.typography"];
+  expect(JSON.parse(saved ?? "null")).toMatchObject({ theme: "sepia", size: 18 });
+});
+
 test("each pane keeps its own Reader language and side panel as the focus moves between them", async ({ shell }) => {
   await shell.setViewportSize({ width: 1600, height: 800 });
   await shell.addInitScript((layout) => localStorage.setItem("lattice.layout", layout), JSON.stringify(twoReaders));

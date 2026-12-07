@@ -59,14 +59,17 @@ function apply(t: Typography) {
 
 const load = () => parseTypography(readPref(KEY));
 
-/** The typography as saved, kept on the document; the setter saves it for every window. */
+/** The typography as saved, kept on the document; the setter saves a change for every window and every Reader of this one. */
 export function useTypography() {
   const [value, setValue] = useSynced(KEY, load);
   useEffect(() => apply(value), [value]);
-  const set = (t: Typography) => {
+  const set = (patch: Partial<Typography>) => {
+    const t = { ...value, ...patch };
     setValue(t);
     apply(t);
     savePref(KEY, JSON.stringify(t));
+    // The other Readers' Aa follow, as another window's do, so a change made there next starts from this one.
+    window.dispatchEvent(new StorageEvent("storage", { key: KEY }));
   };
   return [value, set] as const;
 }

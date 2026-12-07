@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Popover } from "../ui/Popover";
 import { useT } from "../i18n";
-import { MAX_SIZE, MIN_SIZE, STEPS, THEMES, useTypography, type Step, type Typography } from "./typography";
+import { MAX_SIZE, MIN_SIZE, STEPS, THEMES, useTypography, type Step } from "./typography";
 
 /** One row of choices, as a segmented control. */
 function Choices<V extends string>({
@@ -34,9 +34,8 @@ function Choices<V extends string>({
 /** Aa in the Reader's toolbar: the theme, typeface, size, line spacing and measure of the text. */
 export function TypographyButton() {
   const t = useT();
-  const [ty, setTy] = useTypography();
+  const [ty, set] = useTypography();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const set = (patch: Partial<Typography>) => setTy({ ...ty, ...patch });
   const step = (s: Step) => t(`typography.${s}`);
   return (
     <>
