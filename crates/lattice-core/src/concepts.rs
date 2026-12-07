@@ -14,6 +14,8 @@ pub const MAX_NAME_CHARS: usize = 100;
 pub const MAX_ALIASES: usize = 20;
 pub const MAX_TEXT_CHARS: usize = 8000;
 pub const MAX_SOURCES: usize = 50;
+pub const MAX_SOURCE_URL_CHARS: usize = 2000;
+pub const MAX_SOURCE_TITLE_CHARS: usize = 300;
 
 /// Where the user met or read up on the concept.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -123,6 +125,10 @@ fn clean(input: &ConceptInput) -> Result<Clean, String> {
     }
     if input.source_refs.len() > MAX_SOURCES {
         return Err(msg!("concepts.tooManySources", max = MAX_SOURCES));
+    }
+    let longer = |s: &Option<String>, max| s.as_deref().is_some_and(|s| s.chars().count() > max);
+    if input.source_refs.iter().any(|r| longer(&r.url, MAX_SOURCE_URL_CHARS) || longer(&r.title, MAX_SOURCE_TITLE_CHARS)) {
+        return Err(msg!("concepts.sourceTooLong", url = MAX_SOURCE_URL_CHARS, title = MAX_SOURCE_TITLE_CHARS));
     }
     Ok(Clean {
         name,
@@ -333,6 +339,12 @@ mod tests {
         assert_eq!(code(create(&s, &long)), "concepts.textTooLong");
         let sources = ConceptInput { source_refs: vec![ConceptSourceRef::default(); MAX_SOURCES + 1], ..input("A", &[]) };
         assert_eq!(code(create(&s, &sources)), "concepts.tooManySources");
+        let source = |url: usize, title: usize| ConceptSourceRef { url: Some("u".repeat(url)), title: Some("t".repeat(title)), ..Default::default() };
+        let with = |r| ConceptInput { source_refs: vec![r], ..input("B", &[]) };
+        assert_eq!(code(create(&s, &with(source(MAX_SOURCE_URL_CHARS + 1, 1)))), "concepts.sourceTooLong");
+        assert_eq!(code(create(&s, &with(source(1, MAX_SOURCE_TITLE_CHARS + 1)))), "concepts.sourceTooLong");
+        let b = create(&s, &with(source(MAX_SOURCE_URL_CHARS, MAX_SOURCE_TITLE_CHARS))).unwrap();
+        delete(&s, b).unwrap();
         assert_eq!(list(&s).unwrap().len(), 1, "nothing refused was stored");
     }
 

@@ -14,6 +14,7 @@ pub const MAX_NAME_CHARS: usize = 100;
 /// The description goes into chat prompts and the importance judge.
 pub const MAX_DESCRIPTION_CHARS: usize = 2000;
 pub const MAX_LAYOUT_BYTES: usize = 256 * 1024;
+pub const MAX_PAD_CHARS: usize = 100_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
@@ -184,6 +185,9 @@ fn write_pad(c: &Connection, id: i64, body: &str, revision: i64) -> Result<Pad, 
     } else {
         body
     };
+    if body.chars().count() > MAX_PAD_CHARS {
+        return Err(msg!("workbenches.padTooLong", max = MAX_PAD_CHARS));
+    }
     c.execute(&format!("UPDATE workbenches SET pad_body = ?2, pad_revision = ?3, {TOUCH} WHERE id = ?1"), params![id, body, revision]).map_err(err)?;
     Ok(Pad { workbench_id: id, body: body.into(), revision })
 }
@@ -201,11 +205,14 @@ pub fn set_pad(store: &Store, id: i64, body: &str, revision: i64) -> Result<PadS
     Ok(PadSave::Saved(saved))
 }
 
-/// `text` after the pad as stored, a blank line between.
+/// `text` after the pad as stored, a blank line between. Blank `text` leaves the pad as it is.
 pub fn append_pad(store: &Store, id: i64, text: &str) -> Result<Pad, String> {
     let mut c = store.conn();
     let tx = c.transaction().map_err(err)?;
     let stored = pad_in(&tx, id)?;
+    if text.trim().is_empty() {
+        return Ok(stored);
+    }
     let was = stored.body.trim_end();
     let body = if was.is_empty() {
         text.to_string()
@@ -344,6 +351,22 @@ mod tests {
         };
         assert_eq!((p.body.as_str(), p.revision), ("", 4));
         assert_eq!(append_pad(&s, w, "only").unwrap().body, "only");
+        assert_eq!(
+            append_pad(
+                &s, w, " 
+ "
+            )
+            .unwrap(),
+            Pad { workbench_id: w, body: "only".into(), revision: 5 },
+            "a blank append is no save"
+        );
+        let full = "あ".repeat(MAX_PAD_CHARS);
+        let PadSave::Saved(p) = set_pad(&s, w, &full, 5).unwrap() else {
+            panic!("saved")
+        };
+        assert_eq!(code(set_pad(&s, w, &format!("{full}x"), p.revision)), "workbenches.padTooLong");
+        assert_eq!(code(append_pad(&s, w, "x")), "workbenches.padTooLong");
+        assert_eq!(get(&s, w).unwrap().pad_revision, p.revision, "nothing refused was stored");
         assert_eq!(code(set_pad(&s, 999, "x", 1)), "workbenches.notFound");
         assert_eq!(code(append_pad(&s, 999, "x")), "workbenches.notFound");
     }
