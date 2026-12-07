@@ -25,6 +25,7 @@ pub mod instructions;
 pub mod ir;
 pub mod job_status;
 pub mod jobs;
+pub mod learning;
 pub mod llm;
 pub mod local;
 pub mod location;

@@ -273,7 +273,7 @@ fn first_chars(s: &str, n: usize) -> &str {
 /// cannot close its own.
 pub(crate) fn unclosable(text: &str) -> Cow<'_, str> {
     static CLOSE_TAG: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new("(?i)<(/(?:article|sources|passage|excerpt|conversation|question))").expect("static regex"));
+        LazyLock::new(|| Regex::new("(?i)<(/(?:article|sources|passage|excerpt|conversation|question|answer|edge_case|stuck))").expect("static regex"));
     CLOSE_TAG.replace_all(text, r"<\$1")
 }
 

@@ -276,7 +276,7 @@ pub fn record_encounter(store: &Store, id: i64, recalled: bool, now_unix: i64) -
 
 /// Where `term` stands alone in `lower` (already lowercased): an ASCII word must not run into letters, digits or `_`
 /// on either side; other scripts (Japanese has no spaces) match anywhere.
-fn find_term(lower: &str, term: &str) -> Option<usize> {
+pub(crate) fn find_term(lower: &str, term: &str) -> Option<usize> {
     if term.is_empty() {
         return None;
     }

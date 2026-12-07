@@ -26,6 +26,7 @@ use lattice_core::ingest::{self, ImportSummary};
 use lattice_core::ir::PROSE_KINDS;
 use lattice_core::job_status::{self, JobOverview};
 use lattice_core::jobs::{self, BULK_JOBS, LLM_JOBS, LOCAL_JOBS, NET_JOBS, OTHER_LLM_JOBS, Providers};
+use lattice_core::learning;
 use lattice_core::network;
 use lattice_core::search::{self, SearchResult};
 use lattice_core::segments::{self, Unit};
@@ -1278,6 +1279,33 @@ async fn related_knowledge(app: State<'_, App>, article_id: i64) -> Result<Vec<s
     search::related_knowledge(&app.store, app.providers.embedder.model_id(), article_id, search::RELATED_MIN_SCORE, 8)
 }
 
+/// The concepts named in an article and the words due in it, for the reader's 学習 tab (design-review §43).
+#[tauri::command(async)]
+fn article_encounters(app: State<'_, App>, article_id: i64) -> Result<learning::ArticleEncounters, String> {
+    learning::article_encounters(&app.store, article_id, encounters::unix_now())
+}
+
+#[tauri::command]
+async fn comprehension_question(app: State<'_, App>, article_id: i64, include_edge_case: bool) -> Result<learning::ComprehensionPrompt, String> {
+    learning::comprehension_question(&app.store, &app.providers.llm, &app.chat_llm, article_id, include_edge_case).await
+}
+
+#[tauri::command]
+async fn comprehension_evaluate(
+    app: State<'_, App>,
+    article_id: i64,
+    question: String,
+    answer: String,
+    edge_case_prompt: Option<String>,
+) -> Result<learning::ComprehensionFeedback, String> {
+    learning::comprehension_evaluate(&app.store, &app.providers.llm, &app.chat_llm, article_id, &question, &answer, edge_case_prompt.as_deref()).await
+}
+
+#[tauri::command]
+async fn exercise_hint(app: State<'_, App>, article_id: i64, level: u8, stuck_note: Option<String>) -> Result<learning::ExerciseHint, String> {
+    learning::exercise_hint(&app.store, &app.providers.llm, &app.chat_llm, article_id, level, stuck_note.as_deref()).await
+}
+
 #[tauri::command]
 async fn chat_ask(app: State<'_, App>, thread_id: Option<i64>, question: String, scope: Scope, llm: Option<ChainEntry>) -> Result<ChatMessage, String> {
     app.chat(thread_id, &question, scope, llm).await
@@ -2106,6 +2134,10 @@ pub fn run() {
             search_blocks,
             search_knowledge,
             related_knowledge,
+            article_encounters,
+            comprehension_question,
+            comprehension_evaluate,
+            exercise_hint,
             chat_ask,
             chat_threads,
             chat_messages,

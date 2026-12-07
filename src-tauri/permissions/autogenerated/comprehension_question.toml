@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-comprehension-question"
+description = "Enables the comprehension_question command without any pre-configured scope."
+commands.allow = ["comprehension_question"]
+
+[[permission]]
+identifier = "deny-comprehension-question"
+description = "Denies the comprehension_question command without any pre-configured scope."
+commands.deny = ["comprehension_question"]
