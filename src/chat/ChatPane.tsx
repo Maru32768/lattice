@@ -89,14 +89,16 @@ let kept: Kept | null = null;
 /** The mounted pane, taking what an answer that came back while the dock was closed left in `kept`. */
 const resyncs = new Set<() => void>();
 
-/** The dock closed while `q` was out: what came back goes to `kept`, and to the pane open again since. */
-function settle(q: string, patch: Partial<Kept>) {
+/** Updates `kept` as soon as `q` settles so a close racing with React's commit cannot strand `pending`. */
+function settle(q: string, patch: Partial<Kept>, notify: boolean) {
   // A dock started afresh since (popped out and back) is another conversation.
   if (kept?.pending !== q) {
     return;
   }
   kept = { ...kept, ...patch };
-  resyncs.forEach((r) => r());
+  if (notify) {
+    resyncs.forEach((r) => r());
+  }
 }
 
 function forget() {
@@ -280,15 +282,18 @@ export function ChatPane({
     const llm = choice && toEntry(choice);
     try {
       const m = await api.chatAsk(threadId, q, s, llm);
+      settle(q, { threadId: m.thread_id, pending: null }, !alive.current);
       if (!alive.current) {
-        return settle(q, { threadId: m.thread_id, pending: null });
+        return;
       }
       setThreadId(m.thread_id);
       setMessages((ms) => [...ms, m]);
       void loadThreads();
     } catch (e) {
+      const hasDraft = (alive.current ? latestQuestion.current : (kept?.question ?? "")).trim().length > 0;
+      settle(q, { error: String(e), pending: null, ...(hasDraft ? { unsent: q } : { question: q }) }, !alive.current);
       if (!alive.current) {
-        return settle(q, { error: String(e), pending: null, ...(kept?.question.trim() ? { unsent: q } : { question: q }) });
+        return;
       }
       fail(e);
       if (latestQuestion.current.trim()) {
