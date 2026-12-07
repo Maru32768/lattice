@@ -46,9 +46,11 @@ CREATE UNIQUE INDEX workbenches_scratch_unique ON workbenches(is_scratch) WHERE 
 -- Ids are kept: `group:ID` scopes in saved chats and agent prompts keep pointing at the same set.
 INSERT INTO workbenches (id, name, color, description, created_at, updated_at) SELECT id, name, color, description, created_at, created_at FROM groups;
 INSERT INTO workbench_articles (workbench_id, article_id, added_at) SELECT group_id, article_id, added_at FROM group_articles;
--- A group already named Scratch keeps the name; the scratch desk then takes another.
+-- A group already named Scratch keeps the name; the scratch desk then takes the first free one.
 INSERT INTO workbenches (name, is_scratch, position)
-    SELECT iif(EXISTS (SELECT 1 FROM workbenches WHERE name = 'Scratch'), 'Scratch (desk)', 'Scratch'), 1, -1;
+    WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 10000),
+        candidates(i, name) AS (SELECT i, CASE i WHEN 0 THEN 'Scratch' WHEN 1 THEN 'Scratch (desk)' ELSE 'Scratch (desk ' || i || ')' END FROM n)
+    SELECT name, 1, -1 FROM candidates c WHERE NOT EXISTS (SELECT 1 FROM workbenches w WHERE w.name = c.name) ORDER BY i LIMIT 1;
 DROP TABLE group_articles;
 DROP TABLE groups;
 

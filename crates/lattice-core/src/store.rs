@@ -2035,6 +2035,19 @@ mod tests {
     }
 
     #[test]
+    fn the_redesign_migration_names_the_scratch_desk_around_groups_that_took_its_names() {
+        let at = MIGRATIONS.iter().position(|m| m.contains("CREATE TABLE study_sites")).unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..at] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", at as i64).unwrap();
+        conn.execute_batch("INSERT INTO groups (id, name) VALUES (1, 'Scratch'), (2, 'scratch (DESK)'), (3, 'Scratch (desk 3)');").unwrap();
+        let s = Store::init(conn).unwrap();
+        assert_eq!(crate::workbenches::scratch(&s).unwrap().name, "Scratch (desk 2)");
+    }
+
+    #[test]
     fn a_new_library_gets_the_scratch_desk_named_scratch() {
         let s = Store::open_in_memory().unwrap();
         assert_eq!(crate::workbenches::scratch(&s).unwrap().name, "Scratch");
