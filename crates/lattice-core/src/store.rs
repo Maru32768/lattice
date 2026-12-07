@@ -314,7 +314,7 @@ fn filter_cond(filter: &ArticleFilter) -> (&'static str, Option<rusqlite::types:
         ArticleFilter::Everything => ("1", None),
         ArticleFilter::All => ("kind != 'site_page'", None),
         ArticleFilter::Unread => ("read_status = 'unread' AND kind != 'site_page'", None),
-        ArticleFilter::Favorites => ("favorite = 1", None),
+        ArticleFilter::Favorites => ("favorite = 1 AND kind != 'site_page'", None),
         ArticleFilter::Tag { name } => {
             ("EXISTS (SELECT 1 FROM article_tags x JOIN tags t ON t.id = x.tag_id WHERE x.article_id = articles.id AND t.name = ?1)", Some(name.clone().into()))
         }
@@ -2085,9 +2085,9 @@ mod tests {
         let s = Store::open_in_memory().unwrap();
         let (saved, _) = s.upsert_pending("https://a.dev/1", "https://a.dev/1", "a.dev").unwrap();
         let (page, _) = s.upsert_pending_as("https://a.dev/book/1", "https://a.dev/book/1", "a.dev", ArticleKind::SitePage).unwrap();
-        s.conn().execute("UPDATE articles SET relevance_manual = 5 WHERE id IN (?1, ?2)", params![saved, page]).unwrap();
+        s.conn().execute("UPDATE articles SET relevance_manual = 5, favorite = 1 WHERE id IN (?1, ?2)", params![saved, page]).unwrap();
         let ids = |f: ArticleFilter| s.list_articles(&f).unwrap().iter().map(|a| a.id).collect::<Vec<_>>();
-        for f in [ArticleFilter::All, ArticleFilter::Unread, ArticleFilter::Feed { id: None }, ArticleFilter::Important { min: 1 }] {
+        for f in [ArticleFilter::All, ArticleFilter::Unread, ArticleFilter::Feed { id: None }, ArticleFilter::Important { min: 1 }, ArticleFilter::Favorites] {
             assert_eq!(ids(f.clone()), vec![saved], "{f:?}");
         }
         assert_eq!(ids(ArticleFilter::Everything), vec![page, saved]);
