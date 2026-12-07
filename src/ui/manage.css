@@ -235,4 +235,4 @@
 .manage .provider-health .ph-e { font-size: 12px; color: var(--ink2); overflow-wrap: anywhere; }
 .manage .provider-health .ph-d { font-size: 12px; }
 /* The result of a row's action stays in view however far down the list that row is. */
-.manage .organize-msgs { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 4px; padding: 8px 0; background: var(--bg); }
+.manage .organize-msgs { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 4px; padding: 8px 0; background: var(--doc); }
