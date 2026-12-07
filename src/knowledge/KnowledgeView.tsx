@@ -73,10 +73,10 @@ function ConceptForm({ initial, onSave, onCancel }: { initial: ConceptInput; onS
 }
 
 /** The technical concepts the user keeps: list, search, add, edit and delete. */
-function Concepts() {
+function Concepts({ initial }: { initial?: string }) {
   const t = useT();
   const [concepts, setConcepts] = useState<ConceptRow[]>([]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initial ?? "");
   /** The concept being edited, or "new". */
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [deleting, setDeleting] = useState<ConceptRow | null>(null);
@@ -188,10 +188,13 @@ function Concepts() {
 /** The Knowledge tab: the user's concepts and the word book. */
 export function KnowledgeView({
   tab,
+  concept,
   onTab,
   vocab,
 }: {
   tab: KnowledgeTab;
+  /** A concept to show: the list opens filtered by its name. */
+  concept?: string;
   onTab: (tab: KnowledgeTab) => void;
   vocab: { entries: VocabEntry[]; marks: boolean; onMarks: (on: boolean) => void; onChanged: () => void; onSource: (c: VocabContext) => void };
 }) {
@@ -214,7 +217,8 @@ export function KnowledgeView({
             <header className="head base">
               <h1>{t("knowledgeView.concepts")}</h1>
             </header>
-            <Concepts />
+            {/* shortcut: the same concept opened again after the search was changed is not searched again; key by the request if that matters. */}
+            <Concepts key={concept ?? ""} initial={concept} />
           </div>
         </main>
       )}

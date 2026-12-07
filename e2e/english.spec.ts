@@ -22,7 +22,7 @@ test("the Reader, jobs, feeds, organize and vocabulary screens read in English",
   await list(app).locator(".row").first().click();
   await expect(app.getByRole("button", { name: "Ask", exact: true })).toHaveAttribute("title", "Chat about this article");
   await app.locator(".docbar").getByRole("button", { name: "Side panel", exact: true }).click();
-  await expect(app.getByRole("complementary", { name: "Side panel" }).getByRole("tab")).toHaveText(["Note", "Summary & outline", "Details"]);
+  await expect(app.getByRole("complementary", { name: "Side panel" }).getByRole("tab")).toHaveText(["Note", "Summary & outline", /^Learn\d*$/, "Details"]);
   await expect(app.getByRole("group", { name: "Language shown" })).toContainText("Original");
 
   await openJobs(app);

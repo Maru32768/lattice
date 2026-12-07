@@ -617,7 +617,7 @@ export default function App() {
       exitSearch();
       setScope({ kind: "group", id: d.workbench_id });
     } else {
-      openView({ kind: "knowledge", tab: "concepts" });
+      openView({ kind: "knowledge", tab: "concepts", concept: d.title });
     }
   }
   /** A newer pad is not saved over: the refresh brings it to the header, which asks which to keep. */
@@ -1568,6 +1568,7 @@ export default function App() {
       case "knowledge":
         return (
           <KnowledgeView
+            concept={tab.concept}
             tab={tab.tab ?? "concepts"}
             onTab={(t) => change({ tab: t })}
             vocab={{ entries: vocab, marks: marksOn, onMarks: setMarks, onChanged: loadVocab, onSource: openContext }}
@@ -1622,6 +1623,8 @@ export default function App() {
         onDelete: () => setDeleting({ articles: [a], page }),
         onFocusBlock: (block, from) =>
           openReader(a.id, { block, label: t(`reader.${from}Source`), terms: [], tone: "cite", summary: from === "summary" }, "active", pane.id),
+        onDoc: openDoc,
+        onConcept: (name) => openView({ kind: "knowledge", tab: "concepts", concept: name }),
       };
     };
     if (tab.kind === "page") {
@@ -1684,6 +1687,7 @@ export default function App() {
         onCreateGroup={createGroup}
         groupRequest={groupRequest?.tab === tab.id ? groupRequest.seq : 0}
         summaryRequest={summaryRequest?.tab === tab.id ? summaryRequest.seq : 0}
+        site={studySiteOf(sites, a.original_url)}
       />
     );
   };

@@ -8,6 +8,7 @@ import { useCompanion, type CompanionTab } from "../reader/sidePanel";
 import { CompanionPanel, SummaryPane } from "../reader/CompanionPanel";
 import { NotePanel, addToNote } from "../reader/NotePanel";
 import { StickyDeck } from "../reader/StickyColumn";
+import { LearnPane, useLearning } from "../reader/LearnPane";
 import { useStickies } from "../reader/useStickies";
 import { Menu, pageDrawn, useCovered, type MenuItem } from "../ui/Popover";
 import { Icon } from "../ui/Icon";
@@ -40,7 +41,7 @@ function boundsOf(el: HTMLElement | null): Bounds | null {
   return r ? { x: r.left, y: r.top, width: r.width, height: r.height } : null;
 }
 
-const PAGE_TABS: readonly CompanionTab[] = ["note", "summary", "stickies"];
+const PAGE_TABS: readonly CompanionTab[] = ["note", "summary", "learn", "stickies"];
 
 /** The saved article's tools on the Page toolbar, the companion marked when the article has stickies for its deck. */
 function SavedTools(props: { view: ArticleView; act: DocActions; companion: boolean; onCompanion: () => void; rerender?: MenuItem }) {
@@ -432,6 +433,8 @@ export function BrowserView({
   const held = current ?? (saved && loading ? kept : null);
   const shown = held?.view ?? null;
   const shownAct = held?.act ?? null;
+  // Never marked in the page: its own scripts would read the words the user is learning there. The 学習 tab lists them.
+  const learning = useLearning(shown?.article.id ?? null);
   const copyUrl = () => navigator.clipboard.writeText(url).catch((e: unknown) => onError(String(e)));
 
   // Each page of a study site is kept once it has loaded, from what the tab shows.
@@ -585,9 +588,18 @@ ${t("browserView.addToGroup", { name: saveGroup })}`
         </div>
         {/* Beside the page; the webview shrinks to the placeholder. */}
         {companion.open && shown && shownAct && (
-          <CompanionPanel tabs={PAGE_TABS} tab={companion.tab} onTab={companion.show} onClose={companion.close}>
+          <CompanionPanel tabs={PAGE_TABS} tab={companion.tab} onTab={companion.show} onClose={companion.close} counts={{ learn: learning.count }}>
             {companion.tab === "note" ? (
               <NotePanel key={shown.article.id} view={shown} onClose={companion.close} />
+            ) : companion.tab === "learn" ? (
+              <LearnPane
+                view={shown}
+                learning={learning}
+                suggestCheck={site != null}
+                exercise={site?.profile.passthrough_keys === true}
+                onDoc={shownAct.onDoc}
+                onConcept={shownAct.onConcept}
+              />
             ) : companion.tab === "summary" ? (
               <SummaryPane view={shown} onSummarize={shownAct.onSummarize} onSource={(b) => shownAct.onFocusBlock(b, "summary")} />
             ) : (

@@ -68,6 +68,10 @@ import type {
   SearchKind,
   KnowledgeSearchResult,
   UserDocHit,
+  ArticleEncounters,
+  ComprehensionPrompt,
+  ComprehensionFeedback,
+  ExerciseHint,
   Settings,
   TagCount,
   UpdateInfo,
@@ -198,6 +202,14 @@ export const api = {
     invoke<KnowledgeSearchResult>("search_knowledge", { query, kind, articles: articles ?? null }),
   /** What the user wrote before that is close to an article, by local embeddings only. */
   relatedKnowledge: (articleId: number) => invoke<UserDocHit[]>("related_knowledge", { articleId }),
+  /** The concepts named in an article and the words due for review in it. */
+  articleEncounters: (articleId: number) => invoke<ArticleEncounters>("article_encounters", { articleId }),
+  /** One Feynman-style question on the article; nothing is stored. */
+  comprehensionQuestion: (articleId: number, includeEdgeCase: boolean) => invoke<ComprehensionPrompt>("comprehension_question", { articleId, includeEdgeCase }),
+  comprehensionEvaluate: (articleId: number, question: string, answer: string, edgeCasePrompt: string | null) =>
+    invoke<ComprehensionFeedback>("comprehension_evaluate", { articleId, question, answer, edgeCasePrompt }),
+  /** `level` 1 to 3: the direction, the concepts, pseudocode. */
+  exerciseHint: (articleId: number, level: number, stuckNote: string | null) => invoke<ExerciseHint>("exercise_hint", { articleId, level, stuckNote }),
   chatAsk: (threadId: number | null, question: string, scope: ChatScope, llm: ChainEntry | null) =>
     invoke<ChatMessage>("chat_ask", { threadId, question, scope, llm }),
   chatThreads: () => invoke<ChatThread[]>("chat_threads"),

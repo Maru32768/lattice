@@ -11,7 +11,7 @@ import "./sidePanel.css";
 
 export const busy = (j?: JobRow) => j?.status === "running" || (j?.status === "pending" && !j.last_error);
 
-const LABELS = { note: "notePanel.title", summary: "companion.summary", info: "companion.info", stickies: "stickies.title" } as const;
+const LABELS = { note: "notePanel.title", summary: "companion.summary", learn: "companion.learn", info: "companion.info", stickies: "stickies.title" } as const;
 
 /** The right companion beside a document: one of its tabs at a time, `children` being the one shown. */
 export function CompanionPanel({
@@ -19,12 +19,15 @@ export function CompanionPanel({
   tab,
   onTab,
   onClose,
+  counts,
   children,
 }: {
   tabs: readonly CompanionTab[];
   tab: CompanionTab;
   onTab: (tab: CompanionTab) => void;
   onClose: () => void;
+  /** A quiet count by a tab with something waiting in it. */
+  counts?: Partial<Record<CompanionTab, number>>;
   children: React.ReactNode;
 }) {
   const t = useT();
@@ -35,6 +38,11 @@ export function CompanionPanel({
           {tabs.map((id) => (
             <button key={id} role="tab" aria-selected={id === tab} className={`cp-tab${id === tab ? " on" : ""}`} onClick={() => onTab(id)}>
               {t(LABELS[id])}
+              {!!counts?.[id] && (
+                <span className="cp-count" aria-label={t("companion.waiting", { n: counts[id] })}>
+                  {counts[id]}
+                </span>
+              )}
             </button>
           ))}
         </div>

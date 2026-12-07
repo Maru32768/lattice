@@ -68,7 +68,8 @@ export type KnowledgeTab = "concepts" | "vocab";
 export type ToolDoc =
   /** A conversation over the library; `quote` goes into its input. `draft`: the unsent input of a tab moved from another window. */
   | { kind: "research"; threadId?: number | null; scopeKey?: string; quote?: string; draft?: string }
-  | { kind: "knowledge"; tab?: KnowledgeTab }
+  /** `concept`: the name the concepts are filtered by as it opens. */
+  | { kind: "knowledge"; tab?: KnowledgeTab; concept?: string }
   /** `block`: the setting within the section to scroll to. */
   | { kind: "settings"; section?: SettingsSection; block?: SettingsBlock }
   | { kind: "feeds"; initialUrl?: string }

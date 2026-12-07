@@ -11,6 +11,8 @@ import {
   type ScreenPassage,
   type Sticky,
   type StickyKind,
+  type StudySiteRow,
+  type UserDocHit,
   type VocabCapture,
   type VocabEntry,
 } from "../api";
@@ -39,6 +41,8 @@ import { contextOf } from "./passage";
 import { MAX_QUOTE, STICKY_KINDS, explanationOf, type Passage } from "./stickies";
 import { openAsk } from "./useStickies";
 import { useReadingPlace } from "./useReadingPlace";
+import { EncounterCard, LearnPane, useLearning } from "./LearnPane";
+import { firstRange, rangeAt, setMarks, type EncounterGroup } from "./encounterMarks";
 import { articleRef } from "../lib/articleRef";
 import { selectPassage } from "../app/useScreen";
 import { useLatest } from "../lib/useLatest";
@@ -408,6 +412,10 @@ export interface DocActions {
   onDelete: () => void;
   /** Shows a block in the Reader, marked as the source of a summary item or a sticky's. */
   onFocusBlock: (block: number, from: "summary" | "sticky") => void;
+  /** Opens the user's earlier writing: its article, desk or concept. */
+  onDoc: (d: UserDocHit) => void;
+  /** Opens a concept in 知識. */
+  onConcept: (name: string) => void;
 }
 
 /**
@@ -633,7 +641,7 @@ function TranslationStatus({
   );
 }
 
-const READER_TABS: readonly CompanionTab[] = ["note", "summary", "info"];
+const READER_TABS: readonly CompanionTab[] = ["note", "summary", "learn", "info"];
 
 export function Reader({
   tabId,
@@ -658,6 +666,7 @@ export function Reader({
   onCreateGroup,
   groupRequest,
   summaryRequest,
+  site,
 }: {
   /** Whose place this Reader keeps across a remount. */
   tabId: number;
@@ -690,6 +699,8 @@ export function Reader({
   groupRequest: number;
   /** Grows when the summary shortcut asks this tab to open or close the companion's summary. */
   summaryRequest: number;
+  /** The study site the article was kept from, if any. */
+  site: StudySiteRow | null;
 }) {
   const t = useT();
   const { article: a, blocks } = view;
@@ -698,6 +709,11 @@ export function Reader({
   /** The sentence whose other language is shown under its block. */
   const [pop, setPop] = useState<{ block: number; piece: number } | null>(null);
   const companion = useCompanion(tabId, READER_TABS);
+  const learnPane = useLearning(a.id);
+  /** Read near the end: a place to stop and check what was understood. */
+  const [atEnd, setAtEnd] = useState(false);
+  /** The marked term whose recall card is open. */
+  const [encPop, setEncPop] = useState<{ term: string; x: number; y: number } | null>(null);
   /** The palette asked for the group picker, which the companion's 情報 opens. */
   const [pickGroups, setPickGroups] = useState(false);
   const seenGroup = useRef(groupRequest);
@@ -726,6 +742,51 @@ export function Reader({
   }, [summarySeq]);
   const timers = useRef({ show: 0, hide: 0, cap: 0, pick: 0 });
   const blocksEl = useRef<HTMLDivElement>(null);
+  // Due concepts and words are underlined by a highlight, never by changing the text, at their first place only.
+  const marked = useRef<{ range: Range; group: EncounterGroup }[]>([]);
+  const markOwner = useRef({});
+  const dueTerms = learnPane.groups.map((g) => g.term).join("\n");
+  const remark = useEffectEvent(() => {
+    const root = blocksEl.current;
+    marked.current = root ? learnPane.groups.flatMap((group) => [firstRange(root, group.term)].flatMap((range) => (range ? [{ range, group }] : []))) : [];
+    setMarks(
+      markOwner.current,
+      marked.current.map((m) => m.range),
+    );
+  });
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- what changes the text shown, or the terms due, marks it again
+  useEffect(() => remark(), [dueTerms, mode, percent, flipped, view]);
+  useEffect(() => {
+    const owner = markOwner.current;
+    return () => setMarks(owner, []);
+  }, []);
+  function onEncounterClick(e: React.MouseEvent) {
+    const hit = rangeAt(marked.current, e.clientX, e.clientY);
+    if (!hit || window.getSelection()?.isCollapsed === false) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const r = [...hit.range.getClientRects()].find((x) => x.width > 0) ?? hit.range.getBoundingClientRect();
+    setEncPop({ term: hit.group.term, x: r.left, y: r.bottom + 4 });
+  }
+  const popGroup = encPop && learnPane.groups.find((g) => g.term.toLowerCase() === encPop.term.toLowerCase());
+  useEffect(() => {
+    if (!encPop) {
+      return;
+    }
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as Element).closest?.(".enc-pop")) {
+        setEncPop(null);
+      }
+    };
+    window.addEventListener("keydown", close);
+    window.addEventListener("pointerdown", close);
+    return () => {
+      window.removeEventListener("keydown", close);
+      window.removeEventListener("pointerdown", close);
+    };
+  }, [encPop]);
   /** What was selected as the press that is held began, and none where it may select the same again: on the text, or the answer, it is of. */
   const pressed = useRef<Range | null>(null);
   /** The bar over the selection: what to ask about the passage, 単語を登録 for a word, then what came of that. */
@@ -1154,6 +1215,10 @@ export function Reader({
               setCap(null);
             }
             finishReading(e.currentTarget);
+            const el = e.currentTarget;
+            if (!atEnd && el.scrollTop + el.clientHeight >= el.scrollHeight * 0.9) {
+              setAtEnd(true);
+            }
           }}
           onPointerDown={(e) => {
             pressed.current = onText(e) || (onAnswer(e) && answerPassage()) ? null : selectedRange();
@@ -1262,7 +1327,7 @@ export function Reader({
             )}
 
             <OpenLink.Provider value={onLink}>
-              <div className="prose blocks" ref={blocksEl}>
+              <div className="prose blocks" ref={blocksEl} onClickCapture={onEncounterClick}>
                 {blocks.map((b, i) => (
                   <ReaderBlock
                     key={b.id}
@@ -1304,9 +1369,18 @@ export function Reader({
           />
         </div>
         {companion.open && (
-          <CompanionPanel tabs={READER_TABS} tab={companion.tab} onTab={companion.show} onClose={companion.close}>
+          <CompanionPanel tabs={READER_TABS} tab={companion.tab} onTab={companion.show} onClose={companion.close} counts={{ learn: learnPane.count }}>
             {companion.tab === "note" ? (
               <NotePanel key={a.id} view={view} onClose={companion.close} />
+            ) : companion.tab === "learn" ? (
+              <LearnPane
+                view={view}
+                learning={learnPane}
+                suggestCheck={atEnd || site != null}
+                exercise={site?.profile.passthrough_keys === true}
+                onDoc={act.onDoc}
+                onConcept={act.onConcept}
+              />
             ) : companion.tab === "summary" ? (
               <SummaryPane
                 view={view}
@@ -1329,6 +1403,13 @@ export function Reader({
           </CompanionPanel>
         )}
       </div>
+      {popGroup &&
+        createPortal(
+          <div className="enc-pop card" role="dialog" aria-label={t("learn.popup")} style={{ left: encPop.x, top: encPop.y }}>
+            <EncounterCard group={popGroup} onRecord={learnPane.record} />
+          </div>,
+          document.body,
+        )}
       {cap &&
         createPortal(
           <div className="vw-cap" style={{ left: cap.x, top: cap.y }} role={cap.status || cap.error ? "status" : undefined}>

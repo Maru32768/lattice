@@ -1,8 +1,13 @@
 // The mock backend: one handler per command in src/api.ts, over an in-memory copy of the
 // fixtures. `commands.test.ts` fails when api.ts calls a command this table does not answer.
 import { emit, listen } from "@tauri-apps/api/event";
+import { findTerm } from "../src/reader/encounterMarks.ts";
 import type {
   api,
+  ArticleEncounters,
+  ComprehensionFeedback,
+  ComprehensionPrompt,
+  ExerciseHint,
   ArticleFilter,
   ArticleKind,
   ArticleRow,
@@ -851,7 +856,74 @@ export const handlers = {
     const r = search(query, null, articles);
     return { hits: r.hits.map((h) => ({ type: "block", ...h })), semantic_error: r.semantic_error };
   },
-  related_knowledge: (): UserDocHit[] => [],
+  // Every other article's memo, as the embeddings would find them close.
+  related_knowledge: ({ articleId }: { articleId: number }): UserDocHit[] =>
+    [...notes.values()]
+      .filter((n) => n.article_id !== articleId && n.body.trim())
+      .map((n) => ({
+        doc_id: 500 + n.article_id,
+        kind: "article_note",
+        entity_id: n.article_id,
+        article_id: n.article_id,
+        article_title: articles.find((a) => a.id === n.article_id)?.title ?? null,
+        workbench_id: null,
+        title: "",
+        text: n.body.slice(0, 200),
+        updated_at: new Date(NOW).toISOString(),
+        source: "semantic",
+        score: 0.9,
+      })),
+  article_encounters: ({ articleId }: { articleId: number }): ArticleEncounters => {
+    const text = blocksOf(article(articleId))
+      .filter((b) => b.kind !== "code")
+      .map((b) => b.text)
+      .join("\n");
+    const now = Math.floor(NOW / 1000);
+    const due = (last: number | null, days: number) => last == null || now - last >= days * 86_400;
+    const first = (terms: string[]) =>
+      terms
+        .map((term) => ({ term, at: findTerm(text, term) }))
+        .filter((x) => x.at >= 0)
+        .sort((x, y) => x.at - y.at)[0];
+    const found = concepts.flatMap((c) => {
+      const f = first([c.name, ...c.aliases]);
+      const { id, name, definition, edge_cases, interval_days } = c;
+      return f ? [{ at: f.at, c: { id, name, term: f.term, definition, edge_cases, interval_days, due: due(c.last_seen_at, c.interval_days) } }] : [];
+    });
+    const words = vocab
+      .filter((e) => e.state === "ready" && !e.suspended && !e.graduated && due(e.last_seen_at, e.interval_days))
+      .flatMap((e) => {
+        const f = first([e.headword, ...e.contexts.map((x) => x.surface)]);
+        const { id, headword, meaning, definition, ipa, interval_days } = e;
+        return f ? [{ at: f.at, v: { id, headword, term: f.term, meaning, definition, ipa, interval_days } }] : [];
+      })
+      .sort((x, y) => x.at - y.at)
+      .filter((x, i, all) => all.findIndex((y) => y.v.headword.toLowerCase() === x.v.headword.toLowerCase()) === i);
+    return { concepts: found.sort((x, y) => x.at - y.at).map((x) => x.c), vocab: words.map((x) => x.v) };
+  },
+  comprehension_question: ({ includeEdgeCase }: { articleId: number; includeEdgeCase: boolean }): ComprehensionPrompt => ({
+    question: "MVCCでは読み手がなぜ書き手を待たずに済むのか、自分の言葉で説明してください。",
+    edge_case_prompt: includeEdgeCase ? "長いトランザクションが古い版を持ち続けたら、何が起きますか。" : null,
+    external_knowledge_note: null,
+  }),
+  comprehension_evaluate: ({ answer }: { articleId: number; question: string; answer: string; edgeCasePrompt: string | null }): ComprehensionFeedback => {
+    if (!answer.trim()) {
+      reject("learning.badAnswer", { max: 4000 });
+    }
+    return {
+      feedback: "スナップショットの考え方は合っています。",
+      gaps: ["古い版を消すタイミング(vacuum)に触れていません"],
+      external_knowledge_note: "vacuumは記事には書かれていない一般知識です",
+      concept_note_draft: "読み手はスナップショットを読む。古い版はvacuumで消える。",
+      suggested_concept_name: "MVCC",
+    };
+  },
+  exercise_hint: ({ level }: { articleId: number; level: number; stuckNote: string | null }): ExerciseHint => {
+    if (level < 1 || level > 3) {
+      reject("learning.badLevel", {});
+    }
+    return { level, hint: ["まず不変条件を書き出す", "CASで先頭を差し替える", "loop: read head; CAS(head, new)"][level - 1] };
+  },
   chat_ask: ({ threadId, question, scope, llm }: { threadId: number | null; question: string; scope: ChatScope; llm: ChainEntry | null }): ChatMessage => {
     const thread = threadId ?? Math.max(0, ...threads.map((t) => t.id)) + 1;
     if (threadId == null) {

@@ -51,7 +51,7 @@ test("the side panel's tabs: メモ, 要約･目次 with the article's headings
   await openSnapshot(app);
   await app.locator(".docbar").getByRole("button", { name: "サイドパネル", exact: true }).click();
   const panel = app.getByRole("complementary", { name: "サイドパネル" });
-  await expect(panel.getByRole("tab")).toHaveText(["メモ", "要約･目次", "情報"]);
+  await expect(panel.getByRole("tab")).toHaveText(["メモ", "要約･目次", /^学習\d*$/, "情報"]);
   await expect(panel.getByRole("tab", { name: "メモ" })).toHaveAttribute("aria-selected", "true");
   await expect(panel.getByRole("textbox", { name: "メモ" })).toBeVisible();
 

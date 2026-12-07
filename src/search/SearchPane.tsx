@@ -21,7 +21,7 @@ const KINDS: [SearchKind, PlainKey][] = [
   ["notes", "searchPane.kindNotes"],
   ["concepts", "searchPane.kindConcepts"],
 ];
-const DOC_LABEL = {
+export const DOC_LABEL = {
   sticky: "searchPane.docSticky",
   article_note: "searchPane.docNote",
   workbench_pad: "searchPane.docPad",

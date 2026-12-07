@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /** The tabs of the right companion beside a document. */
-export type CompanionTab = "note" | "summary" | "info" | "stickies";
+export type CompanionTab = "note" | "summary" | "learn" | "info" | "stickies";
 
 /** `seq`: the last jump to a summary's source that opened the summary, so a remount does not open it again. */
 interface Companion {
