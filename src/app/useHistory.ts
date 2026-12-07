@@ -1,18 +1,22 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { NO_HISTORY, arrived, canGo, go, placeKey, visit, type Place } from "./history";
+import { NO_HISTORY, arrived, canGo, go, placeKey, visit, type History, type Place } from "./history";
 
 /**
  * In-app history (H4): every new `place` is a visit; back / forward hand a visited one to `restore`.
- * Off (`enabled` false) where there is nothing to go back to.
+ * Off (`enabled` false) where there is nothing to go back to. Each workbench (`desk`) has a history of its own: tab ids
+ * count up per layout, so a place on one desk would name another desk's tab.
  */
-export function useHistory(place: Place, restore: (p: Place) => void, enabled: boolean) {
-  const [hist, setHist] = useState(NO_HISTORY);
+export function useHistory(place: Place, restore: (p: Place) => void, enabled: boolean, desk: number | null) {
+  const [all, setAll] = useState<ReadonlyMap<number | null, History>>(new Map());
+  const hist = all.get(desk) ?? NO_HISTORY;
+  const setHist = (f: (h: History) => History) => setAll((a) => new Map(a).set(desk, f(a.get(desk) ?? NO_HISTORY)));
   /** Set by a back / forward step: the place it lands on replaces that entry rather than cutting the ones ahead. */
   const [stepping, setStepping] = useState(false);
   const here = placeKey(place);
   const [seen, setSeen] = useState<string | null>(null);
-  if (enabled && seen !== here) {
-    setSeen(here);
+  const seenHere = `${desk}:${here}`;
+  if (enabled && seen !== seenHere) {
+    setSeen(seenHere);
     setHist((h) => (stepping ? arrived(h, place) : visit(h, place)));
     setStepping(false);
   }
@@ -26,7 +30,7 @@ export function useHistory(place: Place, restore: (p: Place) => void, enabled: b
     if (!p) {
       return;
     }
-    setHist(next);
+    setHist(() => next);
     if (placeKey(p) === here) {
       return;
     }

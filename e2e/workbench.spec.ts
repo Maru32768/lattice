@@ -161,6 +161,23 @@ test("Vim: the Pad tab takes a pad saved elsewhere while nothing is written, and
   await expect(view.getByRole("alert")).toHaveCount(0);
 });
 
+test("back and forward stay within the desk on screen, whose tab ids another desk's places would name", async ({ app }) => {
+  await row(app, a.title!).click();
+  await expect(tabTitles(app)).toHaveText([a.title!]);
+  await switchTo(app, "MVCC調査");
+  await row(app, b.title!).click();
+  await expect(tabTitles(app)).toHaveText([b.title!]);
+  for (let i = 0; i < 3; i++) {
+    await app.keyboard.press("Alt+ArrowLeft");
+  }
+  await expect(tabTitles(app), "the scratch desk's article does not come over").toHaveText([b.title!]);
+
+  await switchTo(app, "自由机(Scratch)");
+  await expect(tabTitles(app)).toHaveText([a.title!]);
+  await app.keyboard.press("Alt+ArrowRight");
+  await expect(tabTitles(app), "nor the other way").toHaveText([a.title!]);
+});
+
 test("the palette switches workbench", async ({ app }) => {
   await app.keyboard.press("Control+p");
   await app.keyboard.type("机を切り替え MVCC");
