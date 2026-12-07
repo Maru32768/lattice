@@ -2,7 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Lattice is a local-first Windows desktop app (Tauri 2 + React 19) for collecting, reading, translating and searching technical articles. User docs: `README.md`, `docs/guide.md`. Developer docs: `docs/development.md`. Design decisions per feature (Japanese): `docs/design-review.md`; planned work: `docs/roadmap.md`.
+Lattice is a local-first Windows desktop app (Tauri 2 + React 19) for collecting, reading, translating, searching and learning from technical content — including standalone articles and papers, multi-page technical documentation/books (e.g., `kernel-internals.org`), and interactive coding/learning sites (e.g., `builddistributedsystem.com`). User docs: `README.md`, `docs/guide.md`. Developer docs: `docs/development.md`. Design decisions per feature (Japanese): `docs/design-review.md`; planned work: `docs/roadmap.md`.
+
+## Product Scope
+
+- **The in-app general browser is a core capability, not an auxiliary fallback.** Users follow links across multi-page technical docs and interact with coding/learning sites directly in Page view with mixed translation, tabs, and side-by-side panes — not only saved single-page Reader articles.
+- **Technical learning support is a core pillar.** Features that deepen comprehension and retention are meant to be strengthened. The current quiz and SM-2 SRS review implementation is not fixed and is open to removal or redesign.
 
 ## Commands
 
