@@ -643,6 +643,9 @@ function TranslationStatus({
 
 const READER_TABS: readonly CompanionTab[] = ["note", "summary", "learn", "info"];
 
+/** Articles whose clean reads this app session has sent: a Reader built again (a tab switch, opening it again) is no new read. */
+const cleanReadsSent = new Set<number>();
+
 export function Reader({
   tabId,
   view,
@@ -1063,7 +1066,7 @@ export function Reader({
   }
 
   /** This session's flips to the translation: the sentences already signalled, and the words in them (no clean read). */
-  const flips = useRef({ sentences: new Set<string>(), words: new Set<number>(), finished: false });
+  const flips = useRef({ sentences: new Set<string>(), words: new Set<number>() });
   /** A sentence turned from English to its translation: a sign its word was not read (`record_flip_signal`). */
   function signalFlip(b: Block, i: number) {
     const key = `${b.id}:${i}`;
@@ -1090,12 +1093,30 @@ export function Reader({
     }
   }
 
-  /** Read to the end in English (原文 / 混在): the words being learnt that showed in English and were never flipped. */
-  function finishReading(el: HTMLElement) {
-    if (!english || flips.current.finished || (mode !== "original" && mode !== "mixed") || el.scrollTop + el.clientHeight < el.scrollHeight * 0.85) {
+  /** The highest place read from since the text turned English: arriving at a kept place, or switching language at the end, is no reading. */
+  const readFrom = useRef(0);
+  /** The view moved or showed: at the end, or with the whole text in view, a place to check, and in English a clean read. */
+  function read(el: HTMLElement) {
+    readFrom.current = Math.min(readFrom.current, el.scrollTop);
+    if (el.clientHeight === 0 || blocks.length === 0) {
       return;
     }
-    flips.current.finished = true;
+    const fits = el.scrollHeight <= el.clientHeight + 2;
+    if (!atEnd && (fits || el.scrollTop + el.clientHeight >= el.scrollHeight * 0.9)) {
+      setAtEnd(true);
+    }
+    // Half the text scrolled through in English at least.
+    const readThrough = el.scrollTop + el.clientHeight >= el.scrollHeight * 0.85 && el.scrollTop - readFrom.current >= (el.scrollHeight - el.clientHeight) / 2;
+    if (fits || readThrough) {
+      finishReading();
+    }
+  }
+
+  /** Read to the end in English (原文 / 混在): the words being learnt that showed in English and were never flipped. */
+  function finishReading() {
+    if (!english || cleanReadsSent.has(a.id) || (mode !== "original" && mode !== "mixed")) {
+      return;
+    }
     const shownEnglish = blocks
       .filter((b) => TRANSLATABLE.has(b.kind))
       .flatMap((b) =>
@@ -1107,12 +1128,37 @@ export function Reader({
       .join("\n");
     const ids = learning.filter((e) => !flips.current.words.has(e.id) && anyForm(formsOf(e))?.test(shownEnglish)).map((e) => e.id);
     if (ids.length) {
+      cleanReadsSent.add(a.id);
       api
         .vocabRecordCleanReads(ids)
         .then(onVocabChanged)
         .catch(() => {});
     }
   }
+
+  const onShown = useEffectEvent((el: HTMLElement) => {
+    readFrom.current = el.scrollTop;
+    read(el);
+  });
+  // After the place restored above, which scrolls with no reading.
+  useLayoutEffect(() => {
+    if (scrollEl.current) {
+      onShown(scrollEl.current);
+    }
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a new language starts the reading again
+  }, [mode, scrollEl]);
+  // A text that fits never scrolls: it is read once it shows (blocks arriving, a hidden tab shown).
+  const onResize = useEffectEvent(() => {
+    const el = scrollEl.current;
+    if (el && el.scrollHeight <= el.clientHeight + 2) {
+      read(el);
+    }
+  });
+  useEffect(() => {
+    const ro = new ResizeObserver(() => onResize());
+    [scrollEl.current, blocksEl.current].forEach((el) => el && ro.observe(el));
+    return () => ro.disconnect();
+  }, [scrollEl]);
 
   /** Flips sentences of a block: one (its tooltip), or all of them to the other language (the marker, Enter). */
   function flip(b: Block, piece?: number) {
@@ -1214,11 +1260,7 @@ export function Reader({
             if (cap && !cap.status) {
               setCap(null);
             }
-            finishReading(e.currentTarget);
-            const el = e.currentTarget;
-            if (!atEnd && el.scrollTop + el.clientHeight >= el.scrollHeight * 0.9) {
-              setAtEnd(true);
-            }
+            read(e.currentTarget);
           }}
           onPointerDown={(e) => {
             pressed.current = onText(e) || (onAnswer(e) && answerPassage()) ? null : selectedRange();

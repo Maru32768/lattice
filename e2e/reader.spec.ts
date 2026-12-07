@@ -1,4 +1,4 @@
-import { test, expect, list, listRow, callsOf } from "./harness.ts";
+import { test, expect, list, listRow, callsOf, sidePanel } from "./harness.ts";
 import { ARTICLES, MARKDOWN_ID, SNAPSHOT_ID, blocksOf } from "./fixtures.ts";
 
 const snapshot = ARTICLES.find((a) => a.id === SNAPSHOT_ID)!;
@@ -314,4 +314,49 @@ test("flipping English to the translation signals its word; reading on without a
     .toContainEqual({
       capture: { surface: "Write skew", sentence: skew.text, article_id: snapshot.id, block_id: skew.id },
     });
+});
+
+const toEnd = (page: import("@playwright/test").Page) => page.locator(".doc-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+
+test("a clean read counts once a session: opening the article again and reading it again is no new read", async ({ app }) => {
+  await app.setViewportSize({ width: 1440, height: 360 });
+  await open(app, snapshot.title!);
+  await app.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "原文", exact: true }).click();
+  await toEnd(app);
+  await expect.poll(() => callsOf(app, "vocab_record_clean_reads")).toHaveLength(1);
+  for (let i = 0; i < 2; i++) {
+    await open(app, other.title!);
+    await open(app, snapshot.title!);
+    await app.locator(".doc-scroll").evaluate((el) => el.scrollTo(0, 0));
+    await toEnd(app);
+  }
+  await app.waitForTimeout(300);
+  expect(await callsOf(app, "vocab_record_clean_reads")).toHaveLength(1);
+});
+
+test("reaching the end in 訳文 and switching to 原文 there is no clean read, until the text is read through in English", async ({ app }) => {
+  await app.setViewportSize({ width: 1440, height: 360 });
+  await open(app, snapshot.title!);
+  const seg = app.getByRole("group", { name: "表示言語" });
+  await seg.getByRole("button", { name: "訳文", exact: true }).click();
+  await toEnd(app);
+  await seg.getByRole("button", { name: "原文", exact: true }).click();
+  await toEnd(app);
+  await app.locator(".doc-scroll").evaluate((el) => el.scrollBy(0, -1));
+  await app.waitForTimeout(300);
+  expect(await callsOf(app, "vocab_record_clean_reads")).toEqual([]);
+  await app.locator(".doc-scroll").evaluate((el) => el.scrollTo(0, 0));
+  await toEnd(app);
+  await expect.poll(() => callsOf(app, "vocab_record_clean_reads")).toEqual([{ ids: [2] }]);
+});
+
+test("a text that fits the view is read once it shows: a clean read and the check offered, with no scroll", async ({ app }) => {
+  await app.setViewportSize({ width: 1440, height: 3000 });
+  await open(app, snapshot.title!);
+  await expect(app.locator(".doc-scroll")).toHaveJSProperty("scrollTop", 0);
+  expect(await app.locator(".doc-scroll").evaluate((el) => el.scrollHeight <= el.clientHeight + 2), "the whole text in view").toBe(true);
+  await app.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "原文", exact: true }).click();
+  await expect.poll(() => callsOf(app, "vocab_record_clean_reads")).toEqual([{ ids: [2] }]);
+  const pane = await sidePanel(app, "学習");
+  await expect(pane.getByText("区切りです。1問チェックで理解を確かめてみませんか。")).toBeVisible();
 });
