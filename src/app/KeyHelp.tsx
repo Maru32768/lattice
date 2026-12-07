@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Kbd } from "../ui/Icon";
+import { Icon, Kbd } from "../ui/Icon";
 import { coverStyle, useCover } from "../ui/Popover";
 import { useT } from "../i18n";
 import { useBindings } from "../lib/keys";
@@ -15,10 +15,11 @@ export function KeyHelp({ onClose }: { onClose: () => void }) {
   const scrim = useRef<HTMLDivElement>(null);
   const clear = useCover(scrim, true);
   const body = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     body.current?.focus();
-    return () => prev?.focus?.();
+    return () => prev?.focus?.({ preventScroll: true });
   }, []);
 
   function keys(e: React.KeyboardEvent) {
@@ -29,9 +30,15 @@ export function KeyHelp({ onClose }: { onClose: () => void }) {
       onClose();
       return;
     }
+    // Focus that leaves the modal strands it: the app drops every key while an overlay is open, Escape included.
+    if (e.key === "Tab") {
+      e.preventDefault();
+      (document.activeElement === close.current ? body.current : close.current)?.focus();
+      return;
+    }
     // The document's scroll keys, one key each: a chord such as gg would need the key machine for one dialog.
     const move = k ? SCROLLS.find((id) => bindings[id].includes(k)) : undefined;
-    if (move && body.current) {
+    if (move && body.current && e.target !== close.current) {
       e.preventDefault();
       e.stopPropagation();
       scrollDoc(body.current, move, 1);
@@ -50,7 +57,12 @@ export function KeyHelp({ onClose }: { onClose: () => void }) {
       }}
     >
       <div className="pal key-help" role="dialog" aria-modal="true" aria-label={t("keys.keyHelp")} tabIndex={-1} onKeyDown={keys}>
-        <h2>{t("keys.keyHelp")}</h2>
+        <div className="key-help-head">
+          <h2>{t("keys.keyHelp")}</h2>
+          <button ref={close} className="ib" onClick={onClose} aria-label={t("common.close")} title={t("common.close")}>
+            <Icon name="x" />
+          </button>
+        </div>
         <div className="pal-list" ref={body} tabIndex={-1}>
           {ACTION_GROUPS.map((g) => ({ ...g, actions: g.actions.filter((a) => bindings[a.id].length > 0) }))
             .filter((g) => g.actions.length > 0)

@@ -500,13 +500,20 @@ export default function App() {
   }
 
   // ---- article actions ----------------------------------------------------------------------
-  async function act(task: () => Promise<unknown>, id?: number) {
-    await task()
+  /** False when the task or the reload failed; the banner then says why. */
+  function act(task: () => Promise<unknown>, id?: number): Promise<boolean> {
+    return task()
       .then(() => {
         const pages = allTabs(layoutRef.current).filter((t): t is PageTab => t.kind === "page");
         return Promise.all([refresh(), id != null && viewsRef.current.has(id) && loadView(id), ...pages.map((t) => refreshSaved(t.id, t.url))]);
       })
-      .catch(fail);
+      .then(
+        () => true,
+        (e: unknown) => {
+          fail(e);
+          return false;
+        },
+      );
   }
   // Opening an article reads it.
   const markRead = useEffectEvent((id: number) => {
@@ -582,11 +589,13 @@ export default function App() {
       }
     }
   }
+  /** Rejects when the group stays, so Organize › Groups reports the failure rather than a deletion. */
   async function deleteGroup(id: number) {
-    await act(() => api.deleteGroup(id));
+    await api.deleteGroup(id);
     if (scope.kind === "group" && scope.id === id) {
       setScope({ kind: "all" });
     }
+    await refresh();
   }
 
   // ---- feed folders (H25) --------------------------------------------------------------------
@@ -600,8 +609,7 @@ export default function App() {
     void act(() => api.reorderFeedFolders(ids));
   }
   async function removeFeed(id: number) {
-    await act(() => api.removeFeed(id));
-    if (scope.kind === "feed" && scope.id === id) {
+    if ((await act(() => api.removeFeed(id))) && scope.kind === "feed" && scope.id === id) {
       setScope({ kind: "all" });
     }
   }
@@ -612,8 +620,7 @@ export default function App() {
     setMarking({ ids, desc: t("app.markFeedReadDesc", { title: feedName(f) }) });
   }
   async function deleteFolder(id: number) {
-    await act(() => api.deleteFeedFolder(id));
-    if (scope.kind === "folder" && scope.id === id) {
+    if ((await act(() => api.deleteFeedFolder(id))) && scope.kind === "folder" && scope.id === id) {
       setScope({ kind: "all" });
     }
   }
@@ -1180,7 +1187,7 @@ export default function App() {
             .catch(fail)
         }
         onRenameGroup={(id, name) => act(() => api.renameGroup(id, name))}
-        onDeleteGroup={deleteGroup}
+        onDeleteGroup={(id) => void deleteGroup(id).catch(fail)}
         onRenameFolder={(id, name) => act(() => api.renameFeedFolder(id, name))}
         onDeleteFolder={deleteFolder}
         onRenameFeed={(id, name) => act(() => api.renameFeed(id, name))}
@@ -1341,11 +1348,20 @@ export default function App() {
     );
   };
 
+  const banner = error && (
+    <div className="banner" role="alert">
+      <span className="grow">{t.msg(error)}</span>
+      <button className="ib" onClick={() => setError(null)} aria-label={t("common.close")}>
+        ×
+      </button>
+    </div>
+  );
   if (HOST.kind === "chat") {
     return (
       <CoverContext.Provider value={coverRect}>
         <div className="shell">
           <TitleBar />
+          {banner}
           <div className="app solo" data-kb-pane={paneFocus.kbPane ?? undefined}>
             <ChatPane
               article={chat.article}
@@ -1369,6 +1385,7 @@ export default function App() {
         {/* A pop-out's top tab strips are its title bar (H19, DocArea). */}
         {HOST.kind !== "doc" && <TitleBar history={{ back: history.back, forward: history.forward, onGo: history.step }} onPalette={openPalette} />}
         {IS_MAIN && <UpdateNotice onOpenUrl={(url) => openPage(url)} />}
+        {banner}
         {IS_MAIN && <McpApprovals />}
         <ContextMenu label={t("articleMenu.label")} items={ctxItems} targets={MENU_TARGETS}>
           <div
@@ -1523,14 +1540,6 @@ export default function App() {
             {IS_MAIN && screen === "library" && !search && listOpen && splitter("list")}
             {screen === "library" && (
               <div className="doc-area-wrap" onContextMenu={tabMenu}>
-                {error && (
-                  <div className="banner" role="alert">
-                    <span className="grow">{t.msg(error)}</span>
-                    <button className="ib" onClick={() => setError(null)} aria-label={t("common.close")}>
-                      ×
-                    </button>
-                  </div>
-                )}
                 <WordMarksContext.Provider value={marks}>
                   <DocArea
                     layout={layout}

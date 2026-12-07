@@ -532,10 +532,16 @@ export function Palette({
         onClose();
         actions.search(raw.replace(/^\?/, "").trim());
       }
-    } else if (k === "Tab" && items[act]?.stack) {
+    } else if (k === "Tab") {
+      // Focus that leaves the modal strands it: the app drops every key while an overlay is open, Escape included.
       e.preventDefault();
-      items[act].stack();
-      edit("");
+      const stack = !e.shiftKey && items[act]?.stack;
+      if (stack) {
+        stack();
+        edit("");
+      } else {
+        input.current?.focus();
+      }
     }
   }
 

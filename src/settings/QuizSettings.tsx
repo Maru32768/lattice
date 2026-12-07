@@ -4,18 +4,9 @@ import { AUTO_KEY, autoplay, setAutoplay } from "../vocab/speech";
 import { api, type ReviewSettings } from "../api";
 import { useT } from "../i18n";
 import { useSynced } from "../lib/prefs";
+import { MIN_INTERVAL_MAX, UNITS, minIntervalOf, unitOf, wholeIn } from "./quizInterval";
 
-const UNITS = [
-  ["quizSettings.days", 24 * 60],
-  ["quizSettings.hours", 60],
-  ["quizSettings.minutes", 1],
-] as const;
-
-/** The largest unit the minutes divide into evenly: 1440 → 1 日, 90 → 90 分. */
-const split = (minutes: number) => {
-  const [label, size] = UNITS.find(([, size]) => minutes % size === 0)!;
-  return { n: minutes / size, size, label };
-};
+type Count = "new_per_day" | "reviews_per_day" | "max_interval_days";
 
 /** Settings › 復習: the daily limits and the interval bounds of spaced repetition, and whether word cards speak. */
 export function QuizSettings() {
@@ -23,6 +14,9 @@ export function QuizSettings() {
   const [value, setValue] = useState<ReviewSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [auto, setAuto] = useSynced(AUTO_KEY, autoplay);
+  // What is typed is kept apart from what is saved, so a cleared or half-typed field neither saves nor moves the unit.
+  const [drafts, setDrafts] = useState<Partial<Record<Count | "min", string>>>({});
+  const [unit, setUnit] = useState<number | null>(null);
 
   useEffect(() => {
     api
@@ -31,12 +25,15 @@ export function QuizSettings() {
       .catch((e: unknown) => setError(String(e)));
   }, []);
 
-  async function save(next: ReviewSettings) {
+  async function save(prev: ReviewSettings, next: ReviewSettings) {
     setValue(next);
     setError(null);
     try {
       await api.setReviewSettings(next);
     } catch (e) {
+      setValue(prev);
+      setDrafts({});
+      setUnit(null);
       setError(String(e));
     }
   }
@@ -48,27 +45,52 @@ export function QuizSettings() {
       </p>
     ) : null;
   }
-  const min = split(value.min_interval_minutes);
-  const num = (id: string, key: keyof ReviewSettings, max: number) => (
+  const size = unit ?? unitOf(value.min_interval_minutes);
+  const minText = drafts.min ?? String(value.min_interval_minutes / size);
+  const num = (id: string, key: Count, lo: number, hi: number) => (
     <input
       id={id}
       className="input sm num"
       type="number"
-      min={0}
-      max={max}
-      value={value[key]}
-      onChange={(e) => void save({ ...value, [key]: Number(e.target.value) })}
+      min={lo}
+      max={hi}
+      step={1}
+      value={drafts[key] ?? value[key]}
+      onChange={(e) => {
+        const text = e.target.value;
+        setDrafts((d) => ({ ...d, [key]: text }));
+        const n = wholeIn(text, lo, hi);
+        if (n != null) {
+          void save(value, { ...value, [key]: n });
+        }
+      }}
+      onBlur={() => settle(key)}
     />
   );
+  const minInterval = (text: string, unitSize: number) => {
+    setDrafts((d) => ({ ...d, min: text }));
+    setUnit(unitSize);
+    const minutes = minIntervalOf(text, unitSize);
+    if (minutes != null) {
+      void save(value, { ...value, min_interval_minutes: minutes });
+    }
+  };
+  /** Leaving a field shows what is saved again; the shortest interval keeps its unit only when it was saved in it. */
+  const settle = (key: Count | "min") => {
+    if (key === "min" && minIntervalOf(minText, size) == null) {
+      setUnit(null);
+    }
+    setDrafts((d) => ({ ...d, [key]: undefined }));
+  };
 
   return (
     <div className="grp">
       <SetRow title={t("quizSettings.newPerDay")} htmlFor="review-new" desc={t("quizSettings.newPerDayDesc")}>
-        {num("review-new", "new_per_day", 9999)}
+        {num("review-new", "new_per_day", 0, 9999)}
         <span className="muted">{t("quizSettings.cards")}</span>
       </SetRow>
       <SetRow title={t("quizSettings.reviewsPerDay")} htmlFor="review-max" desc={t("quizSettings.reviewsPerDayDesc")}>
-        {num("review-max", "reviews_per_day", 9999)}
+        {num("review-max", "reviews_per_day", 0, 9999)}
         <span className="muted">{t("quizSettings.cards")}</span>
       </SetRow>
       <SetRow title={t("quizSettings.minInterval")} htmlFor="review-min" desc={t("quizSettings.minIntervalDesc")}>
@@ -77,15 +99,13 @@ export function QuizSettings() {
           className="input sm num"
           type="number"
           min={1}
-          value={min.n}
-          onChange={(e) => void save({ ...value, min_interval_minutes: Number(e.target.value) * min.size })}
+          max={MIN_INTERVAL_MAX / size}
+          step={1}
+          value={minText}
+          onChange={(e) => minInterval(e.target.value, size)}
+          onBlur={() => settle("min")}
         />
-        <select
-          className="select"
-          aria-label={t("quizSettings.minIntervalUnit")}
-          value={min.size}
-          onChange={(e) => void save({ ...value, min_interval_minutes: min.n * Number(e.target.value) })}
-        >
+        <select className="select" aria-label={t("quizSettings.minIntervalUnit")} value={size} onChange={(e) => minInterval(minText, Number(e.target.value))}>
           {UNITS.map(([label, size]) => (
             <option key={size} value={size}>
               {t(label)}
@@ -94,7 +114,7 @@ export function QuizSettings() {
         </select>
       </SetRow>
       <SetRow title={t("quizSettings.maxInterval")} htmlFor="review-longest" desc={t("quizSettings.maxIntervalDesc")}>
-        {num("review-longest", "max_interval_days", 36500)}
+        {num("review-longest", "max_interval_days", 1, 36500)}
         <span className="muted">{t("quizSettings.days")}</span>
       </SetRow>
       <SetRow title={t("quizSettings.autoplay")} htmlFor="review-autoplay" desc={t("quizSettings.autoplayDesc")}>
