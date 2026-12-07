@@ -735,3 +735,25 @@ for (const vim of [false, true]) {
     await hasText(input, vim ? "> quoted" : "> quoted\n");
   });
 }
+
+test("deleting a conversation asks first, and Esc keeps it", async ({ app }) => {
+  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  const pick = app.getByRole("button", { name: "会話を選ぶ" });
+  await pick.click();
+  await app.getByRole("menuitemradio", { name: "Kafkaのexactly-once" }).click();
+  await pick.click();
+  await app.getByRole("menuitem", { name: "この会話を削除" }).click();
+  const confirm = app.getByRole("alertdialog", { name: "この会話を削除しますか？" });
+  await expect(confirm).toBeVisible();
+  await app.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(app.locator(".chat"), "Esc closes only the question").toBeVisible();
+  expect(await callsOf(app, "chat_delete_thread")).toEqual([]);
+
+  await pick.click();
+  await app.getByRole("menuitem", { name: "この会話を削除" }).click();
+  await confirm.getByRole("button", { name: "削除", exact: true }).click();
+  await expect.poll(() => callsOf(app, "chat_delete_thread").then((c) => c.length)).toBe(1);
+  await pick.click();
+  await expect(app.getByRole("menuitemradio", { name: "Kafkaのexactly-once" })).toHaveCount(0);
+});

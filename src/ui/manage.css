@@ -59,8 +59,6 @@
 .manage .st.err { color: var(--err); align-items: baseline; white-space: normal; max-width: 300px; overflow-wrap: anywhere; }
 .manage .st.err i { background: var(--err); transform: translateY(-1px); }
 .manage tr.err > td { background: var(--err-row); }
-.manage tr.confirm > td { background: var(--foot); padding: 12px; }
-.manage .confirm-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .manage tr.edit > td { background: var(--foot); padding: 12px 16px; }
 .manage .feed-edit { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
 .manage .feed-edit > label, .manage .feed-edit > .lbl { font-size: 12px; color: var(--ink2); }
@@ -68,7 +66,6 @@
 .manage .feed-edit .input { flex: 1; min-width: 200px; background: var(--doc); }
 .manage .feed-edit .muted { font-size: 12px; }
 .manage .feed-edit p { margin: 0; }
-.manage .confirm-line .muted { font-size: 12px; }
 
 /* Jobs */
 .manage .wrap.wide { max-width: 1160px; padding: 24px 36px 60px; gap: 18px; }
@@ -237,3 +234,5 @@
 .manage .provider-health .ph-h { font-size: 12.5px; color: var(--ink); }
 .manage .provider-health .ph-e { font-size: 12px; color: var(--ink2); overflow-wrap: anywhere; }
 .manage .provider-health .ph-d { font-size: 12px; }
+/* The result of a row's action stays in view however far down the list that row is. */
+.manage .organize-msgs { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 4px; padding: 8px 0; background: var(--bg); }

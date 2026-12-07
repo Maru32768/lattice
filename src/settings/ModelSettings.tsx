@@ -4,6 +4,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { api, type ChainEntry, type Effort, type KeySource, type LlmSettings, type ProviderHealth, type ProviderKind } from "../api";
 import { SetRow } from "../ui/SetRow";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ProviderHealthNotice } from "./ProviderHealth";
 import { CUSTOM, EFFORTS, PROVIDERS, type EntryChoice, presets, toChoice, toEntry } from "./providers";
 import { useT, type T } from "../i18n";
@@ -87,6 +88,7 @@ export function ModelSettings() {
   const [keys, setKeys] = useState({ openai: "", gemini: "", anthropic: "" });
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deletingKey, setDeletingKey] = useState<keyof typeof KEYS | null>(null);
 
   async function load() {
     const [s, h] = await Promise.all([api.llmSettings(), api.llmHealth()]);
@@ -278,7 +280,7 @@ export function ModelSettings() {
                 <button
                   className="btn ghost"
                   disabled={source !== "stored"}
-                  onClick={() => run(() => api.setApiKey(kind, null), t("modelSettings.keyDeleted", { label }))}
+                  onClick={() => setDeletingKey(kind)}
                   aria-label={t("modelSettings.deleteKey", { label })}
                 >
                   {t("common.delete")}
@@ -306,6 +308,20 @@ export function ModelSettings() {
         <p role="alert" className="msg error-text">
           {t.msg(error)}
         </p>
+      )}
+      {deletingKey && (
+        <ConfirmDialog
+          title={t("modelSettings.confirmDeleteKey", { label: KEYS[deletingKey][0] })}
+          confirm={t("common.delete")}
+          onConfirm={() => {
+            const kind = deletingKey;
+            setDeletingKey(null);
+            void run(() => api.setApiKey(kind, null), t("modelSettings.keyDeleted", { label: KEYS[kind][0] }));
+          }}
+          onCancel={() => setDeletingKey(null)}
+        >
+          <p>{t("modelSettings.deleteKeyDesc")}</p>
+        </ConfirmDialog>
       )}
     </>
   );

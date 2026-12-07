@@ -7,6 +7,7 @@ import { GRADES } from "./quiz";
 import { relTime } from "../lib/time";
 import { Menu } from "../ui/Popover";
 import { Icon } from "../ui/Icon";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import "../ui/manage.css";
 import "./quiz.css";
 import { useT, type T } from "../i18n";
@@ -37,6 +38,7 @@ export function QuizReview({
   const [error, setError] = useState<string | null>(null);
   // Cards start on a press, not on opening the screen: a word card speaks as it appears.
   const [started, setStarted] = useState(false);
+  const [removing, setRemoving] = useState<{ id: number; title: string } | null>(null);
 
   async function run(task: () => Promise<void>) {
     setError(null);
@@ -171,7 +173,7 @@ export function QuizReview({
                   item.type === "quiz"
                     ? [
                         { label: t("quizReview.removeCard"), onSelect: () => void dropCard() },
-                        { label: t("quizReview.removeArticle"), onSelect: () => void dropArticle(item.article_id) },
+                        { label: t("quizReview.removeArticle"), onSelect: () => setRemoving({ id: item.article_id, title: item.article_title }) },
                       ]
                     : [{ label: t("vocabCard.suspend"), onSelect: () => void dropCard() }]
                 }
@@ -242,7 +244,7 @@ export function QuizReview({
                       <td className="r">
                         <button
                           className="btn sm ghost"
-                          onClick={() => void dropArticle(a.article_id)}
+                          onClick={() => setRemoving({ id: a.article_id, title: a.title })}
                           aria-label={t("quizReview.removeTitle", { title: a.title })}
                         >
                           {t("quizReview.remove")}
@@ -256,6 +258,19 @@ export function QuizReview({
           </>
         )}
       </div>
+      {removing && (
+        <ConfirmDialog
+          title={t("quizReview.confirmRemove", { title: removing.title })}
+          confirm={t("quizReview.remove")}
+          onConfirm={() => {
+            setRemoving(null);
+            void dropArticle(removing.id);
+          }}
+          onCancel={() => setRemoving(null)}
+        >
+          <p>{t("quizReview.removeDesc")}</p>
+        </ConfirmDialog>
+      )}
     </main>
   );
 }

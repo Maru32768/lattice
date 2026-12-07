@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type TagCount } from "../api";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { dropSaved } from "./drafts";
 import { useT } from "../i18n";
 
 /** Genres with counts: add, rename, merge (rename onto an existing genre), delete unused ones. */
@@ -11,6 +13,7 @@ export function GenreSettings({ onChanged }: { onChanged: () => void }) {
   const [adding, setAdding] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [merging, setMerging] = useState<{ from: TagCount; into: TagCount; to: string } | null>(null);
 
   const load = () =>
     api
@@ -24,15 +27,20 @@ export function GenreSettings({ onChanged }: { onChanged: () => void }) {
       .catch((e: unknown) => setError(String(e)));
   }, []);
 
-  async function act(task: Promise<void>, done: string) {
+  /** `saved` drops the draft that was saved; the other rows keep theirs. */
+  async function act(task: Promise<void>, done: string, saved?: () => void) {
     setError(null);
     setStatus(null);
-    try {
-      await task;
+    const ok = await task.then(
+      () => true,
+      (e: unknown) => {
+        setError(String(e));
+        return false;
+      },
+    );
+    if (ok) {
       setStatus(done);
-      setDrafts({});
-    } catch (e) {
-      setError(String(e));
+      saved?.();
     }
     void load();
     onChanged();
@@ -42,16 +50,23 @@ export function GenreSettings({ onChanged }: { onChanged: () => void }) {
     const to = (drafts[g.name] ?? g.name).trim();
     const into = genres.find((x) => x.name !== g.name && x.name.toLowerCase() === to.toLowerCase());
     const changed = to !== "" && to !== g.name;
-    const submit = () =>
-      changed &&
-      act(api.renameGenre(g.name, to), into ? t("genreSettings.merged", { name: g.name, name2: into.name }) : t("genreSettings.renamed", { name: g.name, to }));
+    const submit = () => {
+      if (!changed) {
+        return;
+      }
+      if (into) {
+        setMerging({ from: g, into, to });
+      } else {
+        void act(api.renameGenre(g.name, to), t("genreSettings.renamed", { name: g.name, to }), () => setDrafts((d) => dropSaved(d, g.name, to)));
+      }
+    };
     return (
       <form
         key={g.name}
         className="set"
         onSubmit={(e) => {
           e.preventDefault();
-          void submit();
+          submit();
         }}
       >
         <div className="h">
@@ -90,6 +105,20 @@ export function GenreSettings({ onChanged }: { onChanged: () => void }) {
   const existing = genres.find((g) => g.name.toLowerCase() === name.toLowerCase());
   return (
     <>
+      {(status || error) && (
+        <div className="organize-msgs">
+          {status && (
+            <p role="status" className="msg">
+              {status}
+            </p>
+          )}
+          {error && (
+            <p className="msg error-text" role="alert">
+              {t.msg(error)}
+            </p>
+          )}
+        </div>
+      )}
       <form
         className="set"
         onSubmit={(e) => {
@@ -123,15 +152,21 @@ export function GenreSettings({ onChanged }: { onChanged: () => void }) {
       </datalist>
       {genres.length === 0 && <p className="muted">{t("genreSettings.none")}</p>}
       <div className="grp">{genres.map(row)}</div>
-      {status && (
-        <p role="status" className="msg">
-          {status}
-        </p>
-      )}
-      {error && (
-        <p className="msg error-text" role="alert">
-          {t.msg(error)}
-        </p>
+      {merging && (
+        <ConfirmDialog
+          title={t("genreSettings.confirmMerge", { name: merging.from.name, name2: merging.into.name })}
+          confirm={t("genreSettings.merge")}
+          onConfirm={() => {
+            const { from, into, to } = merging;
+            setMerging(null);
+            void act(api.renameGenre(from.name, to), t("genreSettings.merged", { name: from.name, name2: into.name }), () =>
+              setDrafts((d) => dropSaved(d, from.name, to)),
+            );
+          }}
+          onCancel={() => setMerging(null)}
+        >
+          <p>{t("genreSettings.mergeDesc", { name: merging.from.name, name2: merging.into.name, count: merging.from.count })}</p>
+        </ConfirmDialog>
       )}
     </>
   );

@@ -134,6 +134,10 @@ test("今日の復習: due cards one by one with their next intervals, then a su
   const row = main.locator("tr", { hasText: ARTICLES[1].title! });
   await expect(row).toContainText("1 日後");
   await row.getByRole("button", { name: "外す" }).click();
+  await app
+    .getByRole("alertdialog", { name: `「${ARTICLES[1].title}」を復習から外しますか？` })
+    .getByRole("button", { name: "外す", exact: true })
+    .click();
   await expect(main.locator("tr", { hasText: ARTICLES[1].title! })).toHaveCount(0);
   await expect(main.locator(".qz-summary")).toContainText("復習するカードはまだありません");
 });

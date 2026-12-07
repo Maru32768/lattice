@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { r2, type R2Settings, type R2Status } from "../api";
 import { SetRow, Switch } from "../ui/SetRow";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { locale, useT } from "../i18n";
 
 const time = (secs: number) => new Date(secs * 1000).toLocaleString(locale());
@@ -21,6 +22,7 @@ export function R2BackupSection() {
   const [form, setForm] = useState<R2Settings | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deletingSecret, setDeletingSecret] = useState(false);
 
   async function reload(resetForm: boolean) {
     const s = await r2.status();
@@ -130,7 +132,12 @@ export function R2BackupSection() {
             placeholder={status?.has_secret ? t("r2BackupSection.secretSet") : t("common.notSet")}
             autoComplete="off"
           />
-          <button className="btn ghost" onClick={clearSecret} disabled={!status?.has_secret || status.running} aria-label={t("r2BackupSection.deleteSecret")}>
+          <button
+            className="btn ghost"
+            onClick={() => setDeletingSecret(true)}
+            disabled={!status?.has_secret || status.running}
+            aria-label={t("r2BackupSection.deleteSecret")}
+          >
             {t("common.delete")}
           </button>
         </SetRow>
@@ -189,6 +196,19 @@ export function R2BackupSection() {
         <p role="alert" className="msg error-text">
           {t.msg(error)}
         </p>
+      )}
+      {deletingSecret && (
+        <ConfirmDialog
+          title={t("r2BackupSection.confirmDeleteSecret")}
+          confirm={t("common.delete")}
+          onConfirm={() => {
+            setDeletingSecret(false);
+            void clearSecret();
+          }}
+          onCancel={() => setDeletingSecret(false)}
+        >
+          <p>{t("r2BackupSection.deleteSecretDesc")}</p>
+        </ConfirmDialog>
       )}
     </>
   );

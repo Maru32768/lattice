@@ -698,6 +698,8 @@ test("serving to a phone shows the QR code, warns about the open network, and a 
   await expect(app.getByText("#t=")).toHaveCount(0);
   await app.getByLabel("スマホが開くアドレス").fill("https://typed.example");
   await app.getByRole("button", { name: "トークンを作り直す" }).click();
+  await expect.poll(() => callsOf(app, "mobile_regenerate_token").then((c) => c.length), "it asks first").toBe(0);
+  await app.getByRole("alertdialog", { name: "トークンを作り直しますか？" }).getByRole("button", { name: "作り直す" }).click();
   await expect.poll(() => callsOf(app, "mobile_regenerate_token").then((c) => c.length)).toBe(1);
   await expect(app.getByLabel("スマホが開くアドレス"), "what is typed but not saved stays").toHaveValue("https://typed.example");
   await app.getByLabel("ポート").fill("70000");

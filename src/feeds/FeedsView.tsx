@@ -12,6 +12,7 @@ import { SortableRow, rowDndText, useRowSensors } from "../ui/SortableRow";
 import { Icon } from "../ui/Icon";
 import { skippedLines } from "../lib/urlLines";
 import { useFileDrop } from "../ui/useFileDrop";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import "../ui/manage.css";
 import { useT } from "../i18n";
 
@@ -155,7 +156,7 @@ export function FeedsView({
   const [addError, setAddError] = useState<string | null>(null);
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [query, setQuery] = useState("");
-  const [confirming, setConfirming] = useState<number | null>(null);
+  const [confirming, setConfirming] = useState<FeedRow | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
 
   const load = () => Promise.all([api.listFeeds().then(setFeeds), api.listFeedFolders().then(setFolders)]).catch((e: unknown) => setError(String(e)));
@@ -549,166 +550,141 @@ export function FeedsView({
                         </th>
                       </tr>
                     ),
-                    confirming === f.id ? (
-                      <tr key={f.id} className="confirm">
-                        <td colSpan={7}>
-                          <div className="confirm-line">
-                            <div>
-                              <div className="fn">{t("feedsView.confirmDelete", { feedName: feedName(f) })}</div>
-                              <div className="muted">{t("feedsView.deleteDesc", { article_count: f.article_count })}</div>
-                            </div>
-                            <div className="acts">
-                              <button className="btn sm" onClick={() => setConfirming(null)}>
-                                {t("common.cancel")}
-                              </button>
-                              <button className="btn sm danger" onClick={() => remove(f)}>
-                                {t("feedsView.delete")}
-                              </button>
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      [
-                        <SortableRow
-                          key={f.id}
-                          id={f.id}
-                          as="tr"
-                          label={t("feedsView.dragFeed", { feedName: feedName(f) })}
-                          className={f.last_error ? "err" : undefined}
-                        >
-                          {(grip) => (
-                            <>
-                              <td className="pick">
-                                {grip}
-                                <input
-                                  type="checkbox"
-                                  aria-label={t("feedsView.selectFeed", { feedName: feedName(f) })}
-                                  checked={selected.has(f.id)}
-                                  onChange={(e) =>
-                                    setSelected((cur) => {
-                                      const n = new Set(cur);
-                                      if (e.target.checked) {
-                                        n.add(f.id);
-                                      } else {
-                                        n.delete(f.id);
-                                      }
-                                      return n;
-                                    })
-                                  }
-                                />
-                              </td>
-                              <td>
-                                <div className="fn with-ico">
-                                  <Favicon domain={hostOf(f.site_url ?? f.url)} feed={f.id} />
-                                  {feedName(f)}
-                                </div>
-                                <div className="fs">{bare(f.url)}</div>
-                              </td>
-                              <td>
-                                <select
-                                  className="select"
-                                  value={f.folder_id ?? ""}
-                                  disabled={busy}
-                                  aria-label={t("feedsView.folderOf", { feedName: feedName(f) })}
-                                  onChange={(e) => void move([f.id], pickFolder(e.target.value))}
-                                >
-                                  <option value="">{t("feedsView.noFolder")}</option>
-                                  {folderOptions}
-                                </select>
-                              </td>
-                              <td>
-                                {f.last_error ? (
-                                  <span className="st err">
-                                    <i />
-                                    {t.msg(f.last_error)}
-                                  </span>
-                                ) : (
-                                  <span className="st">
-                                    <i />
-                                    {t("feedsView.ok")}
-                                  </span>
-                                )}
-                                {f.filter_note && <div className="st warn">{t.msg(f.filter_note)}</div>}
-                                {f.rejected > 0 && (
-                                  <div>
-                                    <button
-                                      className="btn sm ghost"
-                                      onClick={() => setEditing(f.id)}
-                                      aria-label={t("feedsView.rejectedOf", { feedName: feedName(f), n: f.rejected })}
-                                    >
-                                      {t("feedsView.rejected", { n: f.rejected })}
-                                    </button>
-                                  </div>
-                                )}
-                              </td>
-                              <td className="num when">{relTime(f.last_fetched_at, t)}</td>
-                              <td className="num">
-                                {unread.get(f.id) ?? 0} / {f.article_count}
-                              </td>
-                              <td className="row-acts">
-                                <button
-                                  className="btn sm ghost"
-                                  onClick={() => onShowFeed(f.id)}
-                                  aria-label={t("feedsView.viewArticlesOf", { feedName: feedName(f) })}
-                                >
-                                  {t("feedsView.viewArticles")}
-                                </button>
-                                <button
-                                  className="btn sm ghost"
-                                  onClick={() => setEditing(editing === f.id ? null : f.id)}
-                                  aria-expanded={editing === f.id}
-                                  aria-label={t("feedsView.editOf", { feedName: feedName(f) })}
-                                >
-                                  {t("nav.edit")}
-                                </button>
-                                <button
-                                  className="btn sm ghost"
-                                  onClick={() => setConfirming(f.id)}
-                                  aria-label={t("feedsView.deleteOf", { feedName: feedName(f) })}
-                                >
-                                  {t("common.delete")}
-                                </button>
-                              </td>
-                            </>
-                          )}
-                        </SortableRow>,
-                        editing === f.id && (
-                          <tr key={`${f.id}-edit`} className="edit">
-                            <td colSpan={7}>
-                              <div className="feed-edit">
-                                <FeedEditor
-                                  feed={f}
-                                  onSaved={() => {
-                                    void load();
-                                    onChanged();
-                                  }}
-                                />
-                                <FilterEditor
-                                  feedId={f.id}
-                                  onSaved={() => {
-                                    void load();
-                                    onChanged();
-                                  }}
-                                />
-                                <RejectedList
-                                  feed={f}
-                                  onChanged={() => {
-                                    void load();
-                                    onChanged();
-                                  }}
-                                />
+                    [
+                      <SortableRow
+                        key={f.id}
+                        id={f.id}
+                        as="tr"
+                        label={t("feedsView.dragFeed", { feedName: feedName(f) })}
+                        className={f.last_error ? "err" : undefined}
+                      >
+                        {(grip) => (
+                          <>
+                            <td className="pick">
+                              {grip}
+                              <input
+                                type="checkbox"
+                                aria-label={t("feedsView.selectFeed", { feedName: feedName(f) })}
+                                checked={selected.has(f.id)}
+                                onChange={(e) =>
+                                  setSelected((cur) => {
+                                    const n = new Set(cur);
+                                    if (e.target.checked) {
+                                      n.add(f.id);
+                                    } else {
+                                      n.delete(f.id);
+                                    }
+                                    return n;
+                                  })
+                                }
+                              />
+                            </td>
+                            <td>
+                              <div className="fn with-ico">
+                                <Favicon domain={hostOf(f.site_url ?? f.url)} feed={f.id} />
+                                {feedName(f)}
+                              </div>
+                              <div className="fs">{bare(f.url)}</div>
+                            </td>
+                            <td>
+                              <select
+                                className="select"
+                                value={f.folder_id ?? ""}
+                                disabled={busy}
+                                aria-label={t("feedsView.folderOf", { feedName: feedName(f) })}
+                                onChange={(e) => void move([f.id], pickFolder(e.target.value))}
+                              >
+                                <option value="">{t("feedsView.noFolder")}</option>
+                                {folderOptions}
+                              </select>
+                            </td>
+                            <td>
+                              {f.last_error ? (
+                                <span className="st err">
+                                  <i />
+                                  {t.msg(f.last_error)}
+                                </span>
+                              ) : (
+                                <span className="st">
+                                  <i />
+                                  {t("feedsView.ok")}
+                                </span>
+                              )}
+                              {f.filter_note && <div className="st warn">{t.msg(f.filter_note)}</div>}
+                              {f.rejected > 0 && (
                                 <div>
-                                  <button type="button" className="btn sm" onClick={() => setEditing(null)}>
-                                    {t("common.close")}
+                                  <button
+                                    className="btn sm ghost"
+                                    onClick={() => setEditing(f.id)}
+                                    aria-label={t("feedsView.rejectedOf", { feedName: feedName(f), n: f.rejected })}
+                                  >
+                                    {t("feedsView.rejected", { n: f.rejected })}
                                   </button>
                                 </div>
-                              </div>
+                              )}
                             </td>
-                          </tr>
-                        ),
-                      ]
-                    ),
+                            <td className="num when">{relTime(f.last_fetched_at, t)}</td>
+                            <td className="num">
+                              {unread.get(f.id) ?? 0} / {f.article_count}
+                            </td>
+                            <td className="row-acts">
+                              <button
+                                className="btn sm ghost"
+                                onClick={() => onShowFeed(f.id)}
+                                aria-label={t("feedsView.viewArticlesOf", { feedName: feedName(f) })}
+                              >
+                                {t("feedsView.viewArticles")}
+                              </button>
+                              <button
+                                className="btn sm ghost"
+                                onClick={() => setEditing(editing === f.id ? null : f.id)}
+                                aria-expanded={editing === f.id}
+                                aria-label={t("feedsView.editOf", { feedName: feedName(f) })}
+                              >
+                                {t("nav.edit")}
+                              </button>
+                              <button className="btn sm ghost" onClick={() => setConfirming(f)} aria-label={t("feedsView.deleteOf", { feedName: feedName(f) })}>
+                                {t("common.delete")}
+                              </button>
+                            </td>
+                          </>
+                        )}
+                      </SortableRow>,
+                      editing === f.id && (
+                        <tr key={`${f.id}-edit`} className="edit">
+                          <td colSpan={7}>
+                            <div className="feed-edit">
+                              <FeedEditor
+                                feed={f}
+                                onSaved={() => {
+                                  void load();
+                                  onChanged();
+                                }}
+                              />
+                              <FilterEditor
+                                feedId={f.id}
+                                onSaved={() => {
+                                  void load();
+                                  onChanged();
+                                }}
+                              />
+                              <RejectedList
+                                feed={f}
+                                onChanged={() => {
+                                  void load();
+                                  onChanged();
+                                }}
+                              />
+                              <div>
+                                <button type="button" className="btn sm" onClick={() => setEditing(null)}>
+                                  {t("common.close")}
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      ),
+                    ],
                   ])}
                 </tbody>
               </SortableContext>
@@ -716,6 +692,16 @@ export function FeedsView({
           </DndContext>
         </div>
       </div>
+      {confirming && (
+        <ConfirmDialog
+          title={t("feedsView.confirmDelete", { feedName: feedName(confirming) })}
+          confirm={t("feedsView.delete")}
+          onConfirm={() => void remove(confirming)}
+          onCancel={() => setConfirming(null)}
+        >
+          <p>{t("feedsView.deleteDesc", { article_count: confirming.article_count })}</p>
+        </ConfirmDialog>
+      )}
     </main>
   );
 }

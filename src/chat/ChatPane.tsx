@@ -6,6 +6,7 @@ import { ScopePicker } from "./ScopePicker";
 import { type Choice, ModelMenu } from "./ModelMenu";
 import type { FilterGroup } from "../library/scopes";
 import { Menu } from "../ui/Popover";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { VimEditor, VimMode, useVimEnabled } from "../vim/vim";
 import { plainEnterSends, sendsOn, useSendKey } from "./sendKey";
@@ -115,6 +116,7 @@ export function ChatPane({
   /** The question of a failed send that found a new draft in the input: the log keeps it to copy from. */
   const [unsent, setUnsent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const vimOn = useVimEnabled();
   const sendKey = useSendKey();
   const [vimMode, setVimMode] = useState("INSERT");
@@ -254,7 +256,7 @@ export function ChatPane({
               ...(threads.length ? [t("chatPane.savedGroup")] : []),
               ...threads.map((t) => ({ label: t.title, onSelect: () => void openThread(t.id), checked: t.id === threadId, disabled: !!pending })),
               "-",
-              { label: t("chatPane.deleteThread"), onSelect: () => void removeThread(), disabled: !!pending || threadId == null },
+              { label: t("chatPane.deleteThread"), onSelect: () => setDeleting(true), disabled: !!pending || threadId == null, danger: true },
             ]}
           />
           <span className="muted saved">{t("chatPane.savedCount", { length: threads.length })}</span>
@@ -399,6 +401,19 @@ export function ChatPane({
           </div>
         </form>
       </aside>
+      {deleting && (
+        <ConfirmDialog
+          title={t("chatPane.confirmDelete")}
+          confirm={t("common.delete")}
+          onConfirm={() => {
+            setDeleting(false);
+            void removeThread();
+          }}
+          onCancel={() => setDeleting(false)}
+        >
+          <p>{t("chatPane.deleteDesc")}</p>
+        </ConfirmDialog>
+      )}
     </>
   );
 }

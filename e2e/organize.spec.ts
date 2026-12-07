@@ -189,3 +189,17 @@ test("a group deleted and made again by an agent, seen in one refresh, starts bl
   await expect(screen(app).getByRole("textbox", { name: "新規の説明" })).toHaveValue("");
   await expectKeptDrafts(app, kept.name);
 });
+
+test("merging a genre asks first, and keeps the other rows' unsaved names", async ({ app }) => {
+  await manage(app, "ジャンル").click();
+  await screen(app).getByRole("combobox", { name: "機械学習の新しい名前" }).fill("残る名前");
+  await screen(app).getByRole("combobox", { name: "セキュリティの新しい名前" }).fill("データベース");
+  await screen(app).getByRole("button", { name: "統合" }).click();
+  const confirm = app.getByRole("alertdialog", { name: "「セキュリティ」を「データベース」に統合しますか？" });
+  await expect(confirm).toContainText("記事4件が「データベース」に移り");
+  expect(await callsOf(app, "rename_genre"), "nothing moves before the answer").toEqual([]);
+  await confirm.getByRole("button", { name: "統合" }).click();
+  await expect(screen(app).getByRole("status")).toHaveText("「セキュリティ」を「データベース」に統合しました");
+  await expect(screen(app).getByRole("combobox", { name: "セキュリティの新しい名前" })).toHaveCount(0);
+  await expect(screen(app).getByRole("combobox", { name: "機械学習の新しい名前" }), "another row's unsaved name stays").toHaveValue("残る名前");
+});

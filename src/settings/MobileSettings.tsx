@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { mobile, type MobileServerMode, type MobileSettings as Settings, type MobileStatus, type SnapshotSettings, type TailscaleStatus } from "../api";
 import { SetRow, Switch } from "../ui/SetRow";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { locale, useT } from "../i18n";
 
 const MIN_PORT = 1024;
@@ -38,6 +39,9 @@ export function MobileSettings() {
   /** Null until Tailscale has answered: it takes a moment, and the rest of the screen does not wait for it. */
   const [tailscale, setTailscale] = useState<TailscaleStatus | null>(null);
   const [serving, setServing] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  /** Which section last saved; shown only while its form still matches what was saved. */
+  const [saved, setSaved] = useState<"live" | "snapshot" | null>(null);
 
   useEffect(() => {
     mobile
@@ -74,11 +78,13 @@ export function MobileSettings() {
   /** `abandon`: the reader has read why the old bucket cannot be left, and saves anyway. */
   async function saveSnapshot(abandon: boolean) {
     setError(null);
+    setSaved(null);
     setSaving(true);
     try {
       const s = await mobile.saveSnapshot(snapshot!, abandon);
       setStatus(s);
       setSnapshot(snapshotForm(s));
+      setSaved("snapshot");
     } catch (e) {
       setError(String(e));
     }
@@ -96,10 +102,12 @@ export function MobileSettings() {
 
   async function save(next = form!) {
     setError(null);
+    setSaved(null);
     try {
       const s = await mobile.save(next);
       setStatus(s);
       setForm(s.settings);
+      setSaved("live");
       // The port may have changed, and Serve forwards to one port.
       setTailscale(await mobile.tailscale());
     } catch (e) {
@@ -157,6 +165,15 @@ export function MobileSettings() {
   // The backend's type holds no more than this, and a value it cannot hold never reaches its own check.
   const portOk = Number.isInteger(form.port) && form.port >= MIN_PORT && form.port <= MAX_PORT;
   // Serve forwards to the saved port: a port typed and not saved yet would go one way and the server the other.
+  const liveChanged = JSON.stringify(form) !== JSON.stringify(status.settings);
+  const snapshotChanged = JSON.stringify(snapshot) !== JSON.stringify(snapshotForm(status));
+  const savedNote = (section: "live" | "snapshot", changed: boolean) =>
+    saved === section &&
+    !changed && (
+      <span className="muted" role="status">
+        {t("common.saved")}
+      </span>
+    );
   const publishWaits = !!tailscale?.address && !tailscale.serves_port && form.port !== status.settings.port;
   return (
     <>
@@ -217,12 +234,13 @@ export function MobileSettings() {
           )}
         </div>
         <div className="btn-row">
-          <button className="btn pri" onClick={() => void save()} disabled={status.fell_back || !portOk}>
+          <button className="btn pri" onClick={() => void save()} disabled={status.fell_back || !portOk || !liveChanged}>
             {t("common.save")}
           </button>
-          <button className="btn" onClick={() => void regenerate()} disabled={status.fell_back}>
+          <button className="btn" onClick={() => setRegenerating(true)} disabled={status.fell_back}>
             {t("mobileSettings.regenerate")}
           </button>
+          {savedNote("live", liveChanged)}
         </div>
         {!portOk && <p className="note err">{t("be.mobile.port", { min: String(MIN_PORT), max: String(MAX_PORT) })}</p>}
         {form.mode === "lan" && <p className="note warn">{t("mobileSettings.lanWarning")}</p>}
@@ -288,12 +306,13 @@ export function MobileSettings() {
           </SetRow>
         </div>
         <div className="btn-row">
-          <button className="btn pri" onClick={() => void saveSnapshot(false)} disabled={status.fell_back || saving}>
+          <button className="btn pri" onClick={() => void saveSnapshot(false)} disabled={status.fell_back || saving || !snapshotChanged}>
             {t("common.save")}
           </button>
           <button className="btn" onClick={() => void publish()} disabled={status.fell_back || !status.snapshot.enabled || status.snapshot.running}>
             {t("mobileSettings.publishNow")}
           </button>
+          {savedNote("snapshot", snapshotChanged)}
         </div>
         <p className="sec-d">
           {status.snapshot.running
@@ -323,6 +342,19 @@ export function MobileSettings() {
         )}
       </section>
       {failure}
+      {regenerating && (
+        <ConfirmDialog
+          title={t("mobileSettings.confirmRegenerate")}
+          confirm={t("mcpSettings.regenerateConfirm")}
+          onConfirm={() => {
+            setRegenerating(false);
+            void regenerate();
+          }}
+          onCancel={() => setRegenerating(false)}
+        >
+          <p>{t("mobileSettings.regenerateDesc")}</p>
+        </ConfirmDialog>
+      )}
     </>
   );
 }

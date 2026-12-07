@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { GroupRow } from "../api";
 import { GenreSettings } from "./GenreSettings";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { dropSaved } from "./drafts";
 import { useT, type PlainKey } from "../i18n";
 import "../ui/manage.css";
 
@@ -9,10 +10,6 @@ export type OrganizeTab = "groups" | "genres";
 
 /** `MAX_DESCRIPTION_CHARS` in groups.rs. */
 const GROUP_DESCRIPTION_MAX = 2000;
-
-/** Drops the row's draft once saved, unless it was typed on since: that text is not saved yet. */
-const dropSaved = (drafts: Record<string, string>, id: string, sent: string) =>
-  drafts[id]?.trim() === sent ? Object.fromEntries(Object.entries(drafts).filter(([k]) => k !== id)) : drafts;
 
 const TABS: [OrganizeTab, PlainKey, PlainKey][] = [
   ["groups", "nav.groups", "organizeView.groupsLead"],
@@ -200,6 +197,20 @@ function Groups({
   const existing = taken(name);
   return (
     <>
+      {(status || error) && (
+        <div className="organize-msgs">
+          {status && (
+            <p role="status" className="msg">
+              {status}
+            </p>
+          )}
+          {error && (
+            <p className="msg error-text" role="alert">
+              {t.msg(error)}
+            </p>
+          )}
+        </div>
+      )}
       <form
         className="set"
         onSubmit={(e) => {
@@ -228,16 +239,6 @@ function Groups({
       </form>
       {groups.length === 0 && <p className="muted">{t("organizeView.noGroups")}</p>}
       <div className="grp">{groups.map(row)}</div>
-      {status && (
-        <p role="status" className="msg">
-          {status}
-        </p>
-      )}
-      {error && (
-        <p className="msg error-text" role="alert">
-          {t.msg(error)}
-        </p>
-      )}
       {deleting && (
         <ConfirmDialog
           title={t("nav.deleteGroup", { name: deleting.name })}
