@@ -69,9 +69,21 @@ test("Ctrl+Enter saves a pasted URL to the library", async ({ app }) => {
   await app.keyboard.press("Control+p");
   await app.keyboard.insertText(url);
   await expect(palette(app).getByRole("option")).toHaveText(["Pageで開くEnter", /ライブラリに保存/, "フィードを検出して登録"]);
+  await app.evaluate(() => {
+    type Invoke = (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>;
+    const w = window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke }; finishSave: () => void };
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = (cmd, args, options) =>
+      cmd === "save_url" ? new Promise((resolve) => (w.finishSave = () => resolve(invoke(cmd, args, options)))) : invoke(cmd, args, options);
+  });
   await app.keyboard.press("Control+Enter");
+  await expect(app.getByRole("status").filter({ hasText: "ライブラリに保存しています…" })).toBeVisible();
+  await app.evaluate(() => (window as unknown as { finishSave: () => void }).finishSave());
   await expect.poll(() => callsOf(app, "save_url")).toEqual([{ url }]);
   await expect(app.locator(".art-title")).toHaveText(url);
+  await expect(app.getByRole("status").filter({ hasText: "ライブラリに保存しています…" })).toHaveCount(0);
+  // Not fetched yet: the Reader says so rather than show an empty page.
+  await expect(app.locator(".reader .note.info")).toHaveText("ページを取得しています…");
 });
 
 test("a pasted URL of a saved article offers its Reader view first", async ({ app }) => {

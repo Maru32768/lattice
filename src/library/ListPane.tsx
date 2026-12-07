@@ -385,6 +385,7 @@ export function ListPane({
   onRescore,
   onMarkRead,
   noProfile,
+  loaded,
 }: {
   title: string;
   /** Names the list (its scope and filters), for keeping its place. */
@@ -423,6 +424,8 @@ export function ListPane({
   onMarkRead: () => void;
   /** No 「自分について」 profile: nothing is rated, which the list says when sorted by importance. */
   noProfile?: boolean;
+  /** The library has been read once: before that, an empty list is not yet an empty library. */
+  loaded: boolean;
 }) {
   const t = useT();
   const [rescored, setRescored] = useState<string | null>(null);
@@ -513,9 +516,11 @@ export function ListPane({
       <header className="list-h">
         <div className="list-title">
           <h1>{title}</h1>
-          <span className="mono count">
-            {count} / {total}
-          </span>
+          {loaded && (
+            <span className="mono count">
+              {count} / {total}
+            </span>
+          )}
           {/* Here, not in the toolbar below: that row is full, and a button there squeezed its notes to nothing. */}
           <button
             className="ib"
@@ -620,7 +625,7 @@ export function ListPane({
         <Rows key={`${listKey}|${group}`} place={`${listKey}|${group}`} items={items} cursorId={cursorId} renderItem={renderItem} />
       ) : (
         <div className="list-body">
-          {total > 0 ? (
+          {!loaded ? null : total > 0 ? (
             <div className="empty">
               <div className="empty-h">{t("listPane.noMatch")}</div>
             </div>

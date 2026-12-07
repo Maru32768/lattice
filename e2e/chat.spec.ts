@@ -757,3 +757,44 @@ test("deleting a conversation asks first, and Esc keeps it", async ({ app }) => 
   await pick.click();
   await expect(app.getByRole("menuitemradio", { name: "Kafkaのexactly-once" })).toHaveCount(0);
 });
+
+test("closing the dock and opening it again keeps the conversation, the draft, the scope and an answer still coming", async ({ app }) => {
+  const dock = () => app.locator(".nav").getByRole("button", { name: "対話" });
+  const pane = app.getByRole("complementary", { name: "対話" });
+  await dock().click();
+  await pickScope(app, "全記事");
+  await app.evaluate(() => {
+    type Invoke = (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>;
+    const w = window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke }; answerSend: () => void };
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = (cmd, args, options) =>
+      cmd === "chat_ask" ? new Promise((resolve) => (w.answerSend = () => resolve(invoke(cmd, args, options)))) : invoke(cmd, args, options);
+  });
+  const q = app.getByLabel("質問", { exact: true });
+  await q.fill("first question");
+  await q.press("Control+Enter");
+  await expect(pane.locator(".pending")).toBeVisible();
+  await q.fill("a draft");
+
+  await pane.getByRole("button", { name: "対話ペインを閉じる" }).click();
+  await expect(pane).toBeHidden();
+  await dock().click();
+  await expect(pane.locator(".pending")).toBeVisible();
+  await expect(q).toHaveValue("a draft");
+  await expect(chatScope(app)).toHaveText("全記事");
+
+  await app.evaluate(() => (window as unknown as { answerSend: () => void }).answerSend());
+  await expect(pane.locator(".pending")).toHaveCount(0);
+  await expect(pane.locator(".turn .question")).toHaveText("first question");
+  await expect(pane.locator(".thread-title")).toHaveText("first question");
+
+  // An answer that comes back while the dock is closed is there when it opens again.
+  await q.fill("second question");
+  await q.press("Control+Enter");
+  await pane.getByRole("button", { name: "対話ペインを閉じる" }).click();
+  await app.evaluate(() => (window as unknown as { answerSend: () => void }).answerSend());
+  await dock().click();
+  await expect(pane.locator(".turn .question")).toHaveText(["first question", "second question"]);
+  await expect(pane.locator(".pending")).toHaveCount(0);
+  await expect(q).toHaveValue("");
+});

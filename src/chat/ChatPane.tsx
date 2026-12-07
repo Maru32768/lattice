@@ -72,6 +72,37 @@ function Answer({ m, onCite }: { m: ChatMessage; onCite: OnCite }) {
   );
 }
 
+/** What the dock had when it closed: closing unmounts the pane, and opening it again carries on from here. */
+interface Kept {
+  threadId: number | null;
+  choice: Choice;
+  scopeKey: string;
+  picked: boolean;
+  question: string;
+  pending: string | null;
+  unsent: string | null;
+  error: string | null;
+  requestSeq: number | undefined;
+}
+// Per window, until the app restarts; popping the dock out starts this window's next dock afresh.
+let kept: Kept | null = null;
+/** The mounted pane, taking what an answer that came back while the dock was closed left in `kept`. */
+const resyncs = new Set<() => void>();
+
+/** The dock closed while `q` was out: what came back goes to `kept`, and to the pane open again since. */
+function settle(q: string, patch: Partial<Kept>) {
+  // A dock started afresh since (popped out and back) is another conversation.
+  if (kept?.pending !== q) {
+    return;
+  }
+  kept = { ...kept, ...patch };
+  resyncs.forEach((r) => r());
+}
+
+function forget() {
+  kept = null;
+}
+
 /** Right dock: chat over saved articles. `article` is the one open in the Reader or page view. */
 export function ChatPane({
   article,
@@ -104,18 +135,19 @@ export function ChatPane({
 }) {
   const t = useT();
   const [threads, setThreads] = useState<ChatThread[]>([]);
-  const [threadId, setThreadId] = useState<number | null>(null);
+  const [threadId, setThreadId] = useState<number | null>(kept?.threadId ?? null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [choice, setChoice] = useState<Choice>(null);
+  const [choice, setChoice] = useState<Choice>(kept?.choice ?? null);
   /** The AI came from the menu, not with a conversation opened: a model ID box it shows takes the keyboard. */
   const [aiPicked, setAiPicked] = useState(false);
-  const [scopeKey, setScopeKey] = useState(request?.key ?? (article ? "article" : "all"));
-  const [picked, setPicked] = useState(request != null);
-  const [question, setQuestion] = useState(request?.quote ? withQuote("", request.quote) : "");
-  const [pending, setPending] = useState<string | null>(null);
+  // A scope left unpicked follows the article open now, as on a first opening.
+  const [scopeKey, setScopeKey] = useState(kept?.picked ? kept.scopeKey : (request?.key ?? (article ? "article" : "all")));
+  const [picked, setPicked] = useState(kept ? kept.picked : request != null);
+  const [question, setQuestion] = useState(kept ? kept.question : request?.quote ? withQuote("", request.quote) : "");
+  const [pending, setPending] = useState<string | null>(kept?.pending ?? null);
   /** The question of a failed send that found a new draft in the input: the log keeps it to copy from. */
-  const [unsent, setUnsent] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [unsent, setUnsent] = useState<string | null>(kept?.unsent ?? null);
+  const [error, setError] = useState<string | null>(kept?.error ?? null);
   const [deleting, setDeleting] = useState(false);
   const vimOn = useVimEnabled();
   const sendKey = useSendKey();
@@ -124,6 +156,8 @@ export function ChatPane({
   const [editor, setEditor] = useState({ seq: 0, focus: request != null });
   const latestQuestion = useLatest(question);
   const log = useRef<HTMLDivElement>(null);
+  /** False once the dock closed: a send still out then reports to `kept` and the pane mounted since. */
+  const alive = useRef(true);
 
   const fail = (e: unknown) => setError(String(e));
   const loadThreads = () => api.chatThreads().then(setThreads).catch(fail);
@@ -137,7 +171,11 @@ export function ChatPane({
     log.current?.scrollTo({ top: log.current.scrollHeight });
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- new turns are drawn below: follow them
   }, [messages, pending]);
-  const [requestSeq, setRequestSeq] = useState(request?.seq);
+  // A request the closed dock already took is not taken again; one made since (the dock opened for it) is.
+  const [requestSeq, setRequestSeq] = useState(kept ? kept.requestSeq : request?.seq);
+  useEffect(() => {
+    kept = { threadId, choice, scopeKey, picked, question, pending, unsent, error, requestSeq };
+  }, [threadId, choice, scopeKey, picked, question, pending, unsent, error, requestSeq]);
   if (request && request.seq !== requestSeq) {
     setRequestSeq(request.seq);
     setPicked(true);
@@ -168,14 +206,8 @@ export function ChatPane({
 
   /** Grows with each thread pick: a slower load for an earlier pick must not land under the later one. */
   const openSeq = useRef(0);
-  async function openThread(id: number | null) {
+  async function showMessages(id: number | null) {
     const seq = ++openSeq.current;
-    setError(null);
-    setUnsent(null);
-    setThreadId(id);
-    const llm = threads.find((t) => t.id === id)?.llm;
-    setChoice(llm ? toChoice(llm) : null);
-    setAiPicked(false);
     const ms =
       id == null
         ? []
@@ -187,6 +219,38 @@ export function ChatPane({
       setMessages(ms);
     }
   }
+  async function openThread(id: number | null) {
+    setError(null);
+    setUnsent(null);
+    setThreadId(id);
+    const llm = threads.find((t) => t.id === id)?.llm;
+    setChoice(llm ? toChoice(llm) : null);
+    setAiPicked(false);
+    await showMessages(id);
+  }
+  useEffect(() => {
+    alive.current = true;
+    void showMessages(kept?.threadId ?? null);
+    const resync = () => {
+      const k = kept!;
+      setThreadId(k.threadId);
+      setPending(k.pending);
+      setUnsent(k.unsent);
+      setError(k.error);
+      if (k.question !== latestQuestion.current) {
+        setQuestion(k.question);
+        setEditor((ed) => ({ seq: ed.seq + 1, focus: document.activeElement?.id === "chat-q" }));
+      }
+      void showMessages(k.threadId);
+      void loadThreads();
+    };
+    resyncs.add(resync);
+    return () => {
+      alive.current = false;
+      resyncs.delete(resync);
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- once per mount: the thread `kept` names, and the hook for a send that outlives the pane
+  }, [latestQuestion]);
 
   async function removeThread() {
     if (threadId == null) {
@@ -216,10 +280,16 @@ export function ChatPane({
     const llm = choice && toEntry(choice);
     try {
       const m = await api.chatAsk(threadId, q, s, llm);
+      if (!alive.current) {
+        return settle(q, { threadId: m.thread_id, pending: null });
+      }
       setThreadId(m.thread_id);
       setMessages((ms) => [...ms, m]);
       void loadThreads();
     } catch (e) {
+      if (!alive.current) {
+        return settle(q, { error: String(e), pending: null, ...(kept?.question.trim() ? { unsent: q } : { question: q }) });
+      }
       fail(e);
       if (latestQuestion.current.trim()) {
         setUnsent(q);
@@ -270,7 +340,16 @@ export function ChatPane({
             <Icon name="plus" />
           </button>
           {onPopOut && (
-            <button className="ib" onClick={onPopOut} aria-label={t("chatPane.popOut")} title={t("chatPane.popOut")}>
+            <button
+              className="ib"
+              onClick={() => {
+                // The conversation goes on in the chat window; docking back later starts a new one, as it did before.
+                forget();
+                onPopOut();
+              }}
+              aria-label={t("chatPane.popOut")}
+              title={t("chatPane.popOut")}
+            >
               <Icon name="popout" />
             </button>
           )}

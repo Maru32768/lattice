@@ -118,12 +118,17 @@ test("今日の復習: due cards one by one with their next intervals, then a su
   await start.getByRole("button", { name: "復習を始める" }).click();
   const session = main.getByRole("region", { name: "復習カード" });
   await expect(session.locator(".qz-q")).toHaveText(REVIEW[0].question);
+  await expect(session.locator(".qz-draft"), "the card takes the keyboard from the start button").toBeFocused();
   await session.getByRole("button", { name: "答えを見る" }).click();
   await expect(session.getByRole("button", { name: /正解/ })).toHaveText("正解6日");
-  await session.getByRole("button", { name: /正解/ }).click();
-  expect(await callsOf(app, "review_grade")).toEqual([{ questionId: REVIEW[0].id, grade: "good" }]);
+  await expect(session.getByRole("button", { name: /正解/ })).toHaveAttribute("title", "正解(3)");
+  // A click on the explanation leaves the keys 1–4 grading.
+  await session.locator(".qz-expl").click();
+  await app.keyboard.press("3");
+  await expect.poll(() => callsOf(app, "review_grade")).toEqual([{ questionId: REVIEW[0].id, grade: "good" }]);
 
   await expect(session.locator(".qz-q")).toHaveText(REVIEW[1].question);
+  await expect(session.locator(".qz-opt").first()).toBeFocused();
   await session.getByRole("button", { name: /インデックスの不足/ }).click();
   await session.getByRole("button", { name: /もう一度/ }).click();
   await expect(main.locator(".qz-summary")).toContainText("2枚を復習しました");

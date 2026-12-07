@@ -28,7 +28,7 @@ export function GradeRow({ hint, previews, onGrade }: { hint: Grade | null; prev
             className={`btn${hint === grade ? " pri" : ""}`}
             autoFocus={hint ? hint === grade : i === 2}
             onClick={() => onGrade(grade)}
-            title={`${label} (${i + 1})`}
+            title={t("common.withKey", { label: t(label), key: String(i + 1) })}
           >
             {t(label)}
             {preview !== undefined && <span className="ivl">{formatInterval(preview, t)}</span>}
@@ -38,6 +38,14 @@ export function GradeRow({ hint, previews, onGrade }: { hint: Grade | null; prev
     </div>
   );
 }
+
+// Takes focus only when nothing holds it (the previous card or the start button just went away), so a Reader
+// remounting with its quiz panel open, or a tab switch, does not pull focus from another pane.
+const focusIfLost = (el: HTMLElement | null) => {
+  if (el && (!document.activeElement || document.activeElement === document.body)) {
+    el.focus();
+  }
+};
 
 /**
  * One question: answer (pick an option, or reveal after recalling), then the answer, its
@@ -66,14 +74,22 @@ export function QuizCard({
   const hint = suggestedGrade(q, chosen);
 
   return (
-    <div className="qz-card" onKeyDown={(e) => gradeKey(e, shown, onGrade)}>
+    // Focusable so that a click on the explanation keeps focus here, where keys 1–4 grade.
+    <div className="qz-card" tabIndex={-1} onKeyDown={(e) => gradeKey(e, shown, onGrade)}>
       <p className="qz-q">{q.question}</p>
       {q.kind === "choice" ? (
         <div className="qz-opts" role="group" aria-label={t("quizCard.options")}>
           {q.options.map((o, i) => {
             const tone = shown && o === q.answer ? " right" : chosen === o ? " wrong" : "";
             return (
-              <button key={i} className={`qz-opt${tone}`} disabled={shown} aria-pressed={chosen === o} onClick={() => setChosen(o)}>
+              <button
+                key={i}
+                ref={i === 0 ? focusIfLost : undefined}
+                className={`qz-opt${tone}`}
+                disabled={shown}
+                aria-pressed={chosen === o}
+                onClick={() => setChosen(o)}
+              >
                 <span className="k" aria-hidden="true">
                   {"ABCD"[i]}
                 </span>
@@ -86,6 +102,7 @@ export function QuizCard({
         !revealed && (
           <div className="qz-recall">
             <textarea
+              ref={focusIfLost}
               className="qz-draft"
               rows={2}
               value={draft}

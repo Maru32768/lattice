@@ -63,6 +63,7 @@
 .tabs > .ib { width: 24px; height: 24px; align-self: center; }
 .tabs > .grow { flex: 1; min-width: 8px; }
 .banner { display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 10px 6px 14px; background: var(--err-soft); color: var(--err-ink); font-size: 12.5px; border-bottom: 1px solid var(--err-line); }
+.banner.info { background: var(--acc-soft); color: var(--acc-ink); border-bottom-color: var(--acc-line); }
 .update-bar { display: flex; align-items: center; gap: 8px; flex: none; padding: 4px 10px 4px 14px; background: var(--acc-soft); color: var(--acc-ink); font-size: 12.5px; border-bottom: 1px solid var(--acc-line); }
 .update-bar .btn { height: 24px; padding: 0 8px; font-size: 12px; }
 .update-bar .btn.ghost { color: var(--acc-ink); }

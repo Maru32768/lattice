@@ -271,6 +271,8 @@ export default function App() {
   const [titleEdit, setTitleEdit] = useState<{ el: HTMLElement; article: ArticleRow } | null>(null);
   /** The page tab being added to the Index. */
   const [saving, setSaving] = useState<Id | null>(null);
+  /** A URL from the palette being saved to the library: fetching it can take a while. */
+  const [indexing, setIndexing] = useState(false);
   // The Reader keeps its own mode; the mixed ratio is the Page's (`pageLang.percent`), one setting for both.
   const [mode, setMode] = useState<LanguageMode>("mixed");
   const setPercent = (percent: number) => setPageLang({ ...pageLang, percent });
@@ -832,13 +834,14 @@ export default function App() {
     },
     index: (url, group) => {
       const where = whereFromPalette();
+      setIndexing(true);
       void act(async () => {
         const id = await api.saveUrl(url);
         if (group != null) {
           await api.groupAdd(group, [id]);
         }
         openReader(id, undefined, where);
-      });
+      }).then(() => setIndexing(false));
     },
     discover: (url) => {
       if (!IS_MAIN) {
@@ -1386,6 +1389,11 @@ export default function App() {
         {HOST.kind !== "doc" && <TitleBar history={{ back: history.back, forward: history.forward, onGo: history.step }} onPalette={openPalette} />}
         {IS_MAIN && <UpdateNotice onOpenUrl={(url) => openPage(url)} />}
         {banner}
+        {indexing && (
+          <div className="banner info" role="status">
+            {t("app.indexing")}
+          </div>
+        )}
         {IS_MAIN && <McpApprovals />}
         <ContextMenu label={t("articleMenu.label")} items={ctxItems} targets={MENU_TARGETS}>
           <div
@@ -1530,6 +1538,7 @@ export default function App() {
                   onCollapse={() => setListOpen(false)}
                   onRescore={relevance?.has_profile ? (ids) => api.rescoreRelevance(ids) : undefined}
                   noProfile={relevance != null && !relevance.has_profile}
+                  loaded={loaded}
                   onMarkRead={() =>
                     setMarking({ ids: shown.filter((a) => a.read_status === "unread").map((a) => a.id), desc: t("app.markReadDesc", { title }) })
                   }

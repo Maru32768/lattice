@@ -170,9 +170,22 @@ function UrlImport({ onImported, fileInto }: { onImported: () => void; fileInto:
   const [error, setError] = useState<string | null>(null);
 
   async function loadFile(file: File | undefined) {
-    if (file) {
-      setError(null);
-      setText(await file.text());
+    if (!file) {
+      return;
+    }
+    setError(null);
+    if (tooLarge(file, MARKDOWN_MAX_MB)) {
+      setError(t("be.file.tooLarge", { max: MARKDOWN_MAX_MB }));
+      return;
+    }
+    const content = await readUtf8(file).catch((e: unknown) => {
+      setError(String(e));
+      return undefined;
+    });
+    if (content === null) {
+      setError(t("be.file.notUtf8"));
+    } else if (content !== undefined) {
+      setText(content);
     }
   }
   const { dragging, zone } = useFileDrop({
@@ -202,7 +215,17 @@ function UrlImport({ onImported, fileInto }: { onImported: () => void; fileInto:
       <div className="line">
         <label className="btn">
           {t("importView.chooseFile")}
-          <input type="file" className="vh" accept={URL_FILES} onChange={(e) => loadFile(e.target.files?.[0])} />
+          <input
+            type="file"
+            className="vh"
+            accept={URL_FILES}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              // Cleared so that picking the same file again still counts as a change.
+              e.target.value = "";
+              void loadFile(file);
+            }}
+          />
         </label>
         <span className="muted drop-hint">{t("common.dropOrPaste")}</span>
       </div>

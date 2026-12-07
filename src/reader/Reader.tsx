@@ -1443,6 +1443,11 @@ export function Reader({
                 </div>
               </div>
             )}
+            {a.fetch_status === "pending" && blocks.length === 0 && (
+              <div className="note info thin" role="status">
+                {t("reader.fetching")}
+              </div>
+            )}
             {a.from_feed && (
               <div className="note warn center thin">
                 <span className="grow">

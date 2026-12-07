@@ -171,3 +171,16 @@ test("two dropped PDFs of one name that both fail are both listed", async ({ app
   await expect(app.getByRole("status")).toHaveText("0件のファイルを取り込みました");
   await expect(app.getByRole("alert").getByRole("listitem")).toHaveCount(2);
 });
+
+test("a URL file picked fills the text box and clears the picker for the same file again, and a non-UTF-8 one is refused", async ({ app }) => {
+  await openImport(app, "一括インポート");
+  const box = app.getByRole("textbox", { name: "インポートするテキスト" });
+  const picker = app.getByRole("region", { name: "インポートするテキスト" }).locator('input[type="file"]');
+  await picker.setInputFiles({ name: "list.txt", mimeType: "text/plain", buffer: Buffer.from("https://example.com/picked") });
+  await expect(box).toHaveValue("https://example.com/picked");
+  await expect(picker).toHaveValue("");
+
+  await picker.setInputFiles({ name: "sjis.txt", mimeType: "text/plain", buffer: Buffer.from([0x82, 0xa0]) });
+  await expect(app.getByRole("alert")).toHaveText("UTF-8のテキストファイルではありません");
+  await expect(box, "the text before stays").toHaveValue("https://example.com/picked");
+});

@@ -29,6 +29,9 @@ test("a library read overtaken by a later one does not show the first run over t
   const reads = async () => (await callsOf(shell, "list_articles")).length;
   await expect.poll(reads, { timeout: 30_000 }).toBeGreaterThan(0);
   const first = await reads();
+  await expect(list(shell), "the list shows while the library is read").toBeVisible();
+  await expect(list(shell).locator(".list-body"), "nothing read yet is not an empty library").toBeEmpty();
+  await expect(list(shell).locator(".count")).toHaveCount(0);
   await shell.evaluate(() => window.__e2e.emit("article-changed", 1));
   await expect.poll(reads).toBeGreaterThan(first);
   await shell.evaluate((n) => window.__e2e.release("list_articles", n), first);
