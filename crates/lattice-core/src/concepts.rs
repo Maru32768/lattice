@@ -277,7 +277,8 @@ fn find_term(lower: &str, term: &str) -> Option<usize> {
     if !term.is_ascii() {
         return lower.find(term);
     }
-    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    // Japanese runs straight into an English term (`RaftはWALを使う`), so only ASCII letters and digits extend a word.
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
     lower.match_indices(term).map(|(i, _)| i).find(|&i| !word(lower[..i].chars().next_back()) && !word(lower[i + term.len()..].chars().next()))
 }
 
@@ -382,6 +383,8 @@ mod tests {
         assert_eq!(terms("Raft keeps a wal; the WAL and raft again"), ["Raft", "WAL"], "case ignored, each once, in order");
         assert_eq!(terms("walrus aircraft draft_wal wal_x"), Vec::<String>::new(), "not inside other words");
         assert_eq!(terms("PostgreSQLはログ先行書き込みを使う"), ["ログ先行書き込み"], "Japanese matches inside a sentence");
+        assert_eq!(terms("RaftはWALを使う"), ["Raft", "WAL"], "English terms next to Japanese");
+        assert_eq!(terms("Drafting"), Vec::<String>::new());
         assert_eq!(terms("written in C++, indexed by a B-tree."), ["C++", "B-tree"]);
         assert_eq!(terms(""), Vec::<String>::new());
         let m = &find_in_text(&all, "a write-ahead log (WAL)")[0];
