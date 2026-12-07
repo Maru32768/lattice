@@ -1026,10 +1026,20 @@ unsafe fn read_stream(s: &windows::Win32::System::Com::IStream) -> windows::core
 
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// A study site page is kept once and never taken again, so an app that has just changed its route (pushState) gets
+/// a moment to replace the previous page's DOM or its skeleton; short, as the reader is waiting on it.
+pub const SITE_PAGE_SETTLE: (u32, u32) = (300, 2_000);
+
 /// The rendered DOM of tab's page and the webview's own URL, from the overlay.
 /// None if the page does not answer in time (overlay missing, page busy or hostile).
-pub async fn snapshot(app: &AppHandle, browser: &Browser, tab: &str) -> Option<(String, String)> {
-    snapshot_of(&app.get_webview(&label(tab).ok()?)?, browser, run_script, None, SNAPSHOT_TIMEOUT).await
+pub async fn snapshot(app: &AppHandle, browser: &Browser, tab: &str, settle: Option<(u32, u32)>) -> Option<(String, String)> {
+    snapshot_of(&app.get_webview(&label(tab).ok()?)?, browser, run_script, settle, SNAPSHOT_TIMEOUT).await
+}
+
+fn snapshot_script(nonce: &str, settle: Option<(u32, u32)>) -> String {
+    let arg = serde_json::to_string(nonce).expect("string serializes");
+    let settle = settle.map_or("null".into(), |(quiet, max)| format!("{{quietMs:{quiet},maxMs:{max}}}"));
+    format!("window.__lattice&&window.__lattice.snapshot({arg},{settle})")
 }
 
 /// `run` sends the request to the page. `settle`: (quiet ms, max ms) the overlay waits for DOM mutations to stop before
@@ -1042,9 +1052,7 @@ pub(crate) async fn snapshot_of(
     timeout: Duration,
 ) -> Option<(String, String)> {
     let (nonce, rx) = browser.snapshots.begin(wv.label());
-    let arg = serde_json::to_string(&nonce).expect("string serializes");
-    let settle = settle.map_or("null".into(), |(quiet, max)| format!("{{quietMs:{quiet},maxMs:{max}}}"));
-    let reply = match run(wv, &format!("window.__lattice&&window.__lattice.snapshot({arg},{settle})")) {
+    let reply = match run(wv, &snapshot_script(&nonce, settle)) {
         Ok(()) => tokio::time::timeout(timeout, rx).await.ok().and_then(Result::ok),
         Err(_) => None,
     };
@@ -1516,6 +1524,13 @@ mod tests {
         let (b2, _rb2) = s.begin(&b_label);
         assert!(s.take(&b_label, &b).is_none(), "superseded by a newer request");
         assert!(s.take(&b_label, &b2).is_some());
+    }
+
+    #[test]
+    fn a_study_site_page_waits_for_its_dom_to_settle_within_the_snapshot_timeout() {
+        assert_eq!(snapshot_script("n", None), r#"window.__lattice&&window.__lattice.snapshot("n",null)"#);
+        assert_eq!(snapshot_script("n", Some(SITE_PAGE_SETTLE)), r#"window.__lattice&&window.__lattice.snapshot("n",{quietMs:300,maxMs:2000})"#);
+        assert!(Duration::from_millis(SITE_PAGE_SETTLE.1.into()) < SNAPSHOT_TIMEOUT, "the overlay answers before the app gives up");
     }
 
     #[test]

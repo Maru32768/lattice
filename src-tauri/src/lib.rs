@@ -222,7 +222,7 @@ async fn save_page(app: State<'_, App>, browser: State<'_, Browser>, handle: tau
     let label = browser::label(&tab)?;
     // Before the waits below, during which the tab can go on to another page.
     let page = handle.get_webview(&label).as_ref().and_then(browser::page_key);
-    let id = match browser::snapshot(&handle, &browser, &tab).await {
+    let id = match browser::snapshot(&handle, &browser, &tab, None).await {
         // The overlay answers with nothing for a PDF the webview shows: the server sends the file.
         Some((url, html)) if !html.is_empty() => ingest::save_rendered(&app.store, &url, html)?,
         _ => {
@@ -858,8 +858,10 @@ async fn capture_site_page(app: State<'_, App>, browser: State<'_, Browser>, han
             a.id
         }
         None => {
-            let (url, html) =
-                browser::snapshot(&handle, &browser, &tab).await.filter(|(_, html)| !html.is_empty()).ok_or_else(|| msg!("studySites.noSnapshot"))?;
+            let (url, html) = browser::snapshot(&handle, &browser, &tab, Some(browser::SITE_PAGE_SETTLE))
+                .await
+                .filter(|(_, html)| !html.is_empty())
+                .ok_or_else(|| msg!("studySites.noSnapshot"))?;
             let id = study_sites::capture_page(&app.store, &SaveSitePageInput { study_site_id, url, html }, app.providers.embedder.model_id())?;
             app.wake_local.notify_one();
             id
