@@ -12,9 +12,20 @@ import {
   type Sticky,
   type StickyKind,
   type VocabCapture,
+  type VocabEntry,
 } from "../api";
 import { translatedShare } from "../overlay/logic";
-import { type LanguageMode, type Piece, TRANSLATABLE, blockPieces, nothingToTranslate, translatedSentences, translationProgress } from "./mixed";
+import {
+  type LanguageMode,
+  type Piece,
+  TRANSLATABLE,
+  blockPieces,
+  flipCandidate,
+  nothingToTranslate,
+  translatedSentences,
+  translationProgress,
+  useSmartMix,
+} from "./mixed";
 import { Menu, type MenuItem } from "../ui/Popover";
 import { ActionKey, Icon, Kbd, useKeyTitle } from "../ui/Icon";
 import { Favicon } from "../ui/Favicon";
@@ -32,7 +43,7 @@ import { articleRef } from "../lib/articleRef";
 import { selectPassage } from "../app/useScreen";
 import { useLatest } from "../lib/useLatest";
 import { formatPdfProgress, pdfProgressPercent, useReextractProgress } from "../lib/pdfProgress";
-import { captureIn, isWord, wordIn } from "../vocab/vocab";
+import { anyForm, captureIn, formsOf, isWord, wordIn } from "../vocab/vocab";
 import { locale, useT } from "../i18n";
 import "../vocab/vocab.css";
 import { BlockView, ImageFallback, OpenLink, Sentences, listMarkers, shownText } from "./BlockView";
@@ -94,6 +105,7 @@ const ReaderBlock = memo(function ReaderBlock({
   focused,
   marker,
   imagesJob,
+  bilingual,
   onFlip,
   onHover,
   onLeave,
@@ -108,6 +120,8 @@ const ReaderBlock = memo(function ReaderBlock({
   focused?: Focus;
   marker?: string;
   imagesJob?: string;
+  /** 対訳: a translated block shows its original and its translation together, and does not flip. */
+  bilingual: boolean;
   onFlip: (b: Block, piece?: number) => void;
   onHover: (block: number, piece: number) => void;
   onLeave: () => void;
@@ -115,7 +129,8 @@ const ReaderBlock = memo(function ReaderBlock({
 }) {
   const t = useT();
   const shown = (j: number) => shownKey[j] === "1";
-  const has = b.translation != null;
+  const pair = bilingual && b.translation != null;
+  const has = b.translation != null && !pair;
   const translated = ps.some((p, j) => p.translation != null && shown(j));
   const popped = popPiece == null ? undefined : ps[popPiece];
   const popShown = popPiece != null && shown(popPiece);
@@ -149,20 +164,39 @@ const ReaderBlock = memo(function ReaderBlock({
         )
       )}
       {focused && <div className="blk-label">{focused.label}</div>}
-      <BlockView
-        block={b}
-        marker={marker}
-        image={<ImageBlock block={b} imagesJob={imagesJob} />}
-        body={
-          <Sentences
+      {pair ? (
+        <div className="bi">
+          <BlockView
             block={b}
-            pieces={ps}
-            shown={shown}
-            ts={focused?.terms}
-            sentence={(j) => ({ onMouseEnter: () => onHover(b.id, j), onMouseLeave: onLeave })}
+            marker={marker}
+            image={null}
+            body={<Sentences block={b} pieces={ps} shown={() => false} ts={focused?.terms} sentence={() => ({})} />}
           />
-        }
-      />
+          <div className="bi-tr">
+            <BlockView
+              block={b}
+              marker={marker}
+              image={null}
+              body={<Sentences block={b} pieces={ps} shown={() => true} ts={focused?.terms} sentence={() => ({})} />}
+            />
+          </div>
+        </div>
+      ) : (
+        <BlockView
+          block={b}
+          marker={marker}
+          image={<ImageBlock block={b} imagesJob={imagesJob} />}
+          body={
+            <Sentences
+              block={b}
+              pieces={ps}
+              shown={shown}
+              ts={focused?.terms}
+              sentence={(j) => ({ onMouseEnter: () => onHover(b.id, j), onMouseLeave: onLeave })}
+            />
+          }
+        />
+      )}
       {popped?.translation != null && (
         <div
           className="pop"
@@ -234,40 +268,67 @@ export function ViewSeg({
   );
 }
 
-/** 原文 / 混在 NN% / − / + / 訳文, shared by Reader and Page. */
+/** 原文 / 混在 NN% / − / + / (対訳) / 訳文, shared by Reader and Page; 混在 adds its ratio slider and Smart Mix. */
 export function LangSeg({
   mode,
   percent,
   onChange,
   label,
+  bilingual,
 }: {
   mode: LanguageMode;
   percent: number;
   onChange: (m: LanguageMode, p: number) => void;
   label?: string;
+  /** Offers 対訳 (the Reader; a page is translated in place). */
+  bilingual?: boolean;
 }) {
   const t = useT();
   const keyTitle = useKeyTitle();
+  const [smart, setSmart] = useSmartMix();
   const step = (d: number) => onChange("mixed", Math.max(0, Math.min(100, percent + d)));
   return (
-    <div className="seg" role="group" aria-label={label ?? t("reader.language")}>
-      <button className={mode === "original" ? "on" : ""} aria-pressed={mode === "original"} onClick={() => onChange("original", percent)}>
-        {t("reader.original")}
-      </button>
-      <button className={mode === "mixed" ? "on" : ""} aria-pressed={mode === "mixed"} onClick={() => onChange("mixed", percent)}>
-        {t("reader.mixed")}
-        <span className="mono">{percent}%</span>
-      </button>
-      <button className="step" onClick={() => step(-10)} aria-label={keyTitle("less", t("reader.less"))} title={keyTitle("less", t("reader.less"))}>
-        −
-      </button>
-      <button className="step" onClick={() => step(10)} aria-label={keyTitle("more", t("reader.more"))} title={keyTitle("more", t("reader.more"))}>
-        +
-      </button>
-      <button className={mode === "translated" ? "on" : ""} aria-pressed={mode === "translated"} onClick={() => onChange("translated", percent)}>
-        {t("reader.translated")}
-      </button>
-    </div>
+    <>
+      <div className="seg" role="group" aria-label={label ?? t("reader.language")}>
+        <button className={mode === "original" ? "on" : ""} aria-pressed={mode === "original"} onClick={() => onChange("original", percent)}>
+          {t("reader.original")}
+        </button>
+        <button className={mode === "mixed" ? "on" : ""} aria-pressed={mode === "mixed"} onClick={() => onChange("mixed", percent)}>
+          {t("reader.mixed")}
+          <span className="mono">{percent}%</span>
+        </button>
+        <button className="step" onClick={() => step(-10)} aria-label={keyTitle("less", t("reader.less"))} title={keyTitle("less", t("reader.less"))}>
+          −
+        </button>
+        <button className="step" onClick={() => step(10)} aria-label={keyTitle("more", t("reader.more"))} title={keyTitle("more", t("reader.more"))}>
+          +
+        </button>
+        {bilingual && (
+          <button className={mode === "bilingual" ? "on" : ""} aria-pressed={mode === "bilingual"} onClick={() => onChange("bilingual", percent)}>
+            {t("reader.bilingual")}
+          </button>
+        )}
+        <button className={mode === "translated" ? "on" : ""} aria-pressed={mode === "translated"} onClick={() => onChange("translated", percent)}>
+          {t("reader.translated")}
+        </button>
+      </div>
+      {mode === "mixed" && (
+        <span className="mixbar">
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={percent}
+            aria-label={t("reader.mixRatio")}
+            onChange={(e) => onChange("mixed", Number(e.currentTarget.value))}
+          />
+          <label title={t("reader.smartMixHint")}>
+            <input type="checkbox" checked={smart} onChange={(e) => setSmart(e.currentTarget.checked)} />
+            {t("reader.smartMix")}
+          </label>
+        </span>
+      )}
+    </>
   );
 }
 
@@ -591,6 +652,7 @@ export function Reader({
   onRelevance,
   saveWordSeq,
   onVocabChanged,
+  vocab,
   groups,
   onGroup,
   onCreateGroup,
@@ -618,6 +680,8 @@ export function Reader({
   saveWordSeq: number;
   /** A word was saved. */
   onVocabChanged: () => void;
+  /** The word book: words being learnt stay in English in 混在, and flips and clean reads are recorded for them. */
+  vocab: VocabEntry[];
   /** Every group, for the article's group chips and picker. */
   groups: GroupRow[];
   onGroup: (id: number, add: boolean) => void;
@@ -682,11 +746,16 @@ export function Reader({
   const failed = a.fetch_status === "failed" || a.extraction_status === "failed";
   const markers = listMarkers(blocks);
   const pieces = new Map(blocks.map((b) => [b.id, blockPieces(b)]));
+  const [smart] = useSmartMix();
+  // The word book is about English: an English article translated into Japanese.
+  const english = view.target_language === "ja";
+  const learning = english ? vocab.filter((e) => !e.suspended && !e.graduated) : [];
   const selected = translatedSentences(
     blocks.map((b) => ({ id: b.id, text: b.text, pieces: pieces.get(b.id)! })),
     mode,
     translatedShare(percent, view.target_language, t.lang),
     a.original_url,
+    { smart, keepWords: learning.flatMap(formsOf) },
   );
   const { done, total } = translationProgress(blocks, view.target_language);
   const nothing = nothingToTranslate(blocks, view.target_language);
@@ -932,6 +1001,58 @@ export function Reader({
     setFlipped(new Set());
   }
 
+  /** This session's flips to the translation: the sentences already signalled, and the words in them (no clean read). */
+  const flips = useRef({ sentences: new Set<string>(), words: new Set<number>(), finished: false });
+  /** A sentence turned from English to its translation: a sign its word was not read (`record_flip_signal`). */
+  function signalFlip(b: Block, i: number) {
+    const key = `${b.id}:${i}`;
+    if (!english || flips.current.sentences.has(key)) {
+      return;
+    }
+    flips.current.sentences.add(key);
+    const p = pieces.get(b.id)![i]!;
+    const sentence = b.text.slice(p.start, p.end);
+    const known = vocab.flatMap((e) => {
+      const hit = anyForm(formsOf(e))?.exec(sentence);
+      return hit ? [{ id: e.id, surface: hit[0] }] : [];
+    });
+    const surfaces = known.length ? known.map((k) => k.surface) : [flipCandidate(sentence)].filter((w) => w != null);
+    known.forEach((k) => flips.current.words.add(k.id));
+    for (const surface of surfaces) {
+      api
+        .vocabRecordFlipSignal({ surface, sentence, article_id: a.id, block_id: b.id })
+        .then((r) => {
+          flips.current.words.add(r.entry_id);
+          onVocabChanged();
+        })
+        .catch(() => {});
+    }
+  }
+
+  /** Read to the end in English (原文 / 混在): the words being learnt that showed in English and were never flipped. */
+  function finishReading(el: HTMLElement) {
+    if (!english || flips.current.finished || (mode !== "original" && mode !== "mixed") || el.scrollTop + el.clientHeight < el.scrollHeight * 0.85) {
+      return;
+    }
+    flips.current.finished = true;
+    const shownEnglish = blocks
+      .filter((b) => TRANSLATABLE.has(b.kind))
+      .flatMap((b) =>
+        pieces
+          .get(b.id)!
+          .filter((p, i) => p.translation == null || !shows(b.id, i))
+          .map((p) => b.text.slice(p.start, p.end)),
+      )
+      .join("\n");
+    const ids = learning.filter((e) => !flips.current.words.has(e.id) && anyForm(formsOf(e))?.test(shownEnglish)).map((e) => e.id);
+    if (ids.length) {
+      api
+        .vocabRecordCleanReads(ids)
+        .then(onVocabChanged)
+        .catch(() => {});
+    }
+  }
+
   /** Flips sentences of a block: one (its tooltip), or all of them to the other language (the marker, Enter). */
   function flip(b: Block, piece?: number) {
     setPop(null);
@@ -939,6 +1060,12 @@ export function Reader({
     const keys = pieces
       .get(b.id)!
       .flatMap((p, i) => (p.translation != null && (piece === undefined ? shows(b.id, i) !== to : i === piece) ? [`${b.id}:${i}`] : []));
+    for (const k of keys) {
+      const i = Number(k.split(":")[1]);
+      if (!shows(b.id, i)) {
+        signalFlip(b, i);
+      }
+    }
     setFlipped((s) => {
       const n = new Set(s);
       for (const k of keys) {
@@ -989,7 +1116,7 @@ export function Reader({
       <div className="docbar">
         <ViewSeg page={false} onReader={() => {}} onPage={onPage} pageDisabled={local && !a.pdf} />
         <div className="vsep" />
-        {!failed && <LangSeg mode={mode} percent={percent} onChange={setLang} />}
+        {!failed && <LangSeg mode={mode} percent={percent} onChange={setLang} bilingual />}
         {!failed && (
           <TranslationStatus
             job={job}
@@ -1022,7 +1149,12 @@ export function Reader({
           ref={scrollEl}
           tabIndex={-1}
           data-pane-target
-          onScroll={cap && !cap.status ? () => setCap(null) : undefined}
+          onScroll={(e) => {
+            if (cap && !cap.status) {
+              setCap(null);
+            }
+            finishReading(e.currentTarget);
+          }}
           onPointerDown={(e) => {
             pressed.current = onText(e) || (onAnswer(e) && answerPassage()) ? null : selectedRange();
             if (onSticky(e)) {
@@ -1042,7 +1174,7 @@ export function Reader({
           // Shift, goes on from a passage that has the bar.
           onKeyUp={(e) => (e.shiftKey || (passage && !cap.status && !cap.error)) && !onSticky(e) && offerBar()}
         >
-          <article className="reader">
+          <article className={`reader${mode === "bilingual" ? " bilingual" : ""}`}>
             <div className="art-meta">
               {a.feed_title && <span className="src">{a.feed_title}</span>}
               <span className="with-ico">
@@ -1145,6 +1277,7 @@ export function Reader({
                     focused={focus?.block === b.id ? focus : undefined}
                     marker={markers[i]}
                     imagesJob={imagesJob}
+                    bilingual={mode === "bilingual"}
                     onFlip={onFlip}
                     onHover={hover}
                     onLeave={leave}

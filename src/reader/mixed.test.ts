@@ -5,6 +5,7 @@ import {
   autoTranslates,
   blockPieces,
   dropsGap,
+  flipCandidate,
   needsTranslation,
   nothingToTranslate,
   shownTranslation,
@@ -52,6 +53,24 @@ test("translatedSentences: modes, and mixed alternates within a block as the Pag
     "half and half alternates",
   );
   assert.equal(translatedSentences([{ id: 1, text: "x", pieces: [piece(0, 1, null)] }], "mixed", 100, "u").size, 0, "untranslated blocks never flip");
+});
+
+test("translatedSentences keeps sentences with a word being learnt in English, by whole word", () => {
+  const units = ["The quorum agreed.", "Quorums differ.", "A plain line here.", "Another plain line."].map((source, i) => ({ source, translation: `訳${i}` }));
+  const text = units.map((u) => u.source).join(" ");
+  const pieces = blockPieces({ text, translation: "t", units });
+  const blocks = [{ id: 3, text, pieces }];
+  const shown = (set: Set<string>) => pieces.flatMap((p, i) => (p.translation == null ? [] : [set.has(`3:${i}`)]));
+  const picks = shown(translatedSentences(blocks, "mixed", 75, "u", { smart: true, keepWords: ["quorum"] }));
+  assert.deepEqual(picks, [false, true, true, true], '"Quorums" is another word: only the first stays');
+  assert.deepEqual(shown(translatedSentences(blocks, "bilingual", 0, "u")), [true, true, true, true], "対訳 has every translation");
+});
+
+test("flipCandidate: the longest word of seven letters or more, not code or a plain word", () => {
+  assert.equal(flipCandidate("The consensus protocol tolerates partitions."), "partitions");
+  assert.equal(flipCandidate("Run `deserialization` because everything works."), null, "code and plain words");
+  assert.equal(flipCandidate("It is a fine day."), null, "short words");
+  assert.equal(flipCandidate("Call foo_barbazqux or config.settings first, then idempotent retries."), "idempotent", "identifiers are no words");
 });
 
 test("dropsGap leaves out spaces only between two sentences shown translated", () => {

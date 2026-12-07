@@ -1,7 +1,8 @@
 import { assignTranslated, endsSpaced, isWrittenIn, type Target } from "../overlay/logic.ts";
-import { readPref, savePref } from "../lib/prefs.ts";
+import { readPref, savePref, useSynced } from "../lib/prefs.ts";
 
-export type LanguageMode = "original" | "translated" | "mixed";
+/** 対訳 (`bilingual`) shows each translated block beside or under its original; only the Reader offers it. */
+export type LanguageMode = "original" | "translated" | "mixed" | "bilingual";
 
 /** Mirrors ir.rs PROSE_KINDS. */
 export const TRANSLATABLE = new Set(["heading", "paragraph", "list_item", "blockquote", "caption"]);
@@ -46,6 +47,19 @@ export const ON_SWITCH_KEY = "lattice.translateOnSwitch";
 export const translateOnSwitch = () => readPref(ON_SWITCH_KEY) !== "off";
 export const setTranslateOnSwitch = (on: boolean) => savePref(ON_SWITCH_KEY, on ? "on" : "off");
 
+const SMART_KEY = "lattice.smartMix";
+const loadSmart = () => readPref(SMART_KEY) !== "off";
+/** Smart Mix (default on), for the Reader and every page's overlay alike. */
+export function useSmartMix(): [boolean, (on: boolean) => void] {
+  const [on] = useSynced(SMART_KEY, loadSmart);
+  const set = (v: boolean) => {
+    savePref(SMART_KEY, v ? "on" : "off");
+    // A storage event reaches only other windows; this one's LangSeg, Reader and overlay config follow it too.
+    window.dispatchEvent(new StorageEvent("storage", { key: SMART_KEY }));
+  };
+  return [on, set];
+}
+
 /** A stretch of a block's text: a translated sentence, or the text between sentences (`translation` null). */
 export interface Piece {
   start: number;
@@ -83,25 +97,51 @@ export function blockPieces(b: { text: string; translation: string | null; units
 }
 
 /**
+ * Text with any of `words` as a whole word, case-insensitively; null for none. No lookbehind (as vocab.ts's
+ * pattern has): the phone page shares this, and Safari before 16.4 cannot parse one.
+ */
+function wholeWords(words: readonly string[]): RegExp | null {
+  const forms = words
+    .map((w) =>
+      w
+        .trim()
+        .split(/\s+/u)
+        .filter(Boolean)
+        .map((p) => p.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&"))
+        .join("\\s+"),
+    )
+    .filter(Boolean);
+  return forms.length ? new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${forms.join("|")})(?![\\p{L}\\p{N}])`, "iu") : null;
+}
+
+/**
  * Which sentences show their translation, as `${block id}:${piece index}`. Pure display logic:
  * changing mode or ratio never re-translates. Mixed mode picks sentences in each block as the
- * Page view's overlay does (`assignTranslated`, seeded by the article's URL), so both views mix alike.
+ * Page view's overlay does (`assignTranslated`, seeded by the article's URL), so both views mix alike;
+ * with `smart`, a sentence with one of `keepWords` (words being learnt) stays in English before any other.
  */
-export function translatedSentences(blocks: { id: number; text: string; pieces: Piece[] }[], mode: LanguageMode, percent: number, seed: string): Set<string> {
+export function translatedSentences(
+  blocks: { id: number; text: string; pieces: Piece[] }[],
+  mode: LanguageMode,
+  percent: number,
+  seed: string,
+  opts: { smart?: boolean; keepWords?: readonly string[] } = {},
+): Set<string> {
   const out = new Set<string>();
   if (mode === "original") {
     return out;
   }
+  const keep = opts.smart ? wholeWords(opts.keepWords ?? []) : null;
   for (const b of blocks) {
     const idx = b.pieces.flatMap((p, i) => (p.translation == null ? [] : [i]));
+    const sources = idx.map((i) => b.text.slice(b.pieces[i]!.start, b.pieces[i]!.end));
     const picks =
-      mode === "translated"
+      mode !== "mixed"
         ? idx.map(() => true)
-        : assignTranslated(
-            idx.map((i) => b.text.slice(b.pieces[i]!.start, b.pieces[i]!.end)),
-            percent,
-            seed,
-          );
+        : assignTranslated(sources, percent, seed, {
+            smart: opts.smart,
+            keepIndices: new Set(keep ? sources.flatMap((s, n) => (keep.test(s) ? [n] : [])) : []),
+          });
     idx.forEach((i, n) => {
       if (picks[n]) {
         out.add(`${b.id}:${i}`);
@@ -131,4 +171,25 @@ export function splitBackticks(text: string): { code: boolean; v: string }[] {
     .split("`")
     .map((v, i) => ({ code: i % 2 === 1, v }))
     .filter((s) => s.v !== "");
+}
+
+/** Common long words that say nothing about the reader's English. */
+const PLAIN = new Set(
+  "another because before between different during example however important including instead through without already although anything everything nothing something whether against actually usually probably therefore possible together sometimes".split(
+    " ",
+  ),
+);
+
+/**
+ * The word a flip to the translation most likely stumbled on: the longest word of seven letters or more, outside
+ * inline code and the most common words; the first of equal length. Null when there is none.
+ */
+export function flipCandidate(sentence: string): string | null {
+  // Whole tokens, not matches inside them: an identifier (snake_case, a.b, f()) is no word.
+  const words = sentence
+    .replace(/`[^`]*`/gu, " ")
+    .split(/\s+/u)
+    .map((w) => w.replace(/^["'“‘([]+|[.,;:!?"'”’)\]]+$/gu, ""))
+    .filter((w) => /^\p{L}{7,}$/u.test(w));
+  return words.filter((w) => !PLAIN.has(w.toLowerCase())).reduce<string | null>((best, w) => (best == null || w.length > best.length ? w : best), null);
 }

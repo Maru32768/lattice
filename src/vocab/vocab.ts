@@ -124,6 +124,15 @@ export function findWord(text: string, form: string): [number, number][] {
   return [...text.matchAll(new RegExp(pattern([form]), "giu"))].map((m) => [m.index, m.index + m[0].length]);
 }
 
+/** An entry's forms in text: its headword and each form captured. */
+export const formsOf = (e: Pick<VocabEntry, "headword" | "contexts">) => [e.headword, ...e.contexts.map((c) => c.surface)];
+
+/** Whether text has any of `forms` as a whole word; null for no forms. */
+export function anyForm(forms: readonly string[]): RegExp | null {
+  const keep = forms.filter((f) => collapse(f));
+  return keep.length ? new RegExp(pattern(keep), "iu") : null;
+}
+
 /** Saved words to mark in article text: one pattern over every form, and each form's meaning. */
 export interface WordMarks {
   re: RegExp;
@@ -139,7 +148,7 @@ export function wordMarks(entries: VocabEntry[]): WordMarks | null {
     if (e.state !== "ready" || !e.meaning) {
       continue;
     }
-    for (const f of [e.headword, ...e.contexts.map((c) => c.surface)]) {
+    for (const f of formsOf(e)) {
       if (key(f) && !meanings.has(key(f))) {
         meanings.set(key(f), e.meaning);
       }

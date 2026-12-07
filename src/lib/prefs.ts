@@ -11,6 +11,7 @@ export const SYNCED = [
   "lattice.chatSendKey",
   "lattice.searchEngine",
   "lattice.translateOnSwitch",
+  "lattice.smartMix",
   "lattice.vocabMarks",
   "lattice.importNoAutoTranslate",
   "lattice.typography",

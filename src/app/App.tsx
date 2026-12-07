@@ -1678,6 +1678,7 @@ export default function App() {
         onRelevance={(score) => act(() => api.setRelevance(a.id, score), a.id)}
         saveWordSeq={saveWordSeq}
         onVocabChanged={loadVocab}
+        vocab={vocab}
         groups={groupRows}
         onGroup={(id, add) => groupMembers(id, [a.id], add)}
         onCreateGroup={createGroup}

@@ -26,6 +26,7 @@ const {
   prefixOf,
   reachesAppInExercise,
   sanitize,
+  sentenceDifficulty,
   snippetHtml,
   splitByLineBreaks,
   takesBeforePage,
@@ -143,6 +144,40 @@ test("assignTranslated is exact by count and deterministic", () => {
   };
   assert.equal(runs(assignTranslated(src, 50, "seed")), 1, "half and half alternates");
   assert.ok(runs(assignTranslated(src, 70, "seed")) <= 3, "no long run in one language");
+});
+
+test("sentenceDifficulty: longer, wordier, more clauses score higher; code and atoms do not count", () => {
+  const easy = "The cat sat on the mat.";
+  const hard =
+    "Although the consensus algorithm guarantees linearizability, which applications frequently misunderstand, its throughput degrades considerably; replication, unfortunately, amplifies this.";
+  assert.ok(sentenceDifficulty(hard) > sentenceDifficulty(easy));
+  assert.equal(sentenceDifficulty(hard), sentenceDifficulty(hard), "deterministic");
+  assert.equal(sentenceDifficulty("Run `kubectl get pods --all-namespaces --output=wide`."), 0, "inline code is no prose");
+  assert.equal(sentenceDifficulty("<code>std::sync::Arc::new(Mutex::new(HashMap::new()))</code>"), 0);
+  assert.equal(sentenceDifficulty("⟦1⟧ ⟦2⟧ ⟦3⟧ ⟦4⟧"), 0, "atoms alone");
+  assert.equal(sentenceDifficulty("foo.bar(); x = y[0]; ./run.sh --flag=1 /usr/local/bin"), 0, "mostly not words");
+  assert.equal(sentenceDifficulty(`${easy} ⟦1⟧ \`a_very_long_identifier\``), sentenceDifficulty(easy), "code and atoms leave the score as it was");
+});
+
+test("assignTranslated smart: hardest first, kept sentences last, the same count as the even spread", () => {
+  const easy = (i: number) => `Go to step ${i} now.`;
+  const hard = "Although replication guarantees durability, consistency, unfortunately, deteriorates considerably whenever partitions occur.";
+  const src = [easy(1), hard, easy(2), easy(3)];
+  for (const p of [0, 30, 50, 70, 100]) {
+    assert.equal(
+      assignTranslated(src, p, "seed", { smart: true }).filter(Boolean).length,
+      assignTranslated(src, p, "seed").filter(Boolean).length,
+      `${p} %: as many as the even spread`,
+    );
+  }
+  assert.deepEqual(assignTranslated(src, 25, "seed", { smart: true }), [false, true, false, false], "the hard one first");
+  assert.deepEqual(assignTranslated(src, 0, "seed", { smart: true }), [false, false, false, false]);
+  assert.deepEqual(assignTranslated(src, 100, "seed", { smart: true, keepIndices: new Set([1]) }), [true, true, true, true], "100 % is all of it");
+  const kept = assignTranslated(src, 75, "seed", { smart: true, keepIndices: new Set([1]) });
+  assert.equal(kept[1], false, "a sentence with a word being learnt stays in English while others can go");
+  assert.equal(kept.filter(Boolean).length, 3);
+  assert.deepEqual(assignTranslated(src, 50, "seed", { smart: true }), assignTranslated(src, 50, "seed", { smart: true }), "deterministic");
+  assert.deepEqual(assignTranslated(src, 50, "seed", { smart: false }), assignTranslated(src, 50, "seed"), "off: the even spread");
 });
 
 test("the mixed percent counts the display language, the same on Japanese and English pages", () => {

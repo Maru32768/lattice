@@ -167,6 +167,8 @@ test("a paragraph mixes sentence by sentence, and one sentence flips from its to
   await app.keyboard.press("-");
   await app.keyboard.press("-");
   await expect(seg.getByRole("button", { name: /混在/ })).toHaveText("混在 50%");
+  expect(await langs(), "Smart Mix: the two sentences with the most long words").toEqual(["ja", "ja", "en", "en"]);
+  await app.locator(".mixbar").getByRole("checkbox", { name: "Smart Mix" }).uncheck();
   expect(await langs(), "half and half alternates within the paragraph").toEqual(expect.arrayContaining(["ja", "en"]));
   const half = await langs();
   expect(half.every((l, i) => i === 0 || l !== half[i - 1])).toBe(true);
@@ -265,4 +267,51 @@ test("訳し直す is in the ⋯ menu, with what it does, as soon as an article 
   await open(app, untranslated.title!);
   await more.click();
   await expect(app.getByRole("menuitem", { name: /訳し直す/ }), "nothing to redo yet").toHaveCount(0);
+});
+
+test("the ratio slider and Smart Mix are offered with 混在, and 対訳 pairs each block by the pane's width", async ({ app }) => {
+  await open(app, snapshot.title!);
+  const seg = app.getByRole("group", { name: "表示言語" });
+  const para = app.locator(`#b-${sentences.id}`);
+  const langs = () => para.locator(".sent").evaluateAll((els) => els.map((e) => (e.classList.contains("tr") ? "ja" : "en")));
+  await app.getByRole("slider", { name: "混在の割合" }).fill("25");
+  await expect(seg.getByRole("button", { name: /混在/ })).toHaveText("混在 25%");
+  expect(await langs(), "the hardest sentence first").toEqual(["en", "ja", "en", "en"]);
+  await app.locator(".mixbar").getByRole("checkbox", { name: "Smart Mix" }).uncheck();
+  await expect.poll(() => callsOf(app, "set_ui_prefs")).toContainEqual({ prefs: { "lattice.smartMix": "off" } });
+  await app.locator(".mixbar").getByRole("checkbox", { name: "Smart Mix" }).check();
+
+  await seg.getByRole("button", { name: "対訳", exact: true }).click();
+  await expect(app.locator(".mixbar")).toHaveCount(0);
+  const pair = app.locator(`#b-${translatable[0].id} .bi`);
+  await expect(pair.locator(".bi-tr")).toHaveText(translatable[0].translation!);
+  await expect(pair).toContainText(translatable[0].text);
+  await expect(app.locator(`#b-${blocks[4].id} .bi`), "code stays one column").toHaveCount(0);
+  await expect(pair).toHaveCSS("display", "grid");
+  await app.setViewportSize({ width: 640, height: 900 });
+  await expect(pair, "a narrow pane: the translation under its original").toHaveCSS("display", "flex");
+});
+
+test("flipping English to the translation signals its word; reading on without a flip counts a clean read", async ({ app }) => {
+  await app.setViewportSize({ width: 1440, height: 360 });
+  await open(app, snapshot.title!);
+  await app.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "原文", exact: true }).click();
+  const [plain, skew] = [translatable[1], blocks[5]];
+  await app.locator(`#b-${plain.id}`).getByRole("button", { name: "このblockを訳文に切り替え" }).click();
+  await expect
+    .poll(() => callsOf(app, "vocab_record_flip_signal"), "no saved word: the longest long word")
+    .toEqual([{ capture: { surface: "transaction", sentence: plain.text, article_id: snapshot.id, block_id: plain.id } }]);
+  await app.locator(`#b-${plain.id}`).getByRole("button", { name: "このblockを原文に切り替え" }).click();
+  await app.locator(`#b-${plain.id}`).getByRole("button", { name: "このblockを訳文に切り替え" }).click();
+  expect(await callsOf(app, "vocab_record_flip_signal"), "once per sentence").toHaveLength(1);
+
+  await app.locator(".doc-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(() => callsOf(app, "vocab_record_clean_reads"), "write skew was read in English").toEqual([{ ids: [2] }]);
+
+  await app.locator(`#b-${skew.id}`).getByRole("button", { name: "このblockを訳文に切り替え" }).click();
+  await expect
+    .poll(() => callsOf(app, "vocab_record_flip_signal"))
+    .toContainEqual({
+      capture: { surface: "Write skew", sentence: skew.text, article_id: snapshot.id, block_id: skew.id },
+    });
 });

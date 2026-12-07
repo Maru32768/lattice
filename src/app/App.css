@@ -418,6 +418,16 @@
 .blocks { display: flex; flex-direction: column; gap: 14px; }
 .blk { position: relative; margin: 0 -14px; padding: 2px 14px; border-radius: 4px; }
 .blk.flip:hover, .blk.flip:focus-visible { background: var(--blk-hover); }
+.bi { display: flex; flex-direction: column; gap: 4px; }
+.bi-tr { padding-left: 12px; border-left: 2px solid var(--line2); color: var(--prose-dim); font-size: .94em; }
+@container (min-width: 720px) {
+  .reader.bilingual { max-width: max(var(--prose-w, 680px), 1200px); }
+  .bi { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .bi-tr { padding-left: 0; border-left: 0; font-size: inherit; }
+}
+.mixbar { display: inline-flex; align-items: center; gap: 8px; font: 12px var(--sans); color: var(--ink2); }
+.mixbar input[type="range"] { width: 96px; }
+.mixbar label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .blk.is-hit { padding: 8px 14px; background: var(--tr-soft); }
 .blk.is-cite { padding: 8px 14px; background: var(--cite-blk); }
 .blk-label { font: 11px var(--sans); letter-spacing: .04em; color: var(--tr-ink); margin-bottom: 2px; }

@@ -52,6 +52,8 @@ interface Config {
   labels: OverlayLabels;
   /** Only what is saved shows by itself; the rest waits as `idle` for `translateBlocks`. */
   manual: boolean;
+  /** 混在 translates the hardest sentences first. The user's words are never sent here: the page could read them. */
+  smart_mix: boolean;
   /** The study site's exercises keep the keyboard (`reachesAppInExercise`), in an editor or not. */
   passthrough_keys: boolean;
 }
@@ -135,6 +137,7 @@ const state = {
     },
     manual: false,
     passthrough_keys: false,
+    smart_mix: true,
   } as Config,
   /** Decided once per page from the first blocks seen. */
   target: null as Target | null,
@@ -467,6 +470,7 @@ function assignBlock(el: Element) {
     spans.map((s) => s.dataset.source ?? ""),
     translatedShare(state.config.percent, state.target ?? "ja", state.config.labels.lang),
     location.href,
+    { smart: state.config.smart_mix },
   );
   spans.forEach((s, i) => {
     s.dataset.default = picks[i] ? "t" : "o";
@@ -886,7 +890,7 @@ function configure(c: Partial<Config>) {
   if (state.config.enabled && !was.enabled && document.body) {
     start();
   }
-  if (was.enabled !== state.config.enabled || was.percent !== state.config.percent) {
+  if (was.enabled !== state.config.enabled || was.percent !== state.config.percent || was.smart_mix !== state.config.smart_mix) {
     refreshAll();
   }
   if (!state.config.enabled) {

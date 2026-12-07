@@ -71,6 +71,13 @@ pub struct OverlayConfig {
     /// Ctrl+P. Per page, as `manual`.
     #[serde(default)]
     pub passthrough_keys: bool,
+    /// 混在 translates the hardest sentences first (`sentenceDifficulty`) rather than spreading the share evenly.
+    #[serde(default = "smart_mix_default")]
+    pub smart_mix: bool,
+}
+
+const fn smart_mix_default() -> bool {
+    true
 }
 
 /// The overlay's tooltip text in the display language, from the UI's catalog (G51); empty until the UI sends it.
@@ -302,7 +309,14 @@ const PARKED: (f64, f64) = (-20000.0, -20000.0);
 impl Default for Browser {
     fn default() -> Self {
         Self {
-            config: Mutex::new(OverlayConfig { enabled: false, percent: Some(70), labels: OverlayLabels::default(), manual: false, passthrough_keys: false }),
+            config: Mutex::new(OverlayConfig {
+                enabled: false,
+                percent: Some(70),
+                labels: OverlayLabels::default(),
+                manual: false,
+                passthrough_keys: false,
+                smart_mix: true,
+            }),
             skip_sites: Mutex::new(Vec::new()),
             study_sites: Mutex::new(Vec::new()),
             keys: Mutex::new(None),
@@ -1220,8 +1234,9 @@ pub async fn browser_set_translation(
     enabled: bool,
     percent: Option<u8>,
     labels: OverlayLabels,
+    smart_mix: bool,
 ) -> Result<(), String> {
-    *lock(&browser.config) = OverlayConfig { enabled, percent: percent.map(|p| p.min(100)), labels, manual: false, passthrough_keys: false };
+    *lock(&browser.config) = OverlayConfig { enabled, percent: percent.map(|p| p.min(100)), labels, manual: false, passthrough_keys: false, smart_mix };
     browser.reconfigure(&app)
 }
 
@@ -1398,8 +1413,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn smart_mix_is_on_unless_the_app_turns_it_off() {
+        let off =
+            OverlayConfig { enabled: true, percent: Some(70), labels: OverlayLabels::default(), manual: false, passthrough_keys: false, smart_mix: false };
+        let mut json = serde_json::to_value(&off).unwrap();
+        assert_eq!(json["smart_mix"], false);
+        json.as_object_mut().unwrap().remove("smart_mix");
+        assert!(serde_json::from_value::<OverlayConfig>(json).unwrap().smart_mix, "a config without it mixes smartly");
+    }
+
+    #[test]
     fn a_study_sites_profile_sets_its_pages_translation_and_keys() {
-        let app = |enabled, percent| OverlayConfig { enabled, percent, labels: OverlayLabels::default(), manual: false, passthrough_keys: false };
+        let app =
+            |enabled, percent| OverlayConfig { enabled, percent, labels: OverlayLabels::default(), manual: false, passthrough_keys: false, smart_mix: true };
         let got = |c: OverlayConfig| (c.enabled, c.percent, c.passthrough_keys);
         let site =
             |default_translate, skip_translate| Some(StudySiteProfile { passthrough_keys: true, default_translate, skip_translate, requires_login: false });
@@ -1537,7 +1563,14 @@ mod tests {
     fn page_keys_keep_the_overlay_shape() {
         let keys: PageKeys = serde_json::from_str(r#"{"bindings":{"palette":["Ctrl+P"]},"sequences":["Ctrl+P"],"first":["Ctrl+B"]}"#).unwrap();
         let boot = serde_json::to_value(OverlayBoot {
-            config: OverlayConfig { enabled: true, percent: Some(70), labels: OverlayLabels::default(), manual: false, passthrough_keys: false },
+            config: OverlayConfig {
+                enabled: true,
+                percent: Some(70),
+                labels: OverlayLabels::default(),
+                manual: false,
+                passthrough_keys: false,
+                smart_mix: true,
+            },
             keys: Some(keys),
         })
         .unwrap();
