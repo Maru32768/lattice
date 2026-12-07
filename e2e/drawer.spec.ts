@@ -59,6 +59,36 @@ test("unpinned, the drawer opens over the documents from the rail and closes on 
   await expect(drawer(app)).not.toHaveClass(/overlay/);
 });
 
+test("unpinned, the keys after the drawer closes on an opened article or Ctrl+Shift+B reach the article, not the hidden list", async ({ app }) => {
+  await app.setViewportSize({ width: 1000, height: 320 });
+  const scrollTop = () => app.locator(".doc-scroll").evaluate((el) => el.scrollTop);
+  const finding = () => app.locator("[data-lattice-ui]").count();
+  await list(app).locator(".row").first().click();
+  await drawer(app).getByRole("button", { name: "一覧ドロワーを固定" }).click();
+  await expect(drawer(app)).toHaveClass(/overlay/);
+  await list(app).locator(".row").nth(1).focus();
+  await app.keyboard.press("Enter");
+  await expect(drawer(app)).toBeHidden();
+  await expect(app.locator(".doc-scroll")).toBeFocused();
+  await app.keyboard.press("j");
+  await expect.poll(scrollTop, "j scrolls the article").toBeGreaterThan(0);
+  await app.keyboard.press("/");
+  await expect.poll(finding, "/ finds in the article").toBeGreaterThan(0);
+  await expect(drawer(app), "not the list's search").toBeHidden();
+  await app.keyboard.press("Escape");
+  await expect.poll(finding).toBe(0);
+
+  await app.keyboard.press("Control+Shift+B");
+  await expect(drawer(app)).toBeVisible();
+  await list(app).locator(".row").first().focus();
+  await app.keyboard.press("Control+Shift+B");
+  await expect(drawer(app)).toBeHidden();
+  await expect(app.locator(".doc-scroll")).toBeFocused();
+  await app.keyboard.press("/");
+  await expect.poll(finding, "/ finds in the article").toBeGreaterThan(0);
+  await expect(drawer(app)).toBeHidden();
+});
+
 test("届いたもの takes its rows out to the library or the archive", async ({ app }) => {
   await rail(app)
     .getByRole("button", { name: /^届いたもの/ })

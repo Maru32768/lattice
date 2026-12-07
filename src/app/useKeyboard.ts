@@ -206,12 +206,15 @@ export function useShortcuts({
   setLayout,
   focus,
   docKeys,
+  drawer,
 }: {
   actions: ActionHandlers;
   keySeq: ReturnType<typeof useKeySeq>;
   layout: Workspace;
   setLayout: SetLayout;
   focus: ReturnType<typeof usePaneFocus>;
+  /** The list drawer is on screen: without it, a key no pane claims is the documents'. */
+  drawer: boolean;
   /** Whether the document's mode took the key: it hears each key first. */
   docKeys: (key: string) => boolean;
 }) {
@@ -278,7 +281,7 @@ export function useShortcuts({
     }
     const inField = !!t.closest("input, textarea, select, [contenteditable='true'], [data-lattice-field]");
     // A pop-out has no list for the keys to mean, and under the zoom none is on screen.
-    const scope = scopeOf(focus.keyPane()?.dataset.pane ?? (IS_MAIN && layout.zoomed == null ? "list" : "doc"));
+    const scope = scopeOf(focus.keyPane()?.dataset.pane ?? (IS_MAIN && layout.zoomed == null && drawer ? "list" : "doc"));
     const step = stepKeys(getBindings(), seq, key, { scope, inField, now: Date.now() });
     // An open popover, menu or the palette owns the keys (j / k move inside it); the palette's own key still toggles it.
     if (!seq.first && openOverlays() && !(step.kind === "run" && step.action.id === "palette")) {

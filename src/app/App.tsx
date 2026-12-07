@@ -1167,7 +1167,21 @@ export default function App() {
     },
     print: docAction("print"),
   };
-  const shortcuts = useShortcuts({ actions, keySeq, layout, setLayout, focus: paneFocus, docKeys: docNav.onKey });
+  const shortcuts = useShortcuts({ actions, keySeq, layout, setLayout, focus: paneFocus, docKeys: docNav.onKey, drawer: drawerOpen });
+
+  // The drawer closing takes the keyboard from the list it hid to the documents, so the next j or / reaches the article.
+  const drawerWas = useRef(drawerOpen);
+  const drawerClosed = useEffectEvent(() => {
+    if (paneFocus.keyPane()?.dataset.pane !== "doc") {
+      paneFocus.enterDoc(layout.focused);
+    }
+  });
+  useEffect(() => {
+    if (drawerWas.current && !drawerOpen) {
+      drawerClosed();
+    }
+    drawerWas.current = drawerOpen;
+  }, [drawerOpen]);
 
   // What the focused pane comes to show takes the keyboard, so the keys go on working: a tab, a split, `J`, an overlay closing.
   const overlaid = palette != null || keyHelp || paneNumbers;
