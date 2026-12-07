@@ -51,7 +51,16 @@ export function NavGroups({
         onCreate(name);
       }
     };
-    return <NameField key={g?.id ?? "new"} name={g?.name} label={t("nav.groupName")} onCommit={commit} onCancel={() => setNaming(null)} />;
+    return (
+      <NameField
+        key={g?.id ?? "new"}
+        name={g?.name}
+        label={t("nav.groupName")}
+        row={g ? `[data-group="${g.id}"]` : undefined}
+        onCommit={commit}
+        onCancel={() => setNaming(null)}
+      />
+    );
   };
 
   return (
@@ -75,6 +84,7 @@ export function NavGroups({
             onClick={() => onScope(s)}
             aria-current={on ? "page" : undefined}
             data-group={g.id}
+            title={g.name}
             onContextMenu={() =>
               onMenu([
                 { label: t("nav.rename"), onSelect: () => setNaming({ id: g.id }) },

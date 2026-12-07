@@ -251,3 +251,30 @@ test("a word's source wins over the place its article was left at", async ({ app
   await expect(app.locator("#b-104")).toHaveClass(/is-cite/);
   await expect(app.locator("#b-104")).toBeInViewport();
 });
+
+test("in the right pane of a split, the bar over a selection stays inside its pane", async ({ shell: app }) => {
+  const layout = {
+    root: {
+      kind: "split",
+      id: 90,
+      dir: "row",
+      sizes: [0.5, 0.5],
+      children: [
+        { kind: "pane", id: 1, tabs: [], active: null },
+        { kind: "pane", id: 3, tabs: [{ kind: "reader", id: 4, articleId: SNAPSHOT_ID }], active: 4 },
+      ],
+    },
+    focused: 3,
+  };
+  await app.addInitScript((l) => localStorage.setItem("lattice.layout", l), JSON.stringify(layout));
+  await app.goto("/");
+  const pane = app.locator(".dpane").nth(1);
+  await pane.locator(".docbar").getByRole("button", { name: "原文", exact: true }).click();
+  await selectWord(app, 102, "consistent");
+  const bar = app.locator(".vw-cap");
+  await expect(bar.getByRole("button", { name: /単語を登録/ })).toBeVisible();
+  const view = (await pane.locator(".doc-scroll").boundingBox())!;
+  const box = (await bar.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(view.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(view.x + view.width);
+});

@@ -123,6 +123,17 @@ const NO_FILTER: FeedFilter = { rules: [], min_chars: null, llm: false, instruct
 const threads = structuredClone(CHAT_THREADS);
 const messages = structuredClone(CHAT_MESSAGES);
 const jobs = structuredClone(JOBS);
+/** A retried or cancelled job leaves the issues and its state's count; a retried one is not counted again. */
+function settleJob({ id }: { id: number }): boolean {
+  const i = jobs.issues.findIndex((j) => j.id === id);
+  if (i < 0) {
+    return false;
+  }
+  const [j] = jobs.issues.splice(i, 1);
+  const state = j.status === "failed" ? "failed" : "backoff";
+  jobs.counts = jobs.counts.map((c) => (c.job_type === j.job_type && c.state === state ? { ...c, count: c.count - 1 } : c)).filter((c) => c.count > 0);
+  return true;
+}
 /** Quizzes by article; review cards by question id (`due`: in today's queue). */
 const quizzes = new Map<number, Quiz>([[1, structuredClone(QUIZ)]]);
 const cards = new Map<number, { item: QuizCard; due: boolean }>(REVIEW.map((r) => [r.id, { item: structuredClone(r), due: true }]));
@@ -1108,9 +1119,9 @@ export const handlers = {
   },
   feed_icon: none,
   job_overview: () => jobs,
-  retry_job: (): boolean => true,
+  retry_job: settleJob,
   retry_failed_jobs: (): number => jobs.issues.filter((j) => j.status === "failed").length,
-  cancel_job: (): boolean => true,
+  cancel_job: settleJob,
   export_json: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-20261020.jsonl.gz",
   export_shortcuts: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-shortcuts-20261020T030000Z.json",
   browser_open: ({ tab }: { tab: string }): boolean => {

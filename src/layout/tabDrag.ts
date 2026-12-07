@@ -92,7 +92,7 @@ export function measure(label: string, inner: { x: number; y: number }, held: Id
   const scale = window.devicePixelRatio;
   const strips = [...root.querySelectorAll<HTMLElement>("[data-pane-id]")].map((pane) => {
     const r = pane.querySelector<HTMLElement>(":scope > .tabs")!.getBoundingClientRect();
-    const els = [...pane.querySelectorAll<HTMLElement>(":scope > .tabs > .tab")];
+    const els = [...pane.querySelectorAll<HTMLElement>(":scope > .tabs .tab")];
     // The dragged tab is drawn shifted along the strip; only its width counts, which a shift keeps.
     const tabs = els.map((t): [number, number] => {
       const b = t.getBoundingClientRect();

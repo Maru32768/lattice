@@ -40,14 +40,31 @@ function useRow(r: NavRow) {
 }
 type Drag = ReturnType<typeof useRow>["listeners"];
 
-/** A sidebar row's name being edited: Enter commits the trimmed name, Escape or leaving the field cancels. */
-export function NameField({ name, label, onCommit, onCancel }: { name?: string; label: string; onCommit: (value: string) => void; onCancel: () => void }) {
+/**
+ * A sidebar row's name being edited: Enter commits the trimmed name, Escape or leaving the field cancels. After Enter or
+ * Escape the keyboard goes back to the row (`row`, a selector), drawn again in the field's place on the next frame.
+ */
+export function NameField({
+  name,
+  label,
+  row,
+  onCommit,
+  onCancel,
+}: {
+  name?: string;
+  label: string;
+  row?: string;
+  onCommit: (value: string) => void;
+  onCancel: () => void;
+}) {
+  const back = () => row && requestAnimationFrame(() => document.querySelector<HTMLElement>(row)?.focus());
   return (
     <form
       className="ni-edit"
       onSubmit={(e) => {
         e.preventDefault();
         onCommit((new FormData(e.currentTarget).get("name") as string).trim());
+        back();
       }}
     >
       <input
@@ -63,6 +80,7 @@ export function NameField({ name, label, onCommit, onCancel }: { name?: string; 
             e.preventDefault();
             e.stopPropagation();
             onCancel();
+            back();
           }
         }}
       />
@@ -95,7 +113,7 @@ function FeedItem({
   if (naming) {
     return (
       <div ref={ref} style={style} className="ni-row sub">
-        <NameField name={feedName(f)} label={t("nav.feedName")} onCommit={onName} onCancel={() => onName(null)} />
+        <NameField name={feedName(f)} label={t("nav.feedName")} row={`[data-feed="${f.id}"]`} onCommit={onName} onCancel={() => onName(null)} />
       </div>
     );
   }
@@ -110,6 +128,7 @@ function FeedItem({
       onContextMenu={onMenu}
       aria-current={on ? "page" : undefined}
       data-feed={f.id}
+      title={feedName(f)}
     >
       <Favicon domain={hostOf(f.site_url ?? f.url)} feed={f.id} />
       <span className="label">{feedName(f)}</span>
@@ -321,7 +340,9 @@ export function NavFolders({
             };
             return (
               <FolderHeader key={f.id} id={f.id}>
-                {() => <NameField name={f.name} label={t("nav.folderName")} onCommit={commit} onCancel={() => setNaming(null)} />}
+                {() => (
+                  <NameField name={f.name} label={t("nav.folderName")} row={`[data-folder="${f.id}"]`} onCommit={commit} onCancel={() => setNaming(null)} />
+                )}
               </FolderHeader>
             );
           }

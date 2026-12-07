@@ -185,6 +185,20 @@ const twoPanels = async (page: Page, opened = 2) => {
 };
 const savedBodies = async (page: Page) => (await callsOf(page, "set_article_note")).map((s) => (s as { body: string }).body);
 
+test("メモ: in a narrow pane the panel covers the article at the pane's full width, and its field shows the keyboard", async ({ shell }) => {
+  const { panels, notes } = await twoPanels(shell, 1);
+  const pane = shell.locator(".dpane").nth(0);
+  const body = (await pane.locator(".doc-body").boundingBox())!;
+  const panel = (await panels[0].boundingBox())!;
+  expect(body.width).toBeLessThan(640);
+  expect(Math.abs(panel.width - body.width)).toBeLessThan(1);
+  await expect(pane.locator(".doc-scroll")).toBeHidden();
+  await notes[0].focus();
+  await expect(notes[0]).toHaveCSS("outline-style", "solid");
+  await panels[0].getByRole("button", { name: "メモを閉じる" }).click();
+  await expect(pane.locator(".doc-scroll")).toBeVisible();
+});
+
 test("メモ: the text another panel holds to retry never overwrites newer text saved since", async ({ shell }) => {
   const { toggles, panels, notes } = await twoPanels(shell);
   await notes[0].fill("the disk is full");

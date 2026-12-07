@@ -181,7 +181,7 @@ export default function App() {
   const { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, genres, groupRows, relevance, sort, setSort, now, refresh, refreshSoon } =
     useLibrary(fail, HOST.kind !== "chat");
   const articlesRef = useLatest(articles);
-  const { jobFailures, reviewDue, loadReview } = useActivity(IS_MAIN);
+  const { jobFailures, reviewDue, loadReview, loadJobs } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
   const { vocab, marksOn, setMarks, marks, loadVocab, saveWordSeq, saveWord } = useVocab(() => void loadReview());
   const { layout, setLayout, layoutRef, views, setViews, viewsRef, loadView, refreshSaved, forgetPage } = useDocuments(fail);
@@ -905,7 +905,9 @@ export default function App() {
 
   /** The pane whose document the keys are in; the chat window has only the chat, wherever focus is. */
   const docPane = () =>
-    document.querySelector(paneFocus.keyPane()?.dataset.pane === "chat" ? "[data-pane='chat']" : "main[data-pane='doc'], .dpane.focused, [data-pane='chat']");
+    document.querySelector(
+      paneFocus.keyPane()?.dataset.pane === "chat" ? "[data-pane='chat']" : ":is(main, .main)[data-pane='doc'], .dpane.focused, [data-pane='chat']",
+    );
   const askAbout = (quote: string) => openChat(current ? "article" : "all", quote);
   const docNav = useDocNav({
     root: () => {
@@ -1208,10 +1210,12 @@ export default function App() {
     </>
   ) : (
     <NavRail
+      screen={screen}
       scope={screen === "library" ? scope : null}
       chatOpen={chatShown}
       onOpen={() => setNavOpen(true)}
       onScope={setScope}
+      onScreen={setScreen}
       onChat={win.toggleChat}
       add={adds}
     />
@@ -1424,7 +1428,7 @@ export default function App() {
                 nav
               ))}
             {(screen === "import" || screen === "feeds" || screen === "organize" || screen === "jobs" || screen === "review" || screen === "vocab") && (
-              <main className="main" data-pane="doc">
+              <div className="main" data-pane="doc">
                 <Suspense fallback={null}>
                   {screen === "import" && (
                     <ImportView
@@ -1464,7 +1468,7 @@ export default function App() {
                       onChanged={refresh}
                     />
                   )}
-                  {screen === "jobs" && <JobsView />}
+                  {screen === "jobs" && <JobsView onChanged={loadJobs} />}
                   {screen === "review" && (
                     <QuizReview
                       onChanged={loadVocab}
@@ -1476,7 +1480,7 @@ export default function App() {
                   )}
                   {screen === "vocab" && <VocabView entries={vocab} marks={marksOn} onMarks={setMarks} onChanged={loadVocab} onSource={openContext} />}
                 </Suspense>
-              </main>
+              </div>
             )}
             {IS_MAIN && screen === "library" && search && listOpen && (
               <SearchPane

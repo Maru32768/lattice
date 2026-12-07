@@ -203,7 +203,13 @@ export function Nav({
           </button>
         </div>
         {genres.map(([g, c]) =>
-          item({ kind: "genre", name: g }, g ?? t("common.unclassified"), c, <span className="sw" style={{ background: genreSwatch(g) }} />),
+          item(
+            { kind: "genre", name: g },
+            g ?? t("common.unclassified"),
+            c,
+            <span className="sw" style={{ background: genreSwatch(g) }} />,
+            g ?? t("common.unclassified"),
+          ),
         )}
         {counts.genres.length > GENRES_SHOWN && (
           <button className="ni dim" onClick={() => setAllGenres((v) => !v)} aria-expanded={allGenres}>
@@ -274,17 +280,21 @@ export function Nav({
 }
 
 export function NavRail({
+  screen,
   scope,
   chatOpen,
   onOpen,
   onScope,
+  onScreen,
   onChat,
   add,
 }: {
+  screen: Screen;
   scope: Scope | null;
   chatOpen: boolean;
   onOpen: () => void;
   onScope: (s: Scope) => void;
+  onScreen: (s: Screen) => void;
   onChat: () => void;
   add: AddActions;
 }) {
@@ -300,10 +310,20 @@ export function NavRail({
         <Icon name="panel" />
       </button>
       <AddMenu add={add} />
+      {btn({ kind: "all" }, t("common.allArticles"), "all")}
       {btn({ kind: "unread" }, t("common.unread"), "unread")}
       {btn({ kind: "favorites" }, t("common.favorites"), "star")}
       <button className={`ib${chatOpen ? " acc" : ""}`} onClick={onChat} aria-label={t("common.chat")} title={t("common.chat")} aria-pressed={chatOpen}>
         <Icon name="chat" />
+      </button>
+      <button
+        className={`ib${screen === "settings" ? " on" : ""}`}
+        onClick={() => onScreen("settings")}
+        aria-label={t("common.settings")}
+        title={t("common.settings")}
+        aria-current={screen === "settings" ? "page" : undefined}
+      >
+        <Icon name="gear" />
       </button>
     </nav>
   );

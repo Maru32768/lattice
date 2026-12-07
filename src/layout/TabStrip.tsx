@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { keyOf } from "../lib/keymap";
 import { Favicon } from "../ui/Favicon";
 import { Icon, useKeyTitle, type IconName } from "../ui/Icon";
 import type { Dir, Id, Pane, Tab } from "./layout";
@@ -89,6 +90,22 @@ export function TabStrip({
   const keyTitle = useKeyTitle();
   const press = useRef<(TabDrag & { moved: boolean }) | null>(null);
   const heldEl = useRef<HTMLDivElement | null>(null);
+  const listEl = useRef<HTMLDivElement | null>(null);
+  const middle = useRef<Id | null>(null);
+
+  // Along the strip only: scrollIntoView would also scroll it down by the 1px the active tab hangs over its border.
+  useEffect(() => {
+    const el = listEl.current?.querySelector<HTMLElement>(`[data-tab="${pane.active}"]`);
+    const strip = el?.closest<HTMLElement>(".tabs");
+    if (!el || !strip) {
+      return;
+    }
+    if (el.offsetLeft < strip.scrollLeft) {
+      strip.scrollLeft = el.offsetLeft;
+    } else if (el.offsetLeft + el.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollLeft = el.offsetLeft + el.offsetWidth - strip.clientWidth;
+    }
+  }, [pane.active]);
 
   // The dragged tab stays in the strip and follows the cursor along it, kept within the tabs, as in Chrome.
   // It is shifted with `left`, not a transform: in WebView2 (Chromium 156) an inline transform takes
@@ -96,11 +113,11 @@ export function TabStrip({
   // at a time, so the tab jumped between its slot and the cursor. A relative offset is laid out at once.
   useLayoutEffect(() => {
     const el = heldEl.current;
-    const strip = el?.parentElement;
+    const strip = el?.closest<HTMLElement>(".tabs");
     if (!el || !strip || slide == null) {
       return;
     }
-    const all = strip.querySelectorAll<HTMLElement>(":scope > .tab");
+    const all = strip.querySelectorAll<HTMLElement>(".tab");
     const first = all[0]!;
     const last = all[all.length - 1]!;
     // The cleanup has reset `left`, so every offsetLeft here is a slot position.
@@ -112,6 +129,7 @@ export function TabStrip({
   function down(e: React.PointerEvent, tab: Id) {
     // A middle press would start Chromium's autoscroll (and then no auxclick comes); see middle.ts.
     if (e.button === 1) {
+      middle.current = tab;
       return e.preventDefault();
     }
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) {
@@ -138,7 +156,10 @@ export function TabStrip({
 
   function up(e: React.PointerEvent, tab: Id) {
     if (e.button === 1) {
-      return onClose(tab);
+      // A middle press released over another tab (after a drag across the strip) closes neither.
+      const from = middle.current;
+      middle.current = null;
+      return void (from === tab && onClose(tab));
     }
     const p = press.current;
     press.current = null;
@@ -154,54 +175,74 @@ export function TabStrip({
   // Also after a pointercancel, or when a torn-off tab's new window takes the activation: the backend ends that drag.
   const lost = () => void (press.current = null);
 
+  function onTabKey(e: React.KeyboardEvent<HTMLDivElement>, tab: Id) {
+    const key = keyOf(e.nativeEvent);
+    if (key === "Enter" || key === "Space") {
+      e.preventDefault();
+      return onActivate(tab);
+    }
+    const all = [...(listEl.current?.querySelectorAll<HTMLElement>("[role='tab']") ?? [])];
+    const i = all.indexOf(e.currentTarget);
+    if (key === "Delete") {
+      e.preventDefault();
+      (all[i + 1] ?? all[i - 1])?.focus();
+      return onClose(tab);
+    }
+    const to = ({ ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: all.length - 1 } as Partial<Record<string, number>>)[key ?? ""];
+    if (to === undefined) {
+      return;
+    }
+    e.preventDefault();
+    const el = all[(to + all.length) % all.length]!;
+    el.focus();
+    onActivate(Number(el.dataset.tab));
+  }
+
   const here = drop?.pane === pane.id ? drop.index : -1;
   return (
-    <div className="tabs" role="tablist" aria-label={t("tabStrip.tabs")} onMouseDown={onTitleDrag}>
-      {pane.tabs.flatMap((tab, i) => {
-        const { title, domain, feed } = labelOf(tab);
-        const on = tab.id === pane.active;
-        return [
-          <div
-            key={tab.id}
-            role="tab"
-            aria-selected={on}
-            tabIndex={on ? 0 : -1}
-            title={title}
-            data-tab={tab.id}
-            ref={held === tab.id ? heldEl : undefined}
-            className={`tab${on ? " on" : ""}${held === tab.id ? " held" : ""}${here === i ? " drop-before" : ""}${here === i + 1 && i === pane.tabs.length - 1 ? " drop-after" : ""}`}
-            onPointerDown={(e) => down(e, tab.id)}
-            onPointerMove={moveP}
-            onPointerUp={(e) => up(e, tab.id)}
-            onLostPointerCapture={lost}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onActivate(tab.id);
-              }
-            }}
-          >
-            {tab.kind === "page" ? <Favicon domain={domain} /> : <Favicon domain={domain} feed={feed} />}
-            <span className="tab-t">{title}</span>
-            {tab.kind === "page" && tab.translating && (
-              <span className="tab-tr" role="status">
-                {t("app.translating", { length: tab.translating.done, length2: tab.translating.total })}
-              </span>
-            )}
-            <button
-              className="x"
-              onClick={() => onClose(tab.id)}
-              aria-label={t("tabStrip.closeTitle", { title })}
-              title={keyTitle("closeTab", t("common.close"))}
-              tabIndex={-1}
+    <div className="tabs" onMouseDown={onTitleDrag}>
+      <div className="tab-list" role="tablist" aria-label={t("tabStrip.tabs")} ref={listEl}>
+        {pane.tabs.flatMap((tab, i) => {
+          const { title, domain, feed } = labelOf(tab);
+          const on = tab.id === pane.active;
+          return [
+            <div
+              key={tab.id}
+              role="tab"
+              aria-selected={on}
+              tabIndex={on ? 0 : -1}
+              title={title}
+              data-tab={tab.id}
+              ref={held === tab.id ? heldEl : undefined}
+              className={`tab${on ? " on" : ""}${held === tab.id ? " held" : ""}${here === i ? " drop-before" : ""}${here === i + 1 && i === pane.tabs.length - 1 ? " drop-after" : ""}`}
+              onPointerDown={(e) => down(e, tab.id)}
+              onPointerMove={moveP}
+              onPointerUp={(e) => up(e, tab.id)}
+              onLostPointerCapture={lost}
+              onKeyDown={(e) => onTabKey(e, tab.id)}
             >
-              <Icon name="x" size="sm" />
-            </button>
-          </div>,
-        ];
-      })}
-      {/* An empty pane (a fresh split) has no tab to draw the marker on. */}
-      {here >= pane.tabs.length && !pane.tabs.length && <span className="tab-mark" aria-hidden />}
+              {tab.kind === "page" ? <Favicon domain={domain} /> : <Favicon domain={domain} feed={feed} />}
+              <span className="tab-t">{title}</span>
+              {tab.kind === "page" && tab.translating && (
+                <span className="tab-tr" role="status">
+                  {t("app.translating", { length: tab.translating.done, length2: tab.translating.total })}
+                </span>
+              )}
+              <button
+                className="x"
+                onClick={() => onClose(tab.id)}
+                aria-label={t("tabStrip.closeTitle", { title })}
+                title={keyTitle("closeTab", t("common.close"))}
+                tabIndex={-1}
+              >
+                <Icon name="x" size="sm" />
+              </button>
+            </div>,
+          ];
+        })}
+        {/* An empty pane (a fresh split) has no tab to draw the marker on. */}
+        {here >= pane.tabs.length && !pane.tabs.length && <span className="tab-mark" aria-hidden />}
+      </div>
       <button className="ib" onClick={onNew} aria-label={t("tabStrip.newTab")} title={t("tabStrip.newTabHint")}>
         <Icon name="plus" />
       </button>

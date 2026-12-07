@@ -95,6 +95,7 @@ test("a nav folder's context menu renames it and deletes it, keeping its feeds",
   await name.fill("Linux");
   await name.press("Enter");
   await expect(list(app).locator("h1")).toHaveText("Linux");
+  await expect(navItem(app, "Linux"), "the keyboard is back on the renamed row").toBeFocused();
 
   await navItem(app, "Linux").click({ button: "right" });
   await app.getByRole("menuitem", { name: "削除" }).click();

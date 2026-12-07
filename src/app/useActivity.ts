@@ -18,6 +18,10 @@ export function useActivity(enabled: boolean) {
     dueReviews()
       .then(setReviewDue)
       .catch(() => {});
+  const loadJobs = () =>
+    void failedJobs()
+      .then(setJobFailures)
+      .catch(() => {});
 
   useEffect(() => {
     if (!enabled) {
@@ -46,7 +50,7 @@ export function useActivity(enabled: boolean) {
     };
   }, [enabled]);
 
-  return { jobFailures, reviewDue, loadReview };
+  return { jobFailures, reviewDue, loadReview, loadJobs };
 }
 
 /**

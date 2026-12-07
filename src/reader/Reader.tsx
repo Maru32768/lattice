@@ -281,10 +281,15 @@ const savedAs = (a: { pdf: boolean; original_url: string }) =>
 
 /** What the bar over a selection takes below its end. */
 const BAR_HEIGHT = 44;
+/** Half the bar's width: its middle stays that far from the view's edges, as in a split a page pane beside it would cover it. */
+const BAR_HALF = 190;
+const midIn = (r: DOMRect, view: DOMRect | undefined) =>
+  view ? Math.max(Math.min(r.left + r.width / 2, view.right - BAR_HALF), view.left + BAR_HALF) : r.left + r.width / 2;
 /** Where it goes in the view. */
 function barAt(range: Range, view: HTMLElement) {
   const r = range.getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: Math.min(r.bottom, view.getBoundingClientRect().bottom - BAR_HEIGHT) };
+  const v = view.getBoundingClientRect();
+  return { x: midIn(r, v), y: Math.min(r.bottom, v.bottom - BAR_HEIGHT) };
 }
 
 function selectedRange() {
@@ -1009,7 +1014,7 @@ export function Reader({
     const r = range.getBoundingClientRect();
     return {
       capture: { ...c, article_id: a.id, block_id: block.id, url: isLocal(a.original_url) ? null : a.original_url },
-      x: r.left + r.width / 2,
+      x: midIn(r, scrollEl.current?.getBoundingClientRect()),
       y: r.bottom,
     };
   }
@@ -1522,8 +1527,7 @@ export function Reader({
       </div>
       {cap &&
         createPortal(
-          // Half the bar's width from the window's edges, at least.
-          <div className="vw-cap" style={{ left: `clamp(190px, ${cap.x}px, 100vw - 190px)`, top: cap.y }} role={cap.status || cap.error ? "status" : undefined}>
+          <div className="vw-cap" style={{ left: cap.x, top: cap.y }} role={cap.status || cap.error ? "status" : undefined}>
             {cap.status ? (
               <span className="msg">{cap.status}</span>
             ) : cap.error ? (

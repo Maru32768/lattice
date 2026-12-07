@@ -92,7 +92,7 @@ test("the search and command box sits in the title bar, not in the nav (H9)", as
   expect(Math.abs(box.x + box.width / 2 - 720)).toBeLessThan(2);
 
   await app.locator(".nav").getByRole("button", { name: "ナビゲーションを閉じる" }).click();
-  await expect(app.locator(".nav-rail").getByRole("button")).toHaveCount(5);
+  await expect(app.locator(".nav-rail").getByRole("button")).toHaveCount(7);
   await expect(app.locator(".nav-rail").getByRole("button", { name: /検索/ })).toHaveCount(0);
 });
 
@@ -130,6 +130,18 @@ test("the nav's ＋ holds the empty library's ways in, with PDF; the palette kee
   for (const name of ["一括インポート", "Markdownを取り込む", "フィードを管理"]) {
     await expect(palette(app).getByRole("option", { name })).toHaveCount(1);
   }
+});
+
+test("the collapsed nav's rail goes back to all the articles and to the settings", async ({ app }) => {
+  await app.locator(".nav-head").getByRole("button", { name: "ナビゲーションを閉じる" }).click();
+  const rail = app.locator(".nav-rail");
+  const all = rail.getByRole("button", { name: "すべての記事" });
+  await rail.getByRole("button", { name: "未読" }).click();
+  await expect(all).not.toHaveClass(/\bon\b/);
+  await all.click();
+  await expect(all).toHaveClass(/\bon\b/);
+  await rail.getByRole("button", { name: "設定" }).click();
+  await expect(app.locator(".stg")).toBeVisible();
 });
 
 test("only the nav's lists scroll: the footer holds chat, learning, jobs and settings in view", async ({ app }) => {

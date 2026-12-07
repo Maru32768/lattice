@@ -41,7 +41,8 @@ const aboutOf = (type: string) => TYPES.find((x) => x.type === type)?.about;
 const time = (s: string | null, t: T) => (s ? new Date(s).toLocaleString(locale(t.lang)) : "—");
 
 /** Background jobs: counts per type and state, and the failed / backing-off ones with retry and cancel. */
-export function JobsView() {
+/** `onChanged`: after a retry or cancel, for the sidebar's failure count. */
+export function JobsView({ onChanged }: { onChanged: () => void }) {
   const t = useT();
   const [data, setData] = useState<JobOverview | null>(null);
   const [health, setHealth] = useState<ProviderHealth[]>([]);
@@ -79,6 +80,7 @@ export function JobsView() {
       setError(String(e));
     }
     void load();
+    onChanged();
   }
 
   const retryAll = (type: string | null) => run(async () => t("jobsView.requeued", { x: await api.retryFailedJobs(type) }));

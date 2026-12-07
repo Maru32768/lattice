@@ -12,6 +12,17 @@ test("job types show their names, with the ID on hover", async ({ app }) => {
   await expect(app.locator(".ty", { hasText: /^embed$/ })).toHaveCount(0);
 });
 
+test("retrying or cancelling a failed job updates the sidebar's failure count at once", async ({ app }) => {
+  const nav = app.locator(".nav");
+  await expect(nav.getByText("2失敗")).toBeVisible();
+  await navItem(app, "処理状況").click();
+  await app.locator("tr", { hasText: "usage limit reached" }).getByRole("button", { name: "再実行" }).click();
+  // Sooner than the sidebar's poll.
+  await expect(nav.getByText("1失敗")).toBeVisible({ timeout: 3000 });
+  await app.locator("tr", { hasText: "timeout after 120 s" }).getByRole("button", { name: "取り消し" }).click();
+  await expect(nav.locator(".bd.err")).toHaveCount(0, { timeout: 3000 });
+});
+
 test("each job type's ⓘ explains it on hover and on keyboard focus, and describes the icon", async ({ app }) => {
   await navItem(app, "処理状況").click();
   for (const label of LABELS) {

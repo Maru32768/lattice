@@ -52,6 +52,61 @@ test("a tab reorders by drag; middle-click closes it", async ({ app }) => {
   await expect(titles(app)).toHaveText([a.title!]);
 });
 
+test("the tablist holds the tabs alone; arrows, Home and End move between them, Delete closes one; a middle press let go over another tab closes neither", async ({
+  app,
+}) => {
+  await (await listRow(app, a.title!)).click();
+  await (await listRow(app, b.title!)).click({ modifiers: ["Control"] });
+  await (await listRow(app, c.title!)).click({ modifiers: ["Control"] });
+  const list = app.locator(".dpane").nth(0).getByRole("tablist");
+  await expect(list.locator(":scope > *")).toHaveCount(3);
+  await expect(list.getByRole("button", { name: "新しいタブ" })).toHaveCount(0);
+
+  await tabs(app).nth(0).focus();
+  await app.keyboard.press("ArrowRight");
+  await expect(tabs(app).nth(1)).toBeFocused();
+  await expect(tabs(app).nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(app.locator(".art-title")).toHaveText(b.title!);
+  await app.keyboard.press("End");
+  await expect(tabs(app).nth(2)).toBeFocused();
+  await expect(app.locator(".art-title")).toHaveText(c.title!);
+  await app.keyboard.press("Home");
+  await expect(tabs(app).nth(0)).toBeFocused();
+  await app.keyboard.press("ArrowLeft");
+  await expect(tabs(app).nth(2), "it wraps around").toBeFocused();
+  await expect(tabs(app).nth(2)).toHaveAttribute("aria-selected", "true");
+
+  const from = (await tabs(app).nth(0).boundingBox())!;
+  const to = (await tabs(app).nth(1).boundingBox())!;
+  await app.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await app.mouse.down({ button: "middle" });
+  await app.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 4 });
+  await app.mouse.up({ button: "middle" });
+  await expect(titles(app)).toHaveText([a.title!, b.title!, c.title!]);
+
+  await tabs(app).nth(2).focus();
+  await app.keyboard.press("Delete");
+  await expect(titles(app)).toHaveText([a.title!, b.title!]);
+  await expect(tabs(app).nth(1)).toBeFocused();
+});
+
+test("a pane's strip scrolls its active tab into view", async ({ app }) => {
+  await app.setViewportSize({ width: 900, height: 800 });
+  await (await listRow(app, a.title!)).click();
+  for (const x of ARTICLES.slice(1, 8)) {
+    await (await listRow(app, x.title!)).click({ modifiers: ["Control"] });
+  }
+  const strip = app.locator(".dpane .tabs").first();
+  await expect.poll(() => strip.evaluate((el) => el.scrollWidth > el.clientWidth), "the tabs overflow the strip").toBe(true);
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBe(0);
+  // Cycling back from the first tab: the strip scrolls to the last, which has not the keyboard.
+  await app.keyboard.press("Control+Shift+Tab");
+  await expect(tabs(app).last()).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  const [box, inner] = [(await strip.boundingBox())!, (await tabs(app).last().boundingBox())!];
+  expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width);
+});
+
 test("split right makes a focused empty pane; the next click opens there; closing it merges back", async ({ app }) => {
   await (await listRow(app, a.title!)).click();
   await app.getByRole("button", { name: "右に分割" }).click();

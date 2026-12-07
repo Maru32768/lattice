@@ -110,3 +110,15 @@ test("the empty library explains AI defaults and data sharing in English", async
   await firstRun.getByRole("button", { name: "AI provider settings", exact: true }).click();
   await expect(app.locator(".stg main h1")).toHaveText("AI providers");
 });
+
+test("at its narrowest, the search pane keeps its field wide and puts the longer English methods on a row below", async ({ shell: app }) => {
+  await app.addInitScript(() => localStorage.setItem("lattice.paneWidths", JSON.stringify({ search: 380 })));
+  await app.goto("/");
+  await expect(list(app).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await app.keyboard.press("/");
+  const pane = app.getByRole("region", { name: "Search results" });
+  const field = (await pane.getByRole("textbox", { name: "Search terms" }).boundingBox())!;
+  const methods = (await pane.getByRole("group", { name: "Search method" }).boundingBox())!;
+  expect(field.width).toBeGreaterThan(250);
+  expect(methods.y).toBeGreaterThanOrEqual(field.y + field.height);
+});

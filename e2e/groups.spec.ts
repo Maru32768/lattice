@@ -38,6 +38,11 @@ test("a sidebar group is a scope; groups are renamed and deleted there (articles
   await name.fill("論文2026");
   await name.press("Enter");
   await expect(list(app).locator("h1")).toHaveText("論文2026");
+  await expect(navItem(app, "論文2026"), "the keyboard is back on the renamed row").toBeFocused();
+  await navItem(app, "論文2026").click({ button: "right" });
+  await app.getByRole("menuitem", { name: "名前を変更" }).click();
+  await name.press("Escape");
+  await expect(navItem(app, "論文2026")).toBeFocused();
 
   await navItem(app, mvcc.name).click();
   await navItem(app, mvcc.name).click({ button: "right" });

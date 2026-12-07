@@ -110,8 +110,10 @@ export function ArticleRowView({
           {picked && "✓"}
         </span>
       )}
-      {unread && <span className="dot" aria-label={t("common.unread")} />}
-      <span className="t">{a.title ?? a.original_url}</span>
+      {unread && <span className="dot" role="img" aria-label={t("common.unread")} />}
+      <span className="t" title={a.title ?? a.original_url}>
+        {a.title ?? a.original_url}
+      </span>
       <span className="meta">
         <span className="with-ico">
           <Favicon domain={a.domain} feed={a.feed_id} />
@@ -121,7 +123,7 @@ export function ArticleRowView({
         {a.difficulty != null && <Dif d={a.difficulty} />}
         <Importance a={a} />
         {a.favorite && (
-          <span className="fav" aria-label={t("common.favorites")}>
+          <span className="fav" role="img" aria-label={t("common.favorites")}>
             <Icon name="star" size="sm" />
           </span>
         )}
@@ -494,7 +496,9 @@ export function ListPane({
   const renderItem = (_: number, it: Item) =>
     it.kind === "head" ? (
       <div className={`grp-h d${it.depth}`}>
-        <span className="label">{it.g.label}</span>
+        <span className="label" title={it.g.label}>
+          {it.g.label}
+        </span>
         <span className="n">{it.g.articles.length}</span>
       </div>
     ) : (

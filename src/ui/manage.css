@@ -85,7 +85,7 @@
 .manage .cnt.run { color: var(--acc); }
 .manage .cnt.wait { color: var(--tr-ink); }
 .manage .cnt.err { color: var(--err); }
-.manage .er { display: block; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px/1.45 var(--mono); color: var(--err); }
+.manage .er { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-width: 360px; overflow: hidden; overflow-wrap: anywhere; white-space: normal; font: 11.5px/1.45 var(--mono); color: var(--err); }
 .manage .att { display: inline-flex; gap: 2px; margin-right: 4px; }
 .manage .att i { display: block; width: 8px; height: 8px; border-radius: 2px; background: var(--line); }
 .manage .att i.f { background: var(--err-att); }
