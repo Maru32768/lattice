@@ -1432,12 +1432,12 @@ export default function App() {
         return (
           <ChatPane
             tab={tab.id}
-            saved={{ threadId: tab.threadId ?? null, scopeKey: tab.scopeKey }}
+            saved={{ threadId: tab.threadId ?? null, scopeKey: tab.scopeKey, draft: tab.draft }}
             onSaved={(saved) =>
               setLayout((l) => {
                 const now = tabById(l, tab.id)?.tab;
                 // The pane has taken what it was asked by now: neither it nor the tab moved to another window takes it again.
-                return now?.kind === "research" ? replaceTab(l, { ...now, ...saved, quote: undefined, ask: undefined }) : l;
+                return now?.kind === "research" ? replaceTab(l, { ...now, ...saved, quote: undefined, ask: undefined, draft: undefined }) : l;
               })
             }
             article={chatArticle}

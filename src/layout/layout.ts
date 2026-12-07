@@ -66,8 +66,8 @@ export type KnowledgeTab = "concepts" | "vocab";
 
 /** The tabs that are no document: the app's own views, opened as tabs like any other (design-review §43). */
 export type ToolDoc =
-  /** A conversation over the library; `quote` goes into its input. */
-  | { kind: "research"; threadId?: number | null; scopeKey?: string; quote?: string }
+  /** A conversation over the library; `quote` goes into its input. `draft`: the unsent input of a tab moved from another window. */
+  | { kind: "research"; threadId?: number | null; scopeKey?: string; quote?: string; draft?: string }
   | { kind: "knowledge"; tab?: KnowledgeTab }
   /** `block`: the setting within the section to scroll to. */
   | { kind: "settings"; section?: SettingsSection; block?: SettingsBlock }
@@ -605,7 +605,7 @@ function stripTab(t: Tab): unknown {
     case "page":
       return { kind: "page", id: t.id, key: t.key, url: t.url, title: t.title, saved: t.saved };
     case "research":
-      return { kind: t.kind, id: t.id, threadId: t.threadId ?? null, scopeKey: t.scopeKey };
+      return { kind: t.kind, id: t.id, threadId: t.threadId ?? null, scopeKey: t.scopeKey, draft: t.draft };
     case "knowledge":
     case "import":
       return { kind: t.kind, id: t.id, tab: t.tab };
@@ -625,7 +625,13 @@ const IMPORT_TABS: readonly string[] = ["urls", "markdown", "pdf"] satisfies Imp
 function parseTool(t: Record<string, unknown>, id: Id): ToolTab | null {
   switch (t.kind) {
     case "research":
-      return { kind: "research", id, threadId: isNum(t.threadId) ? t.threadId : null, ...(isStr(t.scopeKey) && { scopeKey: t.scopeKey }) };
+      return {
+        kind: "research",
+        id,
+        threadId: isNum(t.threadId) ? t.threadId : null,
+        ...(isStr(t.scopeKey) && { scopeKey: t.scopeKey }),
+        ...(isStr(t.draft) && { draft: t.draft }),
+      };
     case "knowledge":
       return { kind: "knowledge", id, tab: t.tab === "vocab" ? "vocab" : "concepts" };
     case "settings":

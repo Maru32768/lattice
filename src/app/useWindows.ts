@@ -6,7 +6,14 @@ import { allTabs, close, docOf, open, serialize, single, tabById, webviewKeys, t
 import type { DropTarget } from "../layout/TabStrip";
 import { TAB_DRAG_END, TAB_DRAG_TAKE, type Take } from "../layout/tabDrag";
 import { HOST, IS_MAIN, STORAGE } from "./host";
+import { draftOf } from "../chat/ChatPane";
 import { MAIN, nextDocLabel, openWindows, storageKeys, toMain, toWindow, windowKey } from "./windows";
+
+/** The tab as a `Doc` for another window: a conversation takes its unsent input along. */
+function outgoing(t: Tab): Doc {
+  const doc = docOf(t);
+  return doc.kind === "research" ? { ...doc, draft: draftOf(t.id) || undefined } : doc;
+}
 
 /** This pop-out is done: its storage key goes first, so it is not restored at the next start. */
 function closeWindow() {
@@ -63,7 +70,7 @@ export function useWindows({
   /** The tab moves to a new document window; `drag`: torn off a strip, so the drag creates and places the window (design-review §26). */
   function popOutTab(tab: Id, drag = false) {
     const hit = tabById(layout, tab);
-    const label = hit && storeDocWindow(docOf(hit.tab));
+    const label = hit && storeDocWindow(outgoing(hit.tab));
     if (!hit || !label) {
       return;
     }
@@ -82,7 +89,7 @@ export function useWindows({
     forgetPage(hit.tab);
     setLayout((l) => close(l, tab));
     setKept(true);
-    const take: Take = { doc: docOf(hit.tab), at };
+    const take: Take = { doc: outgoing(hit.tab), at };
     void emitTo(label, TAB_DRAG_TAKE, take);
   }
 
@@ -94,7 +101,7 @@ export function useWindows({
     }
     forgetPage(hit.tab);
     setLayout((l) => close(l, tab));
-    void toWindow(label, { kind: "open", docs: [docOf(hit.tab)], at });
+    void toWindow(label, { kind: "open", docs: [outgoing(hit.tab)], at });
   }
 
   /** Document window: the tab goes back to the main window's focused pane. */

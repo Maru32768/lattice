@@ -541,6 +541,11 @@ test("serialize keeps what the view tabs show, not what they were last asked, an
   );
   const stored = (tab: object) => JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ id: 2, ...tab }] }, focused: 1 });
   assert.deepEqual(docOf(allTabs(parse(stored({ kind: "settings", section: "provider" }))!)[0]), { kind: "settings" }, "an old section id");
+  assert.deepEqual(
+    docOf(allTabs(parse(serialize(openTool(single(), { kind: "research", threadId: 4, draft: "unsent" })))!)[0]!),
+    { kind: "research", threadId: 4, draft: "unsent" },
+    "a conversation moved to a new window keeps its draft there",
+  );
   assert.equal(parse(stored({ kind: "screen" })), null);
 });
 

@@ -1,7 +1,7 @@
 // Pop-out windows (G52) over the mock: each window is one page started as `?window=<label>`; what
 // crosses windows (the window commands, `emit_to` requests, storage keys) is read from the calls.
 import { test, expect, list, callsOf, chatScope, pickScope, scopeDialog } from "./harness.ts";
-import { ARTICLES, CHAT_THREADS } from "./fixtures.ts";
+import { ARTICLES, CHAT_THREADS, NOW } from "./fixtures.ts";
 import { NO_FACETS, scopeKey } from "../src/library/library.ts";
 import type { Locator, Page } from "@playwright/test";
 
@@ -187,6 +187,26 @@ test("a conversation is a tab: it moves to a document window like any other, wit
   expect(JSON.parse((await stored(app, DOC))!)).toMatchObject({
     root: { kind: "pane", tabs: [{ kind: "research", threadId: thread.id, scopeKey: "all" }] },
   });
+});
+
+test("a conversation takes its unsent question to the window it moves to, and back", async ({ app }) => {
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
+  await app.getByLabel("質問", { exact: true }).fill("書きかけの質問");
+  await tabMenu(app, app.getByRole("tab", { name: "対話" }), "別ウィンドウで開く");
+  const layout = JSON.parse((await stored(app, DOC))!);
+  expect(layout).toMatchObject({ root: { kind: "pane", tabs: [{ kind: "research", draft: "書きかけの質問" }] } });
+
+  const doc = await app.context().newPage();
+  await doc.clock.setFixedTime(NOW);
+  await doc.goto("/?window=doc-1");
+  const input = doc.getByLabel("質問", { exact: true });
+  await expect(input).toHaveValue("書きかけの質問");
+  await input.fill("書き足した質問");
+  await doc.getByRole("tab", { name: "対話" }).click({ button: "right" });
+  await doc.getByRole("menuitem", { name: "メインウィンドウに戻す" }).click();
+  expect((await requests(doc)).filter((r) => (r as { kind: string }).kind === "open")).toEqual([
+    { kind: "open", docs: [expect.objectContaining({ kind: "research", draft: "書き足した質問" })] },
+  ]);
 });
 
 test("a conversation in a document window asks over its own articles and those of the other windows, and cites into its window", async ({ shell }) => {

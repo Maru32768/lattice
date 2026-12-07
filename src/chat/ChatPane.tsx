@@ -84,10 +84,13 @@ interface Kept {
   error: string | null;
   requestSeq: number | undefined;
 }
-// Per tab of this window, until the app restarts; a tab moved to another window starts there from its thread.
+// Per tab of this window, until the app restarts; a tab moved to another window starts there from its thread and draft.
 const keptByTab = new Map<number, Kept>();
 /** The mounted pane of each tab, taking what an answer that came back while it was out of view left in its `kept`. */
 const resyncs = new Map<number, () => void>();
+
+/** The unsent input of conversation tab `tab`, for the tab to take to another window. */
+export const draftOf = (tab: number) => keptByTab.get(tab)?.question;
 
 /** Updates the tab's `kept` as soon as `q` settles so an unmount racing with React's commit cannot strand `pending`. */
 function settle(tab: number, q: string, patch: Partial<Kept>, notify: boolean) {
@@ -116,8 +119,8 @@ export function ChatPane({
 }: {
   /** The tab's id: what it keeps while out of view. */
   tab: number;
-  /** The tab's thread and scope as stored with the layout. */
-  saved: { threadId: number | null; scopeKey?: string };
+  /** The tab's thread and scope as stored with the layout, and the draft it brought from another window. */
+  saved: { threadId: number | null; scopeKey?: string; draft?: string };
   /** The thread or the scope picked changed: stored with the tab. */
   onSaved: (s: { threadId: number | null; scopeKey?: string }) => void;
   article: { id: number; title: string } | null;
@@ -143,7 +146,7 @@ export function ChatPane({
   // A scope left unpicked follows the article open now, as on a first opening.
   const [scopeKey, setScopeKey] = useState(kept?.picked ? kept.scopeKey : (request?.key ?? saved.scopeKey ?? (article ? "article" : "all")));
   const [picked, setPicked] = useState(kept ? kept.picked : request != null || saved.scopeKey != null);
-  const [question, setQuestion] = useState(kept ? kept.question : request?.quote ? withQuote("", request.quote) : "");
+  const [question, setQuestion] = useState(kept ? kept.question : request?.quote ? withQuote(saved.draft ?? "", request.quote) : (saved.draft ?? ""));
   const [pending, setPending] = useState<string | null>(kept?.pending ?? null);
   /** The question of a failed send that found a new draft in the input: the log keeps it to copy from. */
   const [unsent, setUnsent] = useState<string | null>(kept?.unsent ?? null);
