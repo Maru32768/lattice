@@ -434,7 +434,7 @@ export function BrowserView({
   const shown = held?.view ?? null;
   const shownAct = held?.act ?? null;
   // Never marked in the page: its own scripts would read the words the user is learning there. The 学習 tab lists them.
-  const learning = useLearning(shown?.article.id ?? null);
+  const learning = useLearning(shown);
   const copyUrl = () => navigator.clipboard.writeText(url).catch((e: unknown) => onError(String(e)));
 
   // Each page of a study site is kept once it has loaded, from what the tab shows.

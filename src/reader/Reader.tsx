@@ -712,7 +712,7 @@ export function Reader({
   /** The sentence whose other language is shown under its block. */
   const [pop, setPop] = useState<{ block: number; piece: number } | null>(null);
   const companion = useCompanion(tabId, READER_TABS);
-  const learnPane = useLearning(a.id);
+  const learnPane = useLearning(view);
   /** Read near the end: a place to stop and check what was understood. */
   const [atEnd, setAtEnd] = useState(false);
   /** The marked term whose recall card is open. */

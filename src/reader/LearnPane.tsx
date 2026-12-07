@@ -27,12 +27,19 @@ export interface Learning {
   error: string | null;
   /** For the tab's count: what is left to recall, and the earlier writing found. */
   count: number;
+  /** Loads them again: a concept was kept, which the article may name. */
+  reload: () => void;
 }
 
 const NONE: ArticleEncounters = { concepts: [], vocab: [] };
 
-/** Loads what article `articleId` holds to recall, and the user's earlier writing close to it; nothing calls a model. */
-export function useLearning(articleId: number | null): Learning {
+/** Loads what the article of `view` holds to recall, and the user's earlier writing close to it; nothing calls a model. */
+export function useLearning(view: ArticleView | null): Learning {
+  const articleId = view?.article.id ?? null;
+  // The text they are found in: extracted after the article opened, or a study site's page kept again.
+  const blocks = view?.blocks ?? [];
+  const revision = `${blocks.length}:${blocks[0]?.id}:${blocks.at(-1)?.id}`;
+  const [reloads, setReloads] = useState(0);
   const [loaded, setLoaded] = useState<{ id: number; encounters: ArticleEncounters; related: UserDocHit[] } | null>(null);
   const [done, setDone] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +56,8 @@ export function useLearning(articleId: number | null): Learning {
     return () => {
       live = false;
     };
-  }, [articleId]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a new text or a reload is the trigger
+  }, [articleId, revision, reloads]);
   const mine = loaded?.id === articleId ? loaded : null;
   const encounters = mine?.encounters ?? null;
   const groups = encounters ? groupDue(encounters, new Set(done.keys())) : [];
@@ -68,7 +76,8 @@ export function useLearning(articleId: number | null): Learning {
     });
   };
   const left = groups.reduce((n, g) => n + g.concepts.length + g.vocab.length, 0);
-  return { encounters, related: mine?.related ?? [], done, groups, record, error, count: left + (mine?.related.length ?? 0) };
+  const reload = () => setReloads((n) => n + 1);
+  return { encounters, related: mine?.related ?? [], done, groups, record, error, count: left + (mine?.related.length ?? 0), reload };
 }
 
 /** One spelling's due concepts and words: each answer hidden until asked, recalled or not in one click. */
@@ -207,7 +216,13 @@ export function LearnPane({
           </ul>
         )}
       </section>
-      <Check key={`check-${view.article.id}`} articleId={view.article.id} suggest={suggestCheck} concepts={encounters?.concepts ?? []} />
+      <Check
+        key={`check-${view.article.id}`}
+        articleId={view.article.id}
+        suggest={suggestCheck}
+        concepts={encounters?.concepts ?? []}
+        onKept={learning.reload}
+      />
       {exercise && <Hints key={`hints-${view.article.id}`} view={view} />}
     </div>
   );
@@ -220,7 +235,7 @@ type CheckState =
   | { stage: "evaluated"; prompt: ComprehensionPrompt; feedback: ComprehensionFeedback };
 
 /** 区切りの理解チェック: one question to answer in one's own words, the gaps found, and a click to keep them in a concept. */
-function Check({ articleId, suggest, concepts }: { articleId: number; suggest: boolean; concepts: EncounterConcept[] }) {
+function Check({ articleId, suggest, concepts, onKept }: { articleId: number; suggest: boolean; concepts: EncounterConcept[]; onKept: () => void }) {
   const t = useT();
   const [state, setState] = useState<CheckState>({ stage: "idle" });
   const [edge, setEdge] = useState(false);
@@ -289,7 +304,7 @@ function Check({ articleId, suggest, concepts }: { articleId: number; suggest: b
           </button>
         </>
       )}
-      {state.stage === "evaluated" && <Feedback articleId={articleId} feedback={state.feedback} concepts={concepts} />}
+      {state.stage === "evaluated" && <Feedback articleId={articleId} feedback={state.feedback} concepts={concepts} onKept={onKept} />}
       {error && <p className="error-text">{t.msg(error)}</p>}
     </section>
   );
@@ -305,7 +320,17 @@ function External({ note }: { note: string | null }) {
 }
 
 /** The evaluation, and the draft of what to keep, appended to a concept or made into one in one click. */
-function Feedback({ articleId, feedback, concepts }: { articleId: number; feedback: ComprehensionFeedback; concepts: EncounterConcept[] }) {
+function Feedback({
+  articleId,
+  feedback,
+  concepts,
+  onKept,
+}: {
+  articleId: number;
+  feedback: ComprehensionFeedback;
+  concepts: EncounterConcept[];
+  onKept: () => void;
+}) {
   const t = useT();
   const [all, setAll] = useState<ConceptRow[] | null>(null);
   const [draft, setDraft] = useState(feedback.concept_note_draft);
@@ -332,10 +357,16 @@ function Feedback({ articleId, feedback, concepts }: { articleId: number; feedba
       picked === "new"
         ? api.createConcept({ name, aliases: [], definition: text, edge_cases: "", source_refs: [{ article_id: articleId }] }).then(() => name.trim())
         : api.appendConceptNote(Number(picked), text).then((c) => c.name);
-    saving.then(setKept, (e: unknown) => {
-      setError(String(e));
-      setKeeping(false);
-    });
+    saving.then(
+      (name) => {
+        setKept(name);
+        onKept();
+      },
+      (e: unknown) => {
+        setError(String(e));
+        setKeeping(false);
+      },
+    );
   };
   return (
     <div className="learn-feedback">

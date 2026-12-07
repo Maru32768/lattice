@@ -209,6 +209,45 @@ test("a concept the check names that is not kept yet is made anew, not mixed int
   expect(await callsOf(app, "append_concept_note")).toEqual([]);
 });
 
+test("学習 loads again when the article's text changes, as when it is extracted after it opened", async ({ app }) => {
+  // Only the first block, and nothing found in it, until the rest is extracted.
+  await app.evaluate((id) => {
+    type Invoke = (cmd: string, args?: object, options?: unknown) => Promise<unknown>;
+    const w = window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke }; __firstOnly?: boolean };
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__firstOnly = true;
+    w.__TAURI_INTERNALS__.invoke = async (c, args, options) => {
+      if (c === "article_encounters" && w.__firstOnly) {
+        return { concepts: [], vocab: [] };
+      }
+      const r = (await invoke(c, args, options)) as ArticleView | null;
+      if (c === "get_article" && r?.article.id === id && w.__firstOnly) {
+        r.blocks = r.blocks.slice(0, 1);
+      }
+      return r;
+    };
+  }, SNAPSHOT_ID);
+  await concept(app, "Write skew");
+  await openSnapshot(app);
+  const pane = await sidePanel(app, "学習");
+  await expect(pane.getByLabel("Write skewを思い出す")).toHaveCount(0);
+  await app.evaluate((id) => {
+    (window as unknown as { __firstOnly: boolean }).__firstOnly = false;
+    return window.__e2e.emit("article-changed", id);
+  }, SNAPSHOT_ID);
+  await expect(app.locator(`#b-${SNAPSHOT_ID * 100 + 6}`)).toBeVisible();
+  await expect(pane.getByLabel("Write skewを思い出す")).toBeVisible();
+});
+
+test("keeping the check's draft in a concept loads 学習 again", async ({ app }) => {
+  const pane = await evaluated(app);
+  const before = (await callsOf(app, "article_encounters")).length;
+  await pane.getByRole("button", { name: "Conceptを作成" }).click();
+  await expect(pane.getByRole("status")).toHaveText("MVCCに残しました");
+  await expect.poll(async () => (await callsOf(app, "article_encounters")).length).toBe(before + 1);
+  expect((await callsOf(app, "related_knowledge")).length).toBe(before + 1);
+});
+
 async function exerciseSite(app: Page, passthrough: boolean) {
   const url = ((await invoke(app, "get_article", { id: SNAPSHOT_ID })) as ArticleView).article.original_url;
   const profile = { passthrough_keys: passthrough, default_translate: "inherit", skip_translate: false, requires_login: false };
