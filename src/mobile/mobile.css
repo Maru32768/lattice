@@ -157,3 +157,4 @@ html:has(.m-paged) { overscroll-behavior-y: none; }
 .m-threads button.on { font-weight: 600; }
 /* viewport-fit=cover lets the page run under a landscape notch. */
 .m-bar, .m-list, .m-article, .m-chat { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+.m-bar.m-find { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
