@@ -91,7 +91,7 @@ test("canceling feed deletion with Esc stays on the feeds screen and keeps an op
   await filter.getByLabel("本文の最短文字数").fill("420");
 
   await app.getByRole("button", { name: "Rust Blogを削除" }).click();
-  const dialog = app.getByRole("alertdialog", { name: "フィード「Rust Blog」を削除しますか？" });
+  const dialog = app.getByRole("alertdialog", { name: "Rust Blogを削除しますか？" });
   await expect(dialog).toBeVisible();
   await app.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);

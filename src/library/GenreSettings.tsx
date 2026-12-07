@@ -27,7 +27,7 @@ export function GenreSettings({ onChanged }: { onChanged: () => void }) {
   useEffect(() => {
     api
       .listGenres()
-      .then(applyGenres)
+      .then(setGenres)
       .catch((e: unknown) => setError(String(e)));
   }, []);
 
