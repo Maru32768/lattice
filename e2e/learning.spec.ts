@@ -72,6 +72,15 @@ test("a term both a concept and a word is underlined once, and one popup answers
   expect(await callsOf(app, "vocab_record_encounter")).toEqual([{ id: WRITE_SKEW_WORD, recalled: true }]);
 });
 
+test("the mark follows the sentences Smart Mix shows in English", async ({ app }) => {
+  await concept(app, "vacuumed");
+  await openSnapshot(app);
+  await app.getByRole("slider", { name: "混在の割合" }).fill("25");
+  await expect.poll(() => underlined(app), "its sentence shows in Japanese").not.toContain("vacuumed");
+  await app.locator(".mixbar").getByRole("checkbox", { name: "Smart Mix" }).uncheck();
+  await expect.poll(() => underlined(app), "and in English without Smart Mix").toContain("vacuumed");
+});
+
 test("the Page view lists them in 学習 and never marks the page", async ({ app }) => {
   await concept(app, "MVCC", ["multi-version concurrency control"]);
   await openPage(app, "Snapshot");

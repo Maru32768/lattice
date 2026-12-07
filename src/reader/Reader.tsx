@@ -757,8 +757,6 @@ export function Reader({
       marked.current.map((m) => m.range),
     );
   });
-  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- what changes the text shown, or the terms due, marks it again
-  useEffect(() => remark(), [dueTerms, mode, percent, flipped, view]);
   useEffect(() => {
     const owner = markOwner.current;
     return () => setMarks(owner, []);
@@ -821,6 +819,10 @@ export function Reader({
     a.original_url,
     { smart, keepWords: learning.flatMap(formsOf) },
   );
+  // Smart Mix and the words being learnt choose the sentences shown too.
+  const selectedKey = [...selected].join();
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- what changes the text shown, or the terms due, marks it again
+  useEffect(() => remark(), [dueTerms, mode, selectedKey, flipped, view]);
   const { done, total } = translationProgress(blocks, view.target_language);
   const nothing = nothingToTranslate(blocks, view.target_language);
   const job = view.jobs.find((j) => j.type === "translate");
