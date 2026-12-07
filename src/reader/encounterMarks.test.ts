@@ -12,6 +12,13 @@ test("a term is found at its first place standing alone, ignoring case", () => {
   assert.equal(findTerm("anything", ""), -1);
 });
 
+test("a term's place is in the text as written, when lowering a letter before it lengthens the text", () => {
+  const text = "İ WAL";
+  const at = findTerm(text, "WAL");
+  assert.deepEqual([at, at + "WAL".length], [2, 5]);
+  assert.ok(at + "WAL".length <= text.length);
+});
+
 const concept = (id: number, term: string, due: boolean): EncounterConcept => ({
   id,
   name: `C${id}`,

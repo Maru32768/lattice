@@ -35,11 +35,11 @@ export function findTerm(text: string, term: string): number {
   if (!term) {
     return -1;
   }
-  const lower = text.toLowerCase();
+  // Compared piece by piece, not on the whole text lowered: lowering can lengthen it (İ), and the offset is into `text`.
   const t = term.toLowerCase();
   const ascii = [...t].every((c) => c.charCodeAt(0) < 128);
-  for (let i = lower.indexOf(t); i >= 0; i = lower.indexOf(t, i + 1)) {
-    if (!ascii || (!word(lower[i - 1]) && !word(lower[i + t.length]))) {
+  for (let i = 0; i + term.length <= text.length; i++) {
+    if (text.slice(i, i + term.length).toLowerCase() === t && (!ascii || (!word(text[i - 1]) && !word(text[i + term.length])))) {
       return i;
     }
   }
