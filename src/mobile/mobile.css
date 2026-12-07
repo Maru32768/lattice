@@ -23,7 +23,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .m-view-what { flex: 1; min-width: 0; margin: 0; padding: 0 4px; color: var(--ink2); font-size: 13px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The filter sheet comes up from the bottom. */
-dialog.m-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: 100%; height: 90dvh; max-height: 90dvh; margin: 0; padding: 0; box-sizing: border-box; border: 0; border-radius: 16px 16px 0 0; background: var(--doc); color: var(--ink); }
+dialog.m-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: 100%; height: 90dvh; max-height: 90dvh; margin: 0; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); box-sizing: border-box; border: 0; border-radius: 16px 16px 0 0; background: var(--doc); color: var(--ink); }
 dialog.m-sheet[open] { display: flex; flex-direction: column; }
 dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
 .m-sheet header, .m-sheet footer { display: flex; align-items: center; gap: 8px; padding: 10px 16px; }
