@@ -139,6 +139,8 @@ const COMMANDS: &[&str] = &[
     "vocab_retry",
     "export_vocab_csv",
     "search_blocks",
+    "search_knowledge",
+    "related_knowledge",
     "chat_ask",
     "chat_threads",
     "chat_messages",

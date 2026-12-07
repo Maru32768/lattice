@@ -26,7 +26,7 @@ pub const LLM_JOBS: &[&str] = &[translate::JOB_TYPE, summarize::JOB_TYPE, classi
 /// on the general LLM runner without waiting behind it.
 pub const TRANSLATE_JOBS: &[&str] = &[translate::JOB_TYPE];
 pub const OTHER_LLM_JOBS: &[&str] = &[summarize::JOB_TYPE, classify::JOB_TYPE, vocab::JOB_TYPE, relevance::JOB_TYPE, feed_filter::JOB_TYPE];
-pub const LOCAL_JOBS: &[&str] = &[embed::JOB_TYPE];
+pub const LOCAL_JOBS: &[&str] = &[embed::JOB_TYPE, embed::JOB_TYPE_USER_DOCS];
 /// Re-extracting a whole library after an extractor change takes a while: a runner of its own, so that the embeddings of
 /// articles saved meanwhile do not wait behind it.
 pub const BULK_JOBS: &[&str] = &[ingest::REEXTRACT_JOB];
@@ -194,7 +194,7 @@ pub async fn run_article<L: LlmProvider, E: EmbeddingProvider>(
 /// Asked for again while running, these run once more when they finish, as what they read may have
 /// changed: a run with nothing left to do costs nothing. The paid jobs (a summary, a classification) are
 /// not here: several events can ask for one, and a second run would pay again.
-pub(crate) const RUN_AGAIN_IF_ASKED: &[&str] = &[translate::JOB_TYPE, ingest::JOB_TYPE, images::JOB_TYPE, embed::JOB_TYPE];
+pub(crate) const RUN_AGAIN_IF_ASKED: &[&str] = &[translate::JOB_TYPE, ingest::JOB_TYPE, images::JOB_TYPE, embed::JOB_TYPE, embed::JOB_TYPE_USER_DOCS];
 
 /// How many articles a batched job (classify, relevance) takes on its `attempt`th try, out of `full`.
 /// One call rates them all, so one article the provider refuses fails the rest. Halving on each try
@@ -281,6 +281,9 @@ async fn run_job<L: LlmProvider, E: EmbeddingProvider>(
     }
     if job.job_type == vocab::JOB_TYPE {
         return vocab::run(store, &p.llm).await;
+    }
+    if job.job_type == embed::JOB_TYPE_USER_DOCS {
+        return embed::run_user_docs(store, &p.embedder).await;
     }
     if job.job_type == feed_filter::JOB_TYPE {
         return feed_filter::run(store, &p.llm, params["feed_id"].as_i64().ok_or("job has no feed")?).await;

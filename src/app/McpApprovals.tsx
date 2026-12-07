@@ -21,8 +21,12 @@ function target(d: McpDeletion, t: T): { rows: [label: string, value: string][];
   switch (d.kind) {
     case "article":
       return { rows: titled(t("common.article"), d.title, d.url), desc: t("app.deleteDesc") };
-    case "group":
-      return { rows: [[t("common.group"), d.name]], desc: t("mcpApproval.groupDesc", { count: d.articles }) };
+    case "workbench":
+      return { rows: [[t("common.workbench"), d.name]], desc: t("mcpApproval.workbenchDesc", { count: d.articles }) };
+    case "concept":
+      return { rows: [[t("common.concept"), d.name]], desc: t("mcpApproval.conceptDesc") };
+    case "study_site":
+      return { rows: titled(t("common.studySite"), d.name, d.url), desc: t("mcpApproval.studySiteDesc", { count: d.pages }) };
     case "feed":
       return { rows: titled(t("common.feed"), d.title, d.url), desc: t("feedsView.deleteDesc", { article_count: d.articles }) };
     case "folder":

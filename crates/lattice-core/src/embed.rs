@@ -11,6 +11,8 @@ use crate::ir::PROSE_KINDS;
 use crate::store::Store;
 
 pub const JOB_TYPE: &str = "embed";
+/// One job for all of the user's own writing (`user_docs`); the index's triggers queue it whenever a text changes.
+pub const JOB_TYPE_USER_DOCS: &str = "embed_notes";
 /// Passages per embed call, and so per write to the store.
 const BATCH: usize = 64;
 /// Passages per ONNX run. fastembed pads a run to its longest passage, and ONNX Runtime does not give back what it takes
@@ -129,6 +131,40 @@ pub async fn run<E: EmbeddingProvider>(store: &Store, embedder: &E, article_id: 
         store.upsert_embeddings(model, &items).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// At startup: queues the user-docs job when some text has no vector for `model` (a backfill, a model switch).
+pub fn enqueue_user_docs(store: &Store, model: &str) -> Result<(), String> {
+    if crate::user_docs::unembedded(store, model, 1).map_err(|e| e.to_string())?.is_empty() {
+        return Ok(());
+    }
+    store
+        .conn()
+        .execute(
+            "INSERT INTO processing_jobs (type, dedup_key) VALUES (?1, ?1)
+             ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
+             WHERE status IN ('succeeded', 'failed')",
+            [JOB_TYPE_USER_DOCS],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Embeds every document of the user's that lacks a current vector, a batch at a time, until none is left.
+pub async fn run_user_docs<E: EmbeddingProvider>(store: &Store, embedder: &E) -> Result<(), String> {
+    let model = embedder.model_id();
+    loop {
+        let pending = crate::user_docs::unembedded(store, model, BATCH).map_err(|e| e.to_string())?;
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let vecs = embedder.embed(pending.iter().map(|d| d.text.clone()).collect(), Purpose::Passage).await?;
+        if vecs.len() != pending.len() {
+            return Err(format!("embedder returned {} vectors for {} texts", vecs.len(), pending.len()));
+        }
+        let items: Vec<_> = pending.iter().zip(vecs.iter().map(Vec::as_slice)).collect();
+        crate::user_docs::upsert_embeddings(store, model, &items).map_err(|e| e.to_string())?;
+    }
 }
 
 #[cfg(test)]

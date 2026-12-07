@@ -55,5 +55,6 @@ pub mod summarize;
 pub mod tailscale;
 pub mod translate;
 pub mod url_norm;
+pub mod user_docs;
 pub mod vocab;
 pub mod workbenches;

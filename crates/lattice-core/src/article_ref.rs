@@ -23,19 +23,19 @@ impl From<i64> for ArticleRef {
     }
 }
 
-/// A group, feed or folder reference copied in Lattice (`lattice:feed/12`) as its kind and id (`("feed", "12")`).
+/// A workbench, feed, folder or study site reference copied in Lattice (`lattice:feed/12`) as its kind and id (`("feed", "12")`).
 pub fn scope_ref(s: &str) -> Option<(&str, &str)> {
     scope_kind(s).filter(|(_, id)| positive(id).is_some())
 }
 
 fn scope_kind(s: &str) -> Option<(&str, &str)> {
     let (kind, id) = s.trim().strip_prefix("lattice:")?.split_once('/')?;
-    matches!(kind, "group" | "feed" | "folder").then_some((kind, id))
+    matches!(kind, "workbench" | "feed" | "folder" | "site").then_some((kind, id))
 }
 
 fn not_a_ref(s: &str) -> String {
     let hint = if scope_kind(s).is_some() {
-        "; a group, feed or folder reference names a scope: pass it as scope to search, list or ask"
+        "; a workbench, feed, folder or site reference names a scope: pass it as scope to search, list or ask"
     } else {
         ""
     };
@@ -145,12 +145,12 @@ mod tests {
     }
 
     #[test]
-    fn points_a_group_feed_or_folder_reference_to_scope() {
+    fn points_a_workbench_feed_folder_or_site_reference_to_scope() {
         let scope = "pass it as scope to search, list or ask";
-        for r in ["lattice:group/3", " lattice:feed/12", "lattice:folder/2", "lattice:group/x"] {
+        for r in ["lattice:workbench/3", " lattice:feed/12", "lattice:folder/2", "lattice:site/4", "lattice:workbench/x"] {
             assert!(r.parse::<ArticleRef>().unwrap_err().contains(scope), "{r:?}");
         }
-        for r in ["lattice:tag/3", "lattice:collection/3", "group:3"] {
+        for r in ["lattice:tag/3", "lattice:group/3", "workbench:3"] {
             assert!(!r.parse::<ArticleRef>().unwrap_err().contains(scope), "{r:?}");
         }
     }

@@ -65,6 +65,9 @@ import type {
   RejectedEntry,
   RelevanceStatus,
   SearchResult,
+  SearchKind,
+  KnowledgeSearchResult,
+  UserDocHit,
   Settings,
   TagCount,
   UpdateInfo,
@@ -188,6 +191,11 @@ export const api = {
   /** Writes an Anki-importable CSV into the exports folder; returns its path. */
   exportVocabCsv: () => invoke<string>("export_vocab_csv"),
   search: (query: string, articles: number[]) => invoke<SearchResult>("search_blocks", { query, articles }),
+  /** Articles and the user's own writing (stickies, notes, workbench pads, concepts); `articles` scopes both. */
+  searchKnowledge: (query: string, kind: SearchKind, articles?: number[]) =>
+    invoke<KnowledgeSearchResult>("search_knowledge", { query, kind, articles: articles ?? null }),
+  /** What the user wrote before that is close to an article, by local embeddings only. */
+  relatedKnowledge: (articleId: number) => invoke<UserDocHit[]>("related_knowledge", { articleId }),
   chatAsk: (threadId: number | null, question: string, scope: ChatScope, llm: ChainEntry | null) =>
     invoke<ChatMessage>("chat_ask", { threadId, question, scope, llm }),
   chatThreads: () => invoke<ChatThread[]>("chat_threads"),

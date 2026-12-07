@@ -234,3 +234,49 @@ fn deleting_needs_its_own_opt_in() {
     assert_eq!(ok(&dir, &["--allow-delete", "delete-article", &id_s])["deleted"], true);
     assert_eq!(ok(&dir, &["list"])["total"], 1);
 }
+
+#[test]
+fn workbenches_concepts_and_study_sites_are_kept_from_the_command_line() {
+    let (dir, id) = library("knowledge");
+    let id_s = id.to_string();
+    assert!(refused(&dir, &["create-concept", "EPOLLET"])["error"].as_str().unwrap().contains("--allow-write"));
+    let w = ok(&dir, &["--allow-write", "create-workbench", "Networking"])["id"].as_i64().unwrap().to_string();
+    ok(&dir, &["--allow-write", "add-to-workbench", &w, &id_s]);
+    ok(&dir, &["--allow-write", "append-workbench-pad", &w, "Drain until EAGAIN"]);
+    let got = ok(&dir, &["get-workbench", &w]);
+    assert_eq!((got["workbench"]["pad_body"].clone(), got["articles"][0]["id"].clone()), (json!("Drain until EAGAIN"), json!(id)));
+    assert_eq!(ok(&dir, &["list", "--scope", &format!("workbench:{w}")])["total"], 1);
+    assert_eq!(ok(&dir, &["list", "--scope", &format!("lattice:workbench/{w}")])["total"], 1);
+    assert!(refused(&dir, &["list", "--scope", &format!("group:{w}")])["error"].as_str().unwrap().starts_with("unknown scope"));
+
+    let concept = ok(&dir, &["--allow-write", "create-concept", "EPOLLET", "--aliases", "edge-triggered", "--definition", "Readiness once per change"]);
+    let c = concept["id"].as_i64().unwrap().to_string();
+    assert_eq!(concept["aliases"], json!(["edge-triggered"]));
+    ok(&dir, &["--allow-write", "update-concept", &c, "--edge-cases", "Starves other sockets without a drain"]);
+    assert_eq!(ok(&dir, &["get-concept", "--name", "Edge-Triggered"])["edge_cases"], "Starves other sockets without a drain");
+    assert_eq!(ok(&dir, &["concepts", "--query", "readiness"]).as_array().unwrap().len(), 1);
+
+    // Without the embedding model the search is full text, and the user's writing comes first.
+    let found = ok(&dir, &["search", "eagain"]);
+    let types: Vec<&str> = found["hits"].as_array().unwrap().iter().map(|h| h["type"].as_str().unwrap()).collect();
+    assert_eq!(types, ["doc", "block"], "{found}");
+    assert_eq!(found["hits"][0]["kind"], "workbench_pad");
+    assert_eq!(ok(&dir, &["search", "eagain", "--kind", "articles"])["hits"][0]["type"], "block");
+    assert_eq!(ok(&dir, &["search", "drain", "--kind", "concepts"])["hits"][0]["kind"], "concept");
+    let bad = cli(&dir, &["search", "eagain", "--kind", "groups"]);
+    assert!(!bad.status.success() && String::from_utf8_lossy(&bad.stderr).contains("all, notes, concepts or articles"));
+
+    let site = ok(&dir, &["--allow-write", "create-study-site", "Kernel book", "https://example.com/book"]);
+    let site_id = site["id"].as_i64().unwrap().to_string();
+    ok(&dir, &["--allow-write", "set-study-site-resume", &site_id, "--url", "https://example.com/book/ch2"]);
+    assert_eq!(ok(&dir, &["study-sites"])[0]["resume_url"], "https://example.com/book/ch2");
+
+    for (op, target) in [("delete-workbench", &w), ("delete-concept", &c), ("delete-study-site", &site_id)] {
+        assert!(refused(&dir, &["--allow-write", op, target])["error"].as_str().unwrap().contains("--allow-delete"), "{op}");
+        ok(&dir, &["--allow-delete", op, target]);
+    }
+    assert_eq!(ok(&dir, &["workbenches"]).as_array().unwrap().len(), 1, "the scratch desk");
+    assert_eq!(ok(&dir, &["concepts"]), json!([]));
+    assert_eq!(ok(&dir, &["study-sites"]), json!([]));
+    assert_eq!(ok(&dir, &["list"])["total"], 2, "the articles stay");
+}

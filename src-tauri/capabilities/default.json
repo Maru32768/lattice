@@ -166,6 +166,8 @@
     "allow-vocab-retry",
     "allow-export-vocab-csv",
     "allow-search-blocks",
+    "allow-search-knowledge",
+    "allow-related-knowledge",
     "allow-chat-ask",
     "allow-chat-threads",
     "allow-chat-messages",

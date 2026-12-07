@@ -18,7 +18,7 @@ test("a group's, a folder's and a feed's menus copy the reference an agent's sco
   await navItem(app, group.name).click({ button: "right" });
   await expect(menu(app).getByRole("menuitem")).toHaveText(["名前を変更", "説明を編集", "エージェント用にコピー", "削除"]);
   await menu(app).getByRole("menuitem", { name: "エージェント用にコピー" }).click();
-  await expect.poll(() => clipboard(app)).toBe(`lattice:group/${group.id}`);
+  await expect.poll(() => clipboard(app)).toBe(`lattice:workbench/${group.id}`);
 
   await navItem(app, "Postgres Weekly").click({ button: "right" });
   await expect(menu(app).getByRole("menuitem")).toHaveText(["名前を変更", "エージェント用にコピー", "すべて既読にする", "削除"]);

@@ -5,15 +5,22 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::embed::{EmbeddingProvider, Purpose};
 use crate::segments::Target;
 use crate::store::{HitDetail, Store};
+use crate::user_docs::{self, UserDoc, UserDocKind};
 use ts_rs::TS;
 
 const CANDIDATES: usize = 50;
 const RRF_K: f64 = 60.0;
+/// In `SearchKind::All`, the user's own writing scores this many times its fused score: what they thought about a
+/// subject is what they look for first (design-review §43).
+const OWN_WRITING_BOOST: f64 = 1.5;
+/// `related_knowledge`'s least cosine similarity. multilingual-e5 puts unrelated passages at about 0.75 and paraphrases
+/// above 0.85.
+pub const RELATED_MIN_SCORE: f32 = 0.82;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
 #[ts(export)]
@@ -53,12 +60,29 @@ pub async fn search<E: EmbeddingProvider>(
     if query.is_empty() || articles.is_some_and(<[i64]>::is_empty) {
         return Ok(SearchResult { hits: Vec::new(), semantic_error: None });
     }
+    let vector = query_vector(embedder, query).await;
+    block_search(store, embedder.model_id(), query, vector.as_deref().map_err(String::as_str), articles, target, limit)
+}
+
+async fn query_vector<E: EmbeddingProvider>(embedder: &E, query: &str) -> Result<Vec<f32>, String> {
+    embedder.embed(vec![query.to_string()], Purpose::Query).await?.pop().ok_or_else(|| "no query vector".to_string())
+}
+
+fn block_search(
+    store: &Store,
+    model: &str,
+    query: &str,
+    vector: Result<&[f32], &str>,
+    articles: Option<&[i64]>,
+    target: &Target,
+    limit: usize,
+) -> Result<SearchResult, String> {
     // A large limit (chat's wide budgets) needs deeper lists than the fused page itself.
     let candidates = limit.max(CANDIDATES);
     let lexical = store.lexical_search(query, articles, candidates).map_err(|e| e.to_string())?;
-    let (semantic, semantic_error) = match semantic_search(store, embedder, query, articles, candidates).await {
-        Ok(ids) => (ids, None),
-        Err(e) => (Vec::new(), Some(e)),
+    let (semantic, semantic_error) = match vector.map(|q| semantic_search(store, model, q, articles, candidates)) {
+        Ok(ids) => (ids?, None),
+        Err(e) => (Vec::new(), Some(e.to_string())),
     };
     let fused = fuse(&lexical, &semantic, limit);
     let ids: Vec<i64> = fused.iter().map(|f| f.0).collect();
@@ -74,33 +98,192 @@ pub async fn search<E: EmbeddingProvider>(
     Ok(SearchResult { hits, semantic_error })
 }
 
-async fn semantic_search<E: EmbeddingProvider>(
+fn semantic_search(store: &Store, model: &str, q: &[f32], articles: Option<&[i64]>, candidates: usize) -> Result<Vec<i64>, String> {
+    let mut top = Top::new(candidates);
+    store.scan_embeddings(model, articles, |id, v| top.offer(id, dot(q, v))).map_err(|e| e.to_string())?;
+    Ok(top.ranked().into_iter().map(|(id, _)| id).collect())
+}
+
+/// Vectors are normalized, so this is their cosine; None for vectors of another size.
+fn dot(a: &[f32], b: &[f32]) -> Option<f32> {
+    (a.len() == b.len()).then(|| a.iter().zip(b).map(|(x, y)| x * y).sum())
+}
+
+/// The best `n` ids by score: a min-heap, so a scan keeps only `n` at a time.
+struct Top {
+    n: usize,
+    heap: BinaryHeap<Reverse<(Ordered, i64)>>,
+}
+
+impl Top {
+    fn new(n: usize) -> Self {
+        Self { n, heap: BinaryHeap::new() }
+    }
+
+    fn offer(&mut self, id: i64, score: Option<f32>) {
+        let Some(s) = score.map(Ordered) else {
+            return;
+        };
+        if self.heap.len() < self.n {
+            self.heap.push(Reverse((s, id)));
+        } else if self.heap.peek().is_some_and(|Reverse((min, _))| s > *min) {
+            self.heap.pop();
+            self.heap.push(Reverse((s, id)));
+        }
+    }
+
+    /// Best first.
+    fn ranked(self) -> Vec<(i64, f32)> {
+        let mut ranked: Vec<_> = self.heap.into_iter().map(|Reverse(x)| x).collect();
+        ranked.sort_by(|a, b| b.cmp(a));
+        ranked.into_iter().map(|(s, id)| (id, s.0)).collect()
+    }
+}
+
+/// What `search_knowledge` looks through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchKind {
+    /// Articles, notes and concepts together, the user's own writing first among equals.
+    #[default]
+    All,
+    /// Stickies, article notes and workbench pads.
+    Notes,
+    Concepts,
+    /// The blocks of saved articles (`search`).
+    Articles,
+}
+
+impl std::str::FromStr for SearchKind {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        serde_json::from_value(serde_json::Value::String(s.into())).map_err(|_| format!("unknown kind {s:?}: use all, notes, concepts or articles"))
+    }
+}
+
+impl SearchKind {
+    fn doc_kinds(self) -> &'static [UserDocKind] {
+        match self {
+            Self::All => &[UserDocKind::Sticky, UserDocKind::ArticleNote, UserDocKind::WorkbenchPad, UserDocKind::Concept],
+            Self::Notes => UserDocKind::NOTES,
+            Self::Concepts => &[UserDocKind::Concept],
+            Self::Articles => &[],
+        }
+    }
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct UserDocHit {
+    #[serde(flatten)]
+    pub doc: UserDoc,
+    pub source: MatchSource,
+    pub score: f64,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum KnowledgeSearchHit {
+    Block(SearchHit),
+    Doc(UserDocHit),
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct KnowledgeSearchResult {
+    pub hits: Vec<KnowledgeSearchHit>,
+    /// As in `SearchResult`.
+    pub semantic_error: Option<String>,
+}
+
+/// `search` across the user's own writing too. `articles` scopes the article blocks, and of the writing only the stickies
+/// and notes on those articles.
+pub async fn search_knowledge<E: EmbeddingProvider>(
     store: &Store,
     embedder: &E,
     query: &str,
+    kind: SearchKind,
     articles: Option<&[i64]>,
-    candidates: usize,
-) -> Result<Vec<i64>, String> {
-    let q = embedder.embed(vec![query.to_string()], Purpose::Query).await?.pop().ok_or("no query vector")?;
-    // Min-heap of the best `candidates` by dot product (vectors are normalized, so = cosine).
-    let mut top: BinaryHeap<Reverse<(Ordered, i64)>> = BinaryHeap::new();
-    store
-        .scan_embeddings(embedder.model_id(), articles, |id, v| {
-            if v.len() != q.len() {
-                return;
+    target: &Target,
+    limit: usize,
+) -> Result<KnowledgeSearchResult, String> {
+    let query = query.trim();
+    if query.is_empty() || articles.is_some_and(<[i64]>::is_empty) {
+        return Ok(KnowledgeSearchResult { hits: Vec::new(), semantic_error: None });
+    }
+    let vector = query_vector(embedder, query).await;
+    let vector = vector.as_deref().map_err(String::as_str);
+    let mut hits: Vec<(f64, KnowledgeSearchHit)> = Vec::new();
+    if matches!(kind, SearchKind::All | SearchKind::Articles) {
+        let r = block_search(store, embedder.model_id(), query, vector, articles, target, limit)?;
+        hits.extend(r.hits.into_iter().map(|h| (h.score, KnowledgeSearchHit::Block(h))));
+    }
+    let kinds = kind.doc_kinds();
+    if !kinds.is_empty() {
+        let candidates = limit.max(CANDIDATES);
+        let lexical = user_docs::lexical(store, query, kinds, articles, candidates).map_err(|e| e.to_string())?;
+        let semantic = match vector {
+            Ok(q) => {
+                let mut top = Top::new(candidates);
+                user_docs::scan_embeddings(store, embedder.model_id(), kinds, articles, |id, _, v| top.offer(id, dot(q, v))).map_err(|e| e.to_string())?;
+                top.ranked().into_iter().map(|(id, _)| id).collect()
             }
-            let s = Ordered(v.iter().zip(&q).map(|(a, b)| a * b).sum());
-            if top.len() < candidates {
-                top.push(Reverse((s, id)));
-            } else if top.peek().is_some_and(|Reverse((min, _))| s > *min) {
-                top.pop();
-                top.push(Reverse((s, id)));
+            Err(_) => Vec::new(),
+        };
+        let fused = fuse(&lexical, &semantic, limit);
+        let boost = if kind == SearchKind::All {
+            OWN_WRITING_BOOST
+        } else {
+            1.0
+        };
+        let docs = user_docs::get(store, &fused.iter().map(|f| f.0).collect::<Vec<_>>()).map_err(|e| e.to_string())?;
+        let by_id: HashMap<i64, (MatchSource, f64)> = fused.into_iter().map(|(id, s, sc)| (id, (s, sc * boost))).collect();
+        for doc in docs {
+            let (source, score) = by_id[&doc.doc_id];
+            hits.push((score, KnowledgeSearchHit::Doc(UserDocHit { doc, source, score })));
+        }
+    }
+    hits.sort_by(|a, b| b.0.total_cmp(&a.0));
+    hits.truncate(limit);
+    Ok(KnowledgeSearchResult { hits: hits.into_iter().map(|(_, h)| h).collect(), semantic_error: vector.err().map(str::to_string) })
+}
+
+/// What the user wrote before that is close in meaning to article `article_id` (design-review §43, Ambient Surfacing):
+/// the mean of its block vectors against each stored document vector, best first, at least `min_score`. Its own stickies
+/// and note are left out. No model is run, so it costs nothing while reading; an article not embedded yet finds nothing.
+pub fn related_knowledge(store: &Store, model: &str, article_id: i64, min_score: f32, limit: usize) -> Result<Vec<UserDocHit>, String> {
+    let mut sum: Vec<f32> = Vec::new();
+    store
+        .scan_embeddings(model, Some(&[article_id]), |_, v| {
+            if sum.is_empty() {
+                sum = vec![0.0; v.len()];
+            }
+            if v.len() == sum.len() {
+                sum.iter_mut().zip(v).for_each(|(s, x)| *s += x);
             }
         })
         .map_err(|e| e.to_string())?;
-    let mut ranked: Vec<_> = top.into_iter().map(|Reverse(x)| x).collect();
-    ranked.sort_by(|a, b| b.cmp(a));
-    Ok(ranked.into_iter().map(|(_, id)| id).collect())
+    if sum.is_empty() {
+        return Ok(Vec::new());
+    }
+    let centre = crate::embed::normalize(sum);
+    let mut top = Top::new(limit);
+    let all = SearchKind::All.doc_kinds();
+    user_docs::scan_embeddings(store, model, all, None, |id, article, v| {
+        if article != Some(article_id) {
+            top.offer(id, dot(&centre, v).filter(|s| *s >= min_score));
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    let ranked: HashMap<i64, f32> = top.ranked().into_iter().collect();
+    let docs = user_docs::get(store, &ranked.keys().copied().collect::<Vec<_>>()).map_err(|e| e.to_string())?;
+    let mut hits: Vec<UserDocHit> =
+        docs.into_iter().map(|doc| UserDocHit { score: f64::from(ranked[&doc.doc_id]), doc, source: MatchSource::Semantic }).collect();
+    hits.sort_by(|a, b| b.score.total_cmp(&a.score));
+    Ok(hits)
 }
 
 /// Scores ordered by `total_cmp`, so equality and ordering agree even for NaN.
@@ -267,5 +450,75 @@ pub(crate) mod tests {
         s.exec_for_test(&format!("DELETE FROM articles WHERE id = {id}"));
         assert!(search(&s, &Offline, "EPOLLET", None, &Target::default(), 10).await.unwrap().hits.is_empty());
         assert!(search(&s, &Offline, "可視性情報", None, &Target::default(), 10).await.unwrap().hits.is_empty());
+    }
+
+    fn doc_hits(r: &KnowledgeSearchResult) -> Vec<(UserDocKind, i64)> {
+        r.hits
+            .iter()
+            .filter_map(|h| match h {
+                KnowledgeSearchHit::Doc(d) => Some((d.doc.kind, d.doc.entity_id)),
+                KnowledgeSearchHit::Block(_) => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn knowledge_search_finds_the_users_writing_by_kind_and_puts_it_first() {
+        let (s, id) = store_with(BODY);
+        crate::embed::run(&s, &Letters, id).await.unwrap();
+        s.set_note(id, "My note: EPOLLET needs a drain loop", 0).unwrap();
+        let w = crate::workbenches::create(&s, "Networking").unwrap();
+        crate::workbenches::append_pad(&s, w, "EPOLLET versus level-triggered").unwrap();
+        let input = crate::concepts::ConceptInput { name: "EPOLLET".into(), definition: "Edge-triggered readiness".into(), ..Default::default() };
+        let c = crate::concepts::create(&s, &input).unwrap();
+        crate::embed::run_user_docs(&s, &Letters).await.unwrap();
+        let t = Target::default();
+
+        let all = search_knowledge(&s, &Letters, "epollet", SearchKind::All, None, &t, 10).await.unwrap();
+        assert!(matches!(all.hits[0], KnowledgeSearchHit::Doc(_)), "the user's own writing ranks above an equal article match");
+        assert!(all.hits.iter().any(|h| matches!(h, KnowledgeSearchHit::Block(b) if b.detail.text.contains("EPOLLET"))));
+        assert_eq!(doc_hits(&all).len(), 3);
+
+        let notes = search_knowledge(&s, &Letters, "epollet", SearchKind::Notes, None, &t, 10).await.unwrap();
+        let mut kinds = doc_hits(&notes);
+        kinds.sort_by_key(|k| k.0.as_str());
+        assert_eq!(kinds, [(UserDocKind::ArticleNote, id), (UserDocKind::WorkbenchPad, w)]);
+        assert_eq!(notes.hits.len(), 2, "no article blocks");
+        let concepts = search_knowledge(&s, &Letters, "epollet", SearchKind::Concepts, None, &t, 10).await.unwrap();
+        assert_eq!(doc_hits(&concepts), [(UserDocKind::Concept, c)]);
+        let articles = search_knowledge(&s, &Letters, "epollet", SearchKind::Articles, None, &t, 10).await.unwrap();
+        assert!(!articles.hits.is_empty() && doc_hits(&articles).is_empty());
+
+        // A scope keeps the notes on its articles; without the model, full text still finds them.
+        let scoped = search_knowledge(&s, &Offline, "epollet", SearchKind::Notes, Some(&[id]), &t, 10).await.unwrap();
+        assert_eq!(doc_hits(&scoped), [(UserDocKind::ArticleNote, id)]);
+        assert_eq!(scoped.semantic_error.as_deref(), Some("model not downloaded"));
+        // Meaning alone: no word in common with the concept's text, but the same letters.
+        let r = search_knowledge(&s, &Letters, "triggered edge readiness", SearchKind::Concepts, None, &t, 10).await.unwrap();
+        assert!(matches!(&r.hits[0], KnowledgeSearchHit::Doc(d) if d.doc.entity_id == c));
+    }
+
+    #[tokio::test]
+    async fn related_knowledge_ranks_other_writing_by_closeness_without_the_articles_own() {
+        let (s, id) = store_with(BODY);
+        crate::embed::run(&s, &Letters, id).await.unwrap();
+        let (other, _) = s.upsert_pending("https://example.com/b", "https://example.com/b", "example.com").unwrap();
+        s.set_note(id, "PostgreSQL heap visibility", 0).unwrap();
+        s.set_note(other, "PostgreSQL visibility map and heap tuples", 0).unwrap();
+        let near = crate::concepts::create(&s, &crate::concepts::ConceptInput { name: "Visibility map".into(), ..Default::default() }).unwrap();
+        let far = crate::concepts::create(&s, &crate::concepts::ConceptInput { name: "zzz qqq".into(), ..Default::default() }).unwrap();
+        crate::embed::run_user_docs(&s, &Letters).await.unwrap();
+
+        let all = related_knowledge(&s, "letters", id, -1.0, 10).unwrap();
+        let ids: Vec<(UserDocKind, i64)> = all.iter().map(|h| (h.doc.kind, h.doc.entity_id)).collect();
+        assert!(!ids.contains(&(UserDocKind::ArticleNote, id)), "its own note is not news");
+        assert_eq!(ids.last(), Some(&(UserDocKind::Concept, far)), "{ids:?}");
+        assert!(all.windows(2).all(|p| p[0].score >= p[1].score));
+        let close = related_knowledge(&s, "letters", id, 0.7, 10).unwrap();
+        let close: Vec<(UserDocKind, i64)> = close.iter().map(|h| (h.doc.kind, h.doc.entity_id)).collect();
+        assert!(close.contains(&(UserDocKind::ArticleNote, other)) && close.contains(&(UserDocKind::Concept, near)), "{close:?}");
+        assert!(!close.contains(&(UserDocKind::Concept, far)), "under the threshold");
+        assert_eq!(related_knowledge(&s, "letters", id, 0.0, 1).unwrap().len(), 1);
+        assert!(related_knowledge(&s, "letters", other, 0.0, 10).unwrap().is_empty(), "an article not embedded yet");
     }
 }

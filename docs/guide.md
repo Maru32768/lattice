@@ -980,14 +980,15 @@ The bucket and Cloudflare can read what is in it. The articles and the list are 
 
 | Command | What it does |
 |---|---|
-| `search QUERY` | Hybrid search over your saved articles. `--scope`, `--limit` (default 20). |
+| `search QUERY` | Hybrid search over your saved articles and your own writing: stickies, notes, workbench pads and concepts. `--kind` searches `all` (the default, your writing first among equal matches), `notes`, `concepts` or `articles`. `--scope`, `--limit` (default 20). |
 | `get ID` | One article's metadata, summary and text. ID is an article ID or a reference: `lattice:article/ID`, `lattice:article/ID#bBLOCK` (one paragraph) or `lattice:article/ID#bFROM-bTO` (the paragraphs from one to the other). With paragraphs in the reference, only those paragraphs come back, with their IDs. Agents can pass the same references to the MCP `get` tool. `--blocks` adds paragraphs with their IDs, `--translation` adds saved translations, and `--stickies` adds the article's stickies. |
 | `list` | Saved articles, newest first. `--scope`, `--limit` (default 50). |
 | `summary ID` | An article's saved summary. |
 | `tags` | Tags with article counts. |
-| `genres` | Genres with article counts. |
 | `feeds` | Your feeds and their folders. |
-| `groups` | Groups with their IDs, article counts and descriptions. |
+| `workbenches`, `get-workbench ID` | Workbenches with their IDs, article counts and descriptions, and one workbench with its pad and articles. |
+| `concepts`, `get-concept` | Your concepts (`--query` keeps those that mention it), and one concept by `--id` or `--name` (a name or an alias). |
+| `study-sites` | Study sites with their IDs, where to continue and how many pages were kept. |
 | `jobs` | Pending, running and failed jobs. |
 | `ask QUESTION` | Answers from your saved articles, with citations, using the AI provider set up in the app. `--scope`. |
 | `save URL` | Saves a URL. Needs write permission. With `--run`, the CLI fetches it on the spot. |
@@ -996,15 +997,14 @@ The bucket and Cloudflare can read what is in it. The articles and the list are 
 | `favorite ID` | Marks an article as a favorite. Needs write permission. |
 | `untag ID NAME`, `unread ID`, `unfavorite ID` | Undo `tag`, `read` and `favorite`. Need write permission. |
 | `rename-article ID TITLE` | Gives an article your own title. An empty title goes back to the one Lattice found. Needs write permission. |
-| `set-genre ID NAME` | Puts an article in a genre, which auto-classification does not overwrite. An empty name takes it out. Needs write permission. |
-| `add-genre NAME`, `rename-genre FROM TO`, `delete-genre NAME` | Add, rename and delete genres. A genre cannot be renamed to one that exists, and only a genre with no articles can be deleted. Need write permission. |
-| `create-group NAME`, `rename-group ID NAME` | Create and rename groups. Need write permission. |
-| `add-to-group GROUP ARTICLE`, `remove-from-group GROUP ARTICLE` | Add an article to a group, or take it out. Need write permission. |
+| `create-workbench NAME`, `rename-workbench ID NAME`, `set-workbench-description ID TEXT` | Create and rename workbenches, and say what one is for. Need write permission. |
+| `set-workbench-pad ID BODY`, `append-workbench-pad ID TEXT`, `add-to-workbench WORKBENCH ARTICLE`, `remove-from-workbench WORKBENCH ARTICLE` | Replace a workbench's pad or add to its end (with `--revision`, replacing is refused when the pad was saved since), and put an article on a workbench or take it off. Need write permission. |
+| `create-concept NAME`, `update-concept ID`, `append-concept-note ID TEXT` | Create and change concepts (`--aliases`, `--definition`, `--edge-cases`; what you leave out stays), and add to the end of a concept's definition. Need write permission. |
+| `create-study-site NAME URL`, `update-study-site ID`, `set-study-site-resume ID` | Register a study site by its URL prefix, change it, and set where to continue (`--url`; without it, forget it). Need write permission. |
 | `add-feed URL` | Subscribes to an RSS or Atom feed, fetching it once to check it. `--folder NAME` puts it in that folder, made if missing. Needs write permission. |
 | `rename-feed ID [NAME]`, `move-feed ID [FOLDER]`, `rename-folder ID NAME` | Rename a feed (without a name, back to its own title), move it into a folder by name (without one, out of any folder) and rename a folder. Need write permission. |
 | `delete-article ID` | Deletes an article with its summary, translation, note, stickies and quiz. Needs delete permission. |
-| `delete-group ID`, `remove-feed ID`, `delete-folder ID` | Delete a group, unsubscribe from a feed and delete a folder. Their articles and feeds stay. Need delete permission. |
-| `merge-genre FROM INTO` | Moves a genre's articles into another genre and deletes it. Needs delete permission. |
+| `delete-workbench ID`, `delete-concept ID`, `delete-study-site ID`, `remove-feed ID`, `delete-folder ID` | Delete a workbench, a concept or a study site, unsubscribe from a feed and delete a folder. Articles, pages kept from a study site and feeds stay. Need delete permission. |
 
 Options for every command:
 
@@ -1025,15 +1025,16 @@ Options for every command:
 | `unread` | Unread articles |
 | `favorites` | Favorite articles |
 | `tag:NAME` | Articles with that tag |
-| `genre:NAME` | Articles in that genre (`genre:none` for unclassified articles) |
+| `inbox`, `library`, `archived` or `site_page` | Feed entries not sorted yet, the library, archived entries, or pages kept from study sites |
 | `feed:ID` | Articles from that feed (`feed:none` for articles added by hand) |
 | `folder:ID` | Articles from the feeds in that folder |
-| `group:ID` | Articles in that group |
+| `workbench:ID` | Articles on that workbench |
+| `site:ID` | Pages kept from that study site |
 | `important` or `important:MIN` | Articles rated at least MIN (by default, the value chosen in **Settings › Importance**) |
 | `article:ID` or `article:3,7` | The given articles |
-| `lattice:group/ID`, `lattice:feed/ID` or `lattice:folder/ID` | The same articles as `group:ID`, `feed:ID` or `folder:ID` |
+| `lattice:workbench/ID`, `lattice:feed/ID`, `lattice:folder/ID` or `lattice:site/ID` | The same articles as `workbench:ID`, `feed:ID`, `folder:ID` or `site:ID` |
 
-`feeds` shows feed IDs and `groups` shows group IDs. Folder IDs appear with `--format json`.
+`feeds` shows feed IDs, `workbenches` workbench IDs and `study-sites` study site IDs. Folder IDs appear with `--format json`.
 
 ### What the CLI does and does not do
 
@@ -1053,7 +1054,7 @@ Agents connect to the MCP server built into Lattice, at `http://127.0.0.1:8788/m
 
 To point an agent at an article, choose **Copy for agent** in the article's menu or the ⋯ menu. Then paste the copied reference, such as `lattice:article/12`, into your message to the agent. **Copy for agent** in the bar that appears for a selected passage copies a reference to the passage's paragraphs: `lattice:article/12#b345` for one paragraph, and `lattice:article/12#b345-b347` for a run of paragraphs. Given such a reference, `get` returns only those paragraphs ([CLI and MCP](#cli-and-mcp)).
 
-To point an agent at a group, a feed or a feed folder, right-click it in the navigation and choose **Copy for agent**. You can use the copied reference, such as `lattice:group/3`, as the scope of `search`, `list` and `ask`.
+To point an agent at a workbench, a feed or a feed folder, right-click it in the navigation and choose **Copy for agent**. You can use the copied reference, such as `lattice:workbench/3`, as the scope of `search`, `list` and `ask`.
 
 An agent can also use `current` to ask Lattice for the article that has focus in the window you used last, the passage selected in that article, and the saved articles open in any window. You can then ask the agent about "this article" or "the part I selected" without copying anything.
 
@@ -1063,7 +1064,7 @@ Each registration has its own token, and its role decides what the agent can do:
 
 | Role | What the agent can do |
 |---|---|
-| **Read** | Use `search`, `get`, `list`, `summary`, `tags`, `genres`, `feeds`, `groups`, `jobs`, `ask` and `current` as tools. |
+| **Read** | Use `search`, `get`, `list`, `summary`, `tags`, `feeds`, `workbenches`, `get_workbench`, `concepts`, `get_concept`, `study_sites`, `jobs`, `ask` and `current` as tools. |
 | **Edit** | Also use the commands that need write permission. |
 | **Delete** | Also use the commands that need delete permission. Lattice asks you before each deletion ([Approve deletions](#approve-deletions)). |
 

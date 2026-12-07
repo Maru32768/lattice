@@ -54,6 +54,9 @@ import type {
   RelevanceStatus,
   SearchHit,
   SearchResult,
+  KnowledgeSearchResult,
+  SearchKind,
+  UserDocHit,
   Settings,
   TagCount,
   UpdateInfo,
@@ -815,6 +818,14 @@ export const handlers = {
   export_vocab_csv: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-vocab-20261020T030000Z.csv",
   search_blocks: ({ query, filter, articles }: { query: string; filter: ArticleFilter | null; articles?: number[] | null }): SearchResult =>
     search(query, filter, articles ?? null),
+  search_knowledge: ({ query, kind, articles }: { query: string; kind: SearchKind; articles: number[] | null }): KnowledgeSearchResult => {
+    if (kind === "notes" || kind === "concepts") {
+      return { hits: [], semantic_error: null };
+    }
+    const r = search(query, null, articles);
+    return { hits: r.hits.map((h) => ({ type: "block", ...h })), semantic_error: r.semantic_error };
+  },
+  related_knowledge: (): UserDocHit[] => [],
   chat_ask: ({ threadId, question, scope, llm }: { threadId: number | null; question: string; scope: ChatScope; llm: ChainEntry | null }): ChatMessage => {
     const thread = threadId ?? Math.max(0, ...threads.map((t) => t.id)) + 1;
     if (threadId == null) {

@@ -14,9 +14,13 @@ use lattice_core::jobs::{self, LOCAL_JOBS, NET_JOBS, Providers};
 use lattice_core::mcp::Role;
 use lattice_core::mobile::Effects;
 use lattice_core::msg;
+use lattice_core::search::{KnowledgeSearchHit, SearchKind};
+use lattice_core::store::ArticleKind;
 use lattice_core::store::{ArticleFilter, ArticleRow, ArticleSort, Store, StoredBlock};
+use lattice_core::study_sites::{StudySiteProfile, StudySiteUpdate};
 use lattice_core::url_norm::normalize;
-use lattice_core::{feed_folders, feeds, groups, ingest, job_status, relevance, search, stickies, summarize, translate};
+use lattice_core::user_docs::{UserDoc, UserDocKind};
+use lattice_core::{concepts, feed_folders, feeds, ingest, job_status, relevance, search, stickies, study_sites, summarize, translate, workbenches};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
@@ -37,10 +41,16 @@ fn list_limit() -> usize {
 #[derive(Debug, Subcommand, Deserialize)]
 #[serde(tag = "name", content = "arguments", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
-    /// Hybrid search (full text and meaning) over the blocks of saved articles
+    /// Hybrid search (full text and meaning) over the saved articles and the user's own writing: stickies, article notes,
+    /// workbench pads and concepts
     Search {
         query: String,
-        /// all, unread, favorites, tag:NAME, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
+        /// all (articles and the user's writing, theirs first among equals), notes (stickies, article notes, workbench pads),
+        /// concepts or articles
+        #[arg(long, default_value = "all")]
+        #[serde(default)]
+        kind: SearchKind,
+        /// all, unread, favorites, inbox, library, archived, site_page, tag:NAME, feed:ID, feed:none, folder:ID, workbench:ID, site:ID, important[:MIN], article:ID[,ID...], lattice:workbench/ID, lattice:feed/ID, lattice:folder/ID or lattice:site/ID
         #[arg(long)]
         #[serde(default)]
         scope: Option<String>,
@@ -68,7 +78,7 @@ pub enum Op {
     },
     /// Saved articles, newest first
     List {
-        /// all, unread, favorites, tag:NAME, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
+        /// all, unread, favorites, inbox, library, archived, site_page, tag:NAME, feed:ID, feed:none, folder:ID, workbench:ID, site:ID, important[:MIN], article:ID[,ID...], lattice:workbench/ID, lattice:feed/ID, lattice:folder/ID or lattice:site/ID
         #[arg(long)]
         #[serde(default)]
         scope: Option<String>,
@@ -82,8 +92,27 @@ pub enum Op {
     Tags {},
     /// Subscribed feeds
     Feeds {},
-    /// Groups with their ids, article counts and descriptions (for --scope group:ID)
-    Groups {},
+    /// Workbenches (the scratch desk and the named ones) with their ids, article counts and descriptions (for --scope workbench:ID)
+    Workbenches {},
+    /// One workbench: its description, its pad of notes and its articles
+    GetWorkbench { id: i64 },
+    /// The user's concepts, by name; with --query only those that mention it
+    Concepts {
+        #[arg(long)]
+        #[serde(default)]
+        query: Option<String>,
+    },
+    /// One concept in full, by --id or --name (or an alias)
+    GetConcept {
+        #[arg(long)]
+        #[serde(default)]
+        id: Option<i64>,
+        #[arg(long)]
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Study sites: sites read like a book, with where to continue and how many pages were kept (for --scope site:ID)
+    StudySites {},
     /// Queued, running and failed background jobs
     Jobs {},
     /// What the user has open in the app: not a command, since only the app knows
@@ -92,7 +121,7 @@ pub enum Op {
     /// Ask a question answered from saved articles, with citations (uses the app's LLM chain)
     Ask {
         question: String,
-        /// all, unread, favorites, tag:NAME, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...], lattice:group/ID, lattice:feed/ID or lattice:folder/ID
+        /// all, unread, favorites, inbox, library, archived, site_page, tag:NAME, feed:ID, feed:none, folder:ID, workbench:ID, site:ID, important[:MIN], article:ID[,ID...], lattice:workbench/ID, lattice:feed/ID, lattice:folder/ID or lattice:site/ID
         #[arg(long)]
         #[serde(default)]
         scope: Option<String>,
@@ -119,14 +148,89 @@ pub enum Op {
     Unfavorite { id: i64 },
     /// Give an article your own title; an empty one goes back to the title Lattice found (needs --allow-write)
     RenameArticle { id: i64, title: String },
-    /// Create a group (needs --allow-write)
-    CreateGroup { name: String },
-    /// Rename a group (needs --allow-write)
-    RenameGroup { id: i64, name: String },
-    /// Add an article to a group (needs --allow-write)
-    AddToGroup { group: i64, article: i64 },
-    /// Take an article out of a group (needs --allow-write)
-    RemoveFromGroup { group: i64, article: i64 },
+    /// Create a workbench (needs --allow-write)
+    CreateWorkbench { name: String },
+    /// Rename a workbench; the scratch desk keeps its name (needs --allow-write)
+    RenameWorkbench { id: i64, name: String },
+    /// Say what a workbench is for; an empty description removes it (needs --allow-write)
+    SetWorkbenchDescription { id: i64, description: String },
+    /// Replace a workbench's pad; with --revision, only if nobody saved it since that revision (needs --allow-write)
+    SetWorkbenchPad {
+        id: i64,
+        body: String,
+        #[arg(long)]
+        #[serde(default)]
+        revision: Option<i64>,
+    },
+    /// Add text to the end of a workbench's pad (needs --allow-write)
+    AppendWorkbenchPad { id: i64, text: String },
+    /// Put an article on a workbench (needs --allow-write)
+    AddToWorkbench { workbench: i64, article: i64 },
+    /// Take an article off a workbench; it stays in the library (needs --allow-write)
+    RemoveFromWorkbench { workbench: i64, article: i64 },
+    /// Create a concept (needs --allow-write)
+    CreateConcept {
+        name: String,
+        /// Other names it goes by (repeat --aliases for each)
+        #[arg(long)]
+        #[serde(default)]
+        aliases: Vec<String>,
+        #[arg(long, default_value = "")]
+        #[serde(default)]
+        definition: String,
+        #[arg(long, default_value = "")]
+        #[serde(default)]
+        edge_cases: String,
+    },
+    /// Change a concept; what is left out stays (needs --allow-write)
+    UpdateConcept {
+        id: i64,
+        #[arg(long)]
+        #[serde(default)]
+        name: Option<String>,
+        /// Replaces the aliases (repeat --aliases for each)
+        #[arg(long)]
+        #[serde(default)]
+        aliases: Option<Vec<String>>,
+        #[arg(long)]
+        #[serde(default)]
+        definition: Option<String>,
+        #[arg(long)]
+        #[serde(default)]
+        edge_cases: Option<String>,
+    },
+    /// Add text to the end of a concept's definition (needs --allow-write)
+    AppendConceptNote { id: i64, text: String },
+    /// Register a study site by its URL prefix (needs --allow-write)
+    CreateStudySite { name: String, url_prefix: String },
+    /// Change a study site; what is left out stays (needs --allow-write)
+    UpdateStudySite {
+        id: i64,
+        #[arg(long)]
+        #[serde(default)]
+        name: Option<String>,
+        #[arg(long)]
+        #[serde(default)]
+        url_prefix: Option<String>,
+        /// Single keys go to the page (a web IDE)
+        #[arg(long)]
+        #[serde(default)]
+        passthrough_keys: Option<bool>,
+        /// Never translated
+        #[arg(long)]
+        #[serde(default)]
+        skip_translate: Option<bool>,
+        #[arg(long)]
+        #[serde(default)]
+        requires_login: Option<bool>,
+    },
+    /// Set where to continue reading a study site; without --url, forget it (needs --allow-write)
+    SetStudySiteResume {
+        id: i64,
+        #[arg(long)]
+        #[serde(default)]
+        url: Option<String>,
+    },
     /// Subscribe to an RSS or Atom feed, fetching it once to check it (needs --allow-write)
     AddFeed {
         url: String,
@@ -151,8 +255,12 @@ pub enum Op {
     RenameFolder { id: i64, name: String },
     /// Delete an article with its summary, translation, note and stickies (needs --allow-delete)
     DeleteArticle { id: i64 },
-    /// Delete a group; its articles stay (needs --allow-delete)
-    DeleteGroup { id: i64 },
+    /// Delete a workbench; its articles stay (needs --allow-delete)
+    DeleteWorkbench { id: i64 },
+    /// Delete a concept (needs --allow-delete)
+    DeleteConcept { id: i64 },
+    /// Delete a study site; the pages kept under it stay (needs --allow-delete)
+    DeleteStudySite { id: i64 },
     /// Unsubscribe from a feed; its articles stay (needs --allow-delete)
     RemoveFeed { id: i64 },
     /// Delete a feed folder; its feeds stay, in no folder (needs --allow-delete)
@@ -169,7 +277,11 @@ impl Op {
             | Op::Summary { .. }
             | Op::Tags {}
             | Op::Feeds {}
-            | Op::Groups {}
+            | Op::Workbenches {}
+            | Op::GetWorkbench { .. }
+            | Op::Concepts { .. }
+            | Op::GetConcept { .. }
+            | Op::StudySites {}
             | Op::Jobs {}
             | Op::Current {}
             | Op::Ask { .. } => Role::Read,
@@ -181,15 +293,29 @@ impl Op {
             | Op::Unread { .. }
             | Op::Unfavorite { .. }
             | Op::RenameArticle { .. }
-            | Op::CreateGroup { .. }
-            | Op::RenameGroup { .. }
-            | Op::AddToGroup { .. }
-            | Op::RemoveFromGroup { .. }
+            | Op::CreateWorkbench { .. }
+            | Op::RenameWorkbench { .. }
+            | Op::SetWorkbenchDescription { .. }
+            | Op::SetWorkbenchPad { .. }
+            | Op::AppendWorkbenchPad { .. }
+            | Op::AddToWorkbench { .. }
+            | Op::RemoveFromWorkbench { .. }
+            | Op::CreateConcept { .. }
+            | Op::UpdateConcept { .. }
+            | Op::AppendConceptNote { .. }
+            | Op::CreateStudySite { .. }
+            | Op::UpdateStudySite { .. }
+            | Op::SetStudySiteResume { .. }
             | Op::AddFeed { .. }
             | Op::RenameFeed { .. }
             | Op::MoveFeed { .. }
             | Op::RenameFolder { .. } => Role::Edit,
-            Op::DeleteArticle { .. } | Op::DeleteGroup { .. } | Op::RemoveFeed { .. } | Op::DeleteFolder { .. } => Role::Delete,
+            Op::DeleteArticle { .. }
+            | Op::DeleteWorkbench { .. }
+            | Op::DeleteConcept { .. }
+            | Op::DeleteStudySite { .. }
+            | Op::RemoveFeed { .. }
+            | Op::DeleteFolder { .. } => Role::Delete,
         }
     }
 
@@ -200,9 +326,14 @@ impl Op {
                 let a = article(store, *id)?;
                 Deletion::Article { title: a.title, url: a.original_url }
             }
-            Op::DeleteGroup { id } => {
-                let g = groups::get(store, *id)?;
-                Deletion::Group { name: g.name, articles: g.count }
+            Op::DeleteWorkbench { id } => {
+                let w = workbenches::get(store, *id)?;
+                Deletion::Workbench { name: w.name, articles: w.count }
+            }
+            Op::DeleteConcept { id } => Deletion::Concept { name: concepts::get(store, *id)?.name },
+            Op::DeleteStudySite { id } => {
+                let site = study_sites::get(store, *id)?;
+                Deletion::StudySite { name: site.name, url: site.url_prefix, pages: site.pages }
             }
             Op::RemoveFeed { id } => {
                 let f = feed(store, *id)?;
@@ -230,10 +361,18 @@ impl Op {
             | Op::Summary { .. }
             | Op::Tags {}
             | Op::Feeds {}
-            | Op::Groups {}
+            | Op::Workbenches {}
+            | Op::GetWorkbench { .. }
+            | Op::Concepts { .. }
+            | Op::GetConcept { .. }
+            | Op::StudySites {}
             | Op::Jobs {}
             | Op::Current {}
-            | Op::Ask { .. } => Effects::default(),
+            | Op::Ask { .. }
+            | Op::CreateConcept { .. }
+            | Op::UpdateConcept { .. }
+            | Op::AppendConceptNote { .. }
+            | Op::DeleteConcept { .. } => Effects::default(),
             Op::Tag { id, .. }
             | Op::Untag { id, .. }
             | Op::Read { id }
@@ -242,9 +381,18 @@ impl Op {
             | Op::Unfavorite { id }
             | Op::RenameArticle { id, .. }
             | Op::DeleteArticle { id }
-            | Op::AddToGroup { article: id, .. }
-            | Op::RemoveFromGroup { article: id, .. } => article(*id),
-            Op::CreateGroup { .. } | Op::RenameGroup { .. } | Op::DeleteGroup { .. } => lists,
+            | Op::AddToWorkbench { article: id, .. }
+            | Op::RemoveFromWorkbench { article: id, .. } => article(*id),
+            Op::CreateWorkbench { .. }
+            | Op::RenameWorkbench { .. }
+            | Op::SetWorkbenchDescription { .. }
+            | Op::SetWorkbenchPad { .. }
+            | Op::AppendWorkbenchPad { .. }
+            | Op::DeleteWorkbench { .. }
+            | Op::CreateStudySite { .. }
+            | Op::UpdateStudySite { .. }
+            | Op::SetStudySiteResume { .. }
+            | Op::DeleteStudySite { .. } => lists,
             Op::Save { .. } => Effects { fetch: true, ..lists },
             Op::AddFeed { .. } => Effects { fetch: true, ..feeds },
             Op::RenameFeed { .. } | Op::MoveFeed { .. } | Op::RenameFolder { .. } | Op::RemoveFeed { .. } | Op::DeleteFolder { .. } => feeds,
@@ -258,7 +406,9 @@ impl Op {
 #[ts(export, rename = "McpDeletion")]
 pub enum Deletion {
     Article { title: Option<String>, url: String },
-    Group { name: String, articles: i64 },
+    Workbench { name: String, articles: i64 },
+    Concept { name: String },
+    StudySite { name: String, url: String, pages: i64 },
     Feed { title: Option<String>, url: String, articles: i64 },
     Folder { name: String, feeds: i64 },
 }
@@ -268,8 +418,12 @@ impl Deletion {
     /// can come back on something saved since, so the URL or the name tells.
     pub fn same_target(&self, other: &Deletion) -> bool {
         match (self, other) {
-            (Deletion::Article { url: a, .. }, Deletion::Article { url: b, .. }) | (Deletion::Feed { url: a, .. }, Deletion::Feed { url: b, .. }) => a == b,
-            (Deletion::Group { name: a, .. }, Deletion::Group { name: b, .. }) | (Deletion::Folder { name: a, .. }, Deletion::Folder { name: b, .. }) => a == b,
+            (Deletion::Article { url: a, .. }, Deletion::Article { url: b, .. })
+            | (Deletion::Feed { url: a, .. }, Deletion::Feed { url: b, .. })
+            | (Deletion::StudySite { url: a, .. }, Deletion::StudySite { url: b, .. }) => a == b,
+            (Deletion::Workbench { name: a, .. }, Deletion::Workbench { name: b, .. })
+            | (Deletion::Concept { name: a }, Deletion::Concept { name: b })
+            | (Deletion::Folder { name: a, .. }, Deletion::Folder { name: b, .. }) => a == b,
             _ => false,
         }
     }
@@ -322,10 +476,15 @@ fn parse_scope(store: &Store, scope: Option<&str>) -> Result<Scope, String> {
         None | Some(("all", "")) => ArticleFilter::All,
         Some(("unread", "")) => ArticleFilter::Unread,
         Some(("favorites", "")) => ArticleFilter::Favorites,
+        Some(("inbox", "")) => ArticleFilter::Kind { article_kind: ArticleKind::FeedInbox },
+        Some(("library", "")) => ArticleFilter::Kind { article_kind: ArticleKind::Library },
+        Some(("archived", "")) => ArticleFilter::Kind { article_kind: ArticleKind::Archived },
+        Some(("site_page", "")) => ArticleFilter::Kind { article_kind: ArticleKind::SitePage },
         Some(("tag", name)) if !name.is_empty() => ArticleFilter::Tag { name: name.into() },
         Some(("feed", "none")) => ArticleFilter::Feed { id: None },
         Some(("feed", id)) if id.parse::<i64>().is_ok() => ArticleFilter::Feed { id: id.parse().ok() },
-        Some(("group", id)) if id.parse::<i64>().is_ok() => ArticleFilter::Group { id: id.parse().map_err(err)? },
+        Some(("workbench", id)) if id.parse::<i64>().is_ok() => ArticleFilter::Group { id: id.parse().map_err(err)? },
+        Some(("site", id)) if id.parse::<i64>().is_ok() => ArticleFilter::StudySite { id: id.parse().map_err(err)? },
         Some(("folder", id)) if id.parse::<i64>().is_ok() => ArticleFilter::Folder { id: id.parse().map_err(err)? },
         Some(("important", "")) => ArticleFilter::Important { min: relevance::threshold(store)? },
         Some(("important", min)) if matches!(min.parse::<i64>(), Ok(1..=5)) => ArticleFilter::Important { min: min.parse().map_err(err)? },
@@ -341,8 +500,9 @@ fn parse_scope(store: &Store, scope: Option<&str>) -> Result<Scope, String> {
         }
         _ => {
             return Err(format!(
-                "unknown scope {:?}: use all, unread, favorites, tag:NAME, feed:ID, feed:none, folder:ID, group:ID, important[:MIN], article:ID[,ID...] \
-                 or a reference copied in Lattice: lattice:group/ID, lattice:feed/ID, lattice:folder/ID",
+                "unknown scope {:?}: use all, unread, favorites, inbox, library, archived, site_page, tag:NAME, feed:ID, feed:none, folder:ID, \
+                 workbench:ID, site:ID, important[:MIN], article:ID[,ID...] or a reference copied in Lattice: lattice:workbench/ID, lattice:feed/ID, \
+                 lattice:folder/ID, lattice:site/ID",
                 scope.unwrap_or_default()
             ));
         }
@@ -440,13 +600,79 @@ fn favorite_out(store: &Store, id: i64, favorite: bool) -> Result<Out, String> {
     Ok(Out { text: format!("{}\n{mark}", row_line(&a)), json: json!({ "article_id": id, "favorite": a.favorite }) })
 }
 
-fn groups_out(store: &Store) -> Result<Out, String> {
-    let groups = groups::list(store)?;
-    let line = |g: &groups::GroupRow| {
-        let about = g.description.as_ref().map(|d| format!("\n      {}", d.replace('\n', "\n      "))).unwrap_or_default();
-        format!("{:>4}  {}  {} articles{about}", g.id, g.name, g.count)
+/// `text`'s lines after the first, indented under an item's line.
+fn indented(text: &str) -> String {
+    format!("\n      {}", text.replace('\n', "\n      "))
+}
+
+fn workbench_line(w: &workbenches::WorkbenchRow) -> String {
+    let scratch = if w.is_scratch {
+        "  (scratch desk)"
+    } else {
+        ""
     };
-    Ok(Out { text: lines(&groups, line), json: json!(groups) })
+    let about = w.description.as_deref().map(indented).unwrap_or_default();
+    format!("{:>4}  {}  {} articles{scratch}{about}", w.id, w.name, w.count)
+}
+
+fn workbenches_out(store: &Store) -> Result<Out, String> {
+    let rows = workbenches::list(store)?;
+    Ok(Out { text: lines(&rows, workbench_line), json: json!(rows) })
+}
+
+fn workbench_out(store: &Store, id: i64) -> Result<Out, String> {
+    let w = workbenches::get(store, id)?;
+    let articles = store.list_articles_sorted(&ArticleFilter::Group { id }, ArticleSort::SavedDesc).map_err(err)?;
+    let pad = if w.pad_body.is_empty() {
+        "(empty)"
+    } else {
+        &w.pad_body
+    };
+    let text = format!("{}\n\n## Pad (revision {})\n\n{pad}\n\n## Articles\n\n{}", workbench_line(&w), w.pad_revision, lines(&articles, row_line));
+    Ok(Out { text, json: json!({ "workbench": w, "articles": articles }) })
+}
+
+fn concept_line(c: &concepts::ConceptRow) -> String {
+    let aliases = if c.aliases.is_empty() {
+        String::new()
+    } else {
+        format!("  ({})", c.aliases.join(", "))
+    };
+    format!("{:>4}  {}{aliases}", c.id, c.name)
+}
+
+fn concept_out(store: &Store, id: i64) -> Result<Out, String> {
+    let c = concepts::get(store, id)?;
+    let mut text = concept_line(&c);
+    for (label, body) in [("Definition", &c.definition), ("Edge cases", &c.edge_cases)] {
+        if !body.is_empty() {
+            text += &format!("\n\n## {label}\n\n{body}");
+        }
+    }
+    Ok(Out { text, json: json!(c) })
+}
+
+fn site_line(site: &study_sites::StudySiteRow) -> String {
+    let resume = site.resume_url.as_deref().map(|u| format!("\n      continue: {u}")).unwrap_or_default();
+    format!("{:>4}  {}  <{}>  {} pages{resume}", site.id, site.name, site.url_prefix, site.pages)
+}
+
+fn site_out(store: &Store, id: i64) -> Result<Out, String> {
+    let site = study_sites::get(store, id)?;
+    Ok(Out { text: site_line(&site), json: json!(site) })
+}
+
+/// `[concept 3] MVCC`, `[sticky 5 on article 2] Its title`, ..., then the text.
+fn doc_line(d: &UserDoc) -> String {
+    let on = d.article_id.map(|a| format!(" on article {a}")).unwrap_or_default();
+    let head = match d.kind {
+        UserDocKind::Sticky => format!("[sticky {}{on}]", d.entity_id),
+        UserDocKind::ArticleNote => format!("[note{on}]"),
+        UserDocKind::WorkbenchPad => format!("[pad of workbench {}]", d.entity_id),
+        UserDocKind::Concept => format!("[concept {}]", d.entity_id),
+    };
+    let name = d.article_title.as_deref().unwrap_or(&d.title);
+    format!("{head} {name}\n  {}", d.text.replace('\n', "\n  "))
 }
 
 fn feed_line(f: &feeds::FeedRow) -> String {
@@ -482,19 +708,23 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
     }
     let store = &ctx.store;
     match op {
-        Op::Search { query, scope, limit } => {
+        Op::Search { query, kind, scope, limit } => {
             let ids = store.scope_articles(&parse_scope(store, scope.as_deref())?).map_err(err)?;
-            let r = search::search(store, &ctx.providers.embedder, &query, ids.as_deref(), &translate::target(store)?, limit.max(1)).await?;
+            let target = translate::target(store)?;
+            let r = search::search_knowledge(store, &ctx.providers.embedder, &query, kind, ids.as_deref(), &target, limit.max(1)).await?;
             let mode = if r.semantic_error.is_some() {
                 "full_text"
             } else {
                 "hybrid"
             };
             let mut text = r.semantic_error.as_ref().map(|e| format!("(full text only: {e})\n\n")).unwrap_or_default();
-            text += &lines(&r.hits, |h| {
-                let d = &h.detail;
-                let heading = d.heading.as_deref().map(|h| format!(" › {h}")).unwrap_or_default();
-                format!("[article {} block {}] {}{heading}\n  {}", d.article_id, d.block_id, d.article_title, d.text)
+            text += &lines(&r.hits, |h| match h {
+                KnowledgeSearchHit::Block(h) => {
+                    let d = &h.detail;
+                    let heading = d.heading.as_deref().map(|h| format!(" › {h}")).unwrap_or_default();
+                    format!("[article {} block {}] {}{heading}\n  {}", d.article_id, d.block_id, d.article_title, d.text)
+                }
+                KnowledgeSearchHit::Doc(h) => doc_line(&h.doc),
             });
             Ok(Out { json: json!({ "mode": mode, "semantic_error": r.semantic_error, "hits": r.hits }), text })
         }
@@ -610,7 +840,38 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             let feeds = feeds::list(store)?;
             Ok(Out { text: lines(&feeds, feed_line), json: json!(feeds) })
         }
-        Op::Groups {} => groups_out(store),
+        Op::Workbenches {} => workbenches_out(store),
+        Op::GetWorkbench { id } => workbench_out(store, id),
+        Op::Concepts { query } => {
+            let query = query.map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty());
+            let rows: Vec<concepts::ConceptRow> = concepts::list(store)?
+                .into_iter()
+                .filter(|c| {
+                    query
+                        .as_ref()
+                        .is_none_or(|q| [&c.name, &c.definition, &c.edge_cases].into_iter().chain(&c.aliases).any(|t| t.to_lowercase().contains(q.as_str())))
+                })
+                .collect();
+            Ok(Out { text: lines(&rows, concept_line), json: json!(rows) })
+        }
+        Op::GetConcept { id, name } => {
+            let id = match (id, name) {
+                (Some(id), _) => id,
+                (None, Some(name)) => {
+                    let name = name.trim().to_lowercase();
+                    let all = concepts::list(store)?;
+                    let found =
+                        all.iter().find(|c| c.name.to_lowercase() == name).or_else(|| all.iter().find(|c| c.aliases.iter().any(|a| a.to_lowercase() == name)));
+                    found.ok_or_else(|| msg!("concepts.notFound"))?.id
+                }
+                (None, None) => return Err("give the concept's id or name".into()),
+            };
+            concept_out(store, id)
+        }
+        Op::StudySites {} => {
+            let rows = study_sites::list(store)?;
+            Ok(Out { text: lines(&rows, site_line), json: json!(rows) })
+        }
         Op::Jobs {} => {
             let o = job_status::overview(store)?;
             let mut text = lines(&o.counts, |c| format!("{}\t{}\t{}", c.job_type, c.state, c.count));
@@ -692,25 +953,83 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             let a = article(store, id)?;
             Ok(Out { text: row_line(&a), json: json!({ "article_id": id, "title": a.title, "auto_title": a.auto_title }) })
         }
-        Op::CreateGroup { name } => {
-            let id = groups::create(store, &name)?;
-            let g = groups::get(store, id)?;
-            Ok(Out { text: format!("{:>4}  {}", g.id, g.name), json: json!(g) })
+        Op::CreateWorkbench { name } => {
+            let id = workbenches::create(store, &name)?;
+            let w = workbenches::get(store, id)?;
+            Ok(Out { text: workbench_line(&w), json: json!(w) })
         }
-        Op::RenameGroup { id, name } => {
-            groups::rename(store, id, &name)?;
-            groups_out(store)
+        Op::RenameWorkbench { id, name } => {
+            workbenches::rename(store, id, &name)?;
+            workbenches_out(store)
         }
-        Op::AddToGroup { group: id, article: a } => {
+        Op::SetWorkbenchDescription { id, description } => {
+            workbenches::set_description(store, id, &description)?;
+            workbenches_out(store)
+        }
+        Op::SetWorkbenchPad { id, body, revision } => {
+            let revision = match revision {
+                Some(r) => r,
+                None => workbenches::get(store, id)?.pad_revision,
+            };
+            match workbenches::set_pad(store, id, &body, revision)? {
+                workbenches::PadSave::Saved(_) => workbench_out(store, id),
+                workbenches::PadSave::Newer(pad) => {
+                    Err(format!("the pad was saved since revision {revision}: it is at revision {}; read it again with get_workbench", pad.revision))
+                }
+            }
+        }
+        Op::AppendWorkbenchPad { id, text } => {
+            workbenches::append_pad(store, id, &text)?;
+            workbench_out(store, id)
+        }
+        Op::AddToWorkbench { workbench, article: a } => {
             article(store, a)?;
-            groups::add(store, id, &[a])?;
-            groups_out(store)
+            workbenches::add(store, workbench, &[a])?;
+            workbenches_out(store)
         }
-        Op::RemoveFromGroup { group: id, article: a } => {
-            groups::get(store, id)?;
+        Op::RemoveFromWorkbench { workbench, article: a } => {
             article(store, a)?;
-            groups::remove(store, id, &[a])?;
-            groups_out(store)
+            workbenches::remove(store, workbench, &[a])?;
+            workbenches_out(store)
+        }
+        Op::CreateConcept { name, aliases, definition, edge_cases } => {
+            let id = concepts::create(store, &concepts::ConceptInput { name, aliases, definition, edge_cases, source_refs: Vec::new() })?;
+            concept_out(store, id)
+        }
+        Op::UpdateConcept { id, name, aliases, definition, edge_cases } => {
+            let c = concepts::get(store, id)?;
+            let input = concepts::ConceptInput {
+                name: name.unwrap_or(c.name),
+                aliases: aliases.unwrap_or(c.aliases),
+                definition: definition.unwrap_or(c.definition),
+                edge_cases: edge_cases.unwrap_or(c.edge_cases),
+                source_refs: c.source_refs,
+            };
+            concepts::update(store, id, &input)?;
+            concept_out(store, id)
+        }
+        Op::AppendConceptNote { id, text } => {
+            concepts::append_note(store, id, &text)?;
+            concept_out(store, id)
+        }
+        Op::CreateStudySite { name, url_prefix } => {
+            let id = study_sites::create(store, &name, &url_prefix, StudySiteProfile::default())?;
+            site_out(store, id)
+        }
+        Op::UpdateStudySite { id, name, url_prefix, passthrough_keys, skip_translate, requires_login } => {
+            let p = study_sites::get(store, id)?.profile;
+            let profile = StudySiteProfile {
+                passthrough_keys: passthrough_keys.unwrap_or(p.passthrough_keys),
+                skip_translate: skip_translate.unwrap_or(p.skip_translate),
+                requires_login: requires_login.unwrap_or(p.requires_login),
+                ..p
+            };
+            study_sites::update(store, id, &StudySiteUpdate { name, url_prefix, profile: Some(profile) })?;
+            site_out(store, id)
+        }
+        Op::SetStudySiteResume { id, url } => {
+            study_sites::set_resume_url(store, id, url.as_deref())?;
+            site_out(store, id)
         }
         Op::AddFeed { url, folder } => {
             // Checked first: refused after subscribing, the call would fail with the feed added.
@@ -740,10 +1059,19 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             store.delete_article(id).map_err(err)?;
             Ok(Out { text: format!("deleted {}", row_line(&a)), json: json!({ "article_id": id, "deleted": true }) })
         }
-        Op::DeleteGroup { id } => {
-            groups::get(store, id)?;
-            groups::delete(store, id)?;
-            groups_out(store)
+        Op::DeleteWorkbench { id } => {
+            workbenches::delete(store, id)?;
+            workbenches_out(store)
+        }
+        Op::DeleteConcept { id } => {
+            let c = concepts::get(store, id)?;
+            concepts::delete(store, id)?;
+            Ok(Out { text: format!("deleted {}", concept_line(&c)), json: json!({ "concept_id": id, "deleted": true }) })
+        }
+        Op::DeleteStudySite { id } => {
+            let site = study_sites::get(store, id)?;
+            study_sites::delete(store, id)?;
+            Ok(Out { text: format!("deleted {}", site_line(&site)), json: json!({ "study_site_id": id, "deleted": true }) })
         }
         Op::RemoveFeed { id } => {
             let f = feed(store, id)?;
@@ -784,9 +1112,15 @@ pub(crate) mod tests {
         assert_eq!(f("tag:db:mvcc"), ArticleFilter::Tag { name: "db:mvcc".into() }, "only the first colon splits");
         assert_eq!(f("feed:3"), ArticleFilter::Feed { id: Some(3) });
         assert_eq!(f("feed:none"), ArticleFilter::Feed { id: None });
-        assert_eq!(f("group:4"), ArticleFilter::Group { id: 4 });
+        assert_eq!(f("workbench:4"), ArticleFilter::Group { id: 4 });
+        assert_eq!(f("site:6"), ArticleFilter::StudySite { id: 6 });
+        assert_eq!(f("lattice:site/6"), ArticleFilter::StudySite { id: 6 });
+        assert_eq!(f("inbox"), ArticleFilter::Kind { article_kind: ArticleKind::FeedInbox });
+        assert_eq!(f("library"), ArticleFilter::Kind { article_kind: ArticleKind::Library });
+        assert_eq!(f("archived"), ArticleFilter::Kind { article_kind: ArticleKind::Archived });
+        assert_eq!(f("site_page"), ArticleFilter::Kind { article_kind: ArticleKind::SitePage });
         assert_eq!(f("folder:5"), ArticleFilter::Folder { id: 5 });
-        assert_eq!(f("lattice:group/4"), ArticleFilter::Group { id: 4 }, "a reference");
+        assert_eq!(f("lattice:workbench/4"), ArticleFilter::Group { id: 4 }, "a reference");
         assert_eq!(f(" lattice:feed/3\n"), ArticleFilter::Feed { id: Some(3) });
         assert_eq!(f("lattice:folder/5"), ArticleFilter::Folder { id: 5 });
         assert_eq!(f("important"), ArticleFilter::Important { min: 4 });
@@ -800,12 +1134,16 @@ pub(crate) mod tests {
             "feed:x",
             "folder:",
             "folder:x",
-            "group:",
-            "group:x",
+            "workbench:",
+            "workbench:x",
+            "site:x",
+            "group:4",
+            "inbox:1",
             "collection:4",
-            "lattice:group/0",
-            "lattice:group/+4",
-            "lattice:group/",
+            "lattice:group/4",
+            "lattice:workbench/0",
+            "lattice:workbench/+4",
+            "lattice:workbench/",
             "lattice:feed/x",
             "lattice:feed/none",
             "lattice:folder/5/6",
@@ -822,11 +1160,11 @@ pub(crate) mod tests {
             assert!(parse_scope(&s, Some(bad)).is_err(), "{bad}");
         }
         let e = parse_scope(&s, Some("collection:4")).unwrap_err();
-        assert!(e.contains("group:ID") && e.contains("lattice:group/ID, lattice:feed/ID, lattice:folder/ID"), "{e}");
+        assert!(e.contains("workbench:ID") && e.contains("lattice:workbench/ID, lattice:feed/ID, lattice:folder/ID, lattice:site/ID"), "{e}");
     }
 
     #[tokio::test]
-    async fn lists_groups_and_prints_blocks_with_ids() {
+    async fn lists_workbenches_and_prints_blocks_with_ids() {
         let ctx = ctx();
         let s = &ctx.store;
         let (id, _) = s.upsert_pending("https://example.com/a", "https://example.com/a", "example.com").unwrap();
@@ -837,13 +1175,14 @@ pub(crate) mod tests {
             &lattice_core::fetch::Fetched { final_url: "https://example.com/a".into(), status: 200, content_type: None, html: html.into() },
         )
         .unwrap();
-        let g = groups::create(s, "Reading").unwrap();
-        groups::add(s, g, &[id]).unwrap();
+        let g = workbenches::create(s, "Reading").unwrap();
+        workbenches::add(s, g, &[id]).unwrap();
 
-        let out = run(&ctx, Op::Groups {}).await.unwrap();
-        assert_eq!(out.text, format!("{g:>4}  Reading  1 articles"));
-        assert_eq!(out.json[0]["id"], g);
-        let listed = run(&ctx, Op::List { scope: Some(format!("group:{g}")), limit: 10 }).await.unwrap();
+        let out = run(&ctx, Op::Workbenches {}).await.unwrap();
+        let scratch = workbenches::scratch(s).unwrap().id;
+        assert_eq!(out.text, format!("{scratch:>4}  Scratch  0 articles  (scratch desk)\n{g:>4}  Reading  1 articles"));
+        assert_eq!(out.json[1]["id"], g);
+        let listed = run(&ctx, Op::List { scope: Some(format!("workbench:{g}")), limit: 10 }).await.unwrap();
         assert_eq!(listed.json["total"], 1);
 
         let out = run(&ctx, Op::Get { id: id.into(), blocks: true, translation: false, stickies: false }).await.unwrap();
@@ -1122,19 +1461,23 @@ pub(crate) mod tests {
 
     fn reads(id: i64) -> Vec<Op> {
         vec![
-            Op::Search { query: "wal".into(), scope: None, limit: 1 },
+            Op::Search { query: "wal".into(), kind: SearchKind::All, scope: None, limit: 1 },
             Op::Get { id: id.into(), blocks: false, translation: false, stickies: false },
             Op::List { scope: None, limit: 10 },
             Op::Summary { id },
             Op::Tags {},
             Op::Feeds {},
-            Op::Groups {},
+            Op::Workbenches {},
+            Op::GetWorkbench { id: 1 },
+            Op::Concepts { query: None },
+            Op::GetConcept { id: Some(1), name: None },
+            Op::StudySites {},
             Op::Jobs {},
             Op::Ask { question: "What is MVCC?".into(), scope: Some("tag:nothing".into()) },
         ]
     }
 
-    /// Every edit-role change, aimed at article `id` and at group, feed and folder 1.
+    /// Every edit-role change, aimed at article `id` and at workbench, concept, study site, feed and folder 1.
     fn edits(id: i64) -> Vec<Op> {
         vec![
             Op::Save { url: "https://example.com/b".into(), run: false },
@@ -1145,10 +1488,26 @@ pub(crate) mod tests {
             Op::Favorite { id },
             Op::Unfavorite { id },
             Op::RenameArticle { id, title: "Mine".into() },
-            Op::CreateGroup { name: "Reading".into() },
-            Op::RenameGroup { id: 1, name: "Later".into() },
-            Op::AddToGroup { group: 1, article: id },
-            Op::RemoveFromGroup { group: 1, article: id },
+            Op::CreateWorkbench { name: "Reading".into() },
+            Op::RenameWorkbench { id: 2, name: "Later".into() },
+            Op::SetWorkbenchDescription { id: 1, description: "Everyday".into() },
+            Op::SetWorkbenchPad { id: 1, body: "Mine".into(), revision: None },
+            Op::AppendWorkbenchPad { id: 1, text: "More".into() },
+            Op::AddToWorkbench { workbench: 1, article: id },
+            Op::RemoveFromWorkbench { workbench: 1, article: id },
+            Op::CreateConcept { name: "MVCC".into(), aliases: Vec::new(), definition: String::new(), edge_cases: String::new() },
+            Op::UpdateConcept { id: 1, name: None, aliases: None, definition: Some("Snapshots".into()), edge_cases: None },
+            Op::AppendConceptNote { id: 1, text: "More".into() },
+            Op::CreateStudySite { name: "Book".into(), url_prefix: "https://example.com/book/".into() },
+            Op::UpdateStudySite {
+                id: 1,
+                name: Some("Mine".into()),
+                url_prefix: None,
+                passthrough_keys: Some(true),
+                skip_translate: None,
+                requires_login: None,
+            },
+            Op::SetStudySiteResume { id: 1, url: Some("https://example.com/book/1".into()) },
             Op::AddFeed { url: "http://127.0.0.1:9/feed.xml".into(), folder: None },
             Op::RenameFeed { id: 1, name: Some("Mine".into()) },
             Op::MoveFeed { id: 1, folder: Some("Tech".into()) },
@@ -1157,7 +1516,14 @@ pub(crate) mod tests {
     }
 
     fn deletions(id: i64) -> Vec<Op> {
-        vec![Op::DeleteArticle { id }, Op::DeleteGroup { id: 1 }, Op::RemoveFeed { id: 1 }, Op::DeleteFolder { id: 1 }]
+        vec![
+            Op::DeleteArticle { id },
+            Op::DeleteWorkbench { id: 2 },
+            Op::DeleteConcept { id: 1 },
+            Op::DeleteStudySite { id: 1 },
+            Op::RemoveFeed { id: 1 },
+            Op::DeleteFolder { id: 1 },
+        ]
     }
 
     /// What the refused calls must leave as it was.
@@ -1170,7 +1536,9 @@ pub(crate) mod tests {
             .collect();
         json!({
             "articles": articles,
-            "groups": groups::list(s).unwrap(),
+            "workbenches": workbenches::list(s).unwrap(),
+            "concepts": concepts::list(s).unwrap(),
+            "study_sites": study_sites::list(s).unwrap(),
             "feeds": feeds::list(s).unwrap(),
             "folders": feed_folders::list(s).unwrap(),
         })
@@ -1189,6 +1557,9 @@ pub(crate) mod tests {
     async fn the_read_role_runs_every_read_and_refuses_every_change() {
         let ctx = Ctx { role: Role::Read, ..ctx() };
         let id = saved(&ctx.store, "https://example.com/a", "A");
+        workbenches::create(&ctx.store, "Reading").unwrap();
+        concepts::create(&ctx.store, &concepts::ConceptInput { name: "WAL".into(), ..Default::default() }).unwrap();
+        study_sites::create(&ctx.store, "Book", "https://example.com/book/", StudySiteProfile::default()).unwrap();
         let before = library(&ctx.store);
         for op in edits(id).into_iter().chain(deletions(id)) {
             let name = format!("{op:?}");
@@ -1206,7 +1577,9 @@ pub(crate) mod tests {
         let ctx = ctx();
         let s = &ctx.store;
         let id = saved(s, "https://example.com/a", "A");
-        groups::create(s, "Reading").unwrap();
+        workbenches::create(s, "Reading").unwrap();
+        concepts::create(s, &concepts::ConceptInput { name: "WAL".into(), ..Default::default() }).unwrap();
+        study_sites::create(s, "Book", "https://example.com/book/", StudySiteProfile::default()).unwrap();
         feeds::add(s, "https://example.com/feed.xml", Some(feed_folders::create(s, "Tech").unwrap())).unwrap();
         let before = library(s);
         for op in deletions(id) {
@@ -1239,36 +1612,152 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn groups_are_managed_by_id() {
+    async fn workbenches_are_managed_by_id() {
         let ctx = Ctx { role: Role::Delete, ..ctx() };
         let s = &ctx.store;
-        // Saved first so that the article and group ids differ: a swap of the two would not show otherwise.
+        // Saved first so that the article and workbench ids differ: a swap of the two would not show otherwise.
         saved(s, "https://example.com/first", "First");
+        saved(s, "https://example.com/second", "Second");
         let id = saved(s, "https://example.com/a", "A");
-        let g = run(&ctx, Op::CreateGroup { name: "Reading".into() }).await.unwrap().json["id"].as_i64().unwrap();
-        run(&ctx, Op::RenameGroup { id: g, name: "Later".into() }).await.unwrap();
-        run(&ctx, Op::AddToGroup { group: g, article: id }).await.unwrap();
-        let rows = groups::list(s).unwrap();
-        assert_eq!((rows[0].name.as_str(), rows[0].count), ("Later", 1));
-        groups::set_description(s, g, "Read before the move.\nSkip the benchmarks.").unwrap();
-        let out = run(&ctx, Op::Groups {}).await.unwrap();
-        assert_eq!(
-            out.text,
-            format!("{g:>4}  Later  1 articles\n      Read before the move.\n      Skip the benchmarks."),
-            "the description's lines go under the group"
+        let g = run(&ctx, Op::CreateWorkbench { name: "Reading".into() }).await.unwrap().json["id"].as_i64().unwrap();
+        run(&ctx, Op::RenameWorkbench { id: g, name: "Later".into() }).await.unwrap();
+        run(&ctx, Op::AddToWorkbench { workbench: g, article: id }).await.unwrap();
+        let row = workbenches::get(s, g).unwrap();
+        assert_eq!((row.name.as_str(), row.count), ("Later", 1));
+        run(&ctx, Op::SetWorkbenchDescription { id: g, description: "Read before the move.\nSkip the benchmarks.".into() }).await.unwrap();
+        let out = run(&ctx, Op::Workbenches {}).await.unwrap();
+        assert!(
+            out.text.ends_with(&format!("{g:>4}  Later  1 articles\n      Read before the move.\n      Skip the benchmarks.")),
+            "the description's lines go under the workbench: {}",
+            out.text
         );
-        assert_eq!(out.json[0]["description"], "Read before the move.\nSkip the benchmarks.");
-        assert!(run(&ctx, Op::AddToGroup { group: g, article: id + 1 }).await.is_err(), "no such article");
-        assert!(run(&ctx, Op::AddToGroup { group: g + 1, article: id }).await.is_err(), "no such group");
-        assert!(run(&ctx, Op::RemoveFromGroup { group: g + 1, article: id }).await.is_err(), "no such group");
-        assert!(run(&ctx, Op::RemoveFromGroup { group: g, article: id + 1 }).await.is_err(), "no such article");
-        run(&ctx, Op::RemoveFromGroup { group: g, article: id }).await.unwrap();
-        assert_eq!(groups::list(s).unwrap()[0].count, 0);
-        run(&ctx, Op::AddToGroup { group: g, article: id }).await.unwrap();
-        run(&ctx, Op::DeleteGroup { id: g }).await.unwrap();
-        assert!(groups::list(s).unwrap().is_empty());
-        assert_eq!(s.list_articles_sorted(&ArticleFilter::All, ArticleSort::SavedDesc).unwrap().len(), 2, "every article stays, the one in the group too");
-        assert!(run(&ctx, Op::DeleteGroup { id: g }).await.is_err(), "already gone");
+        assert_eq!(out.json[1]["description"], "Read before the move.\nSkip the benchmarks.");
+
+        run(&ctx, Op::AppendWorkbenchPad { id: g, text: "First thought".into() }).await.unwrap();
+        let got = run(&ctx, Op::GetWorkbench { id: g }).await.unwrap();
+        assert_eq!((got.json["workbench"]["pad_body"].clone(), got.json["workbench"]["pad_revision"].clone()), (json!("First thought"), json!(2)));
+        assert_eq!(got.json["articles"][0]["id"], id);
+        assert!(got.text.contains("## Pad (revision 2)\n\nFirst thought"), "{}", got.text);
+        let stale = run(&ctx, Op::SetWorkbenchPad { id: g, body: "Overwritten".into(), revision: Some(1) }).await.err().unwrap();
+        assert!(stale.contains("revision 2"), "{stale}");
+        run(&ctx, Op::SetWorkbenchPad { id: g, body: "Rewritten".into(), revision: Some(2) }).await.unwrap();
+        run(&ctx, Op::SetWorkbenchPad { id: g, body: "Again".into(), revision: None }).await.unwrap();
+        assert_eq!(workbenches::get(s, g).unwrap().pad_body, "Again");
+
+        assert!(run(&ctx, Op::AddToWorkbench { workbench: g, article: id + 1 }).await.is_err(), "no such article");
+        assert!(run(&ctx, Op::AddToWorkbench { workbench: g + 1, article: id }).await.is_err(), "no such workbench");
+        assert!(run(&ctx, Op::RemoveFromWorkbench { workbench: g + 1, article: id }).await.is_err(), "no such workbench");
+        assert!(run(&ctx, Op::RemoveFromWorkbench { workbench: g, article: id + 1 }).await.is_err(), "no such article");
+        run(&ctx, Op::RemoveFromWorkbench { workbench: g, article: id }).await.unwrap();
+        assert_eq!(workbenches::get(s, g).unwrap().count, 0);
+        run(&ctx, Op::AddToWorkbench { workbench: g, article: id }).await.unwrap();
+        let scratch = workbenches::scratch(s).unwrap().id;
+        assert!(run(&ctx, Op::DeleteWorkbench { id: scratch }).await.is_err(), "the scratch desk stays");
+        run(&ctx, Op::DeleteWorkbench { id: g }).await.unwrap();
+        assert_eq!(workbenches::list(s).unwrap().len(), 1);
+        assert_eq!(s.list_articles_sorted(&ArticleFilter::All, ArticleSort::SavedDesc).unwrap().len(), 3, "every article stays, the one on the desk too");
+        assert!(run(&ctx, Op::DeleteWorkbench { id: g }).await.is_err(), "already gone");
+    }
+
+    #[tokio::test]
+    async fn concepts_are_found_by_id_name_or_alias_and_changed_in_part() {
+        let ctx = Ctx { role: Role::Delete, ..ctx() };
+        let create = |name: &str, aliases: &[&str], definition: &str| Op::CreateConcept {
+            name: name.into(),
+            aliases: aliases.iter().map(|a| a.to_string()).collect(),
+            definition: definition.into(),
+            edge_cases: String::new(),
+        };
+        let c = run(&ctx, create("MVCC", &["Multiversion concurrency control"], "Readers see a snapshot.")).await.unwrap().json["id"].as_i64().unwrap();
+        run(&ctx, create("Raft", &[], "Consensus by an elected leader.")).await.unwrap();
+        assert!(run(&ctx, create("mvcc", &[], "")).await.is_err(), "names are unique ignoring case");
+
+        let names = |out: Out| out.json.as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(names(run(&ctx, Op::Concepts { query: None }).await.unwrap()), ["MVCC", "Raft"]);
+        assert_eq!(names(run(&ctx, Op::Concepts { query: Some("SNAPSHOT".into()) }).await.unwrap()), ["MVCC"], "the definition, ignoring case");
+        assert_eq!(names(run(&ctx, Op::Concepts { query: Some("multiversion".into()) }).await.unwrap()), ["MVCC"], "an alias");
+        for (id, name) in [(Some(c), None), (None, Some("mvcc")), (None, Some("multiversion CONCURRENCY control"))] {
+            let got = run(&ctx, Op::GetConcept { id, name: name.map(Into::into) }).await.unwrap();
+            assert_eq!(got.json["id"], c, "{name:?}");
+        }
+        assert!(run(&ctx, Op::GetConcept { id: None, name: Some("Paxos".into()) }).await.is_err());
+        assert!(run(&ctx, Op::GetConcept { id: None, name: None }).await.is_err());
+
+        let out = run(&ctx, Op::UpdateConcept { id: c, name: None, aliases: None, definition: None, edge_cases: Some("Long transactions bloat.".into()) })
+            .await
+            .unwrap();
+        assert_eq!(
+            (out.json["name"].clone(), out.json["aliases"].clone(), out.json["definition"].clone(), out.json["edge_cases"].clone()),
+            (json!("MVCC"), json!(["Multiversion concurrency control"]), json!("Readers see a snapshot."), json!("Long transactions bloat.")),
+            "what was left out stays"
+        );
+        let out = run(&ctx, Op::AppendConceptNote { id: c, text: "Vacuum reclaims.".into() }).await.unwrap();
+        assert_eq!(out.json["definition"], "Readers see a snapshot.\n\nVacuum reclaims.");
+        assert!(out.text.contains("## Edge cases\n\nLong transactions bloat."), "{}", out.text);
+        assert_eq!(Op::DeleteConcept { id: c }.deletion(&ctx.store), Ok(Deletion::Concept { name: "MVCC".into() }));
+        run(&ctx, Op::DeleteConcept { id: c }).await.unwrap();
+        assert!(run(&ctx, Op::DeleteConcept { id: c }).await.is_err(), "already gone");
+    }
+
+    #[tokio::test]
+    async fn study_sites_are_registered_changed_and_scoped() {
+        let ctx = Ctx { role: Role::Delete, ..ctx() };
+        let s = &ctx.store;
+        let out = run(&ctx, Op::CreateStudySite { name: "Kernel book".into(), url_prefix: "https://example.com/book".into() }).await.unwrap();
+        let id = out.json["id"].as_i64().unwrap();
+        assert_eq!(out.json["url_prefix"], "https://example.com/book/");
+        let page = study_sites::save_site_page(
+            s,
+            &study_sites::SaveSitePageInput {
+                study_site_id: id,
+                url: "https://example.com/book/ch1".into(),
+                html: format!("<html><head><title>Ch 1</title></head><body><article><p>{SSI}</p></article></body></html>"),
+            },
+            "none",
+        )
+        .unwrap();
+        let out = run(&ctx, Op::UpdateStudySite { id, name: None, url_prefix: None, passthrough_keys: Some(true), skip_translate: None, requires_login: None })
+            .await
+            .unwrap();
+        assert_eq!((out.json["name"].clone(), out.json["profile"]["passthrough_keys"].clone()), (json!("Kernel book"), json!(true)));
+        run(&ctx, Op::SetStudySiteResume { id, url: Some("https://example.com/book/ch1".into()) }).await.unwrap();
+        assert!(run(&ctx, Op::SetStudySiteResume { id, url: Some("https://example.com/other".into()) }).await.is_err(), "outside the site");
+        let listed = run(&ctx, Op::StudySites {}).await.unwrap();
+        assert_eq!((listed.json[0]["resume_url"].clone(), listed.json[0]["pages"].clone()), (json!("https://example.com/book/ch1"), json!(1)));
+        assert!(listed.text.contains("continue: https://example.com/book/ch1"), "{}", listed.text);
+        let scoped = run(&ctx, Op::List { scope: Some(format!("site:{id}")), limit: 10 }).await.unwrap();
+        assert_eq!(scoped.json["articles"][0]["id"], page);
+        assert_eq!(run(&ctx, Op::List { scope: Some("site_page".into()), limit: 10 }).await.unwrap().json["total"], 1);
+        assert_eq!(
+            Op::DeleteStudySite { id }.deletion(s),
+            Ok(Deletion::StudySite { name: "Kernel book".into(), url: "https://example.com/book/".into(), pages: 1 })
+        );
+        run(&ctx, Op::DeleteStudySite { id }).await.unwrap();
+        assert!(article(s, page).is_ok(), "its pages stay");
+    }
+
+    #[tokio::test]
+    async fn search_reads_the_users_writing_by_kind() {
+        let ctx = ctx();
+        let s = &ctx.store;
+        let id = saved(s, "https://example.com/a", "A");
+        s.set_note(id, "write skew needs serializable", 0).unwrap();
+        concepts::create(
+            s,
+            &concepts::ConceptInput { name: "Write skew".into(), definition: "Two snapshots each miss the other's write.".into(), ..Default::default() },
+        )
+        .unwrap();
+        let search = |kind| run(&ctx, Op::Search { query: "skew".into(), kind, scope: None, limit: 10 });
+        let types = |out: &Out| out.json["hits"].as_array().unwrap().iter().map(|h| h["type"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let all = search(SearchKind::All).await.unwrap();
+        assert_eq!(all.json["mode"], "full_text");
+        assert_eq!(types(&all), ["doc", "doc", "block"], "the user's own writing first");
+        assert!(all.text.contains(&format!("[note on article {id}] A\n  write skew needs serializable")), "{}", all.text);
+        assert!(all.text.contains("[concept "), "{}", all.text);
+        assert_eq!(types(&search(SearchKind::Articles).await.unwrap()), ["block"]);
+        let notes = search(SearchKind::Notes).await.unwrap();
+        assert_eq!((types(&notes), notes.json["hits"][0]["kind"].clone()), (vec!["doc".to_string()], json!("article_note")));
+        assert_eq!(search(SearchKind::Concepts).await.unwrap().json["hits"][0]["kind"], "concept");
     }
 
     /// Serves an RSS channel titled "Local" with these items, and a context allowed to load it from its URL.
@@ -1335,22 +1824,21 @@ pub(crate) mod tests {
         let ctx = Ctx { role: Role::Delete, ..ctx() };
         let s = &ctx.store;
         let id = saved(s, "https://example.com/a", "Found title");
-        let g = run(&ctx, Op::CreateGroup { name: "Reading".into() }).await.unwrap().json["id"].as_i64().unwrap();
-        run(&ctx, Op::AddToGroup { group: g, article: id }).await.unwrap();
+        let g = run(&ctx, Op::CreateWorkbench { name: "Reading".into() }).await.unwrap().json["id"].as_i64().unwrap();
+        run(&ctx, Op::AddToWorkbench { workbench: g, article: id }).await.unwrap();
         let (f, _) = feeds::add(s, "https://example.com/feed.xml", None).unwrap();
         run(&ctx, Op::MoveFeed { id: f, folder: Some("Tech".into()) }).await.unwrap();
         let folder = feed_folders::list(s).unwrap().remove(0).id;
 
         assert_eq!(Op::DeleteArticle { id }.deletion(s), Ok(Deletion::Article { title: Some("Found title".into()), url: "https://example.com/a".into() }));
-        assert_eq!(Op::DeleteGroup { id: g }.deletion(s), Ok(Deletion::Group { name: "Reading".into(), articles: 1 }));
+        assert_eq!(Op::DeleteWorkbench { id: g }.deletion(s), Ok(Deletion::Workbench { name: "Reading".into(), articles: 1 }));
         let feed = |title: Option<&str>| Deletion::Feed { title: title.map(Into::into), url: "https://example.com/feed.xml".into(), articles: 0 };
         assert_eq!(Op::RemoveFeed { id: f }.deletion(s), Ok(feed(None)), "not loaded yet");
         run(&ctx, Op::RenameFeed { id: f, name: Some("Mine".into()) }).await.unwrap();
         assert_eq!(Op::RemoveFeed { id: f }.deletion(s), Ok(feed(Some("Mine"))), "the user's name for it");
         assert_eq!(Op::DeleteFolder { id: folder }.deletion(s), Ok(Deletion::Folder { name: "Tech".into(), feeds: 1 }));
 
-        let missing =
-            [Op::DeleteArticle { id: id + 100 }, Op::DeleteGroup { id: g + 100 }, Op::RemoveFeed { id: f + 100 }, Op::DeleteFolder { id: folder + 100 }];
+        let missing = [Op::DeleteArticle { id: id + 100 }, Op::DeleteWorkbench { id: g + 100 }, Op::DeleteConcept { id: 100 }, Op::DeleteStudySite { id: 100 }];
         for op in missing {
             assert!(op.deletion(s).is_err(), "{op:?}");
         }
@@ -1376,7 +1864,12 @@ pub(crate) mod tests {
         let feed = |title: &str, url: &str, articles| Deletion::Feed { title: Some(title.into()), url: url.into(), articles };
         assert!(feed("A", "https://a/feed", 1).same_target(&feed("Renamed", "https://a/feed", 9)));
         assert!(!feed("A", "https://a/feed", 1).same_target(&feed("A", "https://b/feed", 1)));
-        let group = |name: &str, articles| Deletion::Group { name: name.into(), articles };
+        let group = |name: &str, articles| Deletion::Workbench { name: name.into(), articles };
+        let site = |name: &str, url: &str, pages| Deletion::StudySite { name: name.into(), url: url.into(), pages };
+        assert!(site("Book", "https://a/", 1).same_target(&site("Renamed", "https://a/", 3)));
+        assert!(!site("Book", "https://a/", 1).same_target(&site("Book", "https://b/", 1)));
+        let concept = |name: &str| Deletion::Concept { name: name.into() };
+        assert!(concept("MVCC").same_target(&concept("MVCC")) && !concept("MVCC").same_target(&concept("Raft")));
         assert!(group("Reading", 1).same_target(&group("Reading", 2)));
         assert!(!group("Reading", 1).same_target(&group("Later", 1)));
         let folder = |name: &str, feeds| Deletion::Folder { name: name.into(), feeds };
@@ -1403,19 +1896,55 @@ pub(crate) mod tests {
         }
         // The article itself, every list (an id no article has), and whether fetchers or the feed screen must hear.
         let (one, lists, feeds) = ((7, false, false), (0, false, false), (0, false, true));
-        let expected =
-            [(0, true, false), one, one, one, one, one, one, one, lists, lists, one, one, (0, true, true), feeds, feeds, feeds, one, lists, feeds, feeds];
+        let none = (-1, false, false);
+        let expected = [
+            (0, true, false),
+            one,
+            one,
+            one,
+            one,
+            one,
+            one,
+            one,
+            lists,
+            lists,
+            lists,
+            lists,
+            lists,
+            one,
+            one,
+            none,
+            none,
+            none,
+            lists,
+            lists,
+            lists,
+            (0, true, true),
+            feeds,
+            feeds,
+            feeds,
+            one,
+            lists,
+            none,
+            lists,
+            feeds,
+            feeds,
+        ];
         let ops: Vec<Op> = edits(7).into_iter().chain(deletions(7)).collect();
         assert_eq!(ops.len(), expected.len());
         for (op, (article, fetch, feeds)) in ops.iter().zip(expected) {
-            assert_eq!(op.effects(), Effects { article: Some(article), fetch, feeds, ..Effects::default() }, "{op:?}");
+            let article = (article >= 0).then_some(article);
+            assert_eq!(op.effects(), Effects { article, fetch, feeds, ..Effects::default() }, "{op:?}");
         }
     }
 
     #[test]
     fn mcp_calls_and_arguments_parse_into_the_same_ops() {
         let op: Op = serde_json::from_value(json!({ "name": "search", "arguments": { "query": "wal" } })).unwrap();
-        assert!(matches!(op, Op::Search { ref query, scope: None, limit: SEARCH_LIMIT } if query == "wal"));
+        assert!(matches!(op, Op::Search { ref query, kind: SearchKind::All, scope: None, limit: SEARCH_LIMIT } if query == "wal"));
+        let op: Op = serde_json::from_value(json!({ "name": "search", "arguments": { "query": "wal", "kind": "concepts" } })).unwrap();
+        assert!(matches!(op, Op::Search { kind: SearchKind::Concepts, .. }));
+        assert!(serde_json::from_value::<Op>(json!({ "name": "search", "arguments": { "query": "wal", "kind": "groups" } })).is_err());
         let op: Op = serde_json::from_value(json!({ "name": "tags", "arguments": {} })).unwrap();
         assert!(matches!(op, Op::Tags {}) && op.role() == Role::Read);
         let op: Op = serde_json::from_value(json!({ "name": "save", "arguments": { "url": "https://example.com" } })).unwrap();

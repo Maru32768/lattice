@@ -980,14 +980,15 @@ bucketの中の記事と一覧は暗号化されないので、Cloudflareから�
 
 | コマンド | 内容 |
 |---|---|
-| `search 検索語` | 保存した記事をhybrid検索します。`--scope`、`--limit` (既定20)。 |
+| `search 検索語` | 保存した記事と、自分で書いたもの(付箋･メモ･机のPad･Concept)をhybrid検索します。`--kind`で`all`(既定。同じくらい合うなら自分で書いたものが先)･`notes`･`concepts`･`articles`を選びます。`--scope`、`--limit` (既定20)。 |
 | `get ID` | 1つの記事のメタデータ・要約・本文を出します。IDには記事のIDか、`lattice:article/ID`、`lattice:article/ID#bBLOCK`(1つの段落)、`lattice:article/ID#bFROM-bTO`(bFROMからbTOまでの段落)の参照を渡せます。段落を指す参照では、その段落だけをID付きで出します。エージェントもMCPの`get`に同じ参照を渡せます。`--blocks`で段落をID付きで、`--translation`で保存済みの訳文を、`--stickies`で記事の付箋も出します。 |
 | `list` | 保存した記事を新しい順に出します。`--scope`、`--limit` (既定50)。 |
 | `summary ID` | 記事の保存済みの要約を出します。 |
 | `tags` | タグと記事数を出します。 |
-| `genres` | ジャンルと記事数を出します。 |
 | `feeds` | 登録したフィードと、そのフォルダを出します。 |
-| `groups` | グループと、そのID･記事数･説明を出します。 |
+| `workbenches`･`get-workbench ID` | 机と、そのID･記事数･説明を出します。1つの机は、Padと記事と一緒に出します。 |
+| `concepts`･`get-concept` | Conceptを出します(`--query`でその語を含むものだけ)。1つのConceptは、`--id`か`--name`(名前か別名)で出します。 |
+| `study-sites` | Study Siteと、そのID･続きから読む場所･保存したページの数を出します。 |
 | `jobs` | 待機中・実行中・失敗したジョブを出します。 |
 | `ask 質問` | 保存した記事をもとに、引用付きで回答します。アプリで設定したAIプロバイダを使います。`--scope`。 |
 | `save URL` | URLを保存します。書き込みの許可が必要です。`--run`を付けると、CLIがその場で取得します。 |
@@ -996,15 +997,14 @@ bucketの中の記事と一覧は暗号化されないので、Cloudflareから�
 | `favorite ID` | 記事をお気に入りにします。書き込みの許可が必要です。 |
 | `untag ID 名前`・`unread ID`・`unfavorite ID` | `tag`・`read`・`favorite`を取り消します。書き込みの許可が必要です。 |
 | `rename-article ID タイトル` | 記事に自分でタイトルを付けます。空にすると、Latticeが見つけたタイトルに戻ります。書き込みの許可が必要です。 |
-| `set-genre ID 名前` | 記事をジャンルに入れます。このジャンルは自動分類で上書きされません。空にすると、ジャンルから外します。書き込みの許可が必要です。 |
-| `add-genre 名前`・`rename-genre 元の名前 新しい名前`・`delete-genre 名前` | ジャンルを追加・名前の変更・削除します。既にあるジャンルの名前には変えられず、削除できるのは記事のないジャンルだけです。書き込みの許可が必要です。 |
-| `create-group 名前`・`rename-group ID 名前` | グループを作り、名前を変えます。書き込みの許可が必要です。 |
-| `add-to-group グループ 記事`・`remove-from-group グループ 記事` | 記事をグループに入れ、または外します。書き込みの許可が必要です。 |
+| `create-workbench 名前`･`rename-workbench ID 名前`･`set-workbench-description ID 説明` | 机を作り、名前を変え、何のための机かを書きます。書き込みの許可が必要です。 |
+| `set-workbench-pad ID 本文`･`append-workbench-pad ID 文`･`add-to-workbench 机 記事`･`remove-from-workbench 机 記事` | 机のPadを置き換えるか末尾に足し(`--revision`を付けると、その後に保存されていれば置き換えません)、記事を机に置くか机から外します。書き込みの許可が必要です。 |
+| `create-concept 名前`･`update-concept ID`･`append-concept-note ID 文` | Conceptを作り、変え(`--aliases`･`--definition`･`--edge-cases`。省いたものはそのまま)、定義の末尾に足します。書き込みの許可が必要です。 |
+| `create-study-site 名前 URL`･`update-study-site ID`･`set-study-site-resume ID` | URLの前方一致でStudy Siteを登録し、変え、続きから読む場所を決めます(`--url`。省くと忘れます)。書き込みの許可が必要です。 |
 | `add-feed URL` | RSSかAtomのフィードを登録します。確かめるために1回取得します。`--folder 名前`でそのフォルダに入れます(無ければ作ります)。書き込みの許可が必要です。 |
 | `rename-feed ID [名前]`・`move-feed ID [フォルダ]`・`rename-folder ID 名前` | フィードの名前を変え(名前を省くとフィード自身のタイトルに戻ります)、フィードを名前で指定したフォルダに移し(省くとフォルダから出します)、フォルダの名前を変えます。書き込みの許可が必要です。 |
 | `delete-article ID` | 記事を、要約・訳文・メモ・付箋・理解度チェックと一緒に削除します。削除の許可が必要です。 |
-| `delete-group ID`・`remove-feed ID`・`delete-folder ID` | グループを削除し、フィードの登録をやめ、フォルダを削除します。中の記事とフィードは残ります。削除の許可が必要です。 |
-| `merge-genre 元の名前 移し先` | ジャンルの記事を別のジャンルに移し、元のジャンルを削除します。削除の許可が必要です。 |
+| `delete-workbench ID`･`delete-concept ID`･`delete-study-site ID`･`remove-feed ID`･`delete-folder ID` | 机･Concept･Study Siteを削除し、フィードの登録をやめ、フォルダを削除します。記事、Study Siteで保存したページ、フィードは残ります。削除の許可が必要です。 |
 
 どのコマンドにも付けられるオプション:
 
@@ -1025,15 +1025,16 @@ bucketの中の記事と一覧は暗号化されないので、Cloudflareから�
 | `unread` | 未読の記事 |
 | `favorites` | お気に入りの記事 |
 | `tag:名前` | そのタグの記事 |
-| `genre:名前` | そのジャンルの記事(`genre:none`で未分類の記事) |
+| `inbox`、`library`、`archived`、`site_page` | まだ整理していないフィードの記事、ライブラリ、アーカイブした記事、Study Siteで保存したページ |
 | `feed:ID` | そのフィードの記事(`feed:none`で手動で追加した記事) |
 | `folder:ID` | そのフォルダに入っているフィードの記事 |
-| `group:ID` | そのグループの記事 |
+| `workbench:ID` | その机に置いた記事 |
+| `site:ID` | そのStudy Siteで保存したページ |
 | `important`か`important:下限` | 重要度が下限以上の記事(下限の既定は「設定 › 重要度」で選んだ値) |
 | `article:ID`か`article:3,7` | 指定した記事 |
-| `lattice:group/ID`、`lattice:feed/ID`、`lattice:folder/ID` | `group:ID`、`feed:ID`、`folder:ID`と同じ記事 |
+| `lattice:workbench/ID`、`lattice:feed/ID`、`lattice:folder/ID`、`lattice:site/ID` | `workbench:ID`、`feed:ID`、`folder:ID`、`site:ID`と同じ記事 |
 
-フィードのIDは`feeds`で、グループのIDは`groups`で分かります。フォルダのIDは、`--format json`のときに出ます。
+フィードのIDは`feeds`で、机のIDは`workbenches`で、Study SiteのIDは`study-sites`で分かります。フォルダのIDは、`--format json`のときに出ます。
 
 ### CLIでできること・できないこと
 
@@ -1053,7 +1054,7 @@ bucketの中の記事と一覧は暗号化されないので、Cloudflareから�
 
 記事をエージェントに示すときは、記事のメニューか ⋯ メニューで「エージェント用にコピー」を選び、コピーした参照(`lattice:article/12`など)をエージェントへのメッセージに貼ります。選んだ箇所に出るバーの「エージェント用にコピー」は、選んだ箇所がある段落の参照をコピーします。1つの段落なら`lattice:article/12#b345`、ある段落から別の段落までなら`lattice:article/12#b345-b347`です。この参照を渡すと、`get`は参照した段落だけを返します([CLIとMCP](#cliとmcp))。
 
-グループ、フィード、フィードのフォルダをエージェントに示すときは、ナビでそれを右クリックし、「エージェント用にコピー」を選びます。コピーした参照(`lattice:group/3`など)は、`search`、`list`、`ask`で範囲として指定できます。
+机、フィード、フィードのフォルダをエージェントに示すときは、ナビでそれを右クリックし、「エージェント用にコピー」を選びます。コピーした参照(`lattice:workbench/3`など)は、`search`、`list`、`ask`で範囲として指定できます。
 
 エージェントは`current`で、最後に使ったウィンドウでフォーカスのある記事、その記事で選んでいる箇所、すべてのウィンドウで開いている保存した記事もLatticeに尋ねられます。コピーしなくても、「この記事」や「選んだところ」についてエージェントに尋ねられます。
 
@@ -1063,7 +1064,7 @@ Latticeがエージェントの設定を書き換えられないと、理由が�
 
 | ロール | エージェントにできること |
 |---|---|
-| 「読み取り」 | `search`・`get`・`list`・`summary`・`tags`・`genres`・`feeds`・`groups`・`jobs`・`ask`・`current`をtoolとして使えます。 |
+| 「読み取り」 | `search`･`get`･`list`･`summary`･`tags`･`feeds`･`workbenches`･`get_workbench`･`concepts`･`get_concept`･`study_sites`･`jobs`･`ask`･`current`をtoolとして使えます。 |
 | 「編集」 | 書き込みの許可が必要なコマンドも使えます。 |
 | 「削除」 | 削除の許可が必要なコマンドも使えます。削除のたびに、Latticeが確認を求めます([削除を承認する](#削除を承認する))。 |
 

@@ -789,7 +789,7 @@ mod tests {
                 assert_eq!(f.activity.of(&r).1[0].outcome, Outcome::Refused);
             }
         }
-        assert_eq!(counts, [10, 26, 30]);
+        assert_eq!(counts, [14, 39, 45]);
         assert!(f.signals.lock().unwrap().is_empty(), "the user was not asked");
         assert_eq!(f.titles().len(), 1, "nothing was deleted");
         assert!(f.applied.lock().unwrap().is_empty(), "a refused call changes nothing to show");

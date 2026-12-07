@@ -89,7 +89,7 @@ export function NavGroups({
               onMenu([
                 { label: t("nav.rename"), onSelect: () => setNaming({ id: g.id }) },
                 { label: t("nav.editDescription"), onSelect: () => onDescribe(g.id) },
-                { label: t("articleMenu.copyRef"), onSelect: () => onCopy(scopeRef("group", g.id)) },
+                { label: t("articleMenu.copyRef"), onSelect: () => onCopy(scopeRef("workbench", g.id)) },
                 { label: t("common.delete"), danger: true, onSelect: () => setDeleting(g) },
               ])
             }

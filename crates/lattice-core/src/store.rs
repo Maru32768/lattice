@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -18,7 +19,7 @@ use crate::segments::{Target, Unit, plain_text};
 use ts_rs::TS;
 
 /// Append-only: each entry upgrades `PRAGMA user_version` by one.
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../db/migrations/00001_init_articles.sql"),
     include_str!("../db/migrations/00002_translations_jobs.sql"),
     include_str!("../db/migrations/00003_blocks_fts.sql"),
@@ -74,6 +75,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../db/migrations/00053_pdf_regions.sql"),
     include_str!("../db/migrations/00054_drop_legacy_classify_and_quiz.sql"),
     include_str!("../db/migrations/00055_redesign_core_models.sql"),
+    include_str!("../db/migrations/00056_user_notes_index.sql"),
 ];
 /// After this migration every article's `content_hash` is recomputed (`rehash_content`). Not after 38 or 39, whose
 /// definitions 43 replaced: a library before 43 recomputes once. The files of 38 and 39 still say they recompute;
@@ -685,6 +687,39 @@ fn article_is_japanese(c: &Connection, id: i64) -> Result<bool> {
     Ok(crate::segments::is_japanese(declared.as_deref(), &sample))
 }
 
+/// A query as conditions on a trigram FTS table `{t}` with a `text` column: its args (`?1`, `?2`, ... in order), the
+/// conditions, and the rank expression.
+pub(crate) struct FtsTerms {
+    pub args: Vec<String>,
+    pub conds: Vec<String>,
+    pub rank: &'static str,
+}
+
+/// Terms of 3+ characters use the trigram index; shorter ones (e.g. 「索引」) filter by LIKE. None for a blank query.
+pub(crate) fn fts_terms(query: &str) -> Option<FtsTerms> {
+    let (long, short): (Vec<&str>, Vec<&str>) = query.split_whitespace().partition(|t| t.chars().count() >= 3);
+    if long.is_empty() && short.is_empty() {
+        return None;
+    }
+    let mut args: Vec<String> = Vec::new();
+    let mut conds = Vec::new();
+    if !long.is_empty() {
+        // Quote every term so FTS5 syntax characters in user input are literal.
+        args.push(long.iter().map(|t| format!("\"{}\"", t.replace('"', "\"\""))).collect::<Vec<_>>().join(" "));
+        conds.push(format!("{{t}} MATCH ?{}", args.len()));
+    }
+    for t in &short {
+        args.push(format!("%{}%", t.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")));
+        conds.push(format!("{{t}}.text LIKE ?{} ESCAPE '\\'", args.len()));
+    }
+    let rank = if long.is_empty() {
+        "0"
+    } else {
+        "bm25({t})"
+    };
+    Some(FtsTerms { args, conds, rank })
+}
+
 pub fn sha256_hex(s: impl AsRef<[u8]>) -> String {
     hex(&Sha256::digest(s.as_ref()))
 }
@@ -730,8 +765,12 @@ impl Store {
         Self::init(Connection::open_in_memory()?)
     }
 
-    fn init(mut conn: Connection) -> Result<Self> {
+    pub(crate) fn init(mut conn: Connection) -> Result<Self> {
         conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+        // The triggers that keep `user_docs` current hash its text with it, so every connection that writes needs it.
+        conn.create_scalar_function("sha256_hex", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
+            Ok(sha256_hex(ctx.get::<String>(0)?))
+        })?;
         // The app and the CLI share the file. A deferred transaction that reads first fails
         // at once, whatever the busy timeout, if another process commits before its first write.
         conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
@@ -1671,33 +1710,15 @@ impl Store {
     /// Terms of 3+ characters use the trigram index; shorter ones (e.g. 「索引」) filter by LIKE.
     /// `articles` restricts hits to blocks of those articles (metadata filter).
     pub fn lexical_search(&self, query: &str, articles: Option<&[i64]>, limit: usize) -> Result<Vec<i64>> {
-        let terms: Vec<&str> = query.split_whitespace().collect();
-        if terms.is_empty() {
+        let Some(FtsTerms { mut args, conds, rank }) = fts_terms(query) else {
             return Ok(Vec::new());
-        }
-        let (long, short): (Vec<&str>, Vec<&str>) = terms.into_iter().partition(|t| t.chars().count() >= 3);
-        let mut args: Vec<String> = Vec::new();
-        let mut conds = Vec::new();
-        if !long.is_empty() {
-            // Quote every term so FTS5 syntax characters in user input are literal.
-            args.push(long.iter().map(|t| format!("\"{}\"", t.replace('"', "\"\""))).collect::<Vec<_>>().join(" "));
-            conds.push(format!("{{t}} MATCH ?{}", args.len()));
-        }
-        for t in &short {
-            args.push(format!("%{}%", t.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")));
-            conds.push(format!("{{t}}.text LIKE ?{} ESCAPE '\\'", args.len()));
-        }
+        };
         let scope = match articles {
             None => String::new(),
             Some(ids) => {
                 args.push(json(&ids));
                 format!("WHERE block_id IN (SELECT id FROM blocks WHERE article_id IN (SELECT value FROM json_each(?{})))", args.len())
             }
-        };
-        let rank = if long.is_empty() {
-            "0"
-        } else {
-            "bm25({t})"
         };
         let branch = |t: &str| format!("WHERE {}", conds.join(" AND ")).replace("{t}", t);
         let sql = format!(

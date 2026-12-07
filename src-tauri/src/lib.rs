@@ -1204,6 +1204,28 @@ async fn search_blocks(app: State<'_, App>, query: String, filter: Option<Articl
     search::search(&app.store, &app.providers.embedder, &query, articles.as_deref(), &translate::target(&app.store)?, 30).await
 }
 
+/// `search_blocks` across the user's own writing too (`search::search_knowledge`).
+#[tauri::command]
+async fn search_knowledge(
+    app: State<'_, App>,
+    query: String,
+    kind: search::SearchKind,
+    filter: Option<ArticleFilter>,
+    articles: Option<Vec<i64>>,
+) -> Result<search::KnowledgeSearchResult, String> {
+    let articles = match articles {
+        Some(ids) => Some(ids),
+        None => app.store.article_ids(&filter.unwrap_or(ArticleFilter::All)).map_err(err)?,
+    };
+    search::search_knowledge(&app.store, &app.providers.embedder, &query, kind, articles.as_deref(), &translate::target(&app.store)?, 30).await
+}
+
+/// The user's earlier writing close to an article, for the reader's companion (design-review §43, Ambient Surfacing).
+#[tauri::command]
+async fn related_knowledge(app: State<'_, App>, article_id: i64) -> Result<Vec<search::UserDocHit>, String> {
+    search::related_knowledge(&app.store, app.providers.embedder.model_id(), article_id, search::RELATED_MIN_SCORE, 8)
+}
+
 #[tauri::command]
 async fn chat_ask(app: State<'_, App>, thread_id: Option<i64>, question: String, scope: Scope, llm: Option<ChainEntry>) -> Result<ChatMessage, String> {
     app.chat(thread_id, &question, scope, llm).await
@@ -1716,6 +1738,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     app.state::<Browser>().set_skip_sites(app.handle(), translate::page_skip_sites(&store)?)?;
     store.enqueue_missing_embeddings(embed::JOB_TYPE, providers.embedder.model_id(), PROSE_KINDS)?;
+    embed::enqueue_user_docs(&store, providers.embedder.model_id())?;
     images::enqueue_missing(&store)?;
     ingest::enqueue_outdated(&store)?;
     store.archive_stale_inbox(store.inbox_auto_archive_days()?)?;
@@ -2027,6 +2050,8 @@ pub fn run() {
             export_vocab_csv,
             overlay_vocab,
             search_blocks,
+            search_knowledge,
+            related_knowledge,
             chat_ask,
             chat_threads,
             chat_messages,

@@ -169,16 +169,20 @@ test("the click that brings the window forward, outside the dialog, denies nothi
 test("each kind of deletion says what goes and what stays, and the time left counts down", async ({ app }) => {
   const by = (id: number, deletion: McpApproval["deletion"]): McpApproval => ({ id, registration: "Research", deletion, deadline_ms: NOW + 90_000 });
   await ask(app, [
-    by(1, { kind: "group", name: "Reading", articles: 2 }),
+    by(1, { kind: "workbench", name: "Reading", articles: 2 }),
     by(2, { kind: "feed", title: "Example feed", url: "https://example.com/feed.xml", articles: 5 }),
     by(3, { kind: "folder", name: "Tech", feeds: 3 }),
+    by(4, { kind: "concept", name: "MVCC" }),
+    by(5, { kind: "study_site", name: "Kernel book", url: "https://example.com/book/", pages: 4 }),
   ]);
   const dialog = dialogOf(app);
   const deny = dialog.getByRole("button", { name: "拒否" });
   const expected = [
-    [["Reading"], "中の記事2件はライブラリに残ります。"],
+    [["Reading"], "Padは消え、中の記事2件はライブラリに残ります。"],
     [["Example feed", "https://example.com/feed.xml"], "記事5件は削除されず「手動追加」に移ります。"],
     [["Tech"], "中のフィード3件は残り、フォルダなしになります。"],
+    [["MVCC"], "このConceptに書いた定義･別名･エッジケースは元に戻せません。"],
+    [["Kernel book", "https://example.com/book/"], "このサイトで保存したページ4件はライブラリに残ります。"],
   ] as const;
   for (const [names, stays] of expected) {
     await expect(dialog.locator("bdi")).toHaveText([...names]);
@@ -187,9 +191,9 @@ test("each kind of deletion says what goes and what stays, and the time left cou
     await deny.click();
   }
   await expect(dialog).toBeHidden();
-  expect((await callsOf(app, "mcp_answer")).map((c) => (c as { allow: boolean }).allow)).toEqual([false, false, false]);
+  expect((await callsOf(app, "mcp_answer")).map((c) => (c as { allow: boolean }).allow)).toEqual([false, false, false, false, false]);
 
-  await ask(app, [article(5, "Soon", "https://example.com/soon", 2_500)]);
+  await ask(app, [article(6, "Soon", "https://example.com/soon", 2_500)]);
   await expect(dialog).toContainText("答えなければ、3秒後に拒否します。");
   await app.clock.setFixedTime(NOW + 1_600);
   await expect(dialog, "at the next tick of its own").toContainText("答えなければ、1秒後に拒否します。");
