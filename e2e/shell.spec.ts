@@ -159,12 +159,14 @@ test("the drawer's feed tree stays closed after a reload", async ({ app }) => {
   await expect(navItem(app, "Zenn")).toHaveCount(0);
 });
 
-test("with the drawer closed, j / k still move the list's cursor (H11)", async ({ app }) => {
+test("with the drawer closed, j / k reach the article, not the list out of view", async ({ app }) => {
+  await app.setViewportSize({ width: 1000, height: 320 });
+  await list(app).locator(".row").first().click();
   await rail(app).getByRole("button", { name: "一覧ドロワーを閉じる" }).click();
   await app.keyboard.press("j");
-  await app.keyboard.press("j");
+  await expect.poll(() => app.locator(".doc-scroll").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await rail(app).getByRole("button", { name: "一覧ドロワーを開く" }).click();
-  await expect(list(app).locator(".row").nth(1)).toHaveClass(/(^| )cur( |$)/);
+  await expect(list(app).locator(".row").first(), "the list's cursor stayed").toHaveClass(/(^| )cur( |$)/);
 });
 
 test("the tab strip's ＋ opens the search engine's start page in a new tab (H12)", async ({ app }) => {
