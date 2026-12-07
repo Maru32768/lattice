@@ -81,6 +81,49 @@ test("the mark follows the sentences Smart Mix shows in English", async ({ app }
   await expect.poll(() => underlined(app), "and in English without Smart Mix").toContain("vacuumed");
 });
 
+test("a link's words are never marked, and a click with a modifier on a mark opens no popup", async ({ app }) => {
+  // The first "snapshot" in a link, as an article's inline link.
+  await app.evaluate(
+    (id) => {
+      type Invoke = (cmd: string, args?: object, options?: unknown) => Promise<unknown>;
+      const w = window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } };
+      const invoke = w.__TAURI_INTERNALS__.invoke;
+      w.__TAURI_INTERNALS__.invoke = async (c, args, options) => {
+        const r = (await invoke(c, args, options)) as ArticleView | null;
+        const b = c === "get_article" ? r?.blocks.find((b) => b.id === id) : undefined;
+        if (b) {
+          b.inlines = [
+            { t: "text", v: "Every transaction reads from a " },
+            { t: "link", v: "consistent snapshot", href: "https://example.com/snapshot" },
+            { t: "text", v: " taken when it starts." },
+          ];
+        }
+        return r;
+      };
+    },
+    SNAPSHOT_ID * 100 + 2,
+  );
+  await concept(app, "snapshot");
+  await openSnapshot(app);
+  await expect(app.locator(`#b-${SNAPSHOT_ID * 100 + 2} a`)).toHaveText("consistent snapshot");
+  const skew = app.locator(`#b-${SNAPSHOT_ID * 100 + 6}`);
+  await skew.getByRole("button", { name: "このblockを原文に切り替え" }).click();
+  await expect.poll(() => underlined(app)).toContain("snapshot");
+  const where = await app.evaluate(() => {
+    const r = [...CSS.highlights.get("encounter")!.values()].map((r) => r as Range).find((r) => r.toString() === "snapshot")!;
+    const el = r.startContainer.parentElement!;
+    const box = r.getClientRects()[0];
+    return { link: !!el.closest("a"), block: el.closest(".blk")?.id, x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  expect([where.link, where.block], "past the link, at the next place").toEqual([false, `b-${SNAPSHOT_ID * 100 + 6}`]);
+  await app.keyboard.down("Control");
+  await app.mouse.click(where.x, where.y);
+  await app.keyboard.up("Control");
+  await expect(app.getByRole("dialog", { name: "思い出す" })).toHaveCount(0);
+  await app.mouse.click(where.x, where.y);
+  await expect(app.getByRole("dialog", { name: "思い出す" })).toBeVisible();
+});
+
 test("the Page view lists them in 学習 and never marks the page", async ({ app }) => {
   await concept(app, "MVCC", ["multi-version concurrency control"]);
   await openPage(app, "Snapshot");

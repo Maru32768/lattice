@@ -52,8 +52,8 @@ export function findTerm(text: string, term: string): number {
  */
 export function firstRange(root: Node, term: string): Range | null {
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    // The pop-ups and marks the Reader adds over the text are not the article's.
-    acceptNode: (n) => (n.parentElement?.closest("button, .pop, code, pre") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    // The pop-ups and marks the Reader adds over the text are not the article's. A mark on a link would take its click.
+    acceptNode: (n) => (n.parentElement?.closest("button, .pop, code, pre, a") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const at = findTerm(n.textContent ?? "", term);

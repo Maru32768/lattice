@@ -762,7 +762,8 @@ export function Reader({
     return () => setMarks(owner, []);
   }, []);
   function onEncounterClick(e: React.MouseEvent) {
-    const hit = rangeAt(marked.current, e.clientX, e.clientY);
+    // A click with a modifier selects or opens; it is not an answer.
+    const hit = !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) && rangeAt(marked.current, e.clientX, e.clientY);
     if (!hit || window.getSelection()?.isCollapsed === false) {
       return;
     }
