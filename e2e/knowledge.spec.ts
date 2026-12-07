@@ -64,6 +64,24 @@ test("concepts are added, found, edited and deleted in the Knowledge tab", async
 
   await app.locator(".rail").getByRole("button", { name: "知識" }).click();
   await expect(app.getByRole("tab", { name: "知識" }), "the one Knowledge tab").toHaveCount(1);
+  await expect(app.locator(".concept h3"), "on the part it showed").toHaveText(["MVCC"]);
+});
+
+test("the rail's Knowledge opens Concepts, and pressed again keeps the part shown and a concept being written", async ({ app }) => {
+  const rail = app.locator(".rail").getByRole("button", { name: "知識" });
+  await rail.click();
+  await expect(app.getByRole("button", { name: "Conceptを追加" })).toBeVisible();
+  await app.getByRole("button", { name: "Conceptを追加" }).click();
+  const form = app.getByRole("form", { name: "Conceptを追加" });
+  await form.getByLabel("名前").fill("MVCC");
+  await rail.click();
+  await expect(form.getByLabel("名前")).toHaveValue("MVCC");
+
+  await app.keyboard.press("Control+p");
+  await app.keyboard.type(">単語帳");
+  await app.keyboard.press("Enter");
+  await expect(app.locator("main.manage h1"), "the palette's 単語帳 still shows the word book").toHaveText("単語帳");
+  await rail.click();
   await expect(app.locator("main.manage h1")).toHaveText("単語帳");
 });
 

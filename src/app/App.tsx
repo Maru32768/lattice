@@ -1384,7 +1384,7 @@ export default function App() {
         add={adds}
         onToggle={() => setDrawerOpen((o) => !o)}
         onEntry={onRail}
-        onView={(kind) => openView(kind === "knowledge" ? { kind, tab: "vocab" } : { kind })}
+        onView={(kind) => openView({ kind })}
         onChat={() => openChat()}
         onRetryJobs={() => void api.retryFailedJobs(null).then(loadJobs).catch(fail)}
       />
