@@ -112,7 +112,12 @@ export function ChatPage({ articles, groups, onBack }: { articles: ArticleRow[];
           {t("mobile.back")}
         </a>
         <h1 className="m-chat-title">{scope ? chatScopeLabel(scope, articles, groups, t) : ""}</h1>
-        <Menu items={[{ label: t("chatPane.pickThread"), onSelect: showList }]} />
+        <Menu
+          items={[
+            { label: t("chatPane.newChat"), onSelect: () => openChat({ thread: null, scope: scope ?? ALL }) },
+            { label: t("chatPane.pickThread"), onSelect: showList },
+          ]}
+        />
       </header>
       <main className="m-chat">
         {error != null && (

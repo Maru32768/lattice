@@ -28,7 +28,19 @@ export function Sheet({
     }
   }, [open]);
   return (
-    <dialog ref={ref} className={className ? `m-sheet ${className}` : "m-sheet"} aria-label={title} onClose={onClose}>
+    <dialog
+      ref={ref}
+      className={className ? `m-sheet ${className}` : "m-sheet"}
+      aria-label={title}
+      onClose={onClose}
+      onClick={(e) => {
+        // The backdrop is the dialog's own: a tap on it is a click on the dialog, outside its box.
+        const r = e.currentTarget.getBoundingClientRect();
+        if (e.target === e.currentTarget && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right)) {
+          onClose();
+        }
+      }}
+    >
       <header>
         <h2>{title}</h2>
         <button className="btn" onClick={onClose}>

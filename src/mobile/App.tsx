@@ -225,6 +225,19 @@ export function App() {
   }, [reading, listShown]);
   useEffect(() => (listShown ? keepOnRest(window, keepListPlace) : undefined), [listShown]);
 
+  const index = load.state === "ready" ? load.index : null;
+  // Questions go to the PC only, and only while this page reads from it.
+  const ai = index?.ai === true && !refreshFailed;
+  // Where the chat cannot be (AI off since, the snapshot) `#/chat` shows the list, and leaves the address: 対話 would set the same
+  // hash again, which changes nothing, and AI on again would swap the list for the chat under the reader.
+  const chatGone = chatting && index != null && !ai;
+  useEffect(() => {
+    if (chatGone) {
+      fromPage.current = false;
+      location.replace("#/");
+    }
+  }, [chatGone]);
+
   const notice = rejected.length > 0 && (
     <div role="alert" className="m-toast" onClick={() => setRejected([])}>
       {rejected.map((r, i) => (
@@ -264,26 +277,25 @@ export function App() {
       </main>
     );
   }
-  const index = load.state === "ready" ? load.index : null;
   const unsent = ops.filter((o) => !o.sent).length;
   // Those the list on screen already shows: it may be the PC's, which settles nothing.
   const shownOps = ops.filter((o) => !index?.applied_ops.includes(o.id));
-  // Questions go to the PC only, and only while this page reads from it.
-  const ai = index?.ai === true && !refreshFailed;
-  // Elsewhere (AI off since, the snapshot) `#/chat` shows the list: nothing could be asked there.
   if (chatting && ai) {
     return (
-      <ChatPage
-        articles={index?.articles ?? []}
-        groups={index?.groups ?? []}
-        onBack={(e) => {
-          if (fromPage.current) {
-            e.preventDefault();
-            fromPage.current = false;
-            history.back();
-          }
-        }}
-      />
+      <>
+        {notice}
+        <ChatPage
+          articles={index?.articles ?? []}
+          groups={index?.groups ?? []}
+          onBack={(e) => {
+            if (fromPage.current) {
+              e.preventDefault();
+              fromPage.current = false;
+              history.back();
+            }
+          }}
+        />
+      </>
     );
   }
   if (articleId != null) {

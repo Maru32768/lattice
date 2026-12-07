@@ -188,6 +188,46 @@ test("a conversation of the PC's goes on from the list of them", async ({ page }
   await expect.poll(() => sent[0]?.ask).toEqual({ type: "chat_on", thread_id: 7, question: "fsyncは？" });
 });
 
+test("a tap above the sheet closes it, one in it does not, and 新しい会話 leaves the thread for a new one over its scope", async ({ page }) => {
+  const group = { kind: "filter", filter: { kind: "group", id: 5 } };
+  const sent = await start(page, {
+    threads: [{ id: 7, title: "WALとは？", updated_at: "2026-12-05T00:00:00Z", llm: null }],
+    messages: (thread) => (thread === 7 ? [message(70, 7, "WALとは？", "先に書くログ。", group)] : []),
+  });
+  await openList(page);
+  await fromMenu(page, "対話");
+  await fromMenu(page, "会話を選ぶ");
+  const sheet = page.getByRole("dialog", { name: "会話を選ぶ" });
+  const box = (await sheet.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 20);
+  await expect(sheet, "the sheet's own empty space").toBeVisible();
+  await page.mouse.click(box.x + box.width / 2, box.y / 2);
+  await expect(sheet).toBeHidden();
+
+  await fromMenu(page, "会話を選ぶ");
+  await sheet.getByRole("button", { name: /WALとは？/ }).click();
+  await expect(page.getByText("先に書くログ。")).toBeVisible();
+  await fromMenu(page, "新しい会話");
+  await expect(page.getByText("先に書くログ。")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "DB班" })).toBeVisible();
+  await ask(page, "fsyncは？");
+  await expect.poll(() => sent[0]?.ask).toEqual({ type: "chat", scope: group, question: "fsyncは？" });
+});
+
+test("an operation the PC turns down is told on the chat too", async ({ page }) => {
+  await start(page);
+  let refuse = false;
+  await page.route("**/api/ops", (route) => (refuse ? route.fulfill({ status: 422, json: coded("mobile.askLost") }) : route.fulfill({ status: 503 })));
+  await openList(page);
+  // Opening it reads it: an operation that waits while the PC does not answer.
+  await page.getByRole("link", { name: /First article/ }).click();
+  await fromMenu(page, "この記事に聞く");
+  await expect(page.getByRole("textbox", { name: "質問" })).toBeVisible();
+  refuse = true;
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(page.getByRole("alert")).toContainText("反映できませんでした(set_read)");
+});
+
 test("a question asked before the page was closed is answered in its chat when it opens again", async ({ page }) => {
   const sent = await start(page);
   await openList(page);
@@ -247,6 +287,20 @@ test("a PC with AI from the phone off offers no chat", async ({ page }) => {
   await expect(page.getByRole("link", { name: /First article/ })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "質問" })).toHaveCount(0);
   expect(sent).toEqual([]);
+});
+
+test("#/chat with AI off leaves the address, so 対話 opens the chat once AI is on again", async ({ page }) => {
+  const pc = { ai: false };
+  await start(page, pc);
+  await page.goto("/mobile.html#t=secret");
+  await expect(page.getByRole("link", { name: /First article/ })).toBeVisible();
+  await page.goto("/mobile.html#/chat");
+  await expect(page).toHaveURL(/#\/$/);
+  pc.ai = true;
+  await page.reload();
+  await expect(page.getByRole("link", { name: /First article/ }), "the list stays where it was").toBeVisible();
+  await fromMenu(page, "対話");
+  await expect(page.getByRole("textbox", { name: "質問" })).toBeVisible();
 });
 
 test("an answer with nothing in scope is the PC's own message, in the display language", async ({ page }) => {

@@ -1317,6 +1317,7 @@ test("paged, the bottom says which page of how many, a tap on it shows the bars,
   await expect(folio).toHaveText(`2 / ${pages}`);
   const box = await folio.boundingBox();
   expect(box!.y + box!.height, "at the bottom of the screen").toBe(844);
+  expect(box!.height, "in the padding under the text, not over its last line").toBe(24);
 
   await folio.click();
   const bar = page.getByRole("link", { name: "一覧" });
