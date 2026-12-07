@@ -53,6 +53,32 @@ test("switching workbench keeps each desk's tabs and split, and brings them back
   expect(await app.evaluate(() => localStorage.getItem("lattice.workbench"))).toBe(String(id));
 });
 
+test("a tab closed while the next desk is being read stays closed on the desk left", async ({ shell }) => {
+  await shell.addInitScript(() => void (window.__e2eHold = ["get_workbench"]));
+  await shell.goto("/");
+  await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  await row(shell, a.title!).click();
+  await shell.keyboard.press("Control+\\");
+  await row(shell, b.title!).click();
+  await expect(panes(shell)).toHaveCount(2);
+
+  await switcher(shell).click();
+  await shell.getByRole("menuitemradio", { name: "MVCC調査" }).click();
+  await expect.poll(async () => (await callsOf(shell, "get_workbench")).length).toBe(1);
+  await shell.getByRole("tab", { name: new RegExp(b.title!) }).click({ button: "middle" });
+  await expect(tabTitles(shell)).toHaveText([a.title!]);
+  await shell.evaluate(() => window.__e2e.release("get_workbench"));
+  await expect(switcher(shell)).toHaveText("MVCC調査");
+  const scratchSaves = async () => ((await callsOf(shell, "set_workbench_layout")) as { id: number; layout: string }[]).filter((c) => c.id === SCRATCH);
+  await expect.poll(async () => (await scratchSaves()).at(-1)?.layout).not.toContain(`"articleId":${b.id}`);
+
+  await switcher(shell).click();
+  await shell.getByRole("menuitemradio", { name: "自由机(Scratch)" }).click();
+  await expect.poll(async () => (await callsOf(shell, "get_workbench")).length).toBe(2);
+  await shell.evaluate(() => window.__e2e.release("get_workbench"));
+  await expect(tabTitles(shell)).toHaveText([a.title!]);
+});
+
 test("the drawer's header switches to its desk, and deleting the active desk falls back to the scratch desk", async ({ app }) => {
   await row(app, a.title!).click();
   await showDesk(app, "Rust勉強会");

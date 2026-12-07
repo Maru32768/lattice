@@ -71,13 +71,20 @@ export function useWorkbench({
   async function show(next: number, keepCurrent: boolean) {
     const n = ++seq.current;
     clearTimeout(timer.current);
+    const current = keepCurrent ? active : null;
+    const stored = serialize(layoutRef.current);
     // Stored before the next desk is read, so switching straight back finds this layout.
-    if (keepCurrent && active != null) {
-      await api.setWorkbenchLayout(active, serialize(layoutRef.current));
+    if (current != null) {
+      await api.setWorkbenchLayout(current, stored);
     }
     const desk = await api.getWorkbench(next);
     if (n === seq.current) {
       clearTimeout(timer.current);
+      // Changed while the next desk was read: the save that change set off was just cleared.
+      const latest = serialize(layoutRef.current);
+      if (current != null && latest !== stored) {
+        api.setWorkbenchLayout(current, latest).catch(fail);
+      }
       setLayout(parseDesk(desk.layout_json));
       setChosen(next);
     }
