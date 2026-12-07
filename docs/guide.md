@@ -29,20 +29,20 @@ The main window has these areas, from left to right.
 
 | Area | What it holds |
 |---|---|
-| Navigation (the left sidebar) | A ＋ at the top (**Add articles**), the article lists (**Library**, **Groups**, **Genres**, **Source**), and at the bottom **Chat**, **Learn** (**Today's review**, **Vocabulary**), **Jobs** and **Settings** |
-| Article list | The articles of the list chosen in the navigation, with filters and sorting above them |
+| Icon rail (the left edge) | The list drawer's toggle, a ＋ (**Add articles**), **Inbox**, **Library**, **Study Sites** and **Workbenches**, **Chat** and **Knowledge**, and at the bottom **Jobs** and **Settings** |
+| List drawer | Choose a list on its upper level and see that list's articles on its lower level. The search box is at its top |
 | Document area | Articles, web pages and the app's own views, such as chat and settings, open here in tabs. You can split it into several panes |
 
 The title bar at the top has back and forward buttons (‹ ›) for the places you visited in the app, and a box that opens the command palette (**Search, commands, URLs**, `Ctrl+P`).
 
-- Drag the border between two areas to resize them. Double-click a border to restore its default width. Widths are kept for the next start.
-- Close the navigation with the button at its top, and the article list with its own button. A closed article list becomes a thin strip, and the same button opens it again.
-- When the navigation's article lists grow long, only that part scrolls. The ＋ at the top and the items at the bottom stay in view.
-- **Manage feeds**, **Jobs**, **Bulk import**, **Vocabulary** and **Today's review** take the place of the article list and document area. **Settings** also takes the navigation's place. `Esc` returns to the library.
+- Drag the border between the list drawer and the document area to resize the drawer. Double-click the border to restore its default width. The width is kept for the next start.
+- Open and close the list drawer with the button at the top of the rail or `Ctrl+Shift+B`. Unpin it with the pin at its top, and it stays closed until you open it, then opens over the document area. Opening an article, `Esc` or a click outside the drawer closes it again. Each window keeps its own pin setting.
+- On the drawer's lower level, the ← in its header, `h` or the mouse's back button goes up a level. On the upper level, choose a list with `j` and `k`, and open it with `l`.
+- **Manage feeds**, **Jobs**, **Bulk import**, **Knowledge** and **Settings** open as tabs in the document area.
 
 When the library is empty, the document area shows **Add your first article**. From there you can paste a URL, subscribe to a feed, run a bulk import or import Markdown.
 
-Once the library has articles, the ＋ at the top of the navigation (**Add articles**) leads to the same actions, plus importing a PDF or an EPUB. With the navigation closed, use the ＋ on its thin strip.
+Once the library has articles, the ＋ on the rail (**Add articles**) leads to the same actions, plus importing a PDF or an EPUB.
 
 ### Set up an AI provider
 
@@ -79,7 +79,7 @@ Write your job, interests and the knowledge you can take for granted in **Settin
 
 For each article, Lattice saves its text, its images and the HTML it was extracted from. You can still read a saved article after the original page changes or disappears. In Lattice, the set of articles you have saved is called the library.
 
-Each way in this chapter can start from the ＋ at the top of the navigation (**Add articles**).
+Each way in this chapter can start from the ＋ on the rail (**Add articles**).
 
 ### Save a URL
 
@@ -100,7 +100,7 @@ Lattice decides whether a URL is already saved after removing tracking parameter
 
 ### Save the page you are browsing
 
-To save the page you are viewing in the Page view (the built-in browser), click **Save to library** in the toolbar. Lattice saves the page as the browser shows it, so pages built with JavaScript and pages that need a login come in complete. Once saved, the toolbar shows **Saved**, and the Reader, tags, genres and favorites become available. While a group is open in the navigation, the saved page also goes into that group.
+To save the page you are viewing in the Page view (the built-in browser), click **Save for offline** in the toolbar. Lattice saves the page as the browser shows it, so pages built with JavaScript and pages that need a login come in complete. Once saved, the toolbar shows **Saved**, and the Reader, tags, genres and favorites become available. While a workbench is open in the list drawer, the saved page also goes into it.
 
 ### Import files
 
@@ -123,7 +123,7 @@ A PDF URL such as arXiv's `…/pdf/…` can be saved like any other URL, without
 
 ### Subscribe to feeds
 
-When you subscribe to an RSS or Atom feed, Lattice imports its new articles automatically. Open the feed manager with **Manage** next to **Source** in the navigation, or with **Manage feeds** in the palette.
+When you subscribe to an RSS or Atom feed, Lattice imports its new articles automatically. Open the feed manager with **Manage** next to **Source** in the list drawer, or with **Manage feeds** in the palette.
 
 #### Subscribe
 
@@ -458,7 +458,7 @@ Once you have written [About you](#write-about-you), the AI provider rates each 
 
 - In the article list, articles rated 4 or 5 have a mark. Hold the pointer over it to see the reason. The Reader shows the rating and reason under the title.
 - You can pick the importance by hand under the title in the Reader. Your pick overrides the AI rating and stays when articles are rated again. Pick **Leave it to AI** to go back to the AI rating.
-- **Important** in the navigation lists articles rated at least **Lowest importance in Important** in **Settings › Importance** (4 by default).
+- The list's **Important 4+** chip narrows it to articles rated at least **Lowest importance in Important** in **Settings › Importance** (4 by default). The number beside **Inbox** counts those articles too.
 - To stop rating, turn off **Rate newly saved articles** in **Settings › Importance**.
 
 **Rating again.** When you change About you, or when an update changes how articles are rated, earlier ratings are marked **(rated by earlier criteria)**. They are not rated again on their own, and their scores are still used until they are. There are two ways to rate again:
@@ -470,7 +470,7 @@ Once you have written [About you](#write-about-you), the AI provider rates each 
 
 A group is a set of articles you pick yourself, such as material for a project or a reading list. An article can be in several groups.
 
-- **Manage** next to **Groups** in the navigation opens the **Groups** tab of **Organize**, which lists every group with its article count. Create, rename and delete groups there. Right-click a group in the navigation to rename it, edit its description, copy it for an agent or delete it. Deleting a group keeps its articles.
+- **Manage** next to **Workbenches** in the list drawer opens the **Groups** tab of **Organize**, which lists every group with its article count. Create, rename and delete groups there. Right-click a workbench in the drawer, or click its ⋯, to rename it, edit its description, copy it for an agent or delete it. Deleting a group keeps its articles.
 - Each group on the **Groups** tab has a field for a description of what the group is for. Type the description and click **Save description**. To go to the field, choose **Edit description** from the group's right-click menu. A chat scoped to the group gives the description to the AI as context. Agents get it from `groups`. Saving an empty description removes it.
 - Add the open article with **+ Group** in the Reader, **Add this article to a group…** in the palette, or **Add to group…** in the right-click menu.
 - To add several articles, choose them with **Select** above the list and click **Add to group**.
@@ -484,25 +484,25 @@ Opening an article marks it as read. While you are looking at the **Unread** lis
 
 `m` toggles read and unread, and `s` toggles the favorite star. Starred articles appear under **Favorites** in the navigation.
 
-The ✓ button beside the article list’s title (**Mark all as read**) marks every unread article shown in the list as read, after asking.
+**Mark all as read** in the ⋯ menu beside the list's title (**List actions**) marks every unread article shown in the list as read, after asking.
 
 ### Lists, filters and sorting
 
-The article list shows the list chosen in the navigation, narrowed by the filters.
+The drawer's lower level shows the list chosen on its upper level, narrowed by the filters. Point at a row in **Inbox** for **Move to Library** and **Archive**, which organize it out of the inbox.
 
-**Lists in the navigation.** From the top: **Recently added** (saved in the last 7 days), **Unread**, **Favorites**, **All articles** and **Important**, then groups, genres, feed folders, feeds and **Added by hand** (articles not from a feed). Only the first six genres are shown; a link shows the rest.
+**Lists on the upper level.** Under **Inbox and library**: **Inbox** (what feeds brought in), **Library** (what you saved, and what you moved out of the inbox), **Favorites**, **All articles** and **Archive**. Then **Study Sites**, the workbenches (**Scratch** and the ones you named), feed folders, feeds and **Added by hand** (articles not from a feed).
 
-**Filters.** The chips above the list add conditions on **Genres**, **Tags**, **Groups**, **Source**, **Difficulty**, **Importance** and **Status**.
+**Filters.** The row of chips above the list narrows it. **Important 4+**, **Unread**, **Favorites** and **Needs attention** turn on and off with each click, and **Tag** opens a popover to choose tags.
 
-- **Status** has the values **Unread**, **Read**, **Favorites** and **Needs attention**. **Needs attention** covers articles whose fetch or text extraction failed and articles with little text.
-- Choosing several values in one filter shows articles that match any of them (OR). Different filters show articles that match all of them (AND).
+- **Needs attention** covers articles whose fetch or text extraction failed and articles with little text.
+- The chips that are on show articles that match all of them (AND).
 - Only for tags can you choose **All of them** (AND) or **Any of them** (OR).
 - The **Tag** filter lists every tag in the current list, most used first. When you type to search, the results show tags in the current list first, then tags outside it. A tag you choose is checked and stays where it is.
 - The counts next to the values are counts within the current list.
 
-Each list keeps its own filters on this computer. When you choose a list in the navigation, the filters you last used in that list come back, even after you start Lattice again. `Esc` clears the current list's filters. You can also add filters from the palette (see [The command palette](#the-command-palette)).
+Each list keeps its own filters on this computer. When you choose a list, the filters you last used in that list come back, even after you start Lattice again. `Esc` clears the current list's filters. You can also add filters from the palette (see [The command palette](#the-command-palette)).
 
-**Sorting and grouping.** **Sort and group** above the list sorts by **Date added, newest first**, **Date added, oldest first**, **Date published, newest first**, **Difficulty, easiest first**, **Most important first** or **Title, A to Z**. The same menu can divide the list into sections by source or by genre.
+**Sorting and grouping.** The ⋯ menu beside the list's title (**List actions**) sorts by **Date added, newest first**, **Date added, oldest first**, **Date published, newest first**, **Most important first** or **Title, A to Z**. The same menu can divide the list into sections by source.
 
 **Where you left off.** Each list opens where you left it, for each set of filters and grouping. This holds when you come back from another list or the settings, open the closed list again, or start Lattice again.
 
@@ -537,9 +537,9 @@ An article that came from a feed is not imported again from that feed.
 
 Press `/` to search your saved articles. Lattice's search is a hybrid of full-text search, which finds passages that contain your keywords, and semantic search, which finds passages close in meaning. Semantic search lets a Japanese query find the matching passage in an English article, and the other way around. Both the original text and translations are searched.
 
-- Results list the matching passages, grouped by article. Move with `j` and `k`. `Enter` opens the passage in the Reader, and `Shift+Enter` in the Page view. `Esc` returns to the article list.
-- The scope menu narrows the search to **Recently added**, **Unread**, **Favorites**, **Important**, a group, a genre, a feed or a folder. The filter chips narrow it further.
-- Every search uses both methods. Each result shows whether it matched by **Full text**, **Meaning** or **Full text + meaning**. **Search method** (**All**, **Full text**, **Meaning**) filters the results shown by how they matched.
+- The search box is at the top of the list drawer. Press `/` to reach it; `Enter` searches and turns the drawer into the list of results, which groups the matching passages by article. Move with `j` and `k`. `Enter` opens the passage in the Reader, and `Shift+Enter` in the Page view. `Esc`, or emptying the search box, returns to the article list.
+- The scope menu narrows the search to **Recently added**, **Unread**, **Favorites**, **Important**, a group, a feed or a folder. The filter chips narrow it further.
+- **Search in** (**All**, **Articles**, **Notes**, **Concepts**) chooses what to search. **Notes** are your stickies, notes and workbench pads. Each article result shows whether it matched by **Full text**, **Meaning** or **Full text + meaning**.
 - While the search box is empty, up to five recent searches show under it. Click one to search for it again.
 
 **The semantic search model.** Semantic search runs the multilingual-e5-small model (about 470 MB) on your computer. Lattice downloads it the first time it is needed, usually when the first article is prepared for search. Until the model is ready, search shows only full-text results and says why in the results.
@@ -573,7 +573,7 @@ Besides switching lists, the commands include:
 
 ### Chat with your articles
 
-Open a chat tab with **Chat** in the navigation (beside the article, when one is open), type a question and send it with `Ctrl+Enter`. **Send key** in **Settings › Summaries & chat** can make `Enter` send too. The AI answers only from your saved articles. The numbers in the answer are citations. Click one to open the passage it relies on. If the articles in scope say nothing about the question, the AI says it found nothing instead of guessing. With [Vim key bindings](#vim-key-bindings) on, the box takes Vim keys.
+Open a chat tab with **Chat** on the rail (beside the article, when one is open), type a question and send it with `Ctrl+Enter`. **Send key** in **Settings › Summaries & chat** can make `Enter` send too. The AI answers only from your saved articles. The numbers in the answer are citations. Click one to open the passage it relies on. If the articles in scope say nothing about the question, the AI says it found nothing instead of guessing. With [Vim key bindings](#vim-key-bindings) on, the box takes Vim keys.
 
 **Scope.** **Scope** chooses which articles the answer is based on. In the list it opens, type in the field at the top to narrow it by name.
 
@@ -662,7 +662,7 @@ You can save up to 64 characters that contain a Latin letter and do not span a l
 
 ### Vocabulary
 
-**Vocabulary** under **Learn** in the navigation lists your saved words.
+**Vocabulary** in **Knowledge** on the rail lists your saved words.
 
 - **Search words and meanings** narrows the list. Sort by **Recently added** or **Due soonest**.
 - Each word's ⋯ menu has **Edit meaning**, **Go to source**, **Regenerate meaning and example**, **Suspend** (**Resume** when suspended) and **Delete**. A word whose lookup failed shows **Look up again**.
@@ -698,7 +698,7 @@ The daily limits count quiz cards and word cards together.
 
 ## Background jobs
 
-Slow work such as fetching, rendering and translating runs as background jobs. Check them in **Jobs** at the bottom of the navigation. When a job has failed, the navigation shows the count in red.
+Slow work such as fetching, rendering and translating runs as background jobs. Check them in **Jobs** at the bottom of the rail. Only when a job has failed does the button show a red dot; it then opens the count of failures, **Retry all** and **Open jobs**.
 
 These are the kinds of jobs. The **Jobs** screen shows each kind by name; hold the pointer over the name to see the ID in parentheses. The ⓘ next to each kind explains it too.
 
@@ -728,7 +728,7 @@ Jobs that use the AI provider, jobs that run on your computer (the search index)
 
 ## Settings
 
-Open **Settings** at the bottom of the navigation. Settings are grouped into **AI**, **Collect**, **Read**, **Sorting**, **Learn**, **App** and **Data**. **AI** holds only what every AI feature uses; the rest are grouped by what you are doing. Settings that belong to a feature are explained with that feature.
+Open **Settings** at the bottom of the rail. Settings are grouped into **AI**, **Collect**, **Read**, **Sorting**, **Learn**, **App** and **Data**. **AI** holds only what every AI feature uses; the rest are grouped by what you are doing. Settings that belong to a feature are explained with that feature.
 
 | Group | Section | Explained in |
 |---|---|---|
@@ -1249,7 +1249,7 @@ The results say why only full-text results are shown. Usually the semantic searc
 
 ### A page will not save, or saves with little text
 
-- An article marked **Fetch failed** could not be downloaded. Some sites refuse requests that don't come from a browser. Open it in the Page view and click **Save to library**, or, for a saved article, choose **Import again from the page as shown**.
+- An article marked **Fetch failed** could not be downloaded. Some sites refuse requests that don't come from a browser. Open it in the Page view and click **Save for offline**, or, for a saved article, choose **Import again from the page as shown**.
 - An article marked **Little text** may be a page built with JavaScript. Use **Render and import again** in the ⋯ menu, or the Page view method above.
 - For sites that need a login, log in in the Page view first. The hidden browser that renders pages uses the same login.
 - A PDF made only of scanned images has no text data, so there is no text to import.

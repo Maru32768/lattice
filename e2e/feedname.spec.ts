@@ -1,11 +1,12 @@
 // A feed's display name editor (Feeds screen): it starts with the name shown now.
-import { test, expect, callsOf } from "./harness.ts";
+import { test, expect, callsOf, toRoot } from "./harness.ts";
 import { FEEDS } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 
 const [plain, , , custom] = FEEDS;
 
 async function edit(app: Page, title: string) {
+  await toRoot(app);
   await app.locator("nav").getByRole("button", { name: "ソースを管理" }).click();
   await app
     .getByRole("row", { name: new RegExp(title) })

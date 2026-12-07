@@ -62,19 +62,19 @@ test("concepts are added, found, edited and deleted in the Knowledge tab", async
   await expect(app.locator(".concept h3")).toHaveText(["MVCC"]);
   expect(await callsOf(app, "delete_concept")).toHaveLength(1);
 
-  await app.locator(".nav").getByRole("button", { name: "単語帳" }).click();
+  await app.locator(".rail").getByRole("button", { name: "知識" }).click();
   await expect(app.getByRole("tab", { name: "知識" }), "the one Knowledge tab").toHaveCount(1);
   await expect(app.locator("main.manage h1")).toHaveText("単語帳");
 });
 
 test("the app's views open as tabs beside the articles, and come back after a reload", async ({ app }) => {
   await list(app).locator(".row").first().click();
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.keyboard.press("Control+p");
   await app.keyboard.type(">フィードを管理");
   await app.keyboard.press("Enter");
   await app.locator(".dpane").getByRole("tab").first().click();
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   await expect(app.locator(".dpane"), "from an article, the conversation in a pane of its own").toHaveCount(2);
   await expect(app.locator(".dpane").nth(1).locator(".tab-t")).toHaveText(["対話"]);
   await expect(app.locator(".dpane").first().locator(".tab-t")).toHaveText([/./, "設定", "フィードを管理"]);

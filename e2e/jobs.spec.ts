@@ -1,30 +1,31 @@
 // 処理状況: what each job type does, on its ⓘ.
-import { test, expect, navItem } from "./harness.ts";
+import { test, expect, openJobs } from "./harness.ts";
 
 const LABELS = ["取り込みフィルタ", "取得", "描画", "画像", "サイトアイコン", "検索index", "メモの検索index", "翻訳", "要約", "単語の意味", "分類", "重要度"];
 
 test("job types show their names, with the ID on hover", async ({ app }) => {
-  await expect(app.locator(".nav").getByText("2失敗")).toBeVisible();
-  await navItem(app, "処理状況").click();
+  await expect(app.locator(".rail").getByRole("button", { name: "処理の失敗2件" })).toBeVisible();
+  await openJobs(app);
   const filter = app.getByRole("button", { name: "翻訳 2" });
   await expect(filter).toHaveAttribute("title", "translate");
   await expect(app.locator(".ty", { hasText: /^検索index$/ })).toHaveAttribute("title", "embed");
   await expect(app.locator(".ty", { hasText: /^embed$/ })).toHaveCount(0);
 });
 
-test("retrying or cancelling a failed job updates the sidebar's failure count at once", async ({ app }) => {
-  const nav = app.locator(".nav");
-  await expect(nav.getByText("2失敗")).toBeVisible();
-  await navItem(app, "処理状況").click();
+test("retrying or cancelling a failed job updates the rail's failure count at once", async ({ app }) => {
+  const rail = app.locator(".rail");
+  await expect(rail.getByRole("button", { name: "処理の失敗2件" })).toBeVisible();
+  await openJobs(app);
   await app.locator("tr", { hasText: "usage limit reached" }).getByRole("button", { name: "再実行" }).click();
   // Sooner than the sidebar's poll.
-  await expect(nav.getByText("1失敗")).toBeVisible({ timeout: 3000 });
+  await expect(rail.getByRole("button", { name: "処理の失敗1件" })).toBeVisible({ timeout: 3000 });
   await app.locator("tr", { hasText: "timeout after 120 s" }).getByRole("button", { name: "取り消し" }).click();
-  await expect(nav.locator(".bd.err")).toHaveCount(0, { timeout: 3000 });
+  await expect(rail.locator(".rail-dot")).toHaveCount(0, { timeout: 3000 });
+  await expect(rail.getByRole("button", { name: "処理状況" })).toBeVisible();
 });
 
 test("each job type's ⓘ explains it on hover and on keyboard focus, and describes the icon", async ({ app }) => {
-  await navItem(app, "処理状況").click();
+  await openJobs(app);
   for (const label of LABELS) {
     await expect(app.getByRole("img", { name: `${label}について`, exact: true })).toHaveCount(1);
   }

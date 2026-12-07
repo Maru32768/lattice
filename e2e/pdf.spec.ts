@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { test, expect, callsOf, navItem } from "./harness.ts";
+import { test, expect, callsOf, navItem, toRoot } from "./harness.ts";
 import { GROUPS } from "./fixtures.ts";
 
 /** A PDF whose bytes hold its name, so two files are two articles unless a spec gives them one body. */
@@ -145,6 +145,8 @@ test("the PDF tab's 自動で翻訳しない goes with every file and is still c
   expect(headers.map((h) => (h as Record<string, string>)["x-translate-manual"])).toEqual(["true", "true"]);
   expect(await callsOf(app, "set_ui_prefs")).toContainEqual({ prefs: { "lattice.importNoAutoTranslate": "on" } });
 
+  await toRoot(app);
+
   await app.locator("nav").getByRole("button", { name: "ソースを管理" }).click();
   await openPdfTab(app);
   await expect(app.getByRole("checkbox", { name: "自動で翻訳しない" })).toBeChecked();
@@ -171,6 +173,7 @@ test("leaving the PDF tab mid-import and coming back shows the import still runn
 
 test("one PDF whose group could not be added to stays on the import screen with the error", async ({ app }) => {
   const [group] = GROUPS;
+  await toRoot(app);
   await navItem(app, group.name).click();
   await failGroupAdd(app);
   await openPdfTab(app);
@@ -191,6 +194,7 @@ test("a file of another kind picked with the PDFs is left out, and one alone is 
 
 test("several PDFs all go into the group chosen on the import screen", async ({ app }) => {
   const [group] = GROUPS;
+  await toRoot(app);
   await navItem(app, group.name).click();
   await openPdfTab(app);
   await expect(app.locator(".import-groups").getByRole("button")).toHaveText(group.name);
@@ -232,10 +236,12 @@ test("a group picker left open when PDFs start going in closes, and stays closed
 
 test("the import screen opened again mid-run shows the groups the run files into", async ({ app }) => {
   const [first, second] = GROUPS;
+  await toRoot(app);
   await navItem(app, first.name).click();
   await holdImports(app);
   await openPdfTab(app);
   await picker(app).setInputFiles([pdf("1 a.pdf"), pdf("2 b.pdf")]);
+  await toRoot(app);
   await navItem(app, second.name).click();
   await openPdfTab(app);
   await expect(app.locator(".import-groups").getByRole("button"), "not the scope it was opened from").toHaveText(first.name);
@@ -246,6 +252,7 @@ test("the import screen opened again mid-run shows the groups the run files into
 
 test("several PDFs whose group could not be added to show the count and the error together", async ({ app }) => {
   const [group] = GROUPS;
+  await toRoot(app);
   await navItem(app, group.name).click();
   await failGroupAdd(app);
   await openPdfTab(app);
@@ -272,6 +279,7 @@ test("a new import clears what the last one left: its count, and an error while 
 
 test("the same PDF twice in a batch counts and files as one article, as the backend keeps one per content", async ({ app }) => {
   const [group] = GROUPS;
+  await toRoot(app);
   await navItem(app, group.name).click();
   await openPdfTab(app);
   await picker(app).setInputFiles([pdf("1 a.pdf", "%PDF-1.7 same"), pdf("2 copy.pdf", "%PDF-1.7 same")]);
@@ -284,12 +292,14 @@ test("a refused file's message is gone when the PDF tab is opened again, while a
   await openPdfTab(app);
   await picker(app).setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
   await expect(app.getByRole("alert")).toHaveText("このファイルは使えません");
+  await toRoot(app);
   await app.locator("nav").getByRole("button", { name: "ソースを管理" }).click();
   await openPdfTab(app);
   await expect(app.getByRole("alert")).toHaveCount(0);
 
   await picker(app).setInputFiles([pdf("1 a.pdf"), pdf("2 b.pdf")]);
   await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
+  await toRoot(app);
   await app.locator("nav").getByRole("button", { name: "ソースを管理" }).click();
   await openPdfTab(app);
   await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");

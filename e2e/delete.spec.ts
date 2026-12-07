@@ -1,4 +1,4 @@
-import { test, expect, list, listCount, callsOf } from "./harness.ts";
+import { test, expect, list, listCount, callsOf, startPicking } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 
 test("deleting an article asks first; Esc keeps it, 削除 removes it", async ({ app }) => {
@@ -38,7 +38,7 @@ test("picking: select every shown article, then delete the picked ones after con
   await expect(app.locator(".dpane").first().getByRole("tab")).toHaveCount(2);
 
   const tools = list(app).getByRole("toolbar", { name: "選択した記事の操作" });
-  await list(app).getByRole("button", { name: "選択" }).click();
+  await startPicking(app);
   await expect(tools.getByRole("button", { name: "削除…" })).toBeDisabled();
   // With some picked it still picks all, rows scrolled out of view too.
   await list(app).locator(".row", { hasText: b.title! }).click();

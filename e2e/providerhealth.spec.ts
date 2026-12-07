@@ -1,7 +1,7 @@
-import { test, expect, navItem } from "./harness.ts";
+import { test, expect, openJobs } from "./harness.ts";
 
 test("a chain step that fails while another answers is shown in AI プロバイダ and 処理状況", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("AIプロバイダ", { exact: true }).click();
   await expect(app.locator(".provider-health"), "every step answers").toHaveCount(0);
 
@@ -13,6 +13,6 @@ test("a chain step that fails while another answers is shown in AI プロバイ�
   await expect(notice).toContainText("codex: not found");
   await expect(notice).toContainText("5分間はほかの候補を先に使います");
 
-  await navItem(app, "処理状況").click();
+  await openJobs(app);
   await expect(app.locator("main.manage .provider-health")).toContainText("codex: not found");
 });

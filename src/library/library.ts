@@ -1,6 +1,6 @@
 // The library's article set is one query: scope ∧ facets (∧ search). All of it is derived
 // client-side from the full article list, which the backend returns without a limit.
-import type { ArticleFilter, ArticleRow, FeedRow, FolderRow, GroupRow } from "../api.ts";
+import type { ArticleFilter, ArticleKind, ArticleRow, FeedRow, FolderRow, GroupRow } from "../api.ts";
 import { feedName } from "./groups.ts";
 import type { PlainKey, T } from "../i18n/index.ts";
 import type { PickOption, PickSection } from "../ui/pickRows.ts";
@@ -14,7 +14,9 @@ export type Scope =
   | { kind: "feed"; id: number | null } // null = 手動追加
   | { kind: "group"; id: number }
   | { kind: "folder"; id: number } // a feed folder's feeds
-  | { kind: "important"; min: number }; // importance at least min (Settings › 重要度)
+  | { kind: "important"; min: number } // importance at least min (Settings › 重要度)
+  | { kind: "kind"; article_kind: ArticleKind } // 届いたもの, Library, アーカイブ
+  | { kind: "study_site"; id: number };
 
 export type ArticleState = "unread" | "read" | "favorite" | "issue";
 
@@ -46,6 +48,16 @@ export const isFacets = (v: unknown): v is Facets => {
   const f = v as Record<string, unknown> | null | undefined;
   return DIMS.every((d) => Array.isArray(f?.[d])) && (f?.tagMode === "all" || f?.tagMode === "any");
 };
+
+/** The importances the list's 重要 chip shows: `min` and up. */
+export const importantRange = (min: number) => [1, 2, 3, 4, 5].filter((v) => v >= min);
+
+/** A 重要 chip picked under another threshold narrows by the current one (a range up to 5 is the chip's). */
+export function followThreshold(f: Facets, min: number | null): Facets {
+  const r = f.relevance;
+  const chip = r.length > 0 && r.every((v, i) => v != null && v === (r[0] as number) + i) && r.at(-1) === 5;
+  return min == null || !chip || r[0] === min ? f : { ...f, relevance: importantRange(min) };
+}
 
 /** What the facets used in a scope are kept under: 重要 is one list whatever its minimum. */
 export const scopeKey = (s: Scope) => JSON.stringify(s.kind === "important" ? { kind: s.kind } : s);
@@ -81,7 +93,13 @@ const RECENT_MS = 7 * 24 * 3600 * 1000;
 
 export const hasIssue = (a: ArticleRow) => a.fetch_status === "failed" || a.extraction_status === "failed" || a.thin;
 
+/** Pages kept under a study site are its own: the general lists leave them out (design-review §43). */
+const GENERAL = new Set<Scope["kind"]>(["all", "recent", "unread", "favorites", "important"]);
+
 export function inScope(a: ArticleRow, s: Scope, now: number): boolean {
+  if (a.kind === "site_page" && GENERAL.has(s.kind)) {
+    return false;
+  }
   switch (s.kind) {
     case "all":
       return true;
@@ -99,6 +117,10 @@ export function inScope(a: ArticleRow, s: Scope, now: number): boolean {
       return a.folder_id === s.id;
     case "important":
       return (a.relevance ?? 0) >= s.min;
+    case "kind":
+      return a.kind === s.article_kind;
+    case "study_site":
+      return a.study_site_id === s.id;
   }
 }
 
@@ -127,7 +149,8 @@ function matchesDim(a: ArticleRow, f: Facets, dim: Dim): boolean {
     return true;
   }
   const have = valuesOf(a, dim) as unknown[];
-  if (dim === "tags" && f.tagMode === "all") {
+  // The list's state chips (未読, お気に入り, 要対応) narrow together: unread favorites, not unread or favorite.
+  if ((dim === "tags" && f.tagMode === "all") || dim === "state") {
     return want.every((t) => have.includes(t));
   }
   return have.some((v) => want.includes(v));
@@ -248,8 +271,19 @@ export function scopeLabel(s: Scope, all: ArticleRow[], groups: GroupRow[], t: T
       return folders.find((f) => f.id === s.id)?.name ?? t("common.folder");
     case "important":
       return t("library.important");
+    case "kind":
+      return t(KIND_LABELS[s.article_kind]);
+    case "study_site":
+      return t("drawer.studySites");
   }
 }
+
+export const KIND_LABELS: Record<ArticleKind, PlainKey> = {
+  feed_inbox: "drawer.inbox",
+  library: "drawer.library",
+  archived: "drawer.archive",
+  site_page: "drawer.studySites",
+};
 
 /** Display name of a facet value; feed names come from the articles' feed_title (none left: the feed was deleted). */
 const titlesByList = new WeakMap<ArticleRow[], Map<number, string | null>>();

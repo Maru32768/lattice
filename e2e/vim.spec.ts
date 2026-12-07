@@ -4,7 +4,7 @@ import { ARTICLES } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 
 const title = ARTICLES[0].title!;
-const nav = (page: Page, name: string) => page.locator(".nav").getByRole("button", { name });
+const nav = (page: Page, name: string) => page.locator(".rail").getByRole("button", { name });
 const chatInput = (page: Page) => page.getByRole("textbox", { name: "質問", exact: true });
 const mode = (page: Page) => page.locator(".chat-f-row .vim-mode");
 /** An empty editor shows its placeholder as text, so "no text" is that showing. */

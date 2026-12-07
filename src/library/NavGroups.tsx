@@ -1,16 +1,20 @@
 import { useState } from "react";
-import type { GroupRow } from "../api";
+import type { GroupRow, WorkbenchRow } from "../api";
 import { sameScope, type Scope } from "./library";
-import type { MenuItem } from "../ui/Popover";
+import { Menu, type MenuItem } from "../ui/Popover";
 import { scopeRef } from "../lib/articleRef";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { NameField } from "./NavFolders";
 import { useT } from "../i18n";
 
-/** The sidebar's グループ section: each group is a scope; its context menu renames, copies or deletes it, 管理 opens the screen that lists them all. */
+/**
+ * The drawer's Workbenches: the scratch desk, then each named desk as a scope; its ⋯ (or context) menu renames, describes,
+ * copies or deletes it, ＋ makes another, 管理 opens the tab that lists them all.
+ */
 export function NavGroups({
   groups,
+  scratch,
   scope,
   onScope,
   onCreate,
@@ -22,6 +26,8 @@ export function NavGroups({
   onDescribe,
 }: {
   groups: GroupRow[];
+  /** The scratch desk, which has no articles of its own: picked, the list shows its description and pad. */
+  scratch?: WorkbenchRow;
   scope: Scope | null;
   onScope: (s: Scope) => void;
   onCreate: (name: string) => void;
@@ -63,14 +69,36 @@ export function NavGroups({
     );
   };
 
+  const menu = (g: GroupRow): MenuItem[] => [
+    { label: t("nav.rename"), onSelect: () => setNaming({ id: g.id }) },
+    { label: t("nav.editDescription"), onSelect: () => onDescribe(g.id) },
+    { label: t("articleMenu.copyRef"), onSelect: () => onCopy(scopeRef("workbench", g.id)) },
+    { label: t("common.delete"), danger: true, onSelect: () => setDeleting(g) },
+  ];
+  const scratchScope: Scope | null = scratch ? { kind: "group", id: scratch.id } : null;
+  const scratchOn = !!scope && !!scratchScope && sameScope(scope, scratchScope);
   return (
     <>
-      <div className="sec">
-        {t("nav.groups")}
+      <div className="sec" id="drawer-desks">
+        {t("drawer.workbenches")}
         <button className="link" onClick={onManage} aria-label={t("nav.manageGroups")} title={t("nav.manageGroups")}>
           {t("nav.manage")}
         </button>
+        <button className="ib sm" onClick={() => setNaming({ id: null })} aria-label={t("nav.createGroup")} title={t("nav.createGroup")}>
+          <Icon name="plus" size="sm" />
+        </button>
       </div>
+      {scratch && scratchScope && (
+        <button
+          className={`ni${scratchOn ? " on" : ""}`}
+          onClick={() => onScope(scratchScope)}
+          aria-current={scratchOn ? "page" : undefined}
+          title={scratch.description ?? undefined}
+        >
+          <Icon name="note" />
+          <span className="label">{t("drawer.scratch")}</span>
+        </button>
+      )}
       {groups.map((g) => {
         if (naming?.id === g.id) {
           return nameField(g);
@@ -78,26 +106,27 @@ export function NavGroups({
         const s: Scope = { kind: "group", id: g.id };
         const on = !!scope && sameScope(scope, s);
         return (
-          <button
-            key={g.id}
-            className={`ni${on ? " on" : ""}`}
-            onClick={() => onScope(s)}
-            aria-current={on ? "page" : undefined}
-            data-group={g.id}
-            title={g.name}
-            onContextMenu={() =>
-              onMenu([
-                { label: t("nav.rename"), onSelect: () => setNaming({ id: g.id }) },
-                { label: t("nav.editDescription"), onSelect: () => onDescribe(g.id) },
-                { label: t("articleMenu.copyRef"), onSelect: () => onCopy(scopeRef("workbench", g.id)) },
-                { label: t("common.delete"), danger: true, onSelect: () => setDeleting(g) },
-              ])
-            }
-          >
-            <Icon name="folder" />
-            <span className="label">{g.name}</span>
-            <span className="n">{g.count.toLocaleString()}</span>
-          </button>
+          <div className="ni-row desk" key={g.id}>
+            <button
+              className={`ni${on ? " on" : ""}`}
+              onClick={() => onScope(s)}
+              aria-current={on ? "page" : undefined}
+              data-group={g.id}
+              title={g.description ?? g.name}
+              onContextMenu={() => onMenu(menu(g))}
+            >
+              <Icon name="folder" />
+              <span className="label">{g.name}</span>
+              <span className="n">{g.count.toLocaleString()}</span>
+            </button>
+            <Menu
+              className="ib sm ni-more"
+              label={t("drawer.deskMenu", { name: g.name })}
+              trigger={<Icon name="more" size="sm" />}
+              items={menu(g)}
+              align="right"
+            />
+          </div>
         );
       })}
       {naming?.id === null && nameField(null)}

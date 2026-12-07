@@ -1,4 +1,4 @@
-import { test, expect, list, callsOf } from "./harness.ts";
+import { test, expect, list, callsOf, listActions } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 
 // The list's default order: newest saved first.
@@ -49,7 +49,7 @@ test("Shift+Enter opens the cursor's article as a page", async ({ app }) => {
 
 test("rows and headings keep the fixed heights the virtualized list is given, in a narrow list too", async ({ app }) => {
   // ROW_H / HEAD_H in ListPane.tsx: a row or heading of another height makes the scrollbar drift from the mouse.
-  await list(app).getByRole("button", { name: "並び順とまとめ方" }).click();
+  await listActions(app).click();
   await app.getByRole("menuitemradio", { name: "ソース" }).click();
   await expect(list(app).locator(".grp-h").first()).toBeVisible();
   for (const width of [null, "260px"]) {

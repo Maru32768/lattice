@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { siteOf, type ArticleRow, type GroupRow, type SearchHit, type SearchResult } from "../api";
-import { DIM_LABELS, countBy, toggle, valueLabel, type Dim, type DimValue, type Facets, type Scope } from "../library/library";
-import { excerpt, highlight, terms, type SearchMethod } from "./search";
+import { siteOf, type ArticleRow, type GroupRow, type SearchHit, type SearchKind, type UserDocHit, type UserDocKind } from "../api";
+import { DIM_LABELS, KIND_LABELS, countBy, toggle, valueLabel, type Dim, type DimValue, type Facets, type Scope } from "../library/library";
+import { excerpt, highlight, terms } from "./search";
 import { FacetBar } from "../library/ListPane";
 import { mmdd } from "../library/rowMeta";
 import { Icon } from "../ui/Icon";
@@ -15,11 +15,18 @@ export const MATCH_LABEL = { lexical: "searchPane.lexical", semantic: "searchPan
   string,
   PlainKey
 >;
-const METHODS: [SearchMethod, PlainKey][] = [
-  ["hybrid", "searchPane.hybrid"],
-  ["lexical", "searchPane.lexical"],
-  ["semantic", "searchPane.semantic"],
+const KINDS: [SearchKind, PlainKey][] = [
+  ["all", "searchPane.kindAll"],
+  ["articles", "searchPane.kindArticles"],
+  ["notes", "searchPane.kindNotes"],
+  ["concepts", "searchPane.kindConcepts"],
 ];
+const DOC_LABEL = {
+  sticky: "searchPane.docSticky",
+  article_note: "searchPane.docNote",
+  workbench_pad: "searchPane.docPad",
+  concept: "searchPane.docConcept",
+} as const satisfies Record<UserDocKind, PlainKey>;
 const COMPACT: Dim[] = ["tags", "groups", "feeds", "state"];
 const SHOWN_VALUES = 3;
 
@@ -45,6 +52,11 @@ function ScopeSelect({
       <span className="k">{t("chatPane.scope")}</span>
       <select value={JSON.stringify(scope)} onChange={(e) => onScope(JSON.parse(e.target.value) as Scope)} aria-label={t("searchPane.scope")}>
         <option value={JSON.stringify({ kind: "all" })}>{t("common.allArticles")}</option>
+        {(["feed_inbox", "library", "archived"] as const).map((k) => (
+          <option key={k} value={JSON.stringify({ kind: "kind", article_kind: k })}>
+            {t(KIND_LABELS[k])}
+          </option>
+        ))}
         <option value={JSON.stringify({ kind: "recent" })}>{t("library.recent")}</option>
         <option value={JSON.stringify({ kind: "unread" })}>{t("common.unread")}</option>
         <option value={JSON.stringify({ kind: "favorites" })}>{t("common.favorites")}</option>
@@ -59,10 +71,12 @@ function ScopeSelect({
 
 export function SearchPane({
   initial,
-  result,
+  semanticError,
+  docs,
+  onDoc,
   busy,
-  method,
-  onMethod,
+  kind,
+  onKind,
   hits,
   sel,
   onSel,
@@ -80,15 +94,19 @@ export function SearchPane({
   all,
   groups,
   articleById,
-  focusSeq,
   recent,
 }: {
+  /** The query searched; empty before the first. */
   initial: string;
-  result: SearchResult | null;
+  /** Set when the answer came, with only the full-text half when semantic search failed. */
+  semanticError: string | null | undefined;
+  /** The user's own writing that matched: stickies, notes, pads, concepts. */
+  docs: UserDocHit[];
+  onDoc: (d: UserDocHit) => void;
   busy: boolean;
-  method: SearchMethod;
-  onMethod: (m: SearchMethod) => void;
-  /** Hits after the method filter and scope ∧ facets, grouped by article. */
+  kind: SearchKind;
+  onKind: (k: SearchKind) => void;
+  /** Hits in scope ∧ facets, grouped by article. */
   hits: { article_id: number; hits: SearchHit[] }[];
   /** The cursor (j / k, ↑ ↓) over the flat hit list. */
   sel: number;
@@ -111,39 +129,26 @@ export function SearchPane({
   all: ArticleRow[];
   groups: GroupRow[];
   articleById: Map<number, ArticleRow>;
-  /** Bumped to move focus back into the search box (the `/` key). */
-  focusSeq: number;
   /** Recent queries, newest first. */
   recent: string[];
 }) {
   const t = useT();
-  const [q, setQ] = useState(initial);
   const [moreDims, setMoreDims] = useState<Set<Dim>>(new Set());
-  const input = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const [prevInitial, setPrevInitial] = useState(initial);
-  if (prevInitial !== initial) {
-    setPrevInitial(initial);
-    setQ(initial);
-  }
-  useEffect(() => {
-    input.current?.focus();
-    input.current?.select();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each bump of focusSeq (the `/` key) is a request to focus
-  }, [focusSeq]);
+  const answered = semanticError !== undefined;
   useEffect(() => {
     body.current?.querySelectorAll(".hit")[sel]?.scrollIntoView({ block: "nearest" });
   }, [sel]);
 
   const flat = hits.flatMap((g) => g.hits);
-  const ts = terms(result ? initial : "");
-  const semanticOff = !!result?.semantic_error;
+  const ts = terms(answered ? initial : "");
+  const semanticOff = !!semanticError;
 
   // Compact facet table: counts over the articles that have hits (before facets, so choices stay visible).
   const hitArticles = useMemo(() => {
-    const ids = new Set(result?.hits.map((h) => h.article_id));
+    const ids = new Set(hits.map((h) => h.article_id));
     return scoped.filter((a) => ids.has(a.id));
-  }, [result, scoped]);
+  }, [hits, scoped]);
 
   function keys(e: React.KeyboardEvent) {
     const t = e.target as HTMLElement;
@@ -158,13 +163,6 @@ export function SearchPane({
       if (flat.length) {
         onSel(Math.max(0, Math.min(flat.length - 1, sel + (e.key === "ArrowDown" ? 1 : -1))));
       }
-    } else if (e.key === "Enter" && t === input.current && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      if (q.trim() && q.trim() !== initial) {
-        onSearch(q.trim());
-      } else if (flat[sel]) {
-        onOpen(flat[sel], e.shiftKey);
-      }
     }
   }
 
@@ -172,19 +170,9 @@ export function SearchPane({
     <section className="list search" aria-label={t("searchPane.results")} data-pane="list" onKeyDown={keys}>
       <header className="list-h">
         <div className="search-q">
-          <label className="vh" htmlFor="search-q">
-            {t("searchPane.terms")}
-          </label>
-          <input id="search-q" ref={input} className="input lg" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("searchPane.searchSaved")} />
-          <div className="seg" role="group" aria-label={t("searchPane.method")} title={t("searchPane.methodHint")}>
-            {METHODS.map(([m, label]) => (
-              <button
-                key={m}
-                className={method === m ? "on" : ""}
-                aria-pressed={method === m}
-                onClick={() => onMethod(m)}
-                disabled={m === "semantic" && semanticOff}
-              >
+          <div className="seg" role="group" aria-label={t("searchPane.kind")}>
+            {KINDS.map(([k, label]) => (
+              <button key={k} className={kind === k ? "on" : ""} aria-pressed={kind === k} onClick={() => onKind(k)}>
                 {t(label)}
               </button>
             ))}
@@ -197,9 +185,9 @@ export function SearchPane({
           <ScopeSelect scope={scope} onScope={onScope} filters={filters} importantMin={importantMin} />
         </FacetBar>
         <div className="search-count mono">
-          {busy ? t("searchPane.searching") : result ? t("searchPane.count", { length: flat.length, length2: hits.length }) : ""}
+          {busy ? t("searchPane.searching") : answered ? t("searchPane.count", { length: flat.length, length2: hits.length }) : ""}
         </div>
-        {result && hitArticles.length > 0 && (
+        {answered && hitArticles.length > 0 && (
           <div className="ftab">
             {COMPACT.map((d) => {
               const counts = [...countBy(hitArticles, d)]
@@ -247,7 +235,7 @@ export function SearchPane({
         {semanticOff && (
           <div className="note warn center">
             <Icon name="offline" />
-            <span className="grow">{t("searchPane.lexicalOnly", { semantic_error: t.msg(result.semantic_error) })}</span>
+            <span className="grow">{t("searchPane.lexicalOnly", { semantic_error: t.msg(semanticError) })}</span>
             <button className="btn sm" onClick={() => onSearch(initial)}>
               {t("searchPane.retry")}
             </button>
@@ -256,7 +244,7 @@ export function SearchPane({
       </header>
       <div className="list-body" ref={body}>
         {/* Shown while the box is empty, as a search box offers its history: on entering search, or after clearing the box. */}
-        {!q.trim() && recent.length > 0 && (
+        {!initial && recent.length > 0 && (
           <div className="recent-q" role="group" aria-label={t("searchPane.recent")}>
             <div className="sec">{t("searchPane.recent")}</div>
             {recent.map((r) => (
@@ -266,7 +254,7 @@ export function SearchPane({
             ))}
           </div>
         )}
-        {result && hits.length === 0 && !busy && (
+        {answered && hits.length === 0 && docs.length === 0 && !busy && (
           <div className="empty">
             <div className="muted">{t("searchPane.none")}</div>
           </div>
@@ -313,6 +301,22 @@ export function SearchPane({
             </div>
           );
         })}
+        {docs.length > 0 && (
+          <div className="sgrp docs" role="group" aria-label={t("searchPane.docs")}>
+            <div className="at">{t("searchPane.docs")}</div>
+            {docs.map((d) => (
+              <button key={d.doc_id} className="hit doc" onClick={() => onDoc(d)}>
+                <span className="sh">
+                  {t(DOC_LABEL[d.kind])}
+                  {(d.title || d.article_title) && ` · ${d.title || d.article_title}`}
+                </span>
+                <span className="tx">
+                  <Marked text={d.text} ts={ts} />
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

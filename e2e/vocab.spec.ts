@@ -1,4 +1,4 @@
-import { test, expect, list, callsOf, navItem, selectWord } from "./harness.ts";
+import { test, expect, list, callsOf, navItem, selectWord, toRoot } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID, VOCAB } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 
@@ -48,7 +48,7 @@ test("単語を登録: select a word in the Reader, save it with its sentence, a
 });
 
 test("単語帳: search, edit a meaning, suspend, export and delete", async ({ app }) => {
-  await navItem(app, "単語帳").click();
+  await app.locator(".rail").getByRole("button", { name: "知識" }).click();
   const main = app.locator(".vocab");
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("単語帳");
   await expect(main.locator(".sub")).toHaveText(`${VOCAB.length}語`);
@@ -88,6 +88,7 @@ test("単語帳: search, edit a meaning, suspend, export and delete", async ({ a
 
   // Marking is a setting of the book.
   await main.getByRole("switch", { name: "記事中の登録語に下線を引く" }).uncheck();
+  await toRoot(app);
   await navItem(app, "すべての記事").click();
   await openSnapshot(app);
   await expect(app.locator("#b-106 .vw")).toHaveCount(0);

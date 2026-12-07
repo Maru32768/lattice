@@ -1,4 +1,4 @@
-import { test, expect, callsOf, list, listCount, navItem } from "./harness.ts";
+import { test, expect, callsOf, list, listCount, showImportant, listActions, startPicking } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 
 const all = ARTICLES.length;
@@ -7,8 +7,14 @@ const top = ARTICLES.find((a) => a.relevance === 5)!;
 const stale = ARTICLES.find((a) => a.relevance_stale)!;
 const low = ARTICLES.find((a) => a.relevance === 2)!;
 
+/** The 重要 chip on all the articles holds `n`. */
+async function importantAre(page: import("@playwright/test").Page, n: number) {
+  await showImportant(page);
+  await expect(listCount(page)).toHaveText(`${n} / ${all}`);
+}
+
 async function openSettings(page: import("@playwright/test").Page, title: string) {
-  await page.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await page.locator(".rail").getByRole("button", { name: "設定" }).click();
   await page
     .getByRole("navigation", { name: "設定カテゴリ" })
     .locator(".ni")
@@ -16,20 +22,18 @@ async function openSettings(page: import("@playwright/test").Page, title: string
     .click();
 }
 
-test("重要 lists the important articles, which carry a mark with the reason", async ({ app }) => {
-  await expect(navItem(app, "重要").locator(".n")).toHaveText(String(important.length));
+test("the 重要 chip narrows to the important articles, which carry a mark with the reason", async ({ app }) => {
   const row = (title: string) => list(app).locator(".row", { hasText: title });
   await expect(row(top.title!).locator(".imp")).toHaveText("重要5");
   await expect(row(top.title!).locator(".imp")).toHaveAttribute("title", top.relevance_reason!);
   await expect(row(low.title!).locator(".imp"), "1-3 get no mark").toHaveCount(0);
 
-  await navItem(app, "重要").click();
-  await expect(list(app).getByRole("heading", { level: 1 })).toHaveText("重要");
-  await expect(listCount(app)).toHaveText(`${important.length} / ${important.length}`);
+  await expect(list(app).locator(".chip.tog").filter({ hasText: /^重要/ })).toHaveText("重要4+");
+  await importantAre(app, important.length);
 });
 
 test("sorting and filtering by importance; the Reader shows the reason", async ({ app }) => {
-  await list(app).getByRole("button", { name: "並び順とまとめ方" }).click();
+  await listActions(app).click();
   await app.getByRole("menuitemradio", { name: /重要度・高い順/ }).click();
   await expect(list(app).locator(".row").first()).toContainText(top.title!);
   const note = list(app).getByText("「自分について」がないため重要度は判定していません");
@@ -40,10 +44,8 @@ test("sorting and filtering by importance; the Reader shows the reason", async (
   expect(await note.evaluate((e) => [e.scrollWidth > e.clientWidth, e.clientHeight < 2 * parseFloat(getComputedStyle(e).lineHeight)])).toEqual([true, true]);
   await app.locator(".list").evaluate((e) => void ((e as HTMLElement).style.width = ""));
 
-  await list(app).getByRole("button", { name: "重要度", exact: true }).click();
-  await app.getByRole("dialog", { name: "重要度で絞り込む" }).getByRole("button", { name: /必読/ }).click();
-  await app.keyboard.press("Escape");
-  await expect(listCount(app)).toHaveText(`1 / ${all}`);
+  await list(app).locator(".chip.tog").filter({ hasText: "重要4+" }).click();
+  await expect(listCount(app)).toHaveText(`${important.length} / ${all}`);
   await list(app)
     .getByRole("button", { name: /クリア/ })
     .click();
@@ -56,7 +58,7 @@ test("sorting and filtering by importance; the Reader shows the reason", async (
 });
 
 test("without a profile nothing is rated and settings say why; with one, scores can be redone", async ({ app }) => {
-  await list(app).getByRole("button", { name: "選択", exact: true }).click();
+  await startPicking(app);
   await expect(list(app).getByRole("button", { name: "重要度を付け直す" }), "nothing to rate against").toHaveCount(0);
   await app.keyboard.press("Escape");
   await openSettings(app, "重要度");
@@ -74,22 +76,25 @@ test("without a profile nothing is rated and settings say why; with one, scores 
   expect(await callsOf(app, "rescore_relevance")).toEqual([{ ids: null }]);
 
   await app.getByLabel("「重要」に入れる重要度").selectOption("5");
-  await expect(navItem(app, "重要").locator(".n")).toHaveText("1");
+  await importantAre(app, 1);
+  await expect(list(app).locator(".chip.tog").filter({ hasText: /^重要/ })).toHaveText("重要5+");
 
   // Picked articles can be rated again from any list, and only while picking.
   const tools = list(app).getByRole("toolbar", { name: "選択した記事の操作" });
   const rescore = list(app).getByRole("button", { name: "重要度を付け直す" });
-  await navItem(app, "重要").click();
   await expect(rescore).toHaveCount(0);
-  await list(app).getByRole("button", { name: "選択", exact: true }).click();
+  await startPicking(app);
   await expect(rescore).toBeDisabled();
   await tools.getByRole("button", { name: "すべて選択" }).click();
   await rescore.click();
   await expect(tools.getByRole("status")).toHaveText("1件を判定キューに追加しました");
   expect((await callsOf(app, "rescore_relevance")).at(-1)).toEqual({ ids: [top.id] });
 
-  await navItem(app, "すべての記事").click();
-  await list(app).getByRole("button", { name: "選択", exact: true }).click();
+  await app.keyboard.press("Escape");
+  await list(app)
+    .getByRole("button", { name: /クリア/ })
+    .click();
+  await startPicking(app);
   await expect(tools.getByRole("status"), "a new picking starts without the last one's note").toHaveCount(0);
   await list(app).locator(".row", { hasText: low.title! }).click();
   await rescore.click();
@@ -106,7 +111,7 @@ test("saving a profile and going straight back to the list offers rating the pic
   await openSettings(app, "自分について");
   await app.getByLabel("自分について").fill("PostgreSQLの運用をしている");
   await app.locator("#stg-profile").getByRole("button", { name: "保存", exact: true }).click();
-  await list(app).getByRole("button", { name: "選択", exact: true }).click();
+  await startPicking(app);
   await list(app).locator(".row", { hasText: low.title! }).click();
   await list(app).getByRole("button", { name: "重要度を付け直す" }).click();
   expect((await callsOf(app, "rescore_relevance")).at(-1)).toEqual({ ids: [low.id] });
@@ -121,10 +126,10 @@ test("picking an importance by hand overrides the AI's, until it is left to AI a
   await expect(app.locator(".art-chips")).toContainText("重要度5/5 · 手動");
   await expect(app.locator(".art-relevance"), "the AI's own rating stays in view").toContainText(`AIの判定${low.relevance}/5`);
   await expect(list(app).locator(".row", { hasText: low.title! }).locator(".imp")).toHaveText("重要5");
-  await expect(navItem(app, "重要").locator(".n")).toHaveText(String(important.length + 1));
+  await importantAre(app, important.length + 1);
 
   await pick.selectOption({ label: `AIの判定に任せる(${low.relevance})` });
   await expect(app.locator(".art-chips")).toContainText(`重要度${low.relevance}/5`);
   await expect(app.locator(".art-chips")).not.toContainText("重要度2/5 · 手動");
-  await expect(navItem(app, "重要").locator(".n")).toHaveText(String(important.length));
+  await importantAre(app, important.length);
 });

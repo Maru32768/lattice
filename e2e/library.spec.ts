@@ -1,89 +1,73 @@
-import { test, expect, callsOf, navItem, list, listCount } from "./harness.ts";
-import { ARTICLES, NOW } from "./fixtures.ts";
+import { test, expect, callsOf, navItem, list, listCount, toRoot, showUnread } from "./harness.ts";
+import { ARTICLES } from "./fixtures.ts";
 import type { ArticleRow } from "../src/api.ts";
 
 const count = (f: (a: ArticleRow) => boolean) => ARTICLES.filter(f).length;
 const all = ARTICLES.length;
 const unread = count((a) => a.read_status === "unread");
 const favorites = count((a) => a.favorite);
-const recent = count((a) => NOW - Date.parse(a.saved_at) <= 7 * 86_400_000);
 
-test("sidebar counts each scope, and a scope narrows the list", async ({ app }) => {
+test("the drawer counts each list, and a list narrows to it", async ({ app }) => {
+  await toRoot(app);
   await expect(navItem(app, "すべての記事").locator(".n")).toHaveText(String(all));
-  await expect(navItem(app, "未読").locator(".n")).toHaveText(String(unread));
   await expect(navItem(app, "お気に入り").locator(".n")).toHaveText(String(favorites));
-  await expect(navItem(app, "最近追加").locator(".n")).toHaveText(String(recent));
-  await expect(listCount(app)).toHaveText(`${all} / ${all}`);
+  await expect(navItem(app, "Library").locator(".n")).toHaveText(String(count((a) => a.kind === "library")));
+  await expect(navItem(app, "アーカイブ").locator(".n")).toHaveText("0");
 
-  await navItem(app, "未読").click();
-  await expect(list(app).getByRole("heading", { level: 1 })).toHaveText("未読");
-  await expect(listCount(app)).toHaveText(`${unread} / ${unread}`);
+  await showUnread(app);
+  await expect(list(app).getByRole("heading", { level: 1 })).toHaveText("すべての記事");
   // The list is virtualized: the count line, not the mounted rows, says how many it holds.
+  await expect(listCount(app)).toHaveText(`${unread} / ${all}`);
 
   const manual = count((a) => a.feed_id == null);
+  await toRoot(app);
   await navItem(app, "手動追加").click();
   await expect(list(app).getByRole("heading", { level: 1 })).toHaveText("手動追加");
   await expect(listCount(app)).toHaveText(`${manual} / ${manual}`);
 });
 
-test("facets AND across dimensions, show counts in the set, and clear", async ({ app }) => {
-  const postgresWeekly = count((a) => a.feed_id === 1);
-  await list(app).getByRole("button", { name: "ソース", exact: true }).click();
-  const sources = app.getByRole("dialog", { name: "ソースで絞り込む" });
-  await expect(sources.getByRole("button", { name: /Postgres Weekly/ }).locator(".c")).toHaveText(String(postgresWeekly));
-  await sources.getByRole("button", { name: /Postgres Weekly/ }).click();
-  await expect(listCount(app)).toHaveText(`${postgresWeekly} / ${all}`);
-  await app.keyboard.press("Escape");
-  await expect(sources).toBeHidden();
-  await expect(list(app).locator(".chip.on")).toHaveText(/ソースPostgres Weekly/);
-
-  const readHere = count((a) => a.feed_id === 1 && a.read_status === "read");
-  await list(app).getByRole("button", { name: "状態", exact: true }).click();
-  await app.getByRole("dialog", { name: "状態で絞り込む" }).getByRole("button", { name: /既読/ }).click();
-  await app.keyboard.press("Escape");
-  await expect(listCount(app)).toHaveText(`${readHere} / ${all}`);
-
-  await list(app).getByRole("button", { name: "ソースの絞り込みを解除" }).click();
-  await expect(listCount(app)).toHaveText(`${count((a) => a.read_status === "read")} / ${all}`);
+test("the list's chips narrow together and clear", async ({ app }) => {
+  const chip = (name: string) => list(app).locator(".chip.tog").filter({ hasText: name });
+  await chip("未読").click();
+  await chip("お気に入り").click();
+  await expect(listCount(app)).toHaveText(`${count((a) => a.favorite && a.read_status === "unread")} / ${all}`);
+  await chip("未読").click();
+  await expect(listCount(app)).toHaveText(`${favorites} / ${all}`);
   await list(app)
     .getByRole("button", { name: /クリア/ })
     .click();
+  await expect(chip("お気に入り")).toHaveAttribute("aria-pressed", "false");
   await expect(listCount(app)).toHaveText(`${all} / ${all}`);
 });
 
 test("a filter that leaves nothing says so", async ({ app }) => {
+  await toRoot(app);
   await navItem(app, "お気に入り").click();
-  await list(app).getByRole("button", { name: "ソース", exact: true }).click();
-  await app
-    .getByRole("dialog", { name: "ソースで絞り込む" })
-    .getByRole("button", { name: /web\.dev/ })
-    .click();
-  await app.keyboard.press("Escape");
+  await list(app).locator(".chip.tog").filter({ hasText: "要対応" }).click();
   await expect(list(app).locator(".list-body .empty")).toHaveText("この条件の記事はありません");
 });
 
-test("最近追加 and 要対応 say what they hold in a tooltip", async ({ app }) => {
-  await expect(navItem(app, "最近追加")).toHaveAttribute("title", "7日以内に保存した記事");
-  await list(app).getByRole("button", { name: "状態", exact: true }).click();
-  await expect(app.getByRole("dialog", { name: "状態で絞り込む" }).getByRole("button", { name: /要対応/ })).toHaveAttribute(
-    "title",
-    "取得か本文の抽出に失敗した記事と、本文が短い記事",
-  );
+test("要対応 says what it holds in a tooltip", async ({ app }) => {
+  await expect(list(app).locator(".chip.tog").filter({ hasText: "要対応" })).toHaveAttribute("title", "取得か本文の抽出に失敗した記事と、本文が短い記事");
 });
 
 test("すべて既読にする marks every unread article shown as read, after asking", async ({ app }) => {
+  await toRoot(app);
   await navItem(app, "すべての記事").click();
-  const button = list(app).getByRole("button", { name: "すべて既読にする", exact: true });
+  const menu = list(app).getByRole("button", { name: "一覧の操作" });
+  const button = app.getByRole("menuitem", { name: "すべて既読にする", exact: true });
+  await menu.click();
   await button.click();
   const dialog = app.getByRole("alertdialog", { name: `未読の${unread}件を既読にしますか？` });
   await dialog.getByRole("button", { name: "キャンセル" }).click();
   expect(await callsOf(app, "mark_read")).toEqual([]);
 
+  await menu.click();
   await button.click();
   await dialog.getByRole("button", { name: "すべて既読にする" }).click();
   await expect(dialog).toHaveCount(0);
   expect((await callsOf(app, "mark_read"))[0]).toEqual({ ids: expect.arrayContaining(ARTICLES.filter((a) => a.read_status === "unread").map((a) => a.id)) });
-  await expect(navItem(app, "未読").locator(".n")).toHaveText("0");
+  await menu.click();
   await expect(button).toBeDisabled();
 });
 

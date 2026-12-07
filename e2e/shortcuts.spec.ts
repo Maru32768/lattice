@@ -1,7 +1,7 @@
 import { test, expect, callsOf, list } from "./harness.ts";
 
 async function openShortcuts(page: import("@playwright/test").Page) {
-  await page.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await page.locator(".rail").getByRole("button", { name: "設定" }).click();
   await page.getByRole("navigation", { name: "設定カテゴリ" }).getByRole("button", { name: "ショートカット" }).click();
   await expect(page.locator(".stg main h1")).toHaveText("キーボード");
 }
@@ -92,7 +92,7 @@ test("Space records as a first key, and its binding runs outside fields while a 
   await expect(keyList).toBeHidden();
 
   await app.keyboard.press("/");
-  const input = app.getByRole("region", { name: "検索結果" }).getByRole("textbox", { name: "検索語" });
+  const input = app.locator(".drawer").getByRole("textbox", { name: "検索語" });
   await expect(input).toBeFocused();
   await app.keyboard.type("a h");
   await expect(input).toHaveValue("a h");
@@ -225,7 +225,7 @@ test("Esc stops recording a prefix and keeps it, Undo after Reset all brings it 
 
 test("actions are in a tab each by what they are for, the row names where it runs, and the same key in two places is no conflict", async ({ app }) => {
   await openShortcuts(app);
-  await expect(keys(app).getByRole("tab")).toHaveText(["全般 7", "一覧 13", "記事 12", "本文 22", "タブ 7", "ペイン 18"]);
+  await expect(keys(app).getByRole("tab")).toHaveText(["全般 7", "一覧 15", "記事 12", "本文 22", "タブ 7", "ペイン 19"]);
   await expect(tab(app, "全般")).toHaveAttribute("aria-selected", "true");
   const panel = app.getByRole("tabpanel");
   await expect(panel).toHaveAccessibleName("全般 7");
@@ -287,7 +287,12 @@ test("the search finds actions in every tab by name or key, under their tab's na
   await find.fill("shift g");
   await expect(names).toHaveText(["一覧の末尾へ", "本文の末尾へ"]);
   await find.fill("Ctrl+Shift+");
-  await expect(names, "the key as it is stored also matches").toHaveText(["印刷", "前のタブ", "タブを別ウィンドウで開く / メインウィンドウに戻す"]);
+  await expect(names, "the key as it is stored also matches").toHaveText([
+    "印刷",
+    "前のタブ",
+    "タブを別ウィンドウで開く / メインウィンドウに戻す",
+    "一覧ドロワーを開閉",
+  ]);
   await find.fill("みつからない");
   await expect(app.getByRole("status")).toHaveText("一致する操作はありません");
 
@@ -377,7 +382,7 @@ test("a key bound to two actions is flagged on the rows and their tabs, and Esc 
   );
   await tab(app, "記事").click();
   await expect(tab(app, "記事")).toHaveAccessibleName("記事 12 変更あり 重なりあり");
-  await expect(tab(app, "一覧")).toHaveAccessibleName("一覧 13 重なりあり");
+  await expect(tab(app, "一覧")).toHaveAccessibleName("一覧 15 重なりあり");
   await expect(tab(app, "本文")).toHaveAccessibleName("本文 22 重なりあり");
   await expect(tab(app, "全般")).toHaveAccessibleName("全般 7");
   await app.getByRole("button", { name: "すべて既定に戻す" }).click();
@@ -389,7 +394,7 @@ test("a key two list actions share is no conflict for the document's action with
   await page.addInitScript(() => localStorage.setItem("lattice.shortcuts", JSON.stringify({ search: ["/", "J"], version: 4 })));
   await page.goto("/");
   await openShortcuts(page);
-  await expect(tab(page, "一覧")).toHaveAccessibleName("一覧 13 変更あり 重なりあり");
+  await expect(tab(page, "一覧")).toHaveAccessibleName("一覧 15 変更あり 重なりあり");
   await expect(tab(page, "本文")).toHaveAccessibleName("本文 22");
   await tab(page, "本文").click();
   await expect(row(page, "下へスクロール").locator(".kbd.key.clash")).toHaveCount(0);
@@ -465,7 +470,7 @@ test("the Reader's buttons name the key as it is bound now", async ({ page }) =>
   await page.goto("/");
   await list(page).locator(".row").first().click();
   await expect(page.getByRole("button", { name: "日本語の割合を下げる([)" })).toHaveAttribute("title", "日本語の割合を下げる([)");
-  await expect(page.getByRole("button", { name: "お気に入り", exact: true }), "with no key it names none").toBeVisible();
+  await expect(page.locator(".docbar").getByRole("button", { name: "お気に入り", exact: true }), "with no key it names none").toBeVisible();
 });
 
 async function addKey(page: import("@playwright/test").Page, label: string, key: string) {

@@ -1,12 +1,25 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
-import { siteOf, type ArticleRow, type ArticleSort, type GroupRow } from "../api";
-import { DIMS, DIM_LABELS, NO_FACETS, activeDims, facetBase, facetLabel, without, type Dim, type Facets } from "./library";
+import { siteOf, type ArticleKind, type ArticleRow, type ArticleSort, type GroupRow, type WorkbenchRow } from "../api";
+import {
+  DIMS,
+  DIM_LABELS,
+  NO_FACETS,
+  activeDims,
+  facetBase,
+  facetLabel,
+  importantRange,
+  toggle,
+  without,
+  type ArticleState,
+  type Dim,
+  type Facets,
+} from "./library";
 import { flatten, type Group } from "./groups";
 import { pick } from "./selection";
 import { FacetPopover } from "./FacetPopover";
 import { GroupPicker } from "./GroupPicker";
-import { Menu, openOverlays } from "../ui/Popover";
+import { Menu, openOverlays, type MenuItem } from "../ui/Popover";
 import { getBindings } from "../lib/keys";
 import { actionFor, keyOf } from "../lib/keymap";
 import { ActionKey, Icon, Kbd } from "../ui/Icon";
@@ -16,6 +29,8 @@ import { paneOf } from "../layout/panes";
 import { useT, type PlainKey } from "../i18n";
 import { Importance, badge, mmdd } from "./rowMeta";
 import { placeStore } from "../lib/places";
+import { UpButton } from "./ListDrawer";
+import { DeskHeader } from "./DeskHeader";
 
 export type Grouping = "none" | "feed";
 
@@ -139,6 +154,7 @@ export function FacetBar({
   all,
   groups,
   dims: shownDims,
+  hidden,
   children,
 }: {
   facets: Facets;
@@ -147,13 +163,15 @@ export function FacetBar({
   all: ArticleRow[];
   groups: GroupRow[];
   dims?: Dim[];
+  /** Dimensions the caller shows as its own chips. */
+  hidden?: Dim[];
   children?: React.ReactNode;
 }) {
   const t = useT();
   // Without groups the dimension would only open an empty popover.
   const dims = (shownDims ?? DIMS).filter((d) => groups.length > 0 || d !== "groups");
   const [open, setOpen] = useState<{ dim: Dim; el: HTMLElement } | null>(null);
-  const active = activeDims(facets);
+  const active = activeDims(facets).filter((d) => !hidden?.includes(d));
   const toggleOpen = (dim: Dim) => (e: React.MouseEvent<HTMLElement>) => {
     const el = e.currentTarget.closest<HTMLElement>(".chip")!;
     setOpen((o) => (o?.dim === dim ? null : { dim, el }));
@@ -212,41 +230,12 @@ export function FacetBar({
   );
 }
 
-export function SortMenu({
-  sort,
-  onSort,
-  group,
-  onGroup,
-}: {
-  sort: ArticleSort;
-  onSort: (s: ArticleSort) => void;
-  group: Grouping;
-  onGroup: (g: Grouping) => void;
-}) {
-  const t = useT();
-  const label = t(SORTS.find(([s]) => s === sort)![1]);
-  return (
-    <Menu
-      className="tb sort"
-      label={t("listPane.sortGroup")}
-      title={t("listPane.sortGroup")}
-      trigger={
-        <>
-          <Icon name="sort" size="md" />
-          {label}
-          {group !== "none" && ` · ${t(GROUPINGS.find(([g]) => g === group)![1])}`}
-        </>
-      }
-      items={[
-        t("listPane.sort"),
-        ...SORTS.map(([s, l]) => ({ label: t(l), checked: s === sort, onSelect: () => onSort(s) })),
-        "-",
-        t("listPane.group"),
-        ...GROUPINGS.map(([g, l]) => ({ label: t(l), checked: g === group, onSelect: () => onGroup(g) })),
-      ]}
-    />
-  );
-}
+/** The list's state chips, each a value of the state facet. */
+const STATE_CHIPS: [ArticleState, PlainKey][] = [
+  ["unread", "common.unread"],
+  ["favorite", "common.favorites"],
+  ["issue", "library.issue"],
+];
 
 /** Where a list was left: the line at its top, its index then, and how far past its top the list was scrolled (px). */
 interface ListPlace {
@@ -380,7 +369,12 @@ export function ListPane({
   onCreateGroup,
   onRowMenu,
   onDelete,
-  onCollapse,
+  onUp,
+  onKind,
+  desk,
+  onDescribe,
+  onSavePad,
+  importantMin,
   onRescore,
   onMarkRead,
   noProfile,
@@ -416,7 +410,16 @@ export function ListPane({
   onRowMenu: (rows: ArticleRow[], from: HTMLElement) => void;
   /** Asks to delete the picked articles. */
   onDelete: (rows: ArticleRow[]) => void;
-  onCollapse: () => void;
+  /** Back to the drawer's upper level. */
+  onUp: () => void;
+  /** Moves articles out of 届いたもの: into the library or the archive. */
+  onKind: (ids: number[], kind: ArticleKind) => void;
+  /** The workbench the list is, for its description and pad. */
+  desk?: WorkbenchRow;
+  onDescribe: (id: number) => void;
+  onSavePad: (desk: WorkbenchRow, body: string) => Promise<void>;
+  /** The lowest score of the 重要 chip; null hides it (nothing to judge against). */
+  importantMin: number | null;
   /** 「重要度を付け直す」 for the picked articles, resolving to how many were queued; absent when there is no profile to rate against. */
   onRescore?: (ids: number[]) => Promise<number>;
   /** Asks to mark every unread article shown as read. */
@@ -483,6 +486,11 @@ export function ListPane({
     );
     setAnchor(id);
   };
+  const startPicking = () => {
+    setPicked([]);
+    setAnchor(null);
+    setRescored(null);
+  };
   const rescore = (run: (ids: number[]) => Promise<number>) =>
     run(ids).then(
       (n) => setRescored(t("listPane.rescoreQueued", { n })),
@@ -499,45 +507,86 @@ export function ListPane({
         <span className="n">{it.g.articles.length}</span>
       </div>
     ) : (
-      <ArticleRowView
-        a={it.a}
-        sel={it.a.id === selectedId}
-        cur={it.a.id === cursorId}
-        sort={sort}
-        onOpen={(t) => onOpen(it.a, t)}
-        onCursor={() => onCursor(it.a.id)}
-        translating={translating(it.a.id) ?? null}
-        picked={pickedSet ? pickedSet.has(it.a.id) : undefined}
-        onPick={onPick(it.a.id)}
-        onMenu={(e) => onRowMenu(pickedSet?.has(it.a.id) ? pickedRows : [it.a], e.currentTarget)}
-      />
+      <div className="row-wrap">
+        <ArticleRowView
+          a={it.a}
+          sel={it.a.id === selectedId}
+          cur={it.a.id === cursorId}
+          sort={sort}
+          onOpen={(t) => onOpen(it.a, t)}
+          onCursor={() => onCursor(it.a.id)}
+          translating={translating(it.a.id) ?? null}
+          picked={pickedSet ? pickedSet.has(it.a.id) : undefined}
+          onPick={onPick(it.a.id)}
+          onMenu={(e) => onRowMenu(pickedSet?.has(it.a.id) ? pickedRows : [it.a], e.currentTarget)}
+        />
+        {it.a.kind === "feed_inbox" && !pickedSet && (
+          <span className="row-quick" role="group" aria-label={t("listPane.organizeRow", { title: it.a.title ?? it.a.original_url })}>
+            <button className="ib sm" onClick={() => onKind([it.a.id], "library")} aria-label={t("listPane.toLibrary")} title={t("listPane.toLibrary")}>
+              <Icon name="library" size="sm" />
+            </button>
+            <button className="ib sm" onClick={() => onKind([it.a.id], "archived")} aria-label={t("listPane.toArchive")} title={t("listPane.toArchive")}>
+              <Icon name="archive" size="sm" />
+            </button>
+          </span>
+        )}
+      </div>
     );
+  const unread = items.some((it) => it.kind === "row" && it.a.read_status === "unread");
+  const menu: (MenuItem | string)[] = [
+    { label: t("listPane.markRead"), onSelect: onMarkRead, disabled: !unread },
+    { label: t("listPane.pick"), hint: t("listPane.pickKey"), onSelect: startPicking, disabled: idle },
+    "-",
+    t("listPane.sort"),
+    ...SORTS.map(([s, l]) => ({ label: t(l), checked: s === sort, onSelect: () => onSort(s) })),
+    "-",
+    t("listPane.group"),
+    ...GROUPINGS.map(([g, l]) => ({ label: t(l), checked: g === group, onSelect: () => onGroup(g) })),
+  ];
+  const important = facets.relevance.length > 0;
+  const chip = (on: boolean, label: string, flip: () => void, title?: string) => (
+    <button key={label} className={`chip tog${on ? " pressed" : ""}`} aria-pressed={on} onClick={flip} title={title}>
+      {label}
+    </button>
+  );
+  const inbox = order.filter((a) => a.kind === "feed_inbox").length > 0;
   return (
     <section className="list" aria-label={t("listPane.articles")} data-pane="list">
       <header className="list-h">
         <div className="list-title">
+          <UpButton onUp={onUp} />
           <h1>{title}</h1>
           {loaded && (
             <span className="mono count">
               {count} / {total}
             </span>
           )}
-          {/* Here, not in the toolbar below: that row is full, and a button there squeezed its notes to nothing. */}
-          <button
-            className="ib"
-            onClick={onMarkRead}
-            disabled={!items.some((it) => it.kind === "row" && it.a.read_status === "unread")}
-            aria-label={t("listPane.markRead")}
-            title={t("listPane.markReadHint")}
-          >
-            <Icon name="check" />
-          </button>
-          <button className="ib" onClick={onCollapse} aria-label={t("listPane.close")} title={t("listPane.close")}>
-            <Icon name="left" />
-          </button>
+          <Menu className="ib" label={t("listPane.actions")} align="right" trigger={<Icon name="more" />} items={menu} />
         </div>
-        {!idle && <FacetBar facets={facets} onFacets={onFacets} scoped={scoped} all={all} groups={groupRows} />}
-        {idle ? null : picked ? (
+        {desk && <DeskHeader key={desk.id} desk={desk} onDescribe={() => onDescribe(desk.id)} onSavePad={(body) => onSavePad(desk, body)} />}
+        {!idle && (
+          <FacetBar facets={facets} onFacets={onFacets} scoped={scoped} all={all} groups={groupRows} dims={["tags"]} hidden={["state", "relevance"]}>
+            {importantMin != null &&
+              chip(important, t("listPane.importantChip", { n: importantMin }), () =>
+                onFacets({ ...facets, relevance: important ? [] : importantRange(importantMin) }),
+              )}
+            {STATE_CHIPS.map(([v, label]) =>
+              chip(facets.state.includes(v), t(label), () => onFacets(toggle(facets, "state", v)), v === "issue" ? t("library.issueHint") : undefined),
+            )}
+            {hasFacets && (
+              <button className="clear" onClick={() => onFacets({ ...NO_FACETS, tagMode: facets.tagMode })}>
+                {t("listPane.clear")}
+                <Kbd>Esc</Kbd>
+              </button>
+            )}
+          </FacetBar>
+        )}
+        {noProfile && sort === "relevance_desc" && (
+          <span className="muted list-note" title={t("listPane.noProfile")}>
+            {t("listPane.noProfile")}
+          </span>
+        )}
+        {!idle && picked && (
           <div className="list-tools" role="toolbar" aria-label={t("listPane.picking")}>
             <span className="mono">{t("listPane.picked", { n: ids.length })}</span>
             <button
@@ -560,6 +609,14 @@ export function ListPane({
             >
               <Icon name="folder" size="sm" />
               {t("listPane.addToGroup")}
+            </button>
+            {inbox && (
+              <button className="btn sm" disabled={ids.length === 0} onClick={() => onKind(ids, "library")}>
+                {t("listPane.toLibrary")}
+              </button>
+            )}
+            <button className="btn sm" disabled={ids.length === 0} onClick={() => onKind(ids, "archived")}>
+              {t("listPane.toArchive")}
             </button>
             {onRescore && (
               <button className="btn sm" disabled={ids.length === 0} onClick={() => rescore(onRescore)} title={t("listPane.rescoreHint")}>
@@ -584,30 +641,6 @@ export function ListPane({
                 {rescored}
               </span>
             )}
-          </div>
-        ) : (
-          <div className="list-tools">
-            <SortMenu sort={sort} onSort={onSort} group={group} onGroup={onGroup} />
-            {noProfile && sort === "relevance_desc" && (
-              <span className="muted list-note" title={t("listPane.noProfile")}>
-                {t("listPane.noProfile")}
-              </span>
-            )}
-            <button
-              className="tb"
-              onClick={() => {
-                setPicked([]);
-                setAnchor(null);
-                setRescored(null);
-              }}
-              title={t("listPane.pickHint")}
-            >
-              {t("listPane.pick")}
-            </button>
-            <button className="clear" onClick={() => onFacets({ ...NO_FACETS, tagMode: facets.tagMode })} disabled={!hasFacets}>
-              {t("listPane.clear")}
-              <Kbd>Esc</Kbd>
-            </button>
           </div>
         )}
         {picker && picked && (
@@ -637,18 +670,6 @@ export function ListPane({
           )}
         </div>
       )}
-    </section>
-  );
-}
-
-/** The closed list: one button that opens it again (j / k still move the cursor, H11). */
-export function ListRail({ onOpen }: { onOpen: () => void }) {
-  const t = useT();
-  return (
-    <section className="list-rail" aria-label={t("listPane.rail")} data-pane="list">
-      <button className="ib" onClick={onOpen} aria-label={t("listPane.open")} title={t("listPane.open")}>
-        <Icon name="right" />
-      </button>
     </section>
   );
 }

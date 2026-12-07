@@ -1,4 +1,4 @@
-import { test, expect, navItem, list, listCount, callsOf } from "./harness.ts";
+import { test, expect, navItem, list, listCount, callsOf, toRoot } from "./harness.ts";
 import type { Page } from "@playwright/test";
 import { ARTICLES } from "./fixtures.ts";
 
@@ -7,6 +7,7 @@ const unreadIn = (feeds: number[]) => ARTICLES.filter((a) => a.feed_id != null &
 const totalIn = (feeds: number[]) => ARTICLES.filter((a) => a.feed_id != null && feeds.includes(a.feed_id)).length;
 
 async function openFeeds(app: Page) {
+  await toRoot(app);
   await nav(app).getByRole("button", { name: "ソースを管理" }).click();
   await expect(app.locator("main.manage h1")).toHaveText("フィードを管理");
 }
@@ -36,6 +37,7 @@ test("feeds move into a folder; the nav shows it as a scope over its feeds, with
   await expect(folder).toHaveAttribute("title", `未読${unreadIn([1, 2, 3])}件 / 全${totalIn([1, 2, 3])}件`);
   const inside = nav(app).locator(".nav-folder .nav-sub .label");
   await expect(inside).toHaveText(["Postgres Weekly", "Netflix TechBlog", "web.dev"]);
+  await toRoot(app);
   await expect(navItem(app, "Zenn")).toBeVisible();
   await expect(nav(app).locator(".nav-folder", { has: navItem(app, "Zenn") })).toHaveCount(0);
 
@@ -43,6 +45,7 @@ test("feeds move into a folder; the nav shows it as a scope over its feeds, with
   await expect(list(app).locator("h1")).toHaveText("TechFeed");
   await expect(listCount(app)).toHaveText(`${totalIn([1, 2, 3])} / ${totalIn([1, 2, 3])}`);
 
+  await toRoot(app);
   const toggle = nav(app).getByRole("button", { name: "TechFeedを開閉" });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -87,23 +90,28 @@ test("a nav folder's context menu renames it and deletes it, keeping its feeds",
   await createFolder(app, "News");
   await app.getByLabel("LWN.netのフォルダ").selectOption({ label: "News" });
   await expect(app.getByRole("status")).toHaveText("1件を「News」へ移動しました");
+  await toRoot(app);
   await navItem(app, "News").click();
 
+  await toRoot(app);
   await navItem(app, "News").click({ button: "right" });
   await app.getByRole("menuitem", { name: "名前を変更" }).click();
   const name = nav(app).getByLabel("フォルダ名");
   await name.fill("Linux");
   await name.press("Enter");
-  await expect(list(app).locator("h1")).toHaveText("Linux");
   await expect(navItem(app, "Linux"), "the keyboard is back on the renamed row").toBeFocused();
+  await navItem(app, "Linux").click();
+  await expect(list(app).locator("h1")).toHaveText("Linux");
 
+  await toRoot(app);
   await navItem(app, "Linux").click({ button: "right" });
   await app.getByRole("menuitem", { name: "削除" }).click();
   const dialog = app.getByRole("alertdialog", { name: "フォルダ「Linux」を削除しますか？" });
   await expect(dialog).toContainText("中のフィードは残り、フォルダなしになります。");
   await dialog.getByRole("button", { name: "削除", exact: true }).click();
-  await expect(navItem(app, "Linux")).toHaveCount(0);
   await expect(list(app).locator("h1")).toHaveText("すべての記事");
+  await toRoot(app);
+  await expect(navItem(app, "Linux")).toHaveCount(0);
   await openFeeds(app);
   await expect(app.getByLabel("LWN.netのフォルダ")).toHaveValue("");
 });
@@ -120,6 +128,7 @@ test("OPML outlines become folders on import; the palette finds folders", async 
   await expect(app.getByRole("status")).toHaveText("3件中3件を登録");
   const calls = await callsOf(app, "add_feed");
   expect(calls.map((c) => (c as { folder: number | null }).folder === null)).toEqual([false, false, true]);
+  await toRoot(app);
   await expect(navItem(app, "TechFeed")).toBeVisible();
 
   await app.getByRole("button", { name: "OPMLに書き出す" }).click();

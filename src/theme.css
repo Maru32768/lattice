@@ -57,9 +57,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button, select, summary, [role="tab"], input[type="checkbox"], input[type="radio"], label:has(> input[type="file"]) { cursor: pointer; }
 /* `disabled` alone leaves the cursor as it was; the title still shows on hover. */
 :disabled, [aria-disabled="true"], label:has(> input[type="file"]:disabled) { cursor: not-allowed !important; }
-/* The sidebar and the article list are controls, not text to copy; their fields still select. */
-.nav, .nav-rail, .stg > nav, .list, .list-rail { user-select: none; }
-:is(.nav, .list, .stg > nav) :is(input, textarea) { user-select: text; }
+/* The rail and the drawer are controls, not text to copy; their fields still select. */
+.rail, .drawer, .stg > nav { user-select: none; }
+:is(.drawer, .stg > nav) :is(input, textarea) { user-select: text; }
 a { color: var(--acc); }
 code { font-family: var(--mono); }
 :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }

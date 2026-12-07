@@ -91,7 +91,7 @@ test("the tablist holds the tabs alone; arrows, Home and End move between them, 
 });
 
 test("a pane's strip scrolls its active tab into view", async ({ app }) => {
-  await app.setViewportSize({ width: 900, height: 800 });
+  await app.setViewportSize({ width: 640, height: 800 });
   await (await listRow(app, a.title!)).click();
   for (const x of ARTICLES.slice(1, 8)) {
     await (await listRow(app, x.title!)).click({ modifiers: ["Control"] });
@@ -203,7 +203,7 @@ test("a Reader in place of a Page hides its webview, the Page comes back in it, 
 
 test("a chat citation and a palette article open in a new tab on Ctrl / middle click", async ({ app }) => {
   await (await listRow(app, a.title!)).click();
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   await app.getByRole("button", { name: "会話を選ぶ" }).click();
   await app.getByRole("menuitemradio", { name: "MVCCとVACUUMの関係" }).click();
   // [1] cites the second article; a plain click would replace the active tab.

@@ -58,6 +58,9 @@ export type ActionId =
   | "moveUp"
   | "moveDown"
   | "search"
+  | "drawer"
+  | "drawerUp"
+  | "drawerIn"
   | "next"
   | "prev"
   | "listFirst"
@@ -180,6 +183,9 @@ export const ACTIONS: ActionDef[] = [
   { id: "fullscreen", group: "app", keys: ["F11"], inFields: true },
 
   { id: "search", group: "list", keys: ["/"], scope: "list" },
+  { id: "drawer", group: "panes", keys: ["Ctrl+Shift+B", "<prefix> B"], inFields: true },
+  { id: "drawerUp", group: "list", keys: ["H"], scope: "list" },
+  { id: "drawerIn", group: "list", keys: ["L"], scope: "list" },
   { id: "next", group: "list", keys: ["J", "ArrowDown"], scope: "list", counted: true },
   { id: "prev", group: "list", keys: ["K", "ArrowUp"], scope: "list", counted: true },
   { id: "listFirst", group: "list", keys: ["G G"], scope: "list" },

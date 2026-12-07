@@ -1,0 +1,147 @@
+import { test, expect, list, listCount, listTitle, callsOf, drawer, navItem, toRoot } from "./harness.ts";
+import { ARTICLES } from "./fixtures.ts";
+
+const rail = (page: import("@playwright/test").Page) => page.getByRole("navigation", { name: "アイコンレール" });
+const inbox = ARTICLES.filter((a) => a.kind === "feed_inbox");
+
+test("the drawer goes up with ← and h, down with l, and the mouse's back button goes up before the app's history", async ({ app }) => {
+  await expect(listTitle(app)).toHaveText("すべての記事");
+  await drawer(app).getByRole("button", { name: "上の階層へ" }).click();
+  await expect(drawer(app).getByRole("navigation", { name: "ナビゲーション" })).toBeVisible();
+  await expect(list(app)).toBeHidden();
+
+  // l opens the list of the focused entry; h comes back up to it.
+  await navItem(app, "Library").focus();
+  await app.keyboard.press("l");
+  await expect(listTitle(app)).toHaveText("Library");
+  const library = ARTICLES.filter((a) => a.kind === "library").length;
+  await expect(listCount(app)).toHaveText(`${library} / ${library}`);
+  await list(app).locator(".row").first().focus();
+  await app.keyboard.press("h");
+  await expect(navItem(app, "Library")).toBeFocused();
+
+  // An article opened from the list is a visit the history could go back from; over the drawer, XButton1 goes up instead.
+  await navItem(app, "お気に入り").click();
+  await list(app).locator(".row").first().click();
+  await expect(app.locator(".art-title")).toBeVisible();
+  await list(app).locator(".list-h").dispatchEvent("mouseup", { button: 3 });
+  await expect(drawer(app).getByRole("navigation", { name: "ナビゲーション" })).toBeVisible();
+  await expect(app.locator(".art-title")).toBeVisible();
+});
+
+test("unpinned, the drawer opens over the documents from the rail and closes on Esc, a click outside or an opened article", async ({ app }) => {
+  await list(app).locator(".row").first().click();
+  await drawer(app).getByRole("button", { name: "一覧ドロワーを固定" }).click();
+  await expect(drawer(app)).toHaveClass(/overlay/);
+  await app.locator(".art-title").click();
+  await expect(drawer(app)).toBeHidden();
+
+  const toggle = rail(app).getByRole("button", { name: "一覧ドロワーを開く" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(drawer(app)).toBeVisible();
+  await app.keyboard.press("Escape");
+  await expect(drawer(app)).toBeHidden();
+
+  await rail(app).getByRole("button", { name: "Library" }).click();
+  await expect(listTitle(app)).toHaveText("Library");
+  await list(app).locator(".row").nth(1).click();
+  await expect(drawer(app)).toBeHidden();
+
+  // The choice is the window's: it starts unpinned, with the documents the whole width.
+  await app.reload();
+  await expect(app.locator(".art-title")).toBeVisible();
+  await expect(drawer(app)).toBeHidden();
+  await rail(app).getByRole("button", { name: "一覧ドロワーを開く" }).click();
+  await drawer(app).getByRole("button", { name: "一覧ドロワーを固定" }).click();
+  await app.locator(".art-title").click();
+  await expect(drawer(app)).toBeVisible();
+  await expect(drawer(app)).not.toHaveClass(/overlay/);
+});
+
+test("届いたもの takes its rows out to the library or the archive", async ({ app }) => {
+  await rail(app)
+    .getByRole("button", { name: /^届いたもの/ })
+    .click();
+  await expect(listTitle(app)).toHaveText("届いたもの");
+  await expect(listCount(app)).toHaveText(`${inbox.length} / ${inbox.length}`);
+  const [first, second] = inbox;
+  const row = (a: (typeof inbox)[number]) =>
+    list(app)
+      .locator(".row-wrap")
+      .filter({ has: app.locator(`.row[data-id='${a.id}']`) });
+
+  await row(first).hover();
+  await row(first).getByRole("button", { name: "Libraryへ整理" }).click();
+  await expect.poll(() => callsOf(app, "set_article_kind")).toEqual([{ id: first.id, kind: "library" }]);
+  await expect(list(app).locator(`.row[data-id='${first.id}']`)).toHaveCount(0);
+
+  await row(second).hover();
+  await row(second).getByRole("button", { name: "アーカイブ" }).click();
+  await expect(list(app).locator(`.row[data-id='${second.id}']`)).toHaveCount(0);
+  await toRoot(app);
+  await expect(navItem(app, "アーカイブ").locator(".n")).toHaveText("1");
+
+  // The select mode, hidden until asked for, does the same for several rows.
+  await navItem(app, "届いたもの").click();
+  await list(app)
+    .locator(".row")
+    .nth(0)
+    .click({ modifiers: ["Shift"] });
+  await list(app).locator(".row").nth(1).click();
+  const tools = list(app).getByRole("toolbar", { name: "選択した記事の操作" });
+  await tools.getByRole("button", { name: "Libraryへ整理" }).click();
+  await expect.poll(async () => (await callsOf(app, "set_article_kind")).length).toBe(4);
+  await expect(listCount(app)).toHaveText(`${inbox.length - 4} / ${inbox.length - 4}`);
+});
+
+test("the search box searches in place, by kind, and Esc goes back to the list", async ({ app }) => {
+  const box = drawer(app).getByRole("textbox", { name: "検索語" });
+  await box.fill("mvcc");
+  await box.press("Enter");
+  const results = drawer(app).getByRole("region", { name: "検索結果" });
+  await expect(results.locator(".hit")).toHaveCount(4);
+  await expect(list(app)).toBeHidden();
+  expect((await callsOf(app, "search_knowledge")).at(-1)).toMatchObject({ query: "mvcc", kind: "all" });
+
+  await results.getByRole("group", { name: "検索対象" }).getByRole("button", { name: "メモ" }).click();
+  await expect.poll(async () => (await callsOf(app, "search_knowledge")).at(-1)).toMatchObject({ query: "mvcc", kind: "notes" });
+  await expect(results.getByText("該当する箇所はありません。")).toBeVisible();
+
+  await box.press("Escape");
+  await expect(results).toBeHidden();
+  await expect(list(app)).toBeVisible();
+});
+
+test("Study Sites lists the registered sites and registers another", async ({ app }) => {
+  await rail(app).getByRole("button", { name: "Study Sites" }).click();
+  const sites = drawer(app).getByRole("region", { name: "Study Sites" });
+  await expect(sites.getByText("登録したサイトはまだありません。", { exact: false })).toBeVisible();
+  await sites.getByRole("button", { name: "サイトを登録" }).click();
+  await sites.getByRole("textbox", { name: "サイト名" }).fill("Kernel Internals");
+  await sites.getByRole("textbox", { name: "URLプレフィックス" }).fill("https://kernel-internals.org/");
+  await sites.getByRole("button", { name: "登録", exact: true }).click();
+  await expect(sites.locator(".site .t")).toHaveText(["Kernel Internals"]);
+  await expect(sites.locator(".site-prefix")).toHaveText("https://kernel-internals.org/");
+});
+
+test("the rail's jobs show a red dot only on failure, and retry them all from there", async ({ app }) => {
+  const jobs = rail(app).getByRole("button", { name: "処理の失敗2件" });
+  await jobs.click();
+  await app.getByRole("menuitem", { name: "すべて再試行" }).click();
+  await expect.poll(() => callsOf(app, "retry_failed_jobs")).toEqual([{ jobType: null }]);
+  await jobs.click();
+  await app.getByRole("menuitem", { name: "処理状況を開く" }).click();
+  await expect(app.getByRole("tab", { name: /処理状況/ })).toBeVisible();
+});
+
+test("a workbench's list shows its description, and its pad saves in place", async ({ app }) => {
+  await toRoot(app);
+  await drawer(app).getByRole("button", { name: "自由机(Scratch)" }).click();
+  const head = list(app).getByRole("group", { name: "自由机(Scratch)の説明とPad" });
+  await head.getByRole("button", { name: "Pad" }).click();
+  await head.getByRole("textbox", { name: "Pad" }).fill("今日の論点");
+  await head.getByRole("button", { name: "保存" }).click();
+  await expect.poll(async () => (await callsOf(app, "set_workbench_pad")).at(-1)).toMatchObject({ body: "今日の論点", revision: 1 });
+  await expect(head.getByRole("textbox", { name: "Pad" })).toBeHidden();
+});

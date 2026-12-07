@@ -1,4 +1,4 @@
-import { test, expect, navItem, callsOf } from "./harness.ts";
+import { test, expect, navItem, callsOf, toRoot } from "./harness.ts";
 
 const SECTIONS: [string, string[]][] = [
   ["一般", ["表示言語", "起動・タスクバー", "アップデート"]],
@@ -9,7 +9,7 @@ const SECTIONS: [string, string[]][] = [
 ];
 
 test("settings open in a tab of five sections, each with its settings to jump to", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   const heading = app.locator(".stg main h1");
   await expect(nav.locator(".ni:not(.sub) .label")).toHaveText(SECTIONS.map(([s]) => s));
@@ -26,13 +26,14 @@ test("settings open in a tab of five sections, each with its settings to jump to
   await expect(item("AIと翻訳")).toContainText("2モデル");
 
   // A tab like any other: the library stays beside it, and closing it leaves the documents.
+  await toRoot(app);
   await expect(navItem(app, "すべての記事")).toBeVisible();
   await app.getByRole("tab", { name: "設定" }).getByRole("button", { name: "設定を閉じる" }).click();
   await expect(nav).toBeHidden();
 });
 
 test("the launch-at-sign-in and tray switches keep what was chosen", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   const section = (title: string) => nav.locator(".ni").filter({ has: app.locator(".label").getByText(title, { exact: true }) });
   await section("起動・タスクバー").click();
@@ -62,7 +63,7 @@ test("the launch-at-sign-in and tray switches keep what was chosen", async ({ ap
 });
 
 test("翻訳しないサイト shows the stored patterns and saves the edited list", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   await nav
     .locator(".ni")
@@ -83,7 +84,7 @@ test("翻訳しないサイト shows the stored patterns and saves the edited li
 const REFUSED = "http://127.0.0.1:9999の翻訳サーバーに接続できません。サーバーを起動してから、もう一度試してください(connection refused)";
 
 test("the local translation engine shows its server's model and turns off the settings it cannot follow", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   const section = (title: string) => nav.locator(".ni").filter({ has: app.locator(".label").getByText(title, { exact: true }) });
   await section("翻訳").click();
@@ -149,7 +150,7 @@ test("a connection check that answers after a later one leaves the later one's r
       });
     };
   });
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app
     .getByRole("navigation", { name: "設定カテゴリ" })
     .locator(".ni")
@@ -173,7 +174,7 @@ test("a connection check that answers after a later one leaves the later one's r
 });
 
 test("the data folder opens through the backend without a webview-supplied path", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   await nav
     .locator(".ni")
@@ -185,7 +186,7 @@ test("the data folder opens through the backend without a webview-supplied path"
 });
 
 test("the log folder opens through the backend, apart from the data folder", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   await nav
     .locator(".ni")
@@ -198,7 +199,7 @@ test("the log folder opens through the backend, apart from the data folder", asy
 });
 
 test("unused translations are deleted only after a confirmation", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app
     .getByRole("navigation", { name: "設定カテゴリ" })
     .locator(".ni")
@@ -233,7 +234,7 @@ test("portable storage can be opened even though its location cannot be changed"
       return result;
     };
   });
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   await nav
     .locator(".ni")
@@ -246,7 +247,7 @@ test("portable storage can be opened even though its location cannot be changed"
 });
 
 test("article download rules are not exposed in settings", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   await expect(nav.getByRole("button", { name: "通信先の制限", exact: true })).toHaveCount(0);
   await expect(app.getByLabel("許可する通信先", { exact: true })).toHaveCount(0);
@@ -255,7 +256,7 @@ test("article download rules are not exposed in settings", async ({ app }) => {
 });
 test("in a narrow window the provider chain wraps instead of squeezing its selects to nothing", async ({ app }) => {
   await app.setViewportSize({ width: 820, height: 800 });
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app
     .getByRole("navigation", { name: "設定カテゴリ" })
     .locator(".ni")
@@ -269,7 +270,7 @@ test("in a narrow window the provider chain wraps instead of squeezing its selec
 });
 
 test("saving the provider chain sends each step's model and effort, the untouched ones as they were loaded", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("AIプロバイダ", { exact: true }).click();
   await app.getByLabel("1番目のモデル", { exact: true }).selectOption("opus");
   await app.getByLabel("1番目のeffort", { exact: true }).selectOption("high");
@@ -285,7 +286,7 @@ test("saving the provider chain sends each step's model and effort, the untouche
 });
 
 test("自分について and 要約・対話 each save their own instructions without clearing the other's", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   await nav.getByRole("button", { name: "要約・対話" }).click();
   const summary = app.locator("#stg-instructions");
@@ -301,7 +302,7 @@ test("自分について and 要約・対話 each save their own instructions wi
 });
 
 test("要約を自動で作る starts off and saves all articles or an importance threshold", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByRole("button", { name: "要約・対話" }).click();
   const auto = app.getByLabel("要約を自動で作る");
   await expect(auto).toHaveValue("off");
@@ -311,7 +312,7 @@ test("要約を自動で作る starts off and saves all articles or an importanc
 });
 
 test("取り込みフィルタ links to the per-feed filters in the feed manager", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByRole("button", { name: "取り込みフィルタ" }).click();
   await app.locator(".stg main").getByRole("button", { name: "フィードを管理" }).click();
   await expect(app.locator("main.manage h1")).toHaveText("フィードを管理");
@@ -338,7 +339,7 @@ test("the palette opens a settings section by name, and a setting within it", as
 
 test("agent registrations are for one target each, copy what it takes, keep their own roles, and a new token or a deletion asks first", async ({ app }) => {
   await app.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("AIエージェント(MCP)", { exact: true }).click();
   await app.getByLabel("MCPサーバーを動かす").check();
   await expect.poll(() => callsOf(app, "mcp_edit")).toEqual([{ edit: { kind: "enable", on: true } }]);
@@ -476,7 +477,7 @@ test("agent registrations are for one target each, copy what it takes, keep thei
 });
 
 test("an agent whose settings cannot be changed keeps its registration, says why, and can be tried again", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("AIエージェント(MCP)", { exact: true }).click();
   const row = (name: string) => app.locator(".set").filter({ has: app.locator(".h").getByText(name, { exact: true }) });
   const alert = app.getByRole("alert");
@@ -532,7 +533,7 @@ test("the controls wait while an agent's settings are changed", async ({ shell }
   });
   const app = shell;
   await app.goto("/");
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("AIエージェント(MCP)", { exact: true }).click();
   const register = app.getByRole("button", { name: "登録する" });
   const status = app.locator(".stg").getByRole("status");
@@ -562,7 +563,7 @@ test("the controls wait while an agent's settings are changed", async ({ shell }
 });
 
 test("each registration shows its open sessions and latest calls, and the screen keeps up without reopening", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("AIエージェント(MCP)", { exact: true }).click();
   const server = app.getByLabel("MCPサーバーを動かす");
   await server.check();
@@ -627,7 +628,7 @@ test("a status read that answers after a new token does not bring back the old c
   const app = shell;
   await app.goto("/");
   await app.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("AIエージェント(MCP)", { exact: true }).click();
   const reads = () => callsOf(app, "mcp_status").then((c) => c.length);
   await expect.poll(reads).toBeGreaterThan(0);
@@ -656,7 +657,7 @@ test("a status read that answers after a newer one does not put older activity b
   });
   const app = shell;
   await app.goto("/");
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("AIエージェント(MCP)", { exact: true }).click();
   const reads = () => callsOf(app, "mcp_status").then((c) => c.length);
   await expect.poll(reads).toBeGreaterThan(0);
@@ -683,7 +684,7 @@ test("a status read that answers after a newer one does not put older activity b
 });
 
 test("serving to a phone shows the QR code, warns about the open network, and a new token changes the address", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("スマホで読む", { exact: true }).click();
   const blk = app.locator("#stg-mobile");
   await expect(blk.getByRole("img", { name: "スマホで開くQRコード" })).toHaveCount(0);
@@ -710,7 +711,7 @@ test("serving to a phone shows the QR code, warns about the open network, and a 
 });
 
 test("the snapshot asks for everything before it turns on, then shows its QR code", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("スマホで読む", { exact: true }).click();
   const blk = app.locator("#stg-mobile");
   await expect(blk.getByRole("button", { name: "今すぐ公開" })).toBeDisabled();
@@ -734,7 +735,7 @@ test("the snapshot asks for everything before it turns on, then shows its QR cod
 });
 
 test("a bucket nothing reaches any more can be given up, after the screen says what that leaves behind", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("スマホで読む", { exact: true }).click();
   const blk = app.locator("#stg-mobile");
   await blk.getByLabel("スナップショットを公開").check();
@@ -756,7 +757,7 @@ test("a bucket nothing reaches any more can be given up, after the screen says w
 });
 
 test("Tailscale Serve is turned on from the screen, and its address becomes the one the phone opens", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("スマホで読む", { exact: true }).click();
   const blk = app.locator("#stg-mobile");
   await expect(blk.getByText("このPCのアドレスはhttps://desktop.example.ts.net/です。まだこのポートに中継していません。")).toBeVisible();

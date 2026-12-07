@@ -1,4 +1,4 @@
-import { test, expect, callsOf, chatScope, list, navItem, pickScope, scopeDialog } from "./harness.ts";
+import { test, expect, callsOf, chatScope, list, navItem, pickScope, scopeDialog, toRoot } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 import type { Locator, Page } from "@playwright/test";
 
@@ -20,7 +20,7 @@ const openScopeUntil = (app: Page, check: () => Promise<void>) =>
 const setSize = async (app: Page) => Number(await scopeDialog(app).getByRole("option").first().getAttribute("aria-setsize"));
 
 test("the chat budget sends the setting and keeps it when the section is reopened", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await section(app, "要約・対話").click();
   const budget = app.getByLabel("対話で使う範囲");
   await expect(budget).toHaveValue("standard");
@@ -33,14 +33,14 @@ test("the chat budget sends the setting and keeps it when the section is reopene
 });
 
 test("with 1行ならEnter, Enter sends a one-line question; once it has two lines Enter is a newline and Ctrl+Enter sends", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await section(app, "要約・対話").click();
   const sendKey = app.getByLabel("送信キー");
   await expect(sendKey).toHaveValue("ctrlEnter");
   await sendKey.selectOption({ label: "1行ならEnter、2行以上ならCtrl+Enterで送信" });
   await app.keyboard.press("Escape");
 
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const q = app.getByLabel("質問", { exact: true });
   const asked = async () => (await callsOf(app, "chat_ask")).map((a) => (a as { question: string }).question);
   await q.fill("one line");
@@ -65,7 +65,7 @@ test("Vim with Enter as the send key: insert-mode Enter is a new line, normal-mo
   });
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "対話" }).click();
   const q = shell.getByRole("textbox", { name: "質問", exact: true });
   await q.click();
   const asked = async () => (await callsOf(shell, "chat_ask")).map((a) => (a as { question: string }).question);
@@ -83,14 +83,14 @@ test("Vim with Enter as the send key: insert-mode Enter is a new line, normal-mo
 });
 
 test("Vim keys in the chat input: off by default, modes, motions, edits, undo, Ctrl+Enter sends", async ({ app }) => {
-  const chatButton = app.locator(".nav").getByRole("button", { name: "対話" });
+  const chatButton = app.locator(".rail").getByRole("button", { name: "対話" });
   await chatButton.click();
   const plain = app.getByLabel("質問", { exact: true });
   await plain.fill("plain");
   await plain.press("Escape");
   await expect(app.locator(".vim-mode")).toHaveCount(0);
 
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await section(app, "Vim").click();
   await app.getByLabel("対話の入力欄とメモでVimキーバインドを使う").check();
   await chatButton.click();
@@ -140,7 +140,7 @@ test("the chat scope offers each open article and all of them, and follows the t
   await list(app)
     .locator(".row", { hasText: b.title! })
     .click({ modifiers: ["Control"] });
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const scope = chatScope(app);
   const picker = scopeDialog(app);
   const options = picker.getByRole("option");
@@ -178,7 +178,7 @@ test("the chat scope offers each open article and all of them, and follows the t
 });
 
 test("in the chat scope the arrows pass over headings and disabled options, a search narrows and marks, and Esc closes", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const scope = chatScope(app);
   const picker = scopeDialog(app);
   const search = picker.getByRole("combobox", { name: "範囲を検索" });
@@ -241,7 +241,7 @@ test("in the chat scope the mouse moves the highlight but never the list, nor ta
     await Promise.all(Array.from({ length: 200 }, (_, i) => invoke("add_tag", { id, name: `zz-${String(i).padStart(4, "0")}` })));
     await window.__e2e.emit("article-changed", id);
   }, id);
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   await openScopeUntil(app, async () => expect(await setSize(app)).toBeGreaterThan(200));
   const picker = scopeDialog(app);
   const listbox = picker.getByRole("listbox", { name: "質問の範囲" });
@@ -287,7 +287,7 @@ test("an open scope list holds still while the library changes, and lists the ch
       { ids, name },
     );
   await tag([ARTICLES[0].id], "solo");
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const picker = scopeDialog(app);
   await openScopeUntil(app, async () => {
     await picker.getByRole("combobox", { name: "範囲を検索" }).fill("solo");
@@ -332,7 +332,7 @@ test("a failed library read leaves the chat scope loading until the other reads 
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   await expect(shell.getByRole("alert"), "the failed read is reported").toContainText("relevance_status failed");
-  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "対話" }).click();
   await chatScope(shell).click();
   const picker = scopeDialog(shell);
   await expect(picker.getByText("読み込み中…")).toBeVisible();
@@ -353,7 +353,7 @@ test("a scope picked from the open list after it left the library is the one the
       { cmd, id },
     );
   await solo("add_tag");
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const picker = scopeDialog(app);
   const option = picker.getByRole("option", { name: "#solo(1件)" });
   await openScopeUntil(app, async () => {
@@ -379,7 +379,7 @@ test("the chat scope says it is loading until the library has, with the search t
   });
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "対話" }).click();
   await expect(chatScope(shell), "the chip names the scope meanwhile").toHaveText("全記事");
   await chatScope(shell).click();
   const picker = scopeDialog(shell);
@@ -397,7 +397,7 @@ test("the chat scope says it is loading until the library has, with the search t
 
 test("a scope the user picked stays when an article opens, in the document beside the conversation", async ({ app }) => {
   await list(app).locator(".row", { hasText: ARTICLES[1].title! }).click();
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   await expect(app.locator(".dpane"), "split off beside the article").toHaveCount(2);
   await pickScope(app, "全記事");
   await list(app).locator(".row", { hasText: ARTICLES[0].title! }).click();
@@ -413,18 +413,20 @@ test("a scope chosen from outside shows on the chip, and one the list no longer 
   const scope = chatScope(app);
   await expect(scope).toHaveText(`#kafka(${ARTICLES.filter((x) => x.tags.includes("kafka")).length}件)`);
 
-  await navItem(app, "未読").click();
-  await pickScope(app, "現在の一覧: 未読");
+  await toRoot(app);
+  await navItem(app, "お気に入り").click();
+  await pickScope(app, "現在の一覧: お気に入り");
+  await toRoot(app);
   await navItem(app, "すべての記事").click();
-  await expect(scope).toHaveText("現在の一覧: 未読");
+  await expect(scope).toHaveText("現在の一覧: お気に入り");
   await scope.click();
   await expect(scopeDialog(app).getByRole("option", { name: "全記事", exact: true })).toBeVisible();
-  await expect(scopeDialog(app).getByRole("option", { name: "現在の一覧: 未読" }), "no longer offered").toHaveCount(0);
+  await expect(scopeDialog(app).getByRole("option", { name: "現在の一覧: お気に入り" }), "no longer offered").toHaveCount(0);
   await app.keyboard.press("Escape");
   const q = app.locator("#chat-q");
-  await q.fill("未読の要点は？");
+  await q.fill("お気に入りの要点は？");
   await q.press("Control+Enter");
-  await expect.poll(() => askedScopes(app)).toEqual([{ kind: "filter", filter: { kind: "unread" } }]);
+  await expect.poll(() => askedScopes(app)).toEqual([{ kind: "filter", filter: { kind: "favorites" } }]);
 });
 
 test("the chat scope lists thousands of tags while drawing only the ones in view, and reaches the last by search", async ({ app }) => {
@@ -435,7 +437,7 @@ test("the chat scope lists thousands of tags while drawing only the ones in view
     await window.__e2e.emit("article-changed", id);
     return ((await invoke("list_tags")) as { name: string }[]).at(-1)!.name;
   }, id);
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const scope = chatScope(app);
   const picker = scopeDialog(app);
   const options = picker.getByRole("option");
@@ -492,7 +494,7 @@ test("at the pane's narrowest, the send row fits Vim's mode, a long model ID and
   await shell.addInitScript(() => localStorage.setItem("lattice.chatVim", "on"));
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "対話" }).click();
   await shell.locator(".chat").evaluate((e) => (e.style.width = "320px"));
   await chooseAI(shell, ["Anthropic API"], "その他(モデルIDを入力)");
   await shell.getByLabel("回答するモデルのID").fill("claude-a-very-long-model-id-that-does-not-fit");
@@ -505,7 +507,7 @@ test("at the pane's narrowest, the send row fits Vim's mode, a long model ID and
 });
 
 test("Enter in the model ID box keeps the drafted question", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const q = app.locator("#chat-q");
   await q.fill("draft question");
   await chooseAI(app, ["Claude CLI"], "その他(モデルIDを入力)");
@@ -517,7 +519,7 @@ test("Enter in the model ID box keeps the drafted question", async ({ app }) => 
 });
 
 test("opening a conversation on a custom model leaves the keyboard where it was", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const q = app.locator("#chat-q");
   await chooseAI(app, ["Claude CLI"], "その他(モデルIDを入力)");
   await app.getByLabel("回答するモデルのID").fill("my-model");
@@ -533,7 +535,7 @@ test("opening a conversation on a custom model leaves the keyboard where it was"
 });
 
 test("each conversation asks the AI chosen for it, and opening it again brings the choice back", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const ai = app.getByRole("button", { name: "回答するAI" });
   const modelId = app.getByLabel("回答するモデルのID");
   const radio = (name: string) => app.getByRole("menuitemradio", { name, exact: true });
@@ -665,7 +667,7 @@ for (const vim of [false, true]) {
     }, vim);
     await page.goto("/");
     await expect(list(page).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-    await page.locator(".nav").getByRole("button", { name: "対話" }).click();
+    await page.locator(".rail").getByRole("button", { name: "対話" }).click();
     const input = page.getByRole("textbox", { name: "質問", exact: true });
     await input.click();
     await holdSends(page);
@@ -756,7 +758,7 @@ for (const vim of [false, true]) {
 }
 
 test("deleting a conversation asks first, and Esc keeps it", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const pick = app.getByRole("button", { name: "会話を選ぶ" });
   await pick.click();
   await app.getByRole("menuitemradio", { name: "Kafkaのexactly-once" }).click();
@@ -778,9 +780,9 @@ test("deleting a conversation asks first, and Esc keeps it", async ({ app }) => 
 });
 
 test("a conversation tab out of view and back keeps the conversation, the draft, the scope and an answer still coming", async ({ app }) => {
-  const dock = () => app.locator(".nav").getByRole("button", { name: "対話" });
+  const dock = () => app.locator(".rail").getByRole("button", { name: "対話" });
   const pane = app.getByRole("region", { name: "対話", exact: true });
-  const away = () => app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  const away = () => app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await dock().click();
   await pickScope(app, "全記事");
   await app.evaluate(() => {

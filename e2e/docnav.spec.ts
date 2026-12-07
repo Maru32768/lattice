@@ -671,6 +671,8 @@ test("find counts what a reader can open to only once it is open", async ({ read
 });
 
 test("a match is not left under the find bar", async ({ reader }) => {
+  // A pane narrow enough that the bar spans the match's line.
+  await reader.setViewportSize({ width: 1150, height: 900 });
   const clearance = () => reader.locator("#p2").evaluate((el) => el.closest(".doc-scroll")!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
   await reader.locator("#p2").evaluate((el) => el.scrollIntoView({ block: "end" }));
   expect(await clearance()).toBeLessThan(5);
@@ -755,7 +757,7 @@ test("yy copies the article's URL, and Ctrl+Shift+P prints", async ({ reader }) 
 });
 
 test("the print key prints only a Reader: anywhere else the print styles leave a blank sheet", async ({ reader }) => {
-  await reader.locator(".nav").getByRole("button", { name: "設定", exact: true }).click();
+  await reader.locator(".rail").getByRole("button", { name: "設定", exact: true }).click();
   await reader.locator(".stg main").click({ position: { x: 5, y: 5 } });
   await reader.keyboard.press("Control+Shift+P");
   expect(await reader.evaluate(() => (window as unknown as { __printed?: number }).__printed)).toBeUndefined();
@@ -1002,7 +1004,7 @@ base("yy under the hint keeps the keyboard in the app until the URL is copied, t
 });
 
 test("yy in the chat log leaves the Reader beside it alone", async ({ reader }) => {
-  await reader.locator(".nav").getByRole("button", { name: "対話", exact: true }).click();
+  await reader.locator(".rail").getByRole("button", { name: "対話", exact: true }).click();
   await reader.locator(".chat-log").click({ position: { x: 5, y: 5 } });
   await press(reader, "y", "y");
   expect(await reader.evaluate(() => (window as unknown as { __clip?: string }).__clip)).toBeUndefined();
@@ -1020,12 +1022,12 @@ base("yy in the chat log or on Settings leaves the Page tab beside it alone", as
   await expect(shell.locator(".page-host")).toBeVisible();
   const clip = () => shell.evaluate(() => (window as unknown as { __clip?: string }).__clip);
 
-  await shell.locator(".nav").getByRole("button", { name: "対話", exact: true }).click();
+  await shell.locator(".rail").getByRole("button", { name: "対話", exact: true }).click();
   await shell.locator(".chat-log").click({ position: { x: 5, y: 5 } });
   await press(shell, "y", "y");
   expect(await clip(), "from the chat log").toBeUndefined();
 
-  await shell.locator(".nav").getByRole("button", { name: "設定", exact: true }).click();
+  await shell.locator(".rail").getByRole("button", { name: "設定", exact: true }).click();
   await shell.locator(".stg main").click({ position: { x: 5, y: 5 } });
   await press(shell, "y", "y");
   expect(await clip(), "from Settings").toBeUndefined();
@@ -1058,6 +1060,6 @@ base("a quote fills the conversation once and is not taken again when its tab co
   await expect(shell.locator("#chat-q"), "back in view without duplicating the quote").toHaveValue("> first\n> second\n");
   await shell.locator("#chat-q").fill("");
   await shell.reload();
-  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "対話" }).click();
   await expect(shell.locator("#chat-q"), "a cleared draft does not pull the old quote back").toHaveValue("");
 });

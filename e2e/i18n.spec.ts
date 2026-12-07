@@ -1,8 +1,8 @@
-import { test, expect, callsOf, navItem } from "./harness.ts";
+import { test, expect, callsOf, navItem, toRoot, listActions } from "./harness.ts";
 
 test("the display language switches live in Settings and sends the backend setting", async ({ app }) => {
   expect(await callsOf(app, "set_ui_language"), "the first start stores the detected language").toContainEqual({ lang: "ja" });
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   await nav.getByRole("button", { name: "表示言語" }).click();
   await app.getByLabel("表示言語").selectOption("en");
@@ -20,11 +20,14 @@ test("the display language switches live in Settings and sends the backend setti
   await expect(app.getByLabel("Provider for step 1")).toBeVisible();
 
   await app.getByRole("tab", { name: "Settings" }).getByRole("button", { name: "Close Settings" }).click();
-  await expect(navItem(app, "All articles")).toBeVisible();
+  await toRoot(app);
+  await navItem(app, "All articles").click();
   await expect(app.getByRole("region", { name: "Articles" }).locator(".row").first()).toBeVisible();
-  await expect(app.getByRole("button", { name: "Sort and group" })).toContainText("Date added, newest first");
+  await listActions(app).click();
+  await expect(app.getByRole("menuitemradio", { name: "Date added, newest first" })).toBeChecked();
+  await app.keyboard.press("Escape");
 
-  await app.locator(".nav").getByRole("button", { name: "Settings" }).click();
+  await app.locator(".rail").getByRole("button", { name: "Settings" }).click();
   await navEn.getByRole("button", { name: "Display language" }).click();
   await app.getByLabel("Display language").selectOption("ja");
   await expect(app.locator(".stg main h1")).toHaveText("一般");

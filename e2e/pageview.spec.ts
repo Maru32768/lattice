@@ -1,5 +1,5 @@
 // The page webview's visibility as the UI drives it (the native webview itself is not in the mock).
-import { test, expect, callsOf, list, navItem } from "./harness.ts";
+import { test, expect, callsOf, list, navItem, toRoot, openJobs } from "./harness.ts";
 import { GROUPS } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 
@@ -18,7 +18,7 @@ test("a view's tab over the page hides it, and coming back shows it with no hide
   // StrictMode mounts the view twice: no hide goes out between the two mounts' shows.
   expect(await shows(shell)).not.toContain("hide");
 
-  await navItem(shell, "処理状況").click();
+  await openJobs(shell);
   await expect.poll(async () => (await shows(shell)).at(-1)).toBe("hide");
   const before = (await shows(shell)).length;
   await shell.locator(".dpane").getByRole("tab").first().click();
@@ -65,8 +65,9 @@ test("saving a page while a group's list is open puts it in that group too", asy
     window.__e2e.emit("browser-page", { tab: "k1", url: "https://example.com/p", loading: false, can_go_back: false, can_go_forward: false }),
   );
   const group = GROUPS[0];
+  await toRoot(shell);
   await navItem(shell, group.name).click();
-  const save = shell.getByRole("button", { name: "ライブラリに保存" });
+  const save = shell.getByRole("button", { name: "オフライン用に保存" });
   await expect(save).toHaveAttribute("title", new RegExp(`開いているグループ「${group.name}」にも入れます`));
   await save.click();
   await expect.poll(async () => (await callsOf(shell, "group_add")).at(-1)).toMatchObject({ id: group.id });
@@ -123,7 +124,7 @@ test("a page its webview already shows, in a window just opened, is not left loa
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => (await callsOf(shell, "browser_open")).length).toBeGreaterThan(0);
-  await expect(shell.getByRole("button", { name: "ライブラリに保存" })).toBeEnabled();
+  await expect(shell.getByRole("button", { name: "オフライン用に保存" })).toBeEnabled();
   await expect(shell.locator(".page-progress.on")).toHaveCount(0);
 });
 
@@ -139,7 +140,7 @@ test("a page saved while it moves to an anchor shows as saved", async ({ shell }
   const report = (to: string) =>
     shell.evaluate((p) => window.__e2e.emit("browser-page", p), { tab: "k1", url: to, loading: false, can_go_back: false, can_go_forward: false });
   await report(url);
-  await shell.getByRole("button", { name: "ライブラリに保存" }).click();
+  await shell.getByRole("button", { name: "オフライン用に保存" }).click();
   await expect.poll(async () => (await callsOf(shell, "save_page")).length).toBe(1);
   await report(`${url}#part`);
   await expect(shell.locator(".docbar .url-pill")).toHaveAttribute("title", `${url}#part`);

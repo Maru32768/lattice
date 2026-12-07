@@ -1,5 +1,5 @@
 // Stickies: asking about a passage in the Reader, and the answer that stays beside it.
-import { test, expect, callsOf, holdEvents, invoke, list, listRow, navItem, selectWord, storedNote, typedAsAnotherSaves } from "./harness.ts";
+import { test, expect, callsOf, holdEvents, invoke, list, listRow, selectWord, storedNote, typedAsAnotherSaves } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID } from "./fixtures.ts";
 import type { Locator, Page } from "@playwright/test";
 
@@ -25,6 +25,8 @@ async function openSnapshot(page: Page) {
 
 /** One article long enough to scroll. `translated` by the sentence. */
 async function makeLong(shell: Page, sentences = 1, tail = "", translated = false) {
+  // The drawer as wide as the sidebar and the list were together, so the article keeps the widths these tests size the window for.
+  await shell.addInitScript(() => localStorage.setItem("lattice.paneWidths", JSON.stringify({ drawer: 585 })));
   await shell.route(/\/fixtures\.ts(\?|$)/, async (route) => {
     const res = await route.fetch();
     const more = `genericBlocks = ((plain) => (a) => (a.id === ${LONG_ID} ? [...plain(a), ...Array.from({ length: 80 }, (_, i) => ['paragraph', Array(${sentences}).fill(\`Paragraph \${i} of the long article.\`).join(' '), ${translated ? "'訳文'" : "null"}]), ${tail}] : plain(a)))(genericBlocks);
@@ -56,7 +58,7 @@ const scrollTo = (page: Page, block: string, where: ScrollLogicalPosition) => pa
 async function startNarrow(shell: Page, sentences = 1) {
   await shell.setViewportSize({ width: 1200, height: 800 });
   await startLong(shell, sentences);
-  await expect(shell.locator(".nav")).toBeVisible();
+  await expect(shell.locator(".drawer")).toBeVisible();
   await expect(list(shell)).toBeVisible();
   expect(await doc(shell).evaluate((el) => el.clientWidth)).toBeLessThan(720);
 }
@@ -950,7 +952,7 @@ test("the line being read stays at the top of the view through a narrow pane and
   }
   // A jump as the pane changes is where the reader asked to go.
   await shell.locator(paraBlock(60)).evaluate((el) => {
-    document.querySelector<HTMLElement>(".list")!.style.display = "none";
+    document.querySelector<HTMLElement>(".drawer")!.style.display = "none";
     el.scrollIntoView({ block: "start" });
   });
   await expect(column).toHaveCount(1);
@@ -969,7 +971,7 @@ test("the line being read stays at the top of the view as a border is dragged th
   await frames(shell);
   const passed = async () => (await boxOf(doc(shell))).y - (await boxOf(shell.locator(paraBlock(45)))).y;
   const before = await passed();
-  const border = await boxOf(shell.locator(".splitter.at-list"));
+  const border = await boxOf(shell.locator(".splitter.at-drawer"));
   const [x, y] = [border.x + border.width / 2, border.y + 300];
   await shell.mouse.move(x, y);
   await shell.mouse.down();
@@ -1946,8 +1948,8 @@ test("a press that begins outside the article leaves what is selected without a 
   await drag(shell, paraBlock(2), paraBlock(2));
   await doc(shell).evaluate((el) => (el.scrollTop += 20));
   await expect(bar(shell)).toHaveCount(0);
-  const border = await boxOf(shell.locator(".splitter.at-list"));
-  const nav = await boxOf(shell.locator(".nav"));
+  const border = await boxOf(shell.locator(".splitter.at-drawer"));
+  const nav = await boxOf(shell.locator(".drawer"));
   for (const [x, y] of [
     [nav.x + nav.width - 4, nav.y + nav.height - 3],
     [border.x + border.width / 2, border.y + 300],
@@ -4467,7 +4469,7 @@ test("単語を登録 on a 用語 sticky saves its word in its sentence with wha
     await expect(sticky.getByRole("button", { name: "単語を登録" })).toHaveCount(0);
   }
 
-  await navItem(app, "単語帳").click();
+  await app.locator(".rail").getByRole("button", { name: "知識" }).click();
   const row = app.locator(".vocab tbody tr").filter({ has: app.locator(".hw").getByText("snapshot", { exact: true }) });
   await expect(row.locator(".explain")).toHaveText(explanation);
 });
@@ -4608,7 +4610,7 @@ test("単語を登録: the word list shows the sentence a 用語 sticky explaine
     .getByRole("button", { name: /単語を登録/ })
     .click();
   await expect.poll(async () => (await callsOf(app, "vocab_add")).map((c) => (c as { capture: { block_id: number } }).capture.block_id)).toEqual([106, 102]);
-  await navItem(app, "単語帳").click();
+  await app.locator(".rail").getByRole("button", { name: "知識" }).click();
   const row = app.locator(".vocab tbody tr").filter({ has: app.locator(".hw").getByText("snapshot", { exact: true }) });
   await expect(row.locator(".ctx")).toContainText("Write skew is still possible under snapshot isolation.");
   await expect(row.locator(".explain")).toHaveText(/^選んだ箇所の説明です。/);

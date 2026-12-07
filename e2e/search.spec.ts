@@ -1,4 +1,4 @@
-import { test, expect, list, callsOf, navItem } from "./harness.ts";
+import { test, expect, list, callsOf, navItem, toRoot } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID, blocksOf } from "./fixtures.ts";
 
 const title = (id: number) => ARTICLES.find((a) => a.id === id)!.title!;
@@ -6,26 +6,28 @@ const title = (id: number) => ARTICLES.find((a) => a.id === id)!.title!;
 // paragraph each in the three other articles tagged mvcc.
 const groups = [SNAPSHOT_ID, 2, 31, 36].map(title);
 
-test("search groups hits by article, filters by match type, and Esc leaves it", async ({ app }) => {
+test("search groups hits by article, searches by kind, and Esc leaves it", async ({ app }) => {
   await app.keyboard.press("/");
   const pane = app.getByRole("region", { name: "検索結果" });
-  await expect(pane.getByRole("textbox", { name: "検索語" })).toBeFocused();
+  await expect(app.getByRole("textbox", { name: "検索語" })).toBeFocused();
   await app.keyboard.type("mvcc");
   await app.keyboard.press("Enter");
-  await expect.poll(() => callsOf(app, "search_blocks")).toEqual([{ query: "mvcc", articles: ARTICLES.map((a) => a.id) }]);
+  await expect.poll(() => callsOf(app, "search_knowledge")).toEqual([{ query: "mvcc", kind: "all", articles: ARTICLES.map((a) => a.id) }]);
 
   await expect(pane.locator(".search-count")).toHaveText("4 block · 4記事");
   await expect(pane.locator(".sgrp .at")).toHaveText(groups);
   await expect(pane.locator(".sgrp").first().locator(".mt")).toHaveText(/^意味/);
 
-  const method = pane.getByRole("group", { name: "検索方式" });
-  await method.getByRole("button", { name: "全文" }).click();
-  await expect(pane.locator(".sgrp .at")).toHaveText(groups.slice(1));
-  await method.getByRole("button", { name: "意味" }).click();
-  await expect(pane.locator(".sgrp .at")).toHaveText(groups.slice(0, 3));
-  await method.getByRole("button", { name: "すべて" }).click();
+  const kind = pane.getByRole("group", { name: "検索対象" });
+  await kind.getByRole("button", { name: "記事" }).click();
+  await expect.poll(async () => (await callsOf(app, "search_knowledge")).at(-1)).toMatchObject({ query: "mvcc", kind: "articles" });
+  await expect(pane.locator(".sgrp .at")).toHaveText(groups);
+  await kind.getByRole("button", { name: "Concepts" }).click();
+  await expect(pane.locator(".hit")).toHaveCount(0);
+  await kind.getByRole("button", { name: "すべて" }).click();
+  await expect(pane.locator(".hit")).toHaveCount(4);
 
-  await pane.getByRole("textbox", { name: "検索語" }).focus();
+  await app.getByRole("textbox", { name: "検索語" }).focus();
   await app.keyboard.press("Escape");
   await expect(pane).toBeHidden();
   await expect(list(app)).toBeVisible();
@@ -55,10 +57,11 @@ test("the arrows move through the hits and Enter opens the Reader at the hit blo
 });
 
 test("the search scope picker shows the list's scope, with the chat's groups but no tags", async ({ app }) => {
-  await navItem(app, "重要").click();
+  await toRoot(app);
+  await navItem(app, "届いたもの").click();
   await app.keyboard.press("/");
   const scope = app.getByLabel("検索範囲");
-  await expect(scope.locator("option:checked")).toHaveText("重要");
+  await expect(scope.locator("option:checked")).toHaveText("届いたもの");
   const labels = await scope.locator("optgroup").evaluateAll((gs) => gs.map((g) => g.getAttribute("label")));
   expect(labels).toEqual(["グループ", "ソース"]);
   await scope.selectOption({ label: "手動追加" });
@@ -78,7 +81,7 @@ test("facets restrict candidates before the search page limit and rerun an activ
   await app.getByRole("dialog", { name: "タグで絞り込む" }).getByRole("combobox", { name: "タグを検索" }).fill("crdt");
   await app.getByRole("dialog", { name: "タグで絞り込む" }).getByRole("option", { name: /^crdt/ }).click();
   await app.keyboard.press("Escape");
-  await expect.poll(async () => (await callsOf(app, "search_blocks")).at(-1)).toEqual({ query: "a", articles: [selected.id] });
+  await expect.poll(async () => (await callsOf(app, "search_knowledge")).at(-1)).toEqual({ query: "a", kind: "all", articles: [selected.id] });
   await expect(pane.locator(".sgrp .at")).toHaveText([selected.title!]);
 
   await pane.getByRole("button", { name: "ソース", exact: true }).click();
@@ -87,7 +90,7 @@ test("facets restrict candidates before the search page limit and rerun an activ
     .getByRole("button", { name: /Postgres Weekly/ })
     .click();
   await app.keyboard.press("Escape");
-  await expect.poll(async () => (await callsOf(app, "search_blocks")).at(-1)).toEqual({ query: "a", articles: [] });
+  await expect.poll(async () => (await callsOf(app, "search_knowledge")).at(-1)).toEqual({ query: "a", kind: "all", articles: [] });
   await expect(pane.locator(".search-count")).toHaveText("0 block · 0記事");
   await expect(pane.locator(".hit")).toHaveCount(0);
 });
@@ -102,7 +105,7 @@ test("an older search response cannot replace results after its scope changes", 
     let held = false;
     internals.invoke = (cmd: string, args?: unknown, options?: unknown): Promise<unknown> => {
       const result: Promise<unknown> = Promise.resolve(Reflect.apply(invoke, internals, [cmd, args, options]));
-      if (cmd !== "search_blocks" || held) {
+      if (cmd !== "search_knowledge" || held) {
         return result;
       }
       held = true;
@@ -121,7 +124,7 @@ test("an older search response cannot replace results after its scope changes", 
   await app.keyboard.press("/");
   await app.keyboard.type("a");
   await app.keyboard.press("Enter");
-  await expect.poll(async () => (await callsOf(app, "search_blocks")).length).toBe(1);
+  await expect.poll(async () => (await callsOf(app, "search_knowledge")).length).toBe(1);
   const pane = app.getByRole("region", { name: "検索結果" });
   await pane.getByLabel("検索範囲").selectOption({ label: "お気に入り" });
   const favorites = ARTICLES.filter((a) => a.favorite);
@@ -141,12 +144,12 @@ test("an older search response cannot replace results after its scope changes", 
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   });
   await expect(pane.locator(".sgrp .at")).toHaveText(expected);
-  await expect.poll(async () => (await callsOf(app, "search_blocks")).length).toBe(2);
+  await expect.poll(async () => (await callsOf(app, "search_knowledge")).length).toBe(2);
 });
 
-test("recent searches show under the empty search box, not in the nav, and rerun on a click", async ({ app }) => {
+test("recent searches show under the empty search box, not in the drawer's lists, and rerun on a click", async ({ app }) => {
   const pane = app.getByRole("region", { name: "検索結果" });
-  const box = pane.getByRole("textbox", { name: "検索語" });
+  const box = app.getByRole("textbox", { name: "検索語" });
   const recent = pane.getByRole("group", { name: "最近の検索" });
   await app.keyboard.press("/");
   await expect(recent).toHaveCount(0);
@@ -158,12 +161,16 @@ test("recent searches show under the empty search box, not in the nav, and rerun
   await expect(recent, "hidden while the box holds a query").toHaveCount(0);
   await expect(app.locator(".nav").getByText("最近の検索")).toHaveCount(0);
 
+  // Emptied, the box leaves the search; back in it, the recent queries wait under it.
   await box.fill("");
+  await expect(pane).toBeHidden();
+  await box.press("Escape");
+  await app.keyboard.press("/");
   await expect(recent.getByRole("button")).toHaveText(["postgres", "mvcc"]);
   await recent.getByRole("button", { name: "mvcc" }).click();
   await expect(box).toHaveValue("mvcc");
   await expect(recent).toHaveCount(0);
-  expect((await callsOf(app, "search_blocks")).at(-1)).toMatchObject({ query: "mvcc" });
+  expect((await callsOf(app, "search_knowledge")).at(-1)).toMatchObject({ query: "mvcc" });
 
   await box.press("Escape");
   await app.keyboard.press("/");

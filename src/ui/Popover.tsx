@@ -9,6 +9,8 @@ import { Icon } from "./Icon";
  * React state so opening a menu re-renders only the Page views, not the whole app (H8).
  */
 let rects: DOMRect[] = [];
+/** Covers that leave the keys to the shell (the list drawer opened over the documents): not what `openOverlays` counts. */
+const keyless = new Set<DOMRect>();
 /** The page webviews drawn now, by tab key (their placeholders' rectangles); one hidden behind its still is not here. */
 const pages = new Map<string, () => DOMRect | undefined>();
 const watchers = new Set<() => void>();
@@ -17,18 +19,22 @@ const watch = (w: () => void) => {
   watchers.add(w);
   return () => void watchers.delete(w);
 };
-/** Reports an overlay's rectangle; returns the function that withdraws it. */
-export function coverRect(r: DOMRect) {
+/** Reports an overlay's rectangle; returns the function that withdraws it. `keys`: it owns the keyboard while open. */
+export function coverRect(r: DOMRect, keys = true) {
   rects = [...rects, r];
+  if (!keys) {
+    keyless.add(r);
+  }
   notify();
   return () => {
     rects = rects.filter((x) => x !== r);
+    keyless.delete(r);
     notify();
   };
 }
-export const CoverContext = createContext<(r: DOMRect) => () => void>(coverRect);
-/** How many overlays are open now. */
-export const openOverlays = () => rects.length;
+export const CoverContext = createContext<(r: DOMRect, keys?: boolean) => () => void>(coverRect);
+/** How many overlays that own the keys are open now. */
+export const openOverlays = () => rects.length - keyless.size;
 /** Whether an open overlay overlaps `ref`'s element. */
 export function useCovered(ref: React.RefObject<HTMLElement | null>) {
   return useSyncExternalStore(watch, () => {
@@ -50,7 +56,7 @@ export function pageDrawn(key: string, rect: (() => DOMRect | undefined) | null)
  * Reports `ref`'s rectangle while `open`. Returns whether no page webview is drawn under it any more: a backdrop
  * shown before that dims the app at once and the page only when its still replaces it (H22, as for surfaces).
  */
-export function useCover(ref: React.RefObject<HTMLElement | null>, open: boolean) {
+export function useCover(ref: React.RefObject<HTMLElement | null>, open: boolean, keys = true) {
   const cover = useContext(CoverContext);
   const rect = useRef<DOMRect | null>(null);
   useLayoutEffect(() => {
@@ -59,12 +65,12 @@ export function useCover(ref: React.RefObject<HTMLElement | null>, open: boolean
     }
     const r = ref.current.getBoundingClientRect();
     rect.current = r;
-    const withdraw = cover(r);
+    const withdraw = cover(r, keys);
     return () => {
       rect.current = null;
       withdraw();
     };
-  }, [open, cover, ref]);
+  }, [open, cover, ref, keys]);
   return useSyncExternalStore(watch, () => !rect.current || !underPage(rect.current));
 }
 

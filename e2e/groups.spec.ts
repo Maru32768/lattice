@@ -1,4 +1,4 @@
-import { test, expect, navItem, list, listCount, callsOf, chatScope, scopeDialog } from "./harness.ts";
+import { test, expect, navItem, list, listCount, callsOf, chatScope, scopeDialog, toRoot, startPicking } from "./harness.ts";
 import type { Page } from "@playwright/test";
 import { ARTICLES, GROUPS } from "./fixtures.ts";
 
@@ -13,45 +13,55 @@ const frames = async (app: Page) => {
   await app.evaluate(() => new Promise(requestAnimationFrame));
 };
 
-test("a sidebar group is a scope; groups are renamed and deleted there (articles stay)", async ({ app }) => {
+test("a drawer workbench is a scope; workbenches are renamed and deleted there (articles stay)", async ({ app }) => {
+  await toRoot(app);
   await expect(navItem(app, mvcc.name).locator(".n")).toHaveText(String(members(mvcc.id).length));
   await navItem(app, mvcc.name).click();
   await expect(list(app).locator("h1")).toHaveText(mvcc.name);
   await expect(listCount(app)).toHaveText(`${members(mvcc.id).length} / ${members(mvcc.id).length}`);
 
+  await toRoot(app);
   await nav(app).getByRole("button", { name: "グループを管理" }).click();
   await app.getByRole("textbox", { name: "グループを作成" }).fill("論文");
   await app.getByRole("textbox", { name: "グループを作成" }).press("Enter");
+  await toRoot(app);
   await expect(navItem(app, "論文")).toBeVisible();
   await navItem(app, "論文").click();
   await expect(list(app).locator("h1")).toHaveText("論文");
   await expect(listCount(app)).toHaveText("0 / 0");
   const name = nav(app).getByLabel("グループ名");
 
+  await toRoot(app);
   await navItem(app, "論文").click({ button: "right" });
   await app.getByRole("menuitem", { name: "名前を変更" }).click();
   await name.fill(rust.name);
   await name.press("Enter");
   await expect(app.getByRole("alert")).toContainText(`グループ「${rust.name}」はすでにあります`);
-  await navItem(app, "論文").click({ button: "right" });
+  // The row's ⋯ holds the same menu as its right click.
+  await navItem(app, "論文").hover();
+  await nav(app).getByRole("button", { name: "論文の操作" }).click();
   await app.getByRole("menuitem", { name: "名前を変更" }).click();
   await name.fill("論文2026");
   await name.press("Enter");
-  await expect(list(app).locator("h1")).toHaveText("論文2026");
   await expect(navItem(app, "論文2026"), "the keyboard is back on the renamed row").toBeFocused();
   await navItem(app, "論文2026").click({ button: "right" });
   await app.getByRole("menuitem", { name: "名前を変更" }).click();
   await name.press("Escape");
   await expect(navItem(app, "論文2026")).toBeFocused();
+  await navItem(app, "論文2026").click();
+  await expect(list(app).locator("h1")).toHaveText("論文2026");
 
+  await toRoot(app);
   await navItem(app, mvcc.name).click();
+  await toRoot(app);
   await navItem(app, mvcc.name).click({ button: "right" });
   await app.getByRole("menuitem", { name: "削除" }).click();
   const dialog = app.getByRole("alertdialog", { name: `グループ「${mvcc.name}」を削除しますか？` });
   await dialog.getByRole("button", { name: "削除", exact: true }).click();
-  await expect(navItem(app, mvcc.name)).toHaveCount(0);
   await expect(list(app).locator("h1")).toHaveText("すべての記事");
   await expect(listCount(app)).toHaveText(`${all} / ${all}`);
+  await toRoot(app);
+  await expect(navItem(app, mvcc.name)).toHaveCount(0);
 });
 
 test("the Reader's group chips: pick a group, create one, remove one", async ({ app }) => {
@@ -71,7 +81,6 @@ test("the Reader's group chips: pick a group, create one, remove one", async ({ 
   await expect(chips.locator(".chip", { hasText: rust.name })).toBeVisible();
   expect((await add.boundingBox())!, "the new chip moves the ＋ button").not.toMatchObject({ x: before.x, y: before.y });
   expect((await picker(app).boundingBox())!, "but not the picker").toMatchObject({ x, y });
-  await expect(navItem(app, rust.name).locator(".n")).toHaveText(String(members(rust.id).length + 1));
   await expect(picker(app).getByRole("option", { name: new RegExp(rust.name) }), "a picked group stays listed, checked").toHaveAttribute(
     "aria-selected",
     "true",
@@ -80,7 +89,6 @@ test("the Reader's group chips: pick a group, create one, remove one", async ({ 
   await picker(app).getByRole("combobox").fill("卒論");
   await app.keyboard.press("Enter");
   await expect(chips.locator(".chip", { hasText: "卒論" })).toBeVisible();
-  await expect(navItem(app, "卒論").locator(".n")).toHaveText("1");
   await expect(picker(app).getByRole("combobox")).toHaveValue("");
   await expect(picker(app).getByRole("option", { name: /卒論/ }), "the group just made is listed, checked, once the search clears").toHaveAttribute(
     "aria-selected",
@@ -88,6 +96,9 @@ test("the Reader's group chips: pick a group, create one, remove one", async ({ 
   );
   await app.keyboard.press("Escape");
   await expect(picker(app)).toBeHidden();
+  await toRoot(app);
+  await expect(navItem(app, rust.name).locator(".n")).toHaveText(String(members(rust.id).length + 1));
+  await expect(navItem(app, "卒論").locator(".n")).toHaveText("1");
 
   await chips.getByRole("button", { name: `グループ「${mvcc.name}」から外す` }).click();
   await expect(chips.locator(".chip", { hasText: mvcc.name })).toHaveCount(0);
@@ -161,7 +172,7 @@ test("picks that rewrap the Reader's chips at the top of the view leave its grou
 });
 
 test("closing the Reader's group picker gives the article its scroll anchoring back", async ({ app }) => {
-  await app.setViewportSize({ width: 900, height: 400 });
+  await app.setViewportSize({ width: 610, height: 400 });
   const a = members(mvcc.id)[0];
   await list(app).locator(".row", { hasText: a.title! }).click();
   await app.locator(".art-chips").getByRole("button", { name: "＋ グループ" }).click();
@@ -210,7 +221,7 @@ async function addFromPalette(app: Page) {
 test("the palette's この記事をグループに追加… opens the picker under the Reader's toolbar, and leaves the article and the focus where they were", async ({
   app,
 }) => {
-  await app.setViewportSize({ width: 900, height: 400 });
+  await app.setViewportSize({ width: 610, height: 400 });
   const a = members(mvcc.id)[0];
   await list(app).locator(".row", { hasText: a.title! }).click();
   const doc = app.locator(".doc-scroll").first();
@@ -260,7 +271,7 @@ test("the palette's この記事をグループに追加… opens the picker und
 
 test("a press on the chat's question box while the palette's group picker is open keeps the keyboard there", async ({ app }) => {
   await app.setViewportSize({ width: 1440, height: 600 });
-  await nav(app).getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const q = app.getByRole("textbox", { name: "質問", exact: true });
   await expect(q).toBeVisible();
   await list(app)
@@ -276,6 +287,7 @@ test("a press on the chat's question box while the palette's group picker is ope
 
 test("picks that take the row out of the list, scrolled to its end, and bring it back leave the group picker where it was", async ({ app }) => {
   await app.setViewportSize({ width: 1440, height: 420 });
+  await toRoot(app);
   await navItem(app, mvcc.name).click();
   const body = list(app).locator(".list-body");
   await body.evaluate((e) => (e.scrollTop = e.scrollHeight));
@@ -303,6 +315,7 @@ test("picks that take the row out of the list, scrolled to its end, and bring it
 });
 
 test("an empty scope shows no filters, sort or Select", async ({ app }) => {
+  await toRoot(app);
   await navItem(app, empty.name).click();
   await expect(list(app).locator(".empty")).toBeVisible();
   await expect(list(app).locator(".chips, .list-tools")).toHaveCount(0);
@@ -311,7 +324,7 @@ test("an empty scope shows no filters, sort or Select", async ({ app }) => {
 test("list rows picked with 選択 and Shift+click go into a group together", async ({ app }) => {
   const rows = list(app).locator(".row");
   const ids = await rows.evaluateAll((els) => els.slice(0, 4).map((e) => Number((e as HTMLElement).dataset.id)));
-  await list(app).getByRole("button", { name: "選択", exact: true }).click();
+  await startPicking(app);
   await rows.nth(0).click();
   await rows.nth(2).click({ modifiers: ["Shift"] });
   await rows.nth(1).click();
@@ -323,27 +336,22 @@ test("list rows picked with 選択 and Shift+click go into a group together", as
     .getByRole("option", { name: new RegExp(empty.name) })
     .click();
   await expect.poll(() => callsOf(app, "group_add")).toEqual([{ id: empty.id, articles: [ids[0], ids[2]] }]);
-  await expect(navItem(app, empty.name).locator(".n")).toHaveText("2");
+  await app.keyboard.press("Escape");
+  await expect(picker(app)).toBeHidden();
 
   await list(app).getByRole("button", { name: "選択を終了" }).click();
   await rows.nth(3).click({ modifiers: ["Shift"] });
   await expect(list(app).getByRole("toolbar")).toContainText("1件を選択");
   await app.keyboard.press("Escape");
   await expect(list(app).getByRole("toolbar")).toHaveCount(0);
-  await expect(list(app).getByRole("button", { name: "選択", exact: true })).toBeVisible();
+  await toRoot(app);
+  await expect(navItem(app, empty.name).locator(".n")).toHaveText("2");
 });
 
-test("a group is a facet, a search scope and a chat scope (このグループ)", async ({ app }) => {
-  await list(app).getByRole("button", { name: "グループ", exact: true }).click();
-  await app
-    .getByRole("dialog", { name: "グループで絞り込む" })
-    .getByRole("button", { name: new RegExp(rust.name) })
-    .click();
-  await expect(listCount(app)).toHaveText(`${members(rust.id).length} / ${all}`);
-  await app.keyboard.press("Escape");
-
+test("a group is a search scope and a chat scope (このグループ)", async ({ app }) => {
+  await toRoot(app);
   await navItem(app, mvcc.name).click();
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   await chatScope(app).click();
   const scopes = scopeDialog(app).getByRole("option");
   await expect(scopes).toContainText([`このグループ: ${mvcc.name}`, ...GROUPS.map((g) => `${g.name}(${members(g.id).length}件)`)]);
@@ -367,9 +375,10 @@ test("a group is a facet, a search scope and a chat scope (このグループ)",
   await app.keyboard.type("?vacuum");
   await app.keyboard.press("Enter");
   await expect
-    .poll(async () => (await callsOf(app, "search_blocks")).at(-1))
+    .poll(async () => (await callsOf(app, "search_knowledge")).at(-1))
     .toEqual({
       query: "vacuum",
+      kind: "all",
       articles: members(mvcc.id)
         .map((a) => a.id)
         .sort((a, b) => a - b),
@@ -377,6 +386,7 @@ test("a group is a facet, a search scope and a chat scope (このグループ)",
 });
 
 test("imports land in the chosen groups; the list's group is chosen first", async ({ app }) => {
+  await toRoot(app);
   await navItem(app, rust.name).click();
   await app.keyboard.press("Control+p");
   await app.keyboard.type(">一括");
@@ -404,6 +414,7 @@ test("imports land in the chosen groups; the list's group is chosen first", asyn
   expect(call.id).toBe(empty.id);
   expect(call.articles[0]).toBe(ARTICLES[0].id);
   expect(call.articles).toHaveLength(2);
+  await toRoot(app);
   await expect(navItem(app, empty.name).locator(".n")).toHaveText("2");
 });
 
@@ -426,11 +437,12 @@ test("the palette opens a group, adds the open article to one, and saves a URL i
   await expect.poll(() => callsOf(app, "group_add")).toHaveLength(1);
   const [call] = (await callsOf(app, "group_add")) as { id: number; articles: number[] }[];
   expect(call.id).toBe(rust.id);
+  await toRoot(app);
   await expect(navItem(app, rust.name).locator(".n")).toHaveText(String(members(rust.id).length + 1));
 });
 
 test("the JSON export can be limited to a group", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByText("エクスポート", { exact: true }).click();
   await app.getByLabel("エクスポートする範囲").selectOption({ label: `グループ: ${mvcc.name}` });
   await app

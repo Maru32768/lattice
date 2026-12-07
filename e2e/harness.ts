@@ -72,8 +72,62 @@ export async function holdEvents(page: Page, name: string) {
 /** The arguments of every call of `cmd` so far. */
 export const callsOf = (page: Page, cmd: string) => page.evaluate((c) => window.__e2e.calls.filter((x) => x.cmd === c).map((x) => x.args), cmd);
 
-/** A sidebar entry by its exact label; its count is `.n`. */
+/** An entry of the drawer's upper level by its exact label; its count is `.n`. */
 export const navItem = (page: Page, label: string) => page.locator(".nav .ni").filter({ has: page.locator(".label").getByText(label, { exact: true }) });
+
+/** The list drawer, in either display language. */
+export const drawer = (page: Page) => page.getByRole("complementary", { name: /^(一覧ドロワー|List drawer)$/ });
+
+/** Up to the drawer's upper level, out of a list or the search. */
+export async function toRoot(page: Page) {
+  const nav = drawer(page).locator("[data-pane='nav']");
+  if (await nav.isVisible()) {
+    return;
+  }
+  if (await page.getByRole("region", { name: /^(検索結果|Search results)$/ }).isVisible()) {
+    await page.locator("#search-q").fill("");
+  }
+  await drawer(page).locator(".drawer-up").click();
+  await expect(nav).toBeVisible();
+}
+
+/** All the articles, narrowed by the list's chip `chip` (未読, 重要4+, …). */
+export async function showChip(page: Page, chip: string | RegExp) {
+  await showList(page, "すべての記事");
+  const button = list(page).locator(".chip.tog").filter({ hasText: chip });
+  if ((await button.getAttribute("aria-pressed")) !== "true") {
+    await button.click();
+  }
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+}
+export const showUnread = (page: Page) => showChip(page, "未読");
+export const showImportant = (page: Page) => showChip(page, /^重要\d\+$/);
+
+/** The list's ⋯ (一覧の操作), which holds すべて既読にする, 選択, the sort and the grouping. */
+export const listActions = (page: Page) => list(page).getByRole("button", { name: /^(一覧の操作|List actions)$/ });
+
+/** Starts picking rows for a bulk action, from the list's ⋯. */
+export async function startPicking(page: Page) {
+  await listActions(page).click();
+  await page.getByRole("menuitem", { name: /^(選択|Select)/ }).click();
+}
+
+/** Opens the jobs tab from the rail, through its menu while a job has failed. */
+export async function openJobs(page: Page) {
+  const jobs = page.locator(".rail").getByRole("button", { name: /^(処理状況|処理の失敗|Jobs|\d+ failed jobs)/ });
+  const failed = /失敗|failed/.test((await jobs.getAttribute("aria-label")) ?? "");
+  await jobs.click();
+  if (failed) {
+    await page.getByRole("menuitem", { name: /^(処理状況を開く|Open jobs)$/ }).click();
+  }
+}
+
+/** Opens the list `label` from the drawer's upper level. */
+export async function showList(page: Page, label: string) {
+  await toRoot(page);
+  await navItem(page, label).click();
+  await expect(list(page)).toBeVisible();
+}
 
 /** The article list, in either display language. */
 export const list = (page: Page) => page.getByRole("region", { name: /^(記事一覧|Articles)$/ });

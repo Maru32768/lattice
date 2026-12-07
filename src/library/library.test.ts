@@ -7,6 +7,7 @@ import {
   NO_KEPT,
   countBy,
   facetBase,
+  followThreshold,
   goneKeys,
   inScope,
   isFacets,
@@ -219,4 +220,14 @@ test("deleted groups and feeds leave the facets; 手動追加 and facets naming 
     [...goneKeys(gone)].sort(),
     [scopeKey({ kind: "feed", id: 5 }), scopeKey({ kind: "folder", id: 7 }), scopeKey({ kind: "group", id: 2 })].sort(),
   );
+});
+
+test("the 重要 chip's range follows the threshold; other importance filters stay", () => {
+  const chip = { ...NO_FACETS, relevance: [4, 5] };
+  assert.deepEqual(followThreshold(chip, 5).relevance, [5]);
+  assert.deepEqual(followThreshold(chip, 3).relevance, [3, 4, 5]);
+  assert.equal(followThreshold(chip, 4), chip, "unchanged under its own threshold");
+  const picked = { ...NO_FACETS, relevance: [2, null] };
+  assert.equal(followThreshold(picked, 5), picked);
+  assert.equal(followThreshold(chip, null), chip);
 });

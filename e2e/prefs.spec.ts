@@ -1,7 +1,7 @@
 // The settings kept in the library (src/lib/prefs.ts): its rows win over the copies cached on this PC at start, the
 // first start copies the cached ones in, and a change in Settings goes to the library. The mock's rows start empty on
 // every load, so a spec puts rows there with `window.__uiPrefs`.
-import { test, expect, list, callsOf, navItem } from "./harness.ts";
+import { test, expect, list, callsOf } from "./harness.ts";
 import type { Page } from "@playwright/test";
 
 /** The main window started with `cached` in localStorage and `rows` in the library. */
@@ -20,7 +20,7 @@ async function start(page: Page, cached: Record<string, string>, rows: Record<st
 }
 
 async function openSettings(page: Page) {
-  await page.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await page.locator(".rail").getByRole("button", { name: "設定" }).click();
 }
 
 const section = (page: Page, title: string) =>
@@ -47,7 +47,7 @@ test("the library's settings win over the ones cached on this PC", async ({ shel
       "lattice.chatSendKey": "enter",
     },
   );
-  await navItem(shell, "単語帳").click();
+  await shell.locator(".rail").getByRole("button", { name: "知識" }).click();
   await expect(shell.getByRole("switch", { name: "記事中の登録語に下線を引く" })).not.toBeChecked();
 
   await openSettings(shell);
@@ -61,7 +61,7 @@ test("the library's settings win over the ones cached on this PC", async ({ shel
   await expect(shell.getByLabel("送信キー")).toHaveValue("enter");
 
   await shell.keyboard.press("Escape");
-  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "対話" }).click();
   const q = shell.getByLabel("質問", { exact: true });
   await expect(q, "an empty row turns Vim off").toHaveJSProperty("tagName", "TEXTAREA");
   expect(await shell.evaluate(() => localStorage.getItem("lattice.chatVim")), "pop-outs see it off too").toBeNull();
@@ -120,7 +120,7 @@ test("each of the other settings goes to the library when it changes", async ({ 
   await expect.poll(shortcuts).toEqual({ favorite: ["S", "X"], version: 4 });
 
   await app.keyboard.press("Escape");
-  await navItem(app, "単語帳").click();
+  await app.locator(".rail").getByRole("button", { name: "知識" }).click();
   await app.getByRole("switch", { name: "記事中の登録語に下線を引く" }).uncheck();
   await expect.poll(() => lastSaved(app)).toEqual({ prefs: { "lattice.vocabMarks": "off" } });
 });

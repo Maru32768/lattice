@@ -1,5 +1,5 @@
 // Where lists and articles were left: kept on this device, and found again after a remount or a restart.
-import { test, expect, callsOf, chips, filterByTag, list, listRow, listTitle, navItem } from "./harness.ts";
+import { test, expect, callsOf, chips, filterByTag, list, listCount, listRow, listTitle, navItem, toRoot, showImportant } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 import { NO_FACETS, scopeKey } from "../src/library/library.ts";
 import type { Locator, Page } from "@playwright/test";
@@ -54,17 +54,19 @@ test("the list comes back where it was left: after the settings, another list, c
   const left = await listTop(shell);
   expect(left?.past, "a row partly scrolled past").toBeGreaterThan(0);
 
-  await shell.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "設定" }).click();
   await shell.keyboard.press("Escape");
   await expect.poll(() => listTop(shell)).toEqual(left);
 
+  await toRoot(shell);
   await navItem(shell, "お気に入り").click();
   await expect.poll(() => listTop(shell)).not.toEqual(left);
+  await toRoot(shell);
   await navItem(shell, "すべての記事").click();
   await expect.poll(() => listTop(shell)).toEqual(left);
 
-  await list(shell).getByRole("button", { name: "記事一覧を閉じる" }).click();
-  await shell.getByRole("button", { name: "記事一覧を開く" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "一覧ドロワーを閉じる" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "一覧ドロワーを開く" }).click();
   await expect.poll(() => listTop(shell)).toEqual(left);
 
   await shell.reload();
@@ -305,55 +307,64 @@ test("a Page view place the Reader lacks gives way once the reader moves, also b
   await expect.poll(() => stored(shell, "lattice.readingPlaces"), "back where it opened is the reader's place too").toContain(para(20));
 });
 
+/** The Library list, from the drawer's upper level. */
+const showLibrary = async (page: Page) => {
+  await toRoot(page);
+  await navItem(page, "Library").click();
+  await expect(listTitle(page)).toHaveText("Library");
+};
+
 test("each list shows the filters last used in it: after the settings, another list, and a restart", async ({ app }) => {
-  await navItem(app, "未読").click();
+  await showLibrary(app);
   await filterByTag(app, "rust");
 
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.keyboard.press("Escape");
-  await navItem(app, "未読").click();
-  await expect(listTitle(app)).toHaveText("未読");
+  await showLibrary(app);
   await expect(chips(app)).toHaveText("タグrust");
 
+  await toRoot(app);
   await navItem(app, "お気に入り").click();
   await expect(listTitle(app)).toHaveText("お気に入り");
   await expect(chips(app), "nothing kept for this list").toHaveCount(0);
-  await navItem(app, "未読").click();
+  await showLibrary(app);
   await expect(chips(app)).toHaveText("タグrust");
 
+  await toRoot(app);
   await navItem(app, "すべての記事").click();
   await filterByTag(app, "postgres");
   await app.reload();
   await expect(listTitle(app), "the list the app starts in").toHaveText("すべての記事", { timeout: 30_000 });
   await expect(chips(app)).toHaveText("タグpostgres");
-  await navItem(app, "未読").click();
+  await showLibrary(app);
   await expect(chips(app)).toHaveText("タグrust");
 });
 
 test("a list whose filters were cleared, chip by chip or with Esc, shows none again", async ({ app }) => {
-  await navItem(app, "未読").click();
+  await showLibrary(app);
   await filterByTag(app, "rust");
   await list(app).getByRole("button", { name: "タグの絞り込みを解除" }).click();
   await expect(chips(app)).toHaveCount(0);
+  await toRoot(app);
   await navItem(app, "お気に入り").click();
-  await navItem(app, "未読").click();
-  await expect(listTitle(app)).toHaveText("未読");
+  await showLibrary(app);
   await expect(chips(app)).toHaveCount(0);
 
   await filterByTag(app, "rust");
   await app.keyboard.press("Escape");
   await expect(chips(app)).toHaveCount(0);
+  await toRoot(app);
   await navItem(app, "お気に入り").click();
-  await navItem(app, "未読").click();
-  await expect(listTitle(app)).toHaveText("未読");
+  await showLibrary(app);
   await expect(chips(app)).toHaveCount(0);
 });
 
-test("重要 keeps one set of filters, also across a threshold changed while another list is shown", async ({ app }) => {
-  await navItem(app, "重要").click();
+test("the 重要 chip follows a threshold changed while another list is shown", async ({ app }) => {
+  await showImportant(app);
   await filterByTag(app, "postgres");
-  await navItem(app, "すべての記事").click();
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await toRoot(app);
+  await navItem(app, "お気に入り").click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app
     .getByRole("navigation", { name: "設定カテゴリ" })
     .locator(".ni")
@@ -363,16 +374,20 @@ test("重要 keeps one set of filters, also across a threshold changed while ano
   await threshold.selectOption("5");
   await threshold.evaluate((e) => (e as HTMLElement).blur());
   await app.keyboard.press("Escape");
-  await expect(listTitle(app)).toHaveText("すべての記事");
-  await expect(navItem(app, "重要").locator(".n"), "the new threshold took effect").toHaveText("1");
-  await navItem(app, "重要").click();
-  await expect(listTitle(app)).toHaveText("重要");
+  await expect(listTitle(app)).toHaveText("お気に入り");
+  await toRoot(app);
+  await navItem(app, "すべての記事").click();
+  const chip = list(app).locator(".chip.tog").filter({ hasText: /^重要/ });
+  await expect(chip, "the new threshold took effect").toHaveText("重要5+");
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
   await expect(chips(app)).toHaveText("タグpostgres");
+  await expect(listCount(app)).toHaveText(new RegExp(`^${ARTICLES.filter((a) => a.relevance === 5 && a.tags.includes("postgres")).length} / `));
 });
 
 /** What each list keeps when the app starts. */
 const keepFacets = (shell: Page, kept: unknown) => shell.addInitScript((v) => localStorage.setItem("lattice.scopeFacets", v), JSON.stringify(kept));
 const openFeeds = async (shell: Page) => {
+  await toRoot(shell);
   await shell.locator(".nav").getByRole("button", { name: "ソースを管理" }).click();
   await expect(shell.locator("main.manage h1")).toHaveText("フィードを管理");
 };
@@ -380,33 +395,39 @@ const openFeeds = async (shell: Page) => {
 test("a deleted group leaves no filters behind, in its own list, in the others, or in a group made with its id", async ({ shell }) => {
   const kept = [
     [scopeKey({ kind: "group", id: 2 }), { ...NO_FACETS, tags: ["rust"] }],
-    [scopeKey({ kind: "unread" }), { ...NO_FACETS, groups: [2] }],
+    [scopeKey({ kind: "kind", article_kind: "library" }), { ...NO_FACETS, groups: [2] }],
     [scopeKey({ kind: "all" }), { ...NO_FACETS, groups: [2] }],
   ];
   await keepFacets(shell, kept);
   await shell.goto("/");
   await expect(chips(shell)).toHaveText("グループRust勉強会");
   const remove = async (name: string) => {
+    await toRoot(shell);
     await navItem(shell, name).click();
+    await toRoot(shell);
     await navItem(shell, name).click({ button: "right" });
     await shell.getByRole("menuitem", { name: "削除" }).click();
     await shell
       .getByRole("alertdialog", { name: `グループ「${name}」を削除しますか？` })
       .getByRole("button", { name: "削除", exact: true })
       .click();
-    await expect(navItem(shell, name)).toHaveCount(0);
   };
   await remove("Rust勉強会");
   await expect(listTitle(shell)).toHaveText("すべての記事");
+  await toRoot(shell);
+  await expect(navItem(shell, "Rust勉強会")).toHaveCount(0);
   await expect(chips(shell)).toHaveCount(0);
-  await navItem(shell, "未読").click();
+  await showLibrary(shell);
   await expect(chips(shell)).toHaveCount(0);
 
   // With 空のグループ gone too, the next group gets Rust勉強会's id, as SQLite gives out the highest one again.
   await remove("空のグループ");
+  await toRoot(shell);
+  await expect(navItem(shell, "空のグループ")).toHaveCount(0);
   await shell.locator(".nav").getByRole("button", { name: "グループを管理" }).click();
   await shell.getByRole("textbox", { name: "グループを作成" }).fill("新規");
   await shell.getByRole("textbox", { name: "グループを作成" }).press("Enter");
+  await toRoot(shell);
   await navItem(shell, "新規").click();
   await expect(listTitle(shell)).toHaveText("新規");
   await expect(chips(shell)).toHaveCount(0);
@@ -423,7 +444,7 @@ test("a feed removed on the feeds screen leaves the shown list's filters and the
   await openFeeds(shell);
   await shell.getByRole("button", { name: "Postgres Weeklyを削除" }).click();
   await shell.getByRole("button", { name: "フィードを削除" }).click();
-  await expect(navItem(shell, "Postgres Weekly")).toHaveCount(0);
+  await expect(shell.getByRole("row", { name: /Postgres Weekly/ })).toHaveCount(0);
   // Esc goes back without choosing a list, so the chips shown are the ones held, not ones read again.
   await shell.keyboard.press("Escape");
   await expect(listTitle(shell)).toHaveText("すべての記事");
@@ -441,18 +462,23 @@ test("a deleted folder's filters do not open a folder made with its id", async (
     await folders.getByRole("button", { name: "作成" }).click();
     await expect(folders.getByRole("textbox", { name: `フォルダ「${name}」の名前` })).toHaveValue(name);
     await shell.getByLabel("Postgres Weeklyのフォルダ").selectOption({ label: name });
+    await toRoot(shell);
     await expect(navItem(shell, name)).toBeVisible();
   };
   await openFeeds(shell);
   await make("A");
+  await toRoot(shell);
   await navItem(shell, "A").click();
   await expect(chips(shell), "the kept filters belong to the first folder").toHaveText("タグrust");
+  await toRoot(shell);
   await navItem(shell, "A").click({ button: "right" });
   await shell.getByRole("menuitem", { name: "削除" }).click();
   await shell.getByRole("alertdialog", { name: "フォルダ「A」を削除しますか？" }).getByRole("button", { name: "削除", exact: true }).click();
+  await toRoot(shell);
   await expect(navItem(shell, "A")).toHaveCount(0);
   await openFeeds(shell);
   await make("B");
+  await toRoot(shell);
   await navItem(shell, "B").click();
   await expect(listTitle(shell)).toHaveText("B");
   await expect(chips(shell)).toHaveCount(0);

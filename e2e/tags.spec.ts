@@ -11,6 +11,13 @@ const tags = [...new Set(ARTICLES.flatMap((a) => a.tags))];
 const tagsInSet = tags.length;
 const filter = (app: Page) => app.getByRole("dialog", { name: "タグで絞り込む" });
 const openFilter = (app: Page) => list(app).getByRole("button", { name: "タグ", exact: true }).click();
+/** The search pane: its chips filter by every dimension, where the list's own bar keeps only tags. */
+async function searchBar(app: Page) {
+  await app.keyboard.press("/");
+  const pane = app.getByRole("region", { name: "検索結果" });
+  await expect(pane).toBeVisible();
+  return pane;
+}
 
 test("tag popover: every tag in the set, search, AND / any, Backspace drops the last tag", async ({ app }) => {
   await openFilter(app);
@@ -157,7 +164,7 @@ test("Enter on a chosen tag's chip drops that tag, not the highlighted one", asy
 
 test("a click on a tag leaves every row and the popover where they were, down the list and as the chosen tags wrap", async ({ shell: app }) => {
   // The first pick replaces the tag chip, and its label grows with each, pushing the chips after it along.
-  await app.addInitScript(() => localStorage.setItem("lattice.paneWidths", JSON.stringify({ list: 640 })));
+  await app.addInitScript(() => localStorage.setItem("lattice.paneWidths", JSON.stringify({ drawer: 640 })));
   await app.goto("/");
   await expect(list(app).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   await openFilter(app);
@@ -186,14 +193,15 @@ test("a click on a tag leaves every row and the popover where they were, down th
 });
 
 test("after the first pick moved the source chip ahead, a narrower window puts the filter under the chip of now", async ({ shell: app }) => {
-  await app.addInitScript(() => localStorage.setItem("lattice.paneWidths", JSON.stringify({ list: 640 })));
+  await app.addInitScript(() => localStorage.setItem("lattice.paneWidths", JSON.stringify({ drawer: 640 })));
   await app.goto("/");
   await expect(list(app).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-  await list(app).getByRole("button", { name: "ソース", exact: true }).click();
+  const bar = await searchBar(app);
+  await bar.getByRole("button", { name: "ソース", exact: true }).click();
   const pv = app.getByRole("dialog", { name: "ソースで絞り込む" });
   await expect(pv).toBeInViewport();
   await pv.getByRole("button", { name: /^Zenn/ }).click();
-  const chip = list(app).locator(".chip.on", { hasText: "ソース" });
+  const chip = bar.locator(".chip.on", { hasText: "ソース" });
   await expect(chip).toBeVisible();
   const under = async () => {
     const c = (await chip.boundingBox())!;
@@ -285,10 +293,11 @@ test("both tag popovers list thousands of tags, draw only those in view, and nam
 });
 
 test("a filter with no search keeps its keys: j moves, Enter picks, Backspace drops the last, Ctrl+Enter closes without a pick", async ({ app }) => {
-  await list(app).getByRole("button", { name: "ソース", exact: true }).click();
+  const bar = await searchBar(app);
+  await bar.getByRole("button", { name: "ソース", exact: true }).click();
   const pv = app.getByRole("dialog", { name: "ソースで絞り込む" });
   const opts = pv.locator(".opt");
-  const chip = list(app).locator(".chip.on .chip-body");
+  const chip = bar.locator(".chip.on .chip-body");
   await expect(opts.nth(0)).toHaveClass(/\bact\b/);
   await app.keyboard.press("j");
   await expect(opts.nth(1)).toHaveClass(/\bact\b/);
@@ -310,7 +319,8 @@ test("a filter with no search keeps its keys: j moves, Enter picks, Backspace dr
 });
 
 test("Space and Enter on an option Tab reached toggle that option, not the highlighted one", async ({ app }) => {
-  await list(app).getByRole("button", { name: "ソース", exact: true }).click();
+  const bar = await searchBar(app);
+  await bar.getByRole("button", { name: "ソース", exact: true }).click();
   const pv = app.getByRole("dialog", { name: "ソースで絞り込む" });
   const opts = pv.locator(".opt");
   await expect(opts.nth(0)).toHaveClass(/\bact\b/);
@@ -326,7 +336,8 @@ test("Space and Enter on an option Tab reached toggle that option, not the highl
 });
 
 test("after a click on an option, j and Space toggle the highlighted option, not the clicked one", async ({ app }) => {
-  await list(app).getByRole("button", { name: "ソース", exact: true }).click();
+  const bar = await searchBar(app);
+  await bar.getByRole("button", { name: "ソース", exact: true }).click();
   const pv = app.getByRole("dialog", { name: "ソースで絞り込む" });
   const opts = pv.locator(".opt");
   await opts.nth(0).click();
@@ -355,13 +366,14 @@ test("the tag editor opened from a row moves with the list's scroll", async ({ a
 });
 
 test("closing a facet popover returns focus to its chip, also after the first pick replaced the chip", async ({ app }) => {
-  await list(app).getByRole("button", { name: "ソース", exact: true }).click();
+  const bar = await searchBar(app);
+  await bar.getByRole("button", { name: "ソース", exact: true }).click();
   const pv = app.getByRole("dialog", { name: "ソースで絞り込む" });
   await app.keyboard.press("Space");
-  await expect(list(app).locator(".chip.on .chip-body")).toContainText("ソース");
+  await expect(bar.locator(".chip.on .chip-body")).toContainText("ソース");
   await app.keyboard.press("Escape");
   await expect(pv).toBeHidden();
-  const chip = list(app).locator(".chip.on .chip-body");
+  const chip = bar.locator(".chip.on .chip-body");
   await expect(chip).toBeFocused();
 
   await app.keyboard.press("Enter");
@@ -371,19 +383,24 @@ test("closing a facet popover returns focus to its chip, also after the first pi
 
   await chip.click();
   await app.keyboard.press("Space");
-  await expect(list(app).locator(".chip.on")).toHaveCount(0);
+  await expect(bar.locator(".chip.on")).toHaveCount(0);
   await expect(pv).toBeVisible();
-  await list(app).getByRole("button", { name: "ソース", exact: true }).click();
+  await bar.getByRole("button", { name: "ソース", exact: true }).click();
   await expect(pv, "the replaced chip still toggles its popover closed").toBeHidden();
-  await expect(list(app).getByRole("button", { name: "ソース", exact: true })).toBeFocused();
+  await expect(bar.getByRole("button", { name: "ソース", exact: true })).toBeFocused();
 });
 
-test("another dimension's chip pressed while a filter is open opens its filter under that chip", async ({ app }) => {
+test("another dimension's chip pressed while a filter is open opens its filter under that chip", async ({ shell: app }) => {
+  // A drawer wide enough for the filters to open under their chips, which a narrower one would shift in.
+  await app.addInitScript(() => localStorage.setItem("lattice.paneWidths", JSON.stringify({ drawer: 640 })));
   await app.setViewportSize({ width: 1440, height: 900 });
-  await list(app).getByRole("button", { name: "重要度", exact: true }).click();
-  await expect(app.getByRole("dialog", { name: "重要度で絞り込む" })).toBeInViewport();
+  await app.goto("/");
+  await expect(list(app).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  const bar = await searchBar(app);
+  await bar.getByRole("button", { name: "ソース", exact: true }).click();
+  await expect(app.getByRole("dialog", { name: "ソースで絞り込む" })).toBeInViewport();
   // A chip far enough left for its popover to fit the list, which would otherwise shift it in.
-  const chip = list(app).getByRole("button", { name: "グループ", exact: true });
+  const chip = bar.getByRole("button", { name: "グループ", exact: true });
   await chip.click();
   const pv = app.getByRole("dialog", { name: "グループで絞り込む" });
   await expect(pv).toBeInViewport();

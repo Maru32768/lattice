@@ -1,17 +1,20 @@
 // Pointer feedback and text selection (H6).
-import { test, expect, chatScope, list } from "./harness.ts";
+import { test, expect, chatScope, list, toRoot } from "./harness.ts";
 import type { Locator } from "@playwright/test";
 
 const style = (l: Locator, prop: "cursor" | "userSelect") => l.evaluate((e, p) => getComputedStyle(e)[p], prop);
 
-test("clickable controls show the hand; the nav and the list do not select as text, the Reader does", async ({ app }) => {
+test("clickable controls show the hand; the rail, the drawer and the list do not select as text, the Reader does", async ({ app }) => {
   await list(app).locator(".row").first().click();
   expect(await style(list(app).locator(".row").first(), "cursor")).toBe("pointer");
   expect(await style(list(app).locator(".chip").first(), "cursor")).toBe("pointer");
   expect(await style(app.locator(".dpane").first().getByRole("tab").first(), "cursor")).toBe("pointer");
-  expect(await style(app.locator(".nav"), "userSelect")).toBe("none");
+  expect(await style(app.locator(".rail"), "userSelect")).toBe("none");
+  expect(await style(app.locator(".drawer"), "userSelect")).toBe("none");
   expect(await style(list(app), "userSelect")).toBe("none");
   expect(await style(app.locator(".art-title"), "userSelect")).not.toBe("none");
+
+  await toRoot(app);
 
   await app.locator(".nav").getByRole("button", { name: "ソースを管理" }).click();
   expect(await style(app.locator("label", { hasText: "OPMLを読み込む" }), "cursor"), "a label opening a file picker").toBe("pointer");
@@ -41,7 +44,7 @@ async function expectOneRing(control: Locator) {
 }
 
 test("the chat's 範囲 button and AI button each show one focus ring", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const scope = chatScope(app);
   await scope.focus();
   await app.keyboard.press("Shift+Tab");

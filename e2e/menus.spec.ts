@@ -1,5 +1,5 @@
 // Menus and popovers on Radix (H22–H24): the webview gate, outside presses, Escape and placement.
-import { test, expect, list, listCount, callsOf, openPage } from "./harness.ts";
+import { test, expect, list, listCount, callsOf, openPage, listActions } from "./harness.ts";
 import { ARTICLES, GROUPS } from "./fixtures.ts";
 import type { Locator } from "@playwright/test";
 
@@ -90,7 +90,8 @@ test("a dialog's backdrop over the page webview waits for it too, so the page da
       return held.then(() => invoke(cmd, args, options));
     };
   });
-  await list(app).getByRole("button", { name: "すべて既読にする" }).click();
+  await listActions(app).click();
+  await app.getByRole("menuitem", { name: "すべて既読にする" }).click();
   const scrim = app.locator(".pal-scrim");
   await expect.poll(() => app.evaluate(() => (window as unknown as { hides: number }).hides)).toBeGreaterThan(0);
   await app.waitForTimeout(200);
@@ -118,7 +119,7 @@ test("a menu over no webview is drawn in the frame it first appears (H22)", asyn
         requestAnimationFrame(frame);
       }),
   );
-  await list(app).getByRole("button", { name: "並び順とまとめ方" }).click();
+  await listActions(app).click();
   expect(await first).toBe("1");
 });
 
@@ -138,7 +139,7 @@ test("a press outside in the app DOM closes the group picker and a menu (H23)", 
   await chip.click();
   await expect(picker).toHaveCount(0);
 
-  const sort = list(app).getByRole("button", { name: "並び順とまとめ方" });
+  const sort = listActions(app);
   await sort.click();
   await expect(app.getByRole("menu")).toBeVisible();
   await list(app).locator("h1").click();
@@ -170,12 +171,8 @@ test("a click in a page in another pane closes a popover; the focus a page gets 
 });
 
 test("Esc closes a popover without also clearing the filters (H23)", async ({ app }) => {
-  const [g] = GROUPS;
-  await list(app).getByRole("button", { name: "グループ", exact: true }).click();
-  await app
-    .getByRole("dialog", { name: "グループで絞り込む" })
-    .getByRole("button", { name: new RegExp(g.name) })
-    .click();
+  await list(app).getByRole("button", { name: "タグ", exact: true }).click();
+  await app.getByRole("dialog", { name: "タグで絞り込む" }).getByRole("option", { name: /^mvcc/ }).click();
   const filtered = await listCount(app).textContent();
   await app.keyboard.press("Escape");
   await expect(app.getByRole("dialog")).toHaveCount(0);

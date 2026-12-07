@@ -1,5 +1,5 @@
 // The context menu of an article: list rows (one, or the picked ones) and document tabs.
-import { test, expect, list, callsOf } from "./harness.ts";
+import { test, expect, list, callsOf, startPicking } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 
@@ -18,6 +18,8 @@ test("right-click on a row: favorite, read state, a new tab, and delete with con
     "タグを編集…",
     "タイトルを変更…",
     "重要度",
+    "Libraryへ整理",
+    "アーカイブ",
     "新しいタブで開く",
     "別ウィンドウで開く",
     "Pageで開く",
@@ -86,9 +88,10 @@ test("タイトルを変更… gives an article a title of its own, and 元に�
   const found = box.getByText(`元のタイトル: ${a.title}`);
   await expect(found).toBeVisible();
   const b = (await found.boundingBox())!;
-  await app.mouse.move(b.x + 2, b.y + b.height / 2);
+  // From its first line's start to its last line's end: in the drawer's width it can wrap.
+  await app.mouse.move(b.x + 2, b.y + 4);
   await app.mouse.down();
-  await app.mouse.move(b.x + b.width - 2, b.y + b.height / 2, { steps: 8 });
+  await app.mouse.move(b.x + b.width - 2, b.y + b.height - 4, { steps: 8 });
   await app.mouse.up();
   expect(await app.evaluate(() => window.getSelection()?.toString()), "the found title can be selected, to copy it").toContain(a.title!.slice(2, -2));
   await box.getByRole("button", { name: "元に戻す" }).click();
@@ -145,13 +148,13 @@ test("Esc on the group picker opened from a row's menu gives the focus back to t
 
 test("with rows picked, the menu applies the bulk actions to all of them", async ({ app }) => {
   const [a, b] = shown;
-  await list(app).getByRole("button", { name: "選択" }).click();
+  await startPicking(app);
   await row(app, a.title!).click();
   await row(app, b.title!).click();
   await row(app, b.title!).click({ button: "right" });
   const m = menu(app);
   await expect(m).toContainText("2件");
-  await expect(m.getByRole("menuitem")).toHaveCount(6);
+  await expect(m.getByRole("menuitem")).toHaveCount(8);
   await m.getByRole("menuitem", { name: "グループに追加…" }).click();
   await expect(app.getByRole("dialog")).toBeVisible();
   await app.keyboard.press("Escape");
@@ -191,7 +194,7 @@ test("right-click on a tab: the article's menu; an unsaved page's tab offers wha
 });
 
 test("a view's tab has only the menu's ways to place it", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("tab", { name: "設定" }).click({ button: "right" });
   await expect(menu(app).getByRole("menuitem")).toHaveText(["別ウィンドウで開く", "右に分割", "下に分割", "閉じる"]);
   await menu(app).getByRole("menuitem", { name: "右に分割" }).click();

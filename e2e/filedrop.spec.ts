@@ -1,7 +1,7 @@
 // Files given to the import screen and the feed manager by drag and drop or paste. The events are
 // synthetic: the real WebView2 drop is what `dragDropEnabled: false` makes possible, checked by hand.
 import type { Locator, Page } from "@playwright/test";
-import { test, expect, callsOf } from "./harness.ts";
+import { test, expect, callsOf, toRoot } from "./harness.ts";
 import { FEEDS } from "./fixtures.ts";
 
 interface Fake {
@@ -39,7 +39,10 @@ async function openImport(app: Page, tab: string) {
   await app.keyboard.press("Enter");
 }
 
-const openFeeds = (app: Page) => app.locator("nav").getByRole("button", { name: "ソースを管理" }).click();
+const openFeeds = async (app: Page) => {
+  await toRoot(app);
+  await app.locator("nav").getByRole("button", { name: "ソースを管理" }).click();
+};
 
 const PDF: Fake = { name: "論文.pdf", type: "application/pdf" };
 

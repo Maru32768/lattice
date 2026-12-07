@@ -1,4 +1,4 @@
-import { test, expect, navItem, callsOf } from "./harness.ts";
+import { test, expect, navItem, callsOf, toRoot } from "./harness.ts";
 import type { Locator, Page } from "@playwright/test";
 
 // Tall enough that the nav's list does not scroll: a drag near the scroller's edge auto-scrolls it, which moves the drop targets.
@@ -14,6 +14,7 @@ const inFolder = (app: Page, name: string) =>
 const loose = (app: Page) => nav(app).locator(".nav-sub:not(.nav-folder > .nav-sub) > .ni[data-feed] .label");
 
 async function openFeeds(app: Page) {
+  await toRoot(app);
   await nav(app).getByRole("button", { name: "ソースを管理" }).click();
   await expect(app.locator("main.manage h1")).toHaveText("フィードを管理");
 }
@@ -111,9 +112,11 @@ test("Alt+↑ / ↓ move the focused feed or folder, across folders; folders dra
   await expect(inFolder(app, "Tech")).toHaveText(["Postgres Weekly"]);
   await expect(app.locator("main.manage h1"), "the keys move, they do not open").toHaveText("フィードを管理");
 
+  await toRoot(app);
   await navItem(app, "Tech").focus();
   await app.keyboard.press("Alt+ArrowUp");
   await expect(folders()).toHaveText(["Tech", "News"]);
+  await toRoot(app);
   await expect(navItem(app, "Tech")).toBeFocused();
   expect((await callsOf(app, "reorder_feed_folders")).at(-1)).toEqual({ ids: [expect.any(Number), expect.any(Number)] });
 

@@ -8,12 +8,15 @@ import {
   isPdfPage,
   pageUrl,
   windows,
+  type ArticleKind,
   type ArticleRow,
   type ArticleView,
   type Citation,
   type FeedRow,
   type SearchHit,
+  type UserDocHit,
   type VocabContext,
+  type WorkbenchRow,
 } from "../api";
 import { BrowserView } from "../browser/BrowserView";
 import type { IconName } from "../ui/Icon";
@@ -27,6 +30,7 @@ import {
   NO_FACETS,
   NO_KEPT,
   activeDims,
+  followThreshold,
   goneKeys,
   groupName,
   isFacets,
@@ -46,8 +50,9 @@ import { terms } from "../search/search";
 import { runReextract } from "../lib/pdfProgress";
 import { MATCH_LABEL, SearchPane } from "../search/SearchPane";
 import { Reader, WordMarksContext, type DocActions, type Focus } from "../reader/Reader";
-import { Nav, NavRail, type AddActions } from "../library/Nav";
-import { ListPane, ListRail, type Grouping } from "../library/ListPane";
+import { IconRail, type AddActions, type RailEntry } from "../library/IconRail";
+import { DrawerRoot, ListDrawer, StudySites, loadPinned, savePinned, type DrawerLevel } from "../library/ListDrawer";
+import { ListPane, type Grouping } from "../library/ListPane";
 import { getEngine, homeOf } from "../browser/engines";
 import { ContextMenu, CoverContext, coverRect, type MenuItem } from "../ui/Popover";
 import { articleMenu, type ArticleActions } from "../library/articleMenu";
@@ -56,12 +61,12 @@ import { TitleEditor } from "../library/TitleEditor";
 import { UpdateNotice } from "./Update";
 import { McpApprovals } from "./McpApprovals";
 import { placeFeeds, type FeedOrder } from "../feeds/feedFolders";
-import { paneOf, stepNav } from "../layout/panes";
+import { focusPane, paneOf, stepNav } from "../layout/panes";
 import { scrollerIn } from "../docnav/scroll";
 import { Palette, type PaletteActions } from "./Palette";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { TitleBar, toggleFullscreen } from "./TitleBar";
-import { Splitter, clampWidth, loadWidths, saveWidths, type PaneWidths, type Resizable } from "../layout/Splitter";
+import { Splitter, clampWidth, loadWidths, saveWidths, type PaneWidths } from "../layout/Splitter";
 import { DocArea } from "../layout/DocArea";
 import { hostOf as siteOf } from "../ui/Favicon";
 import {
@@ -200,8 +205,25 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(String(e));
 
-  const { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, groupRows, relevance, sort, setSort, now, refresh, refreshSoon } =
-    useLibrary(fail);
+  const {
+    articles,
+    loaded,
+    settled,
+    feeds,
+    setFeeds,
+    folders,
+    setFolders,
+    tags,
+    groupRows,
+    desks,
+    sites,
+    relevance,
+    sort,
+    setSort,
+    now,
+    refresh,
+    refreshSoon,
+  } = useLibrary(fail);
   const articlesRef = useLatest(articles);
   const { jobFailures, loadJobs } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
@@ -220,7 +242,8 @@ export default function App() {
   // 重要 always uses the current threshold, also when it was picked under an earlier one.
   const scope: Scope =
     scopeState.kind === "important" && importantMin != null && scopeState.min !== importantMin ? { kind: "important", min: importantMin } : scopeState;
-  const [facets, setFacets] = useState(() => facetsOf(scopeState));
+  const [facetsKept, setFacets] = useState(() => facetsOf(scopeState));
+  const facets = followThreshold(facetsKept, importantMin);
   const facetsKey = scopeKey(scope);
   useEffect(() => {
     // What a pop-out holds would overwrite what the main window keeps.
@@ -253,10 +276,25 @@ export default function App() {
   const [kept, setKept] = useState<Kept>(NO_KEPT);
   /** The app's own views are tabs (design-review §43): the one of a kind this window has, or a new one; `beside`: in a pane split off. */
   const openView = (doc: ToolDoc, beside?: Dir) => setLayout((l) => openTool(l, doc, beside));
-  const [navOpen, setNavOpen] = useState(true);
-  const [listOpen, setListOpen] = useState(true);
+  // The list drawer (design-review §43): pinned beside the documents (per window), or opened over them when asked.
+  const [pinned, setPinned] = useState(loadPinned);
+  const [drawerOpen, setDrawerOpen] = useState(pinned);
+  const [level, setLevel] = useState<DrawerLevel>("items");
+  const overlay = drawerOpen && !pinned;
+  const showDrawer = (l?: DrawerLevel) => {
+    setDrawerOpen(true);
+    if (l) {
+      setLevel(l);
+    }
+  };
+  /** An article opened from the drawer over the documents closes it: the article is what was wanted. */
+  const leaveOverlay = () => {
+    if (!pinned) {
+      setDrawerOpen(false);
+    }
+  };
   const [widths, setWidths] = useState<PaneWidths>(loadWidths);
-  const setWidth = (pane: Resizable, w: number) => {
+  const setWidth = (pane: keyof PaneWidths, w: number) => {
     const next = { ...widths, [pane]: w };
     setWidths(next);
     saveWidths(next);
@@ -302,8 +340,9 @@ export default function App() {
   const {
     search,
     exit: exitSearch,
-    method,
-    setMethod,
+    kind: searchKind,
+    setKind: setSearchKind,
+    docs: searchDocs,
     hitSel,
     setHitSel,
     searchFocus,
@@ -369,7 +408,7 @@ export default function App() {
     if (!IS_MAIN) {
       return void toMain({ kind: "search", query: q });
     }
-    setListOpen(true);
+    showDrawer();
     setLayout(unzoom);
     startSearch(q);
   }
@@ -378,7 +417,7 @@ export default function App() {
     if (!IS_MAIN) {
       return void toMain({ kind: "search" });
     }
-    setListOpen(true);
+    showDrawer();
     setLayout(unzoom);
     enter();
   }
@@ -390,12 +429,14 @@ export default function App() {
     setScopeState(s);
     setFacets(facetsOf(s));
     setLayout(unzoom);
+    showDrawer("items");
     if (search?.query) {
       runSearch(search.query);
     }
   }
 
   function openHit(h: SearchHit, page = false, newTab = false) {
+    leaveOverlay();
     const a = articleById.get(h.article_id);
     const where: Where = newTab ? "behind" : "active";
     if (page && a) {
@@ -480,6 +521,7 @@ export default function App() {
   }
 
   function openCursor(asPage: boolean) {
+    leaveOverlay();
     if (search) {
       return flatHits[hitSel] && openHit(flatHits[hitSel], asPage);
     }
@@ -544,6 +586,27 @@ export default function App() {
   const actOn = (ids: number[], task: (id: number) => Promise<unknown>) =>
     act(() => Promise.all(ids.map(task))).then(() => ids.forEach((id) => viewsRef.current.has(id) && void loadView(id)));
   const copyUrl = (url: string) => void navigator.clipboard.writeText(url).catch(fail);
+  /** 受信箱から整理: out of 届いたもの into the library or the archive (or back). */
+  const moveKind = (ids: number[], kind: ArticleKind) => void actOn(ids, (id) => api.setArticleKind(id, kind));
+  /** A hit in the user's own writing: its article, else the desk or concept it belongs to. */
+  function openDoc(d: UserDocHit) {
+    leaveOverlay();
+    if (d.article_id != null) {
+      openReader(d.article_id);
+    } else if (d.workbench_id != null) {
+      exitSearch();
+      setScope({ kind: "group", id: d.workbench_id });
+    } else {
+      openView({ kind: "knowledge", tab: "concepts" });
+    }
+  }
+  async function savePad(desk: WorkbenchRow, body: string) {
+    const saved = await api.setWorkbenchPad(desk.id, body, desk.pad_revision);
+    await refresh();
+    if (saved.kind === "newer") {
+      throw new Error(t("deskHeader.newer"));
+    }
+  }
 
   /** What an article's context menu does; `from` is the row or tab it opened on. */
   const articleActions = (from: HTMLElement): ArticleActions => ({
@@ -559,6 +622,7 @@ export default function App() {
     copyUrl: (a) => copyUrl(a.original_url),
     copyRef: (a) => copyUrl(articleRef(a.id)),
     remove: (rows) => setDeleting({ articles: rows, page: false }),
+    kind: moveKind,
   });
   const openRowMenu = (rows: ArticleRow[], from: HTMLElement) => setCtxItems(articleMenu(rows, articleActions(from), t));
 
@@ -936,9 +1000,8 @@ export default function App() {
     if (side === "up" || side === "down") {
       return;
     }
-    const resized = pane === "list" && search ? "search" : pane;
     const wider = side === "right";
-    setWidth(resized, clampWidth(resized, widths[resized] + (wider ? GROW_PX : -GROW_PX)));
+    setWidth("drawer", clampWidth("drawer", widths.drawer + (wider ? GROW_PX : -GROW_PX)));
   };
 
   const none = () => {};
@@ -955,6 +1018,24 @@ export default function App() {
       }
     },
     search: enterSearch,
+    drawer: () => setDrawerOpen((o) => !o),
+    drawerUp: () => {
+      if (level !== "root") {
+        drawerUp();
+      }
+    },
+    drawerIn: () => {
+      const el = document.activeElement;
+      if (el instanceof HTMLElement && el.matches("[data-pane='nav'] .ni")) {
+        el.click();
+        requestAnimationFrame(() => {
+          const list = document.querySelector<HTMLElement>(".drawer [data-pane='list']");
+          if (list) {
+            focusPane(list);
+          }
+        });
+      }
+    },
     next: (n) => step(n),
     prev: (n) => step(-n),
     listFirst: () => step(-Infinity),
@@ -996,7 +1077,12 @@ export default function App() {
       const view = activeTab(focusedPane(layout));
       const list = document.querySelector<HTMLElement>("[data-pane='list']");
       // In a view other than a conversation (whose input takes Esc), as 「ライブラリに戻る」 did: the keyboard goes back to the list.
-      if (view && view.kind !== "reader" && view.kind !== "page" && view.kind !== "research" && list && paneFocus.keyPane() !== list) {
+      if (overlay && !search) {
+        setDrawerOpen(false);
+      } else if (view && view.kind !== "reader" && view.kind !== "page" && view.kind !== "research" && level !== "items" && !search) {
+        // From the drawer's upper level the same Esc goes back to the list it was showing, which no pick changed.
+        setLevel("items");
+      } else if (view && view.kind !== "reader" && view.kind !== "page" && view.kind !== "research" && list && paneFocus.keyPane() !== list) {
         // Not enterPane: that puts a cursor on a row and scrolls the list away from where it was left.
         (document.activeElement as HTMLElement | null)?.blur();
         paneFocus.setLastPane(list);
@@ -1111,10 +1197,7 @@ export default function App() {
           },
         }
       : undefined;
-  const splitter = (pane: Resizable, side: "left" | "right" = "left") => (
-    <Splitter pane={pane} side={side} width={widths[pane]} onWidth={(w) => setWidth(pane, w)} />
-  );
-  /** The view the focused tab shows, for the sidebar to mark. */
+  /** The view the focused tab shows, for the rail to mark. */
   const shownView: ToolKind | null = cur && cur.kind !== "reader" && cur.kind !== "page" ? cur.kind : null;
   const adds: AddActions = {
     paste: openPalette,
@@ -1123,52 +1206,194 @@ export default function App() {
     markdown: importMarkdown,
     pdf: importPdf,
   };
-  const nav = navOpen ? (
+  /** The workbench the list shows (the scratch desk too, which is no group). */
+  const desk = scope.kind === "group" ? desks.find((d) => d.id === scope.id) : undefined;
+  const listTitle = desk?.is_scratch ? t("drawer.scratch") : title;
+  const railEntry: RailEntry | null = search
+    ? null
+    : level === "sites"
+      ? "sites"
+      : level === "root"
+        ? "desks"
+        : scope.kind === "kind" && scope.article_kind === "feed_inbox"
+          ? "inbox"
+          : scope.kind === "kind" && scope.article_kind === "library"
+            ? "library"
+            : null;
+  function onRail(e: RailEntry) {
+    exitSearch();
+    if (e === "sites") {
+      return showDrawer("sites");
+    }
+    if (e === "desks") {
+      showDrawer("root");
+      return requestAnimationFrame(() => document.getElementById("drawer-desks")?.scrollIntoView({ block: "start" }));
+    }
+    setScope({ kind: "kind", article_kind: e === "inbox" ? "feed_inbox" : "library" });
+  }
+  /** Up to the lists to pick, with the keyboard on the one picked. */
+  function drawerUp() {
+    setLevel("root");
+    requestAnimationFrame(() => {
+      const nav = document.querySelector<HTMLElement>(".drawer [data-pane='nav']");
+      if (nav && (paneOf(document.activeElement) || document.activeElement === document.body)) {
+        focusPane(nav);
+      }
+    });
+  }
+  const drawerBody = search ? (
+    <SearchPane
+      initial={search.query}
+      semanticError={search.result ? search.result.semantic_error : undefined}
+      docs={searchDocs}
+      onDoc={openDoc}
+      busy={search.busy}
+      kind={searchKind}
+      onKind={setSearchKind}
+      hits={hitGroups}
+      sel={hitSel}
+      onSel={setHitSel}
+      open={cur?.kind === "reader" && cur.focus?.tone === "hit" ? { id: cur.articleId, block: cur.focus.block } : null}
+      onSearch={(q) => runSearch(q)}
+      onOpen={openHit}
+      onExit={exitSearch}
+      scope={scope}
+      onScope={setScope}
+      filters={searchGroups}
+      importantMin={importantMin}
+      facets={facets}
+      onFacets={setFacets}
+      scoped={scoped}
+      all={articles}
+      groups={groupRows}
+      articleById={articleById}
+      recent={recent}
+    />
+  ) : level === "root" ? (
+    <DrawerRoot
+      scope={scope}
+      counts={counts}
+      feeds={feeds}
+      folders={folders}
+      groups={groupRows}
+      desks={desks}
+      sites={sites}
+      onScope={setScope}
+      onSites={() => setLevel("sites")}
+      onManageFeeds={() => openView({ kind: "feeds" })}
+      onOrganize={(group) => openView({ kind: "organize", describing: group ?? null })}
+      onCreateGroup={(name) =>
+        createGroup(name)
+          .then((id) => setScope({ kind: "group", id }))
+          .catch(fail)
+      }
+      onRenameGroup={(id, name) => act(() => api.renameGroup(id, name))}
+      onDeleteGroup={(id) => void deleteGroup(id).catch(fail)}
+      onRenameFolder={(id, name) => act(() => api.renameFeedFolder(id, name))}
+      onDeleteFolder={deleteFolder}
+      onRenameFeed={(id, name) => act(() => api.renameFeed(id, name))}
+      onRemoveFeed={removeFeed}
+      onMarkFeedRead={markFeedRead}
+      onReorderFeeds={reorderFeeds}
+      onReorderFolders={reorderFolders}
+      onMenu={setCtxItems}
+      onCopy={copyUrl}
+    />
+  ) : level === "sites" ? (
+    <StudySites
+      sites={sites}
+      onUp={drawerUp}
+      onScope={setScope}
+      onOpenUrl={(url) => {
+        leaveOverlay();
+        openPage(url);
+      }}
+      onCreate={(name, prefix) =>
+        api.createStudySite(name, prefix, { passthrough_keys: false, default_translate: "inherit", skip_translate: false, requires_login: false }).then(refresh)
+      }
+    />
+  ) : (
+    <ListPane
+      title={listTitle}
+      listKey={listView}
+      count={shown.length}
+      total={scoped.length}
+      facets={facets}
+      onFacets={setFacets}
+      scoped={scoped}
+      all={articles}
+      groups={groups}
+      groupRows={groupRows}
+      sort={sort}
+      onSort={setSort}
+      group={group}
+      onGroup={setGroup}
+      selectedId={selectedId}
+      cursorId={cursor}
+      onCursor={setCursor}
+      translating={translatingLabel}
+      onOpen={(a, newTab) => {
+        leaveOverlay();
+        openArticle(a, newTab ? "behind" : "active");
+      }}
+      onGroupMembers={groupMembers}
+      onCreateGroup={createGroup}
+      onRowMenu={openRowMenu}
+      onDelete={(rows) => setDeleting({ articles: rows, page: false })}
+      onUp={drawerUp}
+      onKind={moveKind}
+      desk={desk}
+      onDescribe={(id) => openView({ kind: "organize", describing: id })}
+      onSavePad={savePad}
+      importantMin={importantMin}
+      onRescore={relevance?.has_profile ? (ids) => api.rescoreRelevance(ids) : undefined}
+      noProfile={relevance != null && !relevance.has_profile}
+      loaded={loaded}
+      onMarkRead={() =>
+        setMarking({ ids: shown.filter((a) => a.read_status === "unread").map((a) => a.id), desc: t("app.markReadDesc", { title: listTitle }) })
+      }
+    />
+  );
+  const shell = IS_MAIN && (
     <>
-      <Nav
+      <IconRail
+        drawerOpen={drawerOpen}
+        pinned={pinned}
+        entry={railEntry}
         view={shownView}
-        scope={scope}
-        counts={counts}
-        feeds={feeds}
-        folders={folders}
-        groups={groupRows}
+        inboxBadge={counts.inboxBadge}
         jobFailures={jobFailures}
-        onScope={setScope}
+        add={adds}
+        onToggle={() => setDrawerOpen((o) => !o)}
+        onEntry={onRail}
         onView={(kind) => openView(kind === "knowledge" ? { kind, tab: "vocab" } : { kind })}
         onChat={() => openChat()}
-        onOrganize={(group) => openView({ kind: "organize", describing: group ?? null })}
-        onCreateGroup={(name) =>
-          createGroup(name)
-            .then((id) => setScope({ kind: "group", id }))
-            .catch(fail)
-        }
-        onRenameGroup={(id, name) => act(() => api.renameGroup(id, name))}
-        onDeleteGroup={(id) => void deleteGroup(id).catch(fail)}
-        onRenameFolder={(id, name) => act(() => api.renameFeedFolder(id, name))}
-        onDeleteFolder={deleteFolder}
-        onRenameFeed={(id, name) => act(() => api.renameFeed(id, name))}
-        onRemoveFeed={removeFeed}
-        onMarkFeedRead={markFeedRead}
-        onReorderFeeds={reorderFeeds}
-        onReorderFolders={reorderFolders}
-        onMenu={setCtxItems}
-        onCopy={copyUrl}
-        onCollapse={() => setNavOpen(false)}
-        importantMin={importantMin}
-        add={adds}
+        onRetryJobs={() => void api.retryFailedJobs(null).then(loadJobs).catch(fail)}
       />
-      {splitter("nav")}
+      {drawerOpen && (
+        <ListDrawer
+          overlay={overlay}
+          pinned={pinned}
+          onPin={() => {
+            savePinned(!pinned);
+            setPinned(!pinned);
+          }}
+          level={level}
+          onUp={drawerUp}
+          onClose={() => setDrawerOpen(false)}
+          searching={!!search}
+          query={search?.query ?? ""}
+          focusSeq={searchFocus}
+          onSearch={runSearch}
+          onExitSearch={exitSearch}
+          onStep={moveCursor}
+          onOpenCursor={openCursor}
+        >
+          {drawerBody}
+        </ListDrawer>
+      )}
+      {drawerOpen && pinned && <Splitter pane="drawer" side="left" width={widths.drawer} onWidth={(w) => setWidth("drawer", w)} />}
     </>
-  ) : (
-    <NavRail
-      view={shownView}
-      scope={scope}
-      onOpen={() => setNavOpen(true)}
-      onScope={setScope}
-      onView={(kind) => openView({ kind })}
-      onChat={() => openChat()}
-      add={adds}
-    />
   );
 
   const labelOf = (tab: Tab): TabLabel => {
@@ -1426,83 +1651,9 @@ export default function App() {
           <div
             className={layout.zoomed != null ? "app zoomed" : "app"}
             data-kb-pane={paneFocus.kbPane ?? undefined}
-            style={
-              {
-                "--nav-w": `${widths.nav}px`,
-                "--list-w": `${widths.list}px`,
-                "--search-w": `${widths.search}px`,
-              } as React.CSSProperties
-            }
+            style={{ "--drawer-w": `${widths.drawer}px` } as React.CSSProperties}
           >
-            {IS_MAIN && nav}
-            {IS_MAIN && search && listOpen && (
-              <SearchPane
-                initial={search.query}
-                result={search.result}
-                busy={search.busy}
-                method={method}
-                onMethod={setMethod}
-                hits={hitGroups}
-                sel={hitSel}
-                onSel={setHitSel}
-                open={cur?.kind === "reader" && cur.focus?.tone === "hit" ? { id: cur.articleId, block: cur.focus.block } : null}
-                onSearch={(q) => runSearch(q)}
-                onOpen={openHit}
-                onExit={exitSearch}
-                scope={scope}
-                onScope={setScope}
-                filters={searchGroups}
-                importantMin={importantMin}
-                facets={facets}
-                onFacets={setFacets}
-                scoped={scoped}
-                all={articles}
-                groups={groupRows}
-                articleById={articleById}
-                focusSeq={searchFocus}
-                recent={recent}
-              />
-            )}
-            {IS_MAIN && search && listOpen && splitter("search")}
-            {IS_MAIN &&
-              !(search && listOpen) &&
-              (listOpen ? (
-                <ListPane
-                  title={title}
-                  listKey={listView}
-                  count={shown.length}
-                  total={scoped.length}
-                  facets={facets}
-                  onFacets={setFacets}
-                  scoped={scoped}
-                  all={articles}
-                  groups={groups}
-                  groupRows={groupRows}
-                  sort={sort}
-                  onSort={setSort}
-                  group={group}
-                  onGroup={setGroup}
-                  selectedId={selectedId}
-                  cursorId={cursor}
-                  onCursor={setCursor}
-                  translating={translatingLabel}
-                  onOpen={(a, newTab) => openArticle(a, newTab ? "behind" : "active")}
-                  onGroupMembers={groupMembers}
-                  onCreateGroup={createGroup}
-                  onRowMenu={openRowMenu}
-                  onDelete={(rows) => setDeleting({ articles: rows, page: false })}
-                  onCollapse={() => setListOpen(false)}
-                  onRescore={relevance?.has_profile ? (ids) => api.rescoreRelevance(ids) : undefined}
-                  noProfile={relevance != null && !relevance.has_profile}
-                  loaded={loaded}
-                  onMarkRead={() =>
-                    setMarking({ ids: shown.filter((a) => a.read_status === "unread").map((a) => a.id), desc: t("app.markReadDesc", { title }) })
-                  }
-                />
-              ) : (
-                <ListRail onOpen={() => setListOpen(true)} />
-              ))}
-            {IS_MAIN && !search && listOpen && splitter("list")}
+            {shell}
             <div className="doc-area-wrap" onContextMenu={tabMenu}>
               <WordMarksContext.Provider value={marks}>
                 <DocArea

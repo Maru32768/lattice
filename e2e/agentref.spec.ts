@@ -216,7 +216,7 @@ test("a page names its saved article through an anchor, and through pushState wh
   await list(shell)
     .locator(".row", { hasText: other.title! })
     .click({ modifiers: ["Control"] });
-  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "対話" }).click();
   await pickScope(shell, article.title!);
   const indexed = shell.locator(".docbar .indexed");
   const go = async (to: string, loading: boolean) => {
@@ -265,7 +265,7 @@ test("a saved page restored with the window keeps its article through a redirect
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => (await callsOf(shell, "browser_open")).length).toBeGreaterThan(0);
-  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "対話" }).click();
   await pickScope(shell, article.title!);
   const redirected = `${url}#from-redirect`;
   for (const loading of [true, false]) {
@@ -293,7 +293,7 @@ test("a saved page whose webview was evicted while hidden keeps its article thro
   const opens = (await callsOf(shell, "browser_open")).length;
   await tabs.first().click();
   await expect.poll(async () => (await callsOf(shell, "browser_open")).slice(opens)).toContainEqual(expect.objectContaining({ tab }));
-  await shell.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await shell.locator(".rail").getByRole("button", { name: "対話" }).click();
   await pickScope(shell, article.title!);
   const redirected = `${url}#from-redirect`;
   for (const loading of [true, false]) {

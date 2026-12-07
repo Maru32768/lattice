@@ -1,5 +1,5 @@
 // In-app back / forward (H4): mouse side buttons, Alt+← / Alt+→ and the title bar's buttons.
-import { test, expect, chips, filterByTag, list, listTitle, navItem } from "./harness.ts";
+import { test, expect, chips, filterByTag, list, listTitle, navItem, toRoot, openJobs, showUnread } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 
@@ -15,9 +15,10 @@ const forward = (page: Page) => page.getByRole("banner").getByRole("button", { n
 
 test("screens and scopes: the side buttons, Alt+arrows and the title bar go back and forward", async ({ app }) => {
   await expect(back(app)).toBeDisabled();
+  await toRoot(app);
   await navItem(app, "お気に入り").click();
   await expect(listTitle(app)).toHaveText("お気に入り");
-  await navItem(app, "処理状況").click();
+  await openJobs(app);
   await expect(app.getByRole("heading", { name: "処理状況" })).toBeVisible();
 
   await side(app, 3);
@@ -33,12 +34,12 @@ test("screens and scopes: the side buttons, Alt+arrows and the title bar go back
 
   // A new place after going back drops what was ahead.
   await back(app).click();
-  await navItem(app, "未読").click();
+  await showUnread(app);
   await expect(forward(app)).toBeDisabled();
 });
 
 test("settings sections are places of their own", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   const nav = app.getByRole("navigation", { name: "設定カテゴリ" });
   const section = (title: string) => nav.locator(".ni").filter({ has: app.locator(".label").getByText(title, { exact: true }) });
   await section("翻訳").click();
@@ -79,13 +80,15 @@ test("articles opened in the focused tab come back in order; a tab switch is und
 });
 
 test("filters are no step of their own: back and forward show each list with the filters last used in it", async ({ app }) => {
-  await navItem(app, "未読").click();
+  await toRoot(app);
+  await navItem(app, "Library").click();
   await filterByTag(app, "rust");
+  await toRoot(app);
   await navItem(app, "お気に入り").click();
   await filterByTag(app, "postgres");
 
   await back(app).click();
-  await expect(listTitle(app)).toHaveText("未読");
+  await expect(listTitle(app)).toHaveText("Library");
   await expect(chips(app)).toHaveText("タグrust");
   await forward(app).click();
   await expect(listTitle(app)).toHaveText("お気に入り");

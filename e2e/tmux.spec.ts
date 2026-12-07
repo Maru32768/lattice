@@ -35,14 +35,13 @@ const zoomButton = (app: Page) => app.locator(".dpane.focused").getByRole("butto
 test("Ctrl+A z leaves the focused pane alone on the screen, and again brings back everything as it was", async ({ shell }) => {
   await twoReaders(shell);
   await expect(focusedTitle(shell)).toHaveText(label(1));
-  await list(shell).getByRole("button", { name: "記事一覧を閉じる" }).click();
-  await expect(shell.locator(".list-rail")).toBeVisible();
+  await shell.locator(".rail").getByRole("button", { name: "一覧ドロワーを閉じる" }).click();
+  await expect(shell.locator(".drawer")).toBeHidden();
 
   await press(shell, "Control+a", "z");
   await expect(panes(shell).first()).toBeHidden();
   await expect(panes(shell).nth(1)).toBeVisible();
-  await expect(shell.locator(".nav")).toBeHidden();
-  await expect(shell.locator(".list-rail")).toBeHidden();
+  await expect(shell.locator(".rail")).toBeHidden();
   await expect(shell.locator(".splitter:visible")).toHaveCount(0);
   const box = await panes(shell).nth(1).boundingBox();
   expect(box?.width, "it fills the window").toBe(1440);
@@ -50,8 +49,8 @@ test("Ctrl+A z leaves the focused pane alone on the screen, and again brings bac
 
   await press(shell, "Control+a", "z");
   await expect(panes(shell).first()).toBeVisible();
-  await expect(shell.locator(".nav")).toBeVisible();
-  await expect(shell.locator(".list-rail"), "the list stays closed as the user left it").toBeVisible();
+  await expect(shell.locator(".rail")).toBeVisible();
+  await expect(shell.locator(".drawer"), "the drawer stays closed as the user left it").toBeHidden();
   await expect(zoomButton(shell)).toHaveAttribute("aria-pressed", "false");
 });
 
@@ -62,11 +61,11 @@ test("the focus-mode button zooms the pane it is in", async ({ shell }) => {
   await button.click();
   await expect(panes(shell).nth(1)).toBeHidden();
   await expect(left).toBeVisible();
-  await expect(shell.locator(".nav")).toBeHidden();
+  await expect(shell.locator(".rail")).toBeHidden();
   await expect(button).toHaveAttribute("aria-pressed", "true");
   await button.click();
   await expect(panes(shell).nth(1)).toBeVisible();
-  await expect(shell.locator(".nav")).toBeVisible();
+  await expect(shell.locator(".rail")).toBeVisible();
 });
 
 test("a Reader under the zoom keeps its scroll, and the list its place", async ({ shell }) => {
@@ -118,35 +117,35 @@ test("moving to another pane ends the zoom and goes by where the panes then are"
   await expect(panes(shell).first()).toBeVisible();
   await expect(panes(shell).first()).toHaveClass(/focused/);
   await expect(focusedTitle(shell)).toHaveText(label(0));
-  await expect(shell.locator(".nav")).toBeVisible();
+  await expect(shell.locator(".rail")).toBeVisible();
 });
 
 test("a split and closing the pane end the zoom", async ({ shell }) => {
   await twoReaders(shell);
   await press(shell, "Control+a", "z");
-  await expect(shell.locator(".nav")).toBeHidden();
+  await expect(shell.locator(".rail")).toBeHidden();
   await shell.keyboard.press("Control+\\");
   await expect(panes(shell)).toHaveCount(3);
-  await expect(shell.locator(".nav")).toBeVisible();
+  await expect(shell.locator(".rail")).toBeVisible();
   await expect(panes(shell).first()).toBeVisible();
 
   await press(shell, "Control+a", "z");
-  await expect(shell.locator(".nav")).toBeHidden();
+  await expect(shell.locator(".rail")).toBeHidden();
   await press(shell, "Control+a", "x");
   await expect(panes(shell)).toHaveCount(2);
-  await expect(shell.locator(".nav")).toBeVisible();
+  await expect(shell.locator(".rail")).toBeVisible();
 });
 
 test("asking for what the zoom hides ends it: the chat, a filter, a search", async ({ shell }) => {
   await twoReaders(shell);
   const zoom = async () => {
     await press(shell, "Control+a", "z");
-    await expect(shell.locator(".nav")).toBeHidden();
+    await expect(shell.locator(".rail")).toBeHidden();
   };
   await zoom();
   await shell.locator(".dpane.focused").getByRole("button", { name: "質問" }).click();
   await expect(shell.locator(".chat")).toBeVisible();
-  await expect(shell.locator(".nav")).toBeVisible();
+  await expect(shell.locator(".rail")).toBeVisible();
   await expect(panes(shell).first()).toBeVisible();
 
   await list(shell).locator(".row").first().focus();
@@ -240,21 +239,17 @@ test("Ctrl+A Shift+K and J move the border of stacked documents", async ({ shell
   await expect(handle, "no split that way: nothing moves").toHaveAttribute("aria-valuenow", "50");
 });
 
-test("with the keyboard in the list or the nav, the same keys change that pane's width", async ({ shell }) => {
+test("with the keyboard in the drawer, the same keys change the drawer's width", async ({ shell }) => {
   await twoReaders(shell);
-  const width = (name: string) => shell.getByRole("separator", { name });
+  const width = shell.getByRole("separator", { name: "一覧ドロワーの幅" });
   await list(shell).locator(".row").first().focus();
   await press(shell, "Control+a", "Shift+L");
-  await expect(width("記事一覧の幅")).toHaveAttribute("aria-valuenow", "428");
+  await expect(width).toHaveAttribute("aria-valuenow", "320");
   await press(shell, "Control+a", "Shift+H");
-  await expect(width("記事一覧の幅")).toHaveAttribute("aria-valuenow", "396");
+  await expect(width).toHaveAttribute("aria-valuenow", "288");
   await press(shell, "Control+a", "Shift+K");
-  await expect(width("記事一覧の幅"), "a side pane has no height to change").toHaveAttribute("aria-valuenow", "396");
+  await expect(width, "a side pane has no height to change").toHaveAttribute("aria-valuenow", "288");
   await expect(paneWidthHandle(shell)).toHaveAttribute("aria-valuenow", "50");
-
-  await shell.keyboard.press("Control+h");
-  await press(shell, "Control+a", "Shift+L");
-  await expect(width("ナビゲーションの幅")).toHaveAttribute("aria-valuenow", "260");
 });
 
 test("a page's Ctrl+A Shift+L grows its document", async ({ shell }) => {
@@ -422,19 +417,19 @@ const numbers = (app: Page) => app.getByRole("status", { name: "ペインの番�
 test("Ctrl+A q numbers the panes on screen in order, each over its pane, and a digit takes the keyboard there", async ({ shell }) => {
   await twoReaders(shell);
   await press(shell, "Control+a", "q");
-  await expect(numbers(shell).locator("b")).toHaveText(["1", "2", "3", "4"]);
-  const third = await numbers(shell).locator("span").nth(2).boundingBox();
+  await expect(numbers(shell).locator("b")).toHaveText(["1", "2", "3"]);
+  const second = await numbers(shell).locator("span").nth(1).boundingBox();
   const left = await panes(shell).first().boundingBox();
-  expect(third).toEqual(left);
+  expect(second).toEqual(left);
 
-  await shell.keyboard.press("3");
+  await shell.keyboard.press("2");
   await expect(numbers(shell)).toBeHidden();
   await expect(panes(shell).first()).toHaveClass(/focused/);
   await expect(panes(shell).first().locator(".doc-scroll")).toBeFocused();
   await expect(shell.locator(".app")).toHaveAttribute("data-kb-pane", "doc");
 
   await press(shell, "Control+a", "q");
-  await shell.keyboard.press("2");
+  await shell.keyboard.press("1");
   await expect(numbers(shell)).toBeHidden();
   await expect(shell.locator(".app")).toHaveAttribute("data-kb-pane", "list");
   await expect(list(shell).locator(":focus")).toHaveCount(1);
@@ -489,7 +484,7 @@ test("the numbers hide the pages under them, which come back when they end, with
   await expect.poll(async () => (await callsOf(shell, "browser_focus")).slice(before), "the keyboard returns to the page").toEqual([{ tab: "k1" }]);
 
   await press(shell, "Control+a", "q");
-  await shell.keyboard.press("4");
+  await shell.keyboard.press("3");
   await expect(numbers(shell)).toBeHidden();
   await expect(panes(shell).nth(1)).toHaveClass(/focused/);
   await expect.poll(async () => (await callsOf(shell, "browser_focus")).at(-1), "a digit takes it to that page").toEqual({ tab: "k2" });

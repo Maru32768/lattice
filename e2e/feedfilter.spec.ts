@@ -1,10 +1,11 @@
-import { test, expect, callsOf } from "./harness.ts";
+import { test, expect, callsOf, toRoot } from "./harness.ts";
 import { REJECTED } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 
 const [sponsored, meetup] = REJECTED[1];
 
 async function openFeeds(page: Page) {
+  await toRoot(page);
   await page.locator(".nav").getByRole("button", { name: "ソースを管理" }).click();
   await expect(page.locator("main.manage h1")).toHaveText("フィードを管理");
 }
@@ -68,7 +69,7 @@ test("rules are edited per feed, and a bad regex is refused with the reason", as
 });
 
 test("the global filter lives in Settings › 取り込みフィルタ", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "設定" }).click();
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
   await app.getByRole("navigation", { name: "設定カテゴリ" }).getByRole("button", { name: "取り込みフィルタ" }).click();
   const filter = app.getByRole("region", { name: "全体の取り込みフィルタ" });
   await filter.getByRole("switch").check();

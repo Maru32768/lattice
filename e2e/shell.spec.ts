@@ -1,5 +1,5 @@
 // The title bar, the toolbars and the Reader / Page parity (H8–H14).
-import { test, expect, list, callsOf, navItem, openPage } from "./harness.ts";
+import { test, expect, list, callsOf, navItem, openPage, toRoot } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 
@@ -80,8 +80,10 @@ test("on Page, a still captured when the pointer reaches ⋯ lets the menu hide 
 const commandCenter = (page: Page) => page.getByRole("banner").getByRole("button", { name: "検索・コマンド・URL" });
 const palette = (page: Page) => page.getByRole("dialog", { name: "コマンドパレット" });
 
-test("the search and command box sits in the title bar, not in the nav (H9)", async ({ app }) => {
-  await expect(app.locator(".nav").getByText("検索・コマンド・URL")).toHaveCount(0);
+const rail = (page: Page) => page.getByRole("navigation", { name: "アイコンレール" });
+
+test("the search and command box sits in the title bar, not in the drawer (H9)", async ({ app }) => {
+  await expect(app.locator(".drawer").getByText("検索・コマンド・URL")).toHaveCount(0);
   await commandCenter(app).click();
   await expect(palette(app).getByRole("combobox")).toBeFocused();
   await app.keyboard.press("Escape");
@@ -90,15 +92,10 @@ test("the search and command box sits in the title bar, not in the nav (H9)", as
   // The box is centered on the window.
   const box = (await commandCenter(app).boundingBox())!;
   expect(Math.abs(box.x + box.width / 2 - 720)).toBeLessThan(2);
-
-  await app.locator(".nav").getByRole("button", { name: "ナビゲーションを閉じる" }).click();
-  await expect(app.locator(".nav-rail").getByRole("button")).toHaveCount(7);
-  await expect(app.locator(".nav-rail").getByRole("button", { name: /検索/ })).toHaveCount(0);
 });
 
-test("the nav's ＋ holds the empty library's ways in, with PDF; the palette keeps them too", async ({ app }) => {
-  await expect(app.locator(".nav-head").getByRole("button")).toHaveCount(2);
-  const add = app.locator(".nav-head").getByRole("button", { name: "記事を追加" });
+test("the rail's ＋ holds the empty library's ways in, with PDF; the palette keeps them too", async ({ app }) => {
+  const add = rail(app).getByRole("button", { name: "記事を追加" });
   const menu = app.getByRole("menu", { name: "記事を追加" });
   await add.click();
   await expect(menu.getByRole("menuitem")).toHaveText([/^URLを貼る/, /^フィードを登録/, /^一括インポート/, /^Markdownを取り込む/, /^PDF･EPUBを取り込む/]);
@@ -114,11 +111,6 @@ test("the nav's ＋ holds the empty library's ways in, with PDF; the palette kee
   await add.click();
   await menu.getByRole("menuitem", { name: /^一括インポート/ }).click();
   await expect(app.getByRole("group", { name: "インポートの種類" }).getByRole("button", { name: "URL一覧" })).toHaveAttribute("aria-pressed", "true");
-
-  await app.locator(".nav-head").getByRole("button", { name: "ナビゲーションを閉じる" }).click();
-  await app.locator(".nav-rail").getByRole("button", { name: "記事を追加" }).click();
-  await expect(menu.getByRole("menuitem")).toHaveCount(5);
-  await app.keyboard.press("Escape");
   await commandCenter(app).click();
   await app.keyboard.type(">");
   for (const name of ["一括インポート", "Markdownを取り込む", "フィードを管理"]) {
@@ -126,57 +118,52 @@ test("the nav's ＋ holds the empty library's ways in, with PDF; the palette kee
   }
 });
 
-test("the collapsed nav's rail goes back to all the articles and to the settings", async ({ app }) => {
-  await app.locator(".nav-head").getByRole("button", { name: "ナビゲーションを閉じる" }).click();
-  const rail = app.locator(".nav-rail");
-  const all = rail.getByRole("button", { name: "すべての記事" });
-  await rail.getByRole("button", { name: "未読" }).click();
-  await expect(all).not.toHaveClass(/\bon\b/);
-  await all.click();
-  await expect(all).toHaveClass(/\bon\b/);
-  await rail.getByRole("button", { name: "設定" }).click();
+test("the rail holds the drawer's toggle, its lists, the views and the settings; closed, the documents take the width", async ({ app }) => {
+  await expect(rail(app).getByRole("button")).toHaveCount(10);
+  const toggle = rail(app).getByRole("button", { name: "一覧ドロワーを閉じる" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const width = (await app.locator(".doc-area-wrap").boundingBox())!.width;
+  await toggle.click();
+  await expect(app.locator(".drawer")).toBeHidden();
+  expect((await app.locator(".doc-area-wrap").boundingBox())!.width).toBeGreaterThan(width + 200);
+  await app.keyboard.press("Control+Shift+B");
+  await expect(app.locator(".drawer")).toBeVisible();
+  await rail(app).getByRole("button", { name: "設定" }).click();
   await expect(app.locator(".stg")).toBeVisible();
+  await expect(rail(app).getByRole("button", { name: "設定" })).toHaveAttribute("aria-current", "page");
 });
 
-test("only the nav's lists scroll: the footer holds chat, learning, jobs and settings in view", async ({ app }) => {
-  const nav = app.locator(".nav");
-  await expect(nav.locator(".nav-foot .ni .label")).toHaveText(["対話", "単語帳", "処理状況", "設定"]);
-  await expect(nav.locator(".nav-foot .sec")).toHaveText("学ぶ");
-  await expect(nav.getByText("ツール", { exact: true })).toHaveCount(0);
-  await expect(nav.locator(".ni", { hasText: "一括インポート" })).toHaveCount(0);
-
+test("only the drawer's lists scroll: the rail keeps its buttons in view", async ({ app }) => {
+  await toRoot(app);
+  const nav = app.locator(".drawer .nav");
   await app.setViewportSize({ width: 1440, height: 480 });
-  const scroller = nav.locator(".nav-scroll");
-  expect(await scroller.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
-  await expect(nav.getByRole("button", { name: "設定" })).toBeInViewport();
-  await expect(nav.getByRole("button", { name: "記事を追加" })).toBeInViewport();
-  const heights = await nav
-    .locator(".nav-scroll > .ni, .nav-scroll > .ni-row, .nav-foot > .ni")
-    .evaluateAll((es) => es.map((e) => e.getBoundingClientRect().height));
+  expect(await nav.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+  await expect(rail(app).getByRole("button", { name: "設定" })).toBeInViewport();
+  await expect(rail(app).getByRole("button", { name: "記事を追加" })).toBeInViewport();
+  const heights = await nav.locator(":scope > .ni, :scope > .ni-row").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().height));
   expect(new Set(heights), "a scrolling list keeps its rows' height").toEqual(new Set([28]));
-  await scroller.evaluate((e) => e.scrollTo(0, e.scrollHeight));
-  await expect(nav.getByRole("button", { name: "記事を追加" })).toBeInViewport();
+  await nav.evaluate((e) => e.scrollTo(0, e.scrollHeight));
+  await expect(rail(app).getByRole("button", { name: "記事を追加" })).toBeInViewport();
 });
 
-test("the nav's feed tree stays closed after a reload", async ({ app }) => {
+test("the drawer's feed tree stays closed after a reload", async ({ app }) => {
+  await toRoot(app);
   const feeds = navItem(app, "フィード");
   await expect(feeds).toHaveAttribute("aria-expanded", "true");
   await feeds.click();
   await expect(feeds).toHaveAttribute("aria-expanded", "false");
   await app.reload();
+  await toRoot(app);
   await expect(navItem(app, "フィード")).toHaveAttribute("aria-expanded", "false");
+  await toRoot(app);
   await expect(navItem(app, "Zenn")).toHaveCount(0);
 });
 
-test("the closed list is one button that opens it again; j / k still move the cursor (H11)", async ({ app }) => {
-  await list(app).getByRole("button", { name: "記事一覧を閉じる" }).click();
-  const rail = app.getByRole("region", { name: "記事一覧(折りたたみ)" });
-  await expect(rail.getByRole("button")).toHaveCount(1);
-  await expect(rail).toHaveText("");
-  await rail.getByRole("button").focus();
+test("with the drawer closed, j / k still move the list's cursor (H11)", async ({ app }) => {
+  await rail(app).getByRole("button", { name: "一覧ドロワーを閉じる" }).click();
   await app.keyboard.press("j");
   await app.keyboard.press("j");
-  await rail.getByRole("button", { name: "記事一覧を開く" }).click();
+  await rail(app).getByRole("button", { name: "一覧ドロワーを開く" }).click();
   await expect(list(app).locator(".row").nth(1)).toHaveClass(/(^| )cur( |$)/);
 });
 
@@ -223,7 +210,7 @@ test("a saved article's summary shows in a strip above its page; it can be gener
 
 test("an unsaved page has no summary (H13)", async ({ app }) => {
   await app.evaluate(() => window.__e2e.emit("main-request", { kind: "open", docs: [{ kind: "page", url: "https://example.com/unsaved" }] }));
-  await expect(app.locator(".docbar").getByRole("button", { name: "ライブラリに保存" })).toBeVisible();
+  await expect(app.locator(".docbar").getByRole("button", { name: "オフライン用に保存" })).toBeVisible();
   await expect(app.locator(".docbar").getByRole("button", { name: "要約", exact: true })).toHaveCount(0);
   await expect(app.locator(".summary-strip")).toHaveCount(0);
 });

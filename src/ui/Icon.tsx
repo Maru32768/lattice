@@ -111,6 +111,11 @@ const PATHS = {
   ),
   filter: <path d="M4 5h16l-6 8v6l-4-2v-4z" />,
   folder: <path d="M3 6h6l2 2h10v11H3z" />,
+  inbox: <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 2h6l1-2h5" />,
+  library: <path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l3.5-1 2.5 15-3.5 1z" />,
+  archive: <path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4" />,
+  pin: <path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8" />,
+  site: <path d="M4 5h16v14H4zM4 9h16M8 13h8M8 16h5" />,
   rss: (
     <>
       <path d="M5 5a14 14 0 0 1 14 14" />

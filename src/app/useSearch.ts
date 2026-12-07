@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
-import { api, type ArticleRow, type SearchResult } from "../api";
-import { filterHits, groupHits, type SearchMethod } from "../search/search";
+import { api, type ArticleRow, type KnowledgeSearchResult, type SearchHit, type SearchKind, type UserDocHit } from "../api";
+import { filterHits, groupHits } from "../search/search";
 
 const RECENT_KEY = "lattice.recentSearches";
-type Request = { query: string };
+type Request = { query: string; kind: SearchKind };
 function loadRecent(): string[] {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
@@ -13,11 +13,14 @@ function loadRecent(): string[] {
   }
 }
 
-/** The list pane's search mode: the query and its hits among the `shown` articles, the selected hit, recent queries. */
+/**
+ * The drawer's search: the query and its hits among the `shown` articles (blocks, and the user's own writing about them),
+ * the selected hit, recent queries.
+ */
 export function useSearch(shown: ArticleRow[], fail: (e: unknown) => void) {
   const [request, setRequest] = useState<Request | "idle" | null>(null);
-  const [response, setResponse] = useState<{ request: Request; articleIds: string; result: SearchResult | null } | null>(null);
-  const [method, setMethod] = useState<SearchMethod>("hybrid");
+  const [response, setResponse] = useState<{ request: Request; articleIds: string; result: KnowledgeSearchResult | null } | null>(null);
+  const [kind, setKindState] = useState<SearchKind>("all");
   const [hitSel, setHitSel] = useState(0);
   const [searchFocus, setSearchFocus] = useState(0);
   const [recent, setRecent] = useState<string[]>(loadRecent);
@@ -42,9 +45,9 @@ export function useSearch(shown: ArticleRow[], fail: (e: unknown) => void) {
       return;
     }
     let active = true;
-    const { query } = submitted;
+    const { query, kind } = submitted;
     const articles = articleIds ? articleIds.split(",").map(Number) : [];
-    void api.search(query, articles).then(
+    void api.searchKnowledge(query, kind, articles).then(
       (result) => {
         if (active) {
           setResponse({ request: submitted, articleIds, result });
@@ -64,7 +67,7 @@ export function useSearch(shown: ArticleRow[], fail: (e: unknown) => void) {
 
   function start(q: string) {
     setHitSel(0);
-    setRequest({ query: q });
+    setRequest({ query: q, kind });
     const next = [q, ...recent.filter((x) => x !== q)].slice(0, 5);
     setRecent(next);
     try {
@@ -80,18 +83,26 @@ export function useSearch(shown: ArticleRow[], fail: (e: unknown) => void) {
     setSearchFocus((n) => n + 1);
   }
 
+  function setKind(k: SearchKind) {
+    setKindState(k);
+    setHitSel(0);
+    setRequest((r) => (r && r !== "idle" ? { ...r, kind: k } : r));
+  }
+
   const hitGroups = useMemo(() => {
     if (!search?.result) {
       return [];
     }
     const ids = new Set(shown.map((a) => a.id));
-    return groupHits(filterHits(search.result.hits, method, ids));
-  }, [search, method, shown]);
+    const blocks = search.result.hits.flatMap((h): SearchHit[] => (h.type === "block" ? [h] : []));
+    return groupHits(filterHits(blocks, "hybrid", ids));
+  }, [search, shown]);
+  const docs = useMemo(() => search?.result?.hits.flatMap((h): UserDocHit[] => (h.type === "doc" ? [h] : [])) ?? [], [search]);
   const flatHits = useMemo(() => hitGroups.flatMap((g) => g.hits), [hitGroups]);
 
   function exit() {
     setRequest(null);
   }
 
-  return { search, exit, method, setMethod, hitSel, setHitSel, searchFocus, recent, start, enter, hitGroups, flatHits };
+  return { search, exit, kind, setKind, docs, hitSel, setHitSel, searchFocus, recent, start, enter, hitGroups, flatHits };
 }

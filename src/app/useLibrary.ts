@@ -1,6 +1,16 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type ArticleRow, type ArticleSort, type FeedRow, type FolderRow, type GroupRow, type RelevanceStatus } from "../api";
+import {
+  api,
+  type ArticleRow,
+  type ArticleSort,
+  type FeedRow,
+  type FolderRow,
+  type GroupRow,
+  type RelevanceStatus,
+  type StudySiteRow,
+  type WorkbenchRow,
+} from "../api";
 
 type Count = { name: string; count: number };
 
@@ -18,6 +28,9 @@ export function useLibrary(fail: (e: unknown) => void) {
   const [tags, setTags] = useState<Count[]>([]);
   /** The user's groups (G53). */
   const [groupRows, setGroupRows] = useState<GroupRow[]>([]);
+  /** Every workbench, the scratch desk first: their descriptions and pads. */
+  const [desks, setDesks] = useState<WorkbenchRow[]>([]);
+  const [sites, setSites] = useState<StudySiteRow[]>([]);
   const [relevance, setRelevance] = useState<RelevanceStatus | null>(null);
   const [sort, setSortState] = useState<ArticleSort>("saved_desc");
   /** For a throttled refresh that fires after the sort changed. */
@@ -42,6 +55,8 @@ export function useLibrary(fail: (e: unknown) => void) {
       api.listFeedFolders().then(setFolders),
       api.listTags().then(setTags),
       api.listGroups().then(setGroupRows),
+      api.listWorkbenches().then(setDesks),
+      api.listStudySites().then(setSites),
       api.relevanceStatus().then(setRelevance),
     ];
     // Promise.all gives up at the first failure, with the other reads still out.
@@ -74,5 +89,23 @@ export function useLibrary(fail: (e: unknown) => void) {
     return () => void sub.then((f) => f());
   }, []);
 
-  return { articles, loaded, settled, feeds, setFeeds, folders, setFolders, tags, groupRows, relevance, sort, setSort, now, refresh, refreshSoon };
+  return {
+    articles,
+    loaded,
+    settled,
+    feeds,
+    setFeeds,
+    folders,
+    setFolders,
+    tags,
+    groupRows,
+    desks,
+    sites,
+    relevance,
+    sort,
+    setSort,
+    now,
+    refresh,
+    refreshSoon,
+  };
 }

@@ -176,7 +176,7 @@ test("the main window restores its document windows at startup, no window of the
 });
 
 test("a conversation is a tab: it moves to a document window like any other, with its thread and scope", async ({ app }) => {
-  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   await app.getByRole("button", { name: "会話を選ぶ" }).click();
   await app.getByRole("menuitemradio", { name: "MVCCとVACUUMの関係" }).click();
   await pickScope(app, "全記事");

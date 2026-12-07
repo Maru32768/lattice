@@ -1,6 +1,6 @@
 // The context menu of an article (a list row, a Reader tab, a saved Page tab). Several picked rows
 // get only what applies to all of them at once, and deleting them.
-import type { ArticleRow } from "../api";
+import type { ArticleKind, ArticleRow } from "../api";
 import type { MenuItem } from "../ui/Popover";
 import type { T } from "../i18n";
 import { RELEVANCE_LABELS } from "./library.ts";
@@ -24,6 +24,19 @@ export interface ArticleActions {
   copyRef: (a: ArticleRow) => void;
   /** Asks for confirmation first. */
   remove: (rows: ArticleRow[]) => void;
+  /** 受信箱から整理: into the library or the archive. */
+  kind?: (ids: number[], kind: ArticleKind) => void;
+}
+
+/** Moving out of 届いたもの (or back from the archive); a study site's pages stay where they are. */
+function organize(rows: ArticleRow[], kind: (ids: number[], kind: ArticleKind) => void, ids: number[], t: T): MenuItem[] {
+  const inbox = rows.some((a) => a.kind === "feed_inbox");
+  return [
+    ...(rows.some((a) => a.kind !== "library")
+      ? [{ label: inbox ? t("listPane.toLibrary") : t("articleMenu.backToLibrary"), onSelect: () => kind(ids, "library") }]
+      : []),
+    ...(rows.some((a) => a.kind !== "archived") ? [{ label: t("listPane.toArchive"), onSelect: () => kind(ids, "archived") }] : []),
+  ];
 }
 
 /** A choice is checked when every article has it, so a mixed selection checks none. */
@@ -58,6 +71,7 @@ export function articleMenu(rows: ArticleRow[], act: ArticleActions, t: T): (Men
     ...(one ? [{ label: t("articleMenu.rename"), onSelect: () => act.rename(one) }] : []),
     "-",
     { label: t("common.relevance"), onSelect: () => {}, items: relevance },
+    ...(act.kind && !rows.some((a) => a.kind === "site_page") ? organize(rows, act.kind, ids, t) : []),
     ...(one
       ? [
           "-",
