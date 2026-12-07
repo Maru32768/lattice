@@ -852,17 +852,19 @@ async fn capture_site_page(app: State<'_, App>, browser: State<'_, Browser>, han
         .and_then(|id| app.store.article_row(id).ok().flatten())
         .filter(|a| a.study_site_id == Some(study_site_id) && a.extraction_status == "ok");
     let id = match kept {
-        Some(a) => a.id,
+        Some(a) => {
+            app.store.set_read_status(a.id, true).map_err(err)?;
+            study_sites::record_visit(&app.store, study_site_id, &url)?;
+            a.id
+        }
         None => {
             let (url, html) =
                 browser::snapshot(&handle, &browser, &tab).await.filter(|(_, html)| !html.is_empty()).ok_or_else(|| msg!("studySites.noSnapshot"))?;
-            let id = study_sites::save_site_page(&app.store, &SaveSitePageInput { study_site_id, url, html }, app.providers.embedder.model_id())?;
+            let id = study_sites::capture_page(&app.store, &SaveSitePageInput { study_site_id, url, html }, app.providers.embedder.model_id())?;
             app.wake_local.notify_one();
             id
         }
     };
-    app.store.set_read_status(id, true).map_err(err)?;
-    study_sites::record_visit(&app.store, study_site_id, &url)?;
     let _ = handle.emit("article-changed", id);
     Ok(id)
 }

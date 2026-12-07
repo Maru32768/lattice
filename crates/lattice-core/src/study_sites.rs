@@ -300,6 +300,15 @@ pub fn save_site_page(store: &Store, input: &SaveSitePageInput, embed_model: &st
     Ok(id)
 }
 
+/// A page read on the site, captured from the browser: kept (`save_site_page`), marked read, and the site's last
+/// visit moved to the URL it was kept under, which a redirect within the site may have changed since the reader asked.
+pub fn capture_page(store: &Store, input: &SaveSitePageInput, embed_model: &str) -> Result<i64, String> {
+    let id = save_site_page(store, input, embed_model)?;
+    store.set_read_status(id, true).map_err(err)?;
+    record_visit(store, input.study_site_id, &input.url)?;
+    Ok(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -392,6 +401,17 @@ mod tests {
         assert_eq!(urls(), (Some("https://a.dev/book/ch3".into()), None, false));
         update(&s, id, &StudySiteUpdate { url_prefix: Some("https://a.dev/docs".into()), ..Default::default() }).unwrap();
         assert_eq!(urls(), (None, None, false));
+    }
+
+    #[test]
+    fn a_captured_page_records_the_visit_under_the_url_it_is_kept_under() {
+        let s = Store::open_in_memory().unwrap();
+        let site = create(&s, "Book", "https://a.dev/book/", StudySiteProfile::default()).unwrap();
+        record_visit(&s, site, "https://a.dev/book/old").unwrap();
+        let id = capture_page(&s, &SaveSitePageInput { study_site_id: site, url: "https://a.dev/book/ch2".into(), html: PAGE.into() }, "m").unwrap();
+        let a = s.article_row(id).unwrap().unwrap();
+        assert_eq!((a.original_url.as_str(), a.read_status.as_str()), ("https://a.dev/book/ch2", "read"));
+        assert_eq!(get(&s, site).unwrap().last_visited_url.as_deref(), Some("https://a.dev/book/ch2"));
     }
 
     #[test]
