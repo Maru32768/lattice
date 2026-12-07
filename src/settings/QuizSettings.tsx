@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SetRow, Switch } from "../ui/SetRow";
 import { AUTO_KEY, autoplay, setAutoplay } from "../vocab/speech";
 import { api, type ReviewSettings } from "../api";
 import { useT } from "../i18n";
 import { useSynced } from "../lib/prefs";
-import { MIN_INTERVAL_MAX, UNITS, minIntervalOf, unitOf, wholeIn } from "./quizInterval";
+import { MIN_INTERVAL_MAX, UNITS, minIntervalOf, unitOf, wholeNumber } from "./quizInterval";
 
 type Count = "new_per_day" | "reviews_per_day" | "max_interval_days";
 
@@ -17,6 +17,7 @@ export function QuizSettings() {
   // What is typed is kept apart from what is saved, so a cleared or half-typed field neither saves nor moves the unit.
   const [drafts, setDrafts] = useState<Partial<Record<Count | "min", string>>>({});
   const [unit, setUnit] = useState<number | null>(null);
+  const saveSeq = useRef(0);
 
   useEffect(() => {
     api
@@ -25,16 +26,18 @@ export function QuizSettings() {
       .catch((e: unknown) => setError(String(e)));
   }, []);
 
-  async function save(prev: ReviewSettings, next: ReviewSettings) {
-    setValue(next);
+  async function save(next: ReviewSettings) {
+    const seq = ++saveSeq.current;
     setError(null);
     try {
       await api.setReviewSettings(next);
+      if (seq === saveSeq.current) {
+        setValue(next);
+      }
     } catch (e) {
-      setValue(prev);
-      setDrafts({});
-      setUnit(null);
-      setError(String(e));
+      if (seq === saveSeq.current) {
+        setError(String(e));
+      }
     }
   }
 
@@ -59,9 +62,9 @@ export function QuizSettings() {
       onChange={(e) => {
         const text = e.target.value;
         setDrafts((d) => ({ ...d, [key]: text }));
-        const n = wholeIn(text, lo, hi);
+        const n = wholeNumber(text);
         if (n != null) {
-          void save(value, { ...value, [key]: n });
+          void save({ ...value, [key]: n });
         }
       }}
       onBlur={() => settle(key)}
@@ -72,15 +75,23 @@ export function QuizSettings() {
     setUnit(unitSize);
     const minutes = minIntervalOf(text, unitSize);
     if (minutes != null) {
-      void save(value, { ...value, min_interval_minutes: minutes });
+      void save({ ...value, min_interval_minutes: minutes });
     }
   };
   /** Leaving a field shows what is saved again; the shortest interval keeps its unit only when it was saved in it. */
   const settle = (key: Count | "min") => {
-    if (key === "min" && minIntervalOf(minText, size) == null) {
-      setUnit(null);
+    if (key === "min") {
+      const minutes = minIntervalOf(minText, size);
+      if (minutes == null || minutes !== value.min_interval_minutes) {
+        setUnit(null);
+      }
     }
     setDrafts((d) => ({ ...d, [key]: undefined }));
+  };
+  const leaveMin = (e: React.FocusEvent<HTMLElement>) => {
+    if (!e.currentTarget.parentElement?.contains(e.relatedTarget as Node | null)) {
+      settle("min");
+    }
   };
 
   return (
@@ -103,9 +114,15 @@ export function QuizSettings() {
           step={1}
           value={minText}
           onChange={(e) => minInterval(e.target.value, size)}
-          onBlur={() => settle("min")}
+          onBlur={leaveMin}
         />
-        <select className="select" aria-label={t("quizSettings.minIntervalUnit")} value={size} onChange={(e) => minInterval(minText, Number(e.target.value))}>
+        <select
+          className="select"
+          aria-label={t("quizSettings.minIntervalUnit")}
+          value={size}
+          onChange={(e) => minInterval(minText, Number(e.target.value))}
+          onBlur={leaveMin}
+        >
           {UNITS.map(([label, size]) => (
             <option key={size} value={size}>
               {t(label)}
