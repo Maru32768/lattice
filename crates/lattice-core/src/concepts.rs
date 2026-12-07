@@ -133,6 +133,35 @@ fn clean(input: &ConceptInput) -> Result<Clean, String> {
     })
 }
 
+/// Points the sources that name article `from` at `to`, when a fetch merges `from` into `to`. Block ids belong to `from`, so
+/// they are dropped, and a source that would repeat one already naming `to` goes.
+pub(crate) fn move_sources(c: &rusqlite::Connection, from: i64, to: i64) -> rusqlite::Result<()> {
+    let rows = c
+        .prepare("SELECT id, source_refs FROM concepts WHERE EXISTS (SELECT 1 FROM json_each(source_refs) WHERE json_extract(value, '$.article_id') = ?1)")?
+        .query_map([from], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, refs) in rows {
+        let refs: Vec<ConceptSourceRef> = serde_json::from_str(&refs).unwrap_or_default();
+        let mut named = refs.iter().any(|r| r.article_id == Some(to));
+        let moved = refs
+            .into_iter()
+            .filter_map(|mut r| {
+                if r.article_id == Some(from) {
+                    if named {
+                        return None;
+                    }
+                    named = true;
+                    r.article_id = Some(to);
+                    r.block_id = None;
+                }
+                Some(r)
+            })
+            .collect::<Vec<_>>();
+        c.execute("UPDATE concepts SET source_refs = ?2 WHERE id = ?1", params![id, json(&moved)])?;
+    }
+    Ok(())
+}
+
 fn json<T: Serialize>(v: &T) -> String {
     serde_json::to_string(v).expect("plain values serialize")
 }

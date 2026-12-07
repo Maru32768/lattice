@@ -424,7 +424,15 @@ mod tests {
         let units = [crate::segments::Unit { source: "A sidebar".into(), translation: "サイドバー".into() }];
         s.insert_segments("ja", "v", Some(other), &[(crate::store::sha256_hex("A sidebar").as_str(), &units[..], "p", None)]).unwrap();
         s.set_title(other, "My name").unwrap();
+        use crate::concepts::{ConceptInput, ConceptSourceRef};
+        let src = |article_id, block_id| ConceptSourceRef { article_id: Some(article_id), block_id, ..Default::default() };
+        let concept = |name: &str, source_refs| crate::concepts::create(&s, &ConceptInput { name: name.into(), source_refs, ..Default::default() }).unwrap();
+        let only = concept("SSI", vec![src(other, Some(99))]);
+        let both = concept("Write skew", vec![src(id, Some(1)), src(other, None), src(other, Some(2))]);
         assert_eq!(store_fetched(&s, other, &page(&format!("{long}<p>A related post sits at the end of this copy.</p>"))).unwrap(), id);
+        let sources = |c| crate::concepts::get(&s, c).unwrap().source_refs;
+        assert_eq!(sources(only), [src(id, None)], "a concept's source follows the article it was merged into");
+        assert_eq!(sources(both), [src(id, Some(1))], "and does not name that article twice");
         assert_eq!(titles(&s, id), (Some("My name".into()), Some("T".into())), "the name given to the row goes with it");
         assert_eq!(s.unused_translations().unwrap(), 0, "its Page view's translations go with it");
         assert_eq!(s.list_articles(&crate::store::ArticleFilter::All).unwrap().len(), 1);

@@ -1004,6 +1004,7 @@ impl Store {
                     [id, existing],
                 )?;
                 tx.execute("UPDATE stickies SET article_id = ?2 WHERE article_id = ?1", [id, existing])?;
+                crate::concepts::move_sources(&tx, id, existing)?;
                 tx.execute("UPDATE articles SET favorite = 1 WHERE id = ?2 AND (SELECT favorite FROM articles WHERE id = ?1)", [id, existing])?;
                 // A name the user gave the row, unless the article already has one of its own.
                 tx.execute(
