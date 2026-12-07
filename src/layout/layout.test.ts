@@ -23,6 +23,7 @@ import {
   pageByKey,
   panes,
   parse,
+  parseDesk,
   pickReaderLang,
   resize,
   serialize,
@@ -587,4 +588,23 @@ test("a document does not replace a view: it goes to another pane's document, el
   l = open(l, reader(2));
   assert.deepEqual(picture(l), ["2*", "research*"], "in the document beside it");
   assert.equal(focusedPane(l).tabs[0]?.kind, "reader", "which takes the focus");
+});
+
+test("pad: one tab per workbench, opened again it comes to the front; it round-trips, and a stored desk's pages get new webviews", () => {
+  let l = open(single(), { kind: "pad", workbenchId: 7 }, "new");
+  l = open(l, page("https://a.example/"), "new");
+  l = open(l, { kind: "pad", workbenchId: 8 }, "new");
+  l = open(l, { kind: "pad", workbenchId: 7 }, "new");
+  assert.deepEqual(picture(l), ["pad* https://a.example/ pad"]);
+  const back = parse(serialize(l))!;
+  assert.deepEqual(
+    allTabs(back).flatMap((t) => (t.kind === "pad" ? [t.workbenchId] : [])),
+    [7, 8],
+  );
+  assert.equal(parse(JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ kind: "pad", id: 2 }] }, focused: 1 })), null);
+  const key = webviewKeys(l)[0];
+  const desk = parseDesk(serialize(l));
+  assert.deepEqual(picture(desk), picture(back));
+  assert.notEqual(webviewKeys(desk)[0], key);
+  assert.deepEqual(picture(parseDesk(null)), [""]);
 });

@@ -131,6 +131,11 @@
 .desk-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desk-pad textarea { width: 100%; resize: vertical; font: 12.5px/1.5 var(--sans); }
 .desk-pad-tools { display: flex; gap: 6px; margin-top: 4px; }
+.desk-on { font-size: 11px; color: var(--acc-ink); white-space: nowrap; }
+.pad-view { display: flex; flex-direction: column; gap: 8px; height: 100%; padding: 12px 16px; box-sizing: border-box; }
+.pad-view .pad-text { flex: 1; min-height: 0; width: 100%; resize: none; font: 13.5px/1.6 var(--sans); }
+.pad-view .pad-tools { display: flex; align-items: center; gap: 8px; }
+.titlebar .tb-desk { height: 24px; margin-left: 6px; padding: 0 8px; gap: 4px; display: inline-flex; align-items: center; font-size: 12px; color: var(--ink2); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Study sites: each with where it goes on. */
 .site { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 10px 12px; border-bottom: 1px solid var(--line3); }
 .site-name { display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; text-align: left; color: var(--ink); }

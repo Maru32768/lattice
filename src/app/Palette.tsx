@@ -28,7 +28,9 @@ export interface PaletteActions {
   discover: (url: string) => void;
   search: (q: string) => void;
   /** Shows the app's view in a tab. */
-  view: (v: ToolKind) => void;
+  view: (v: Exclude<ToolKind, "pad">) => void;
+  /** The workbenches the main window can switch to; none in a pop-out. */
+  desks: { name: string; run: () => void }[];
   /** The settings tab at one section, scrolled to `block`. */
   settings: (s: SettingsSection, block?: SettingsBlock) => void;
   /** The import tab's Markdown tab. */
@@ -217,6 +219,12 @@ export function Palette({
         icon: "folder",
         run: () => actions.scope({ kind: "group", id: g.id }),
       })),
+      ...actions.desks.map((d): Command => ({
+        label: t("palette.deskCommand", { name: d.name }),
+        keys: `desk ${t("common.workbench")} ${d.name}`,
+        icon: "folder",
+        run: d.run,
+      })),
       ...(actions.addToGroup
         ? [{ label: t("palette.addToGroup"), keys: `add group ${t("common.group")}`, icon: "folder", run: actions.addToGroup } as Command]
         : []),
@@ -378,10 +386,10 @@ export function Palette({
       const words = tl.split(/\s+/).filter(Boolean);
       const num = words.map(Number).find((n) => Number.isInteger(n) && n >= 0 && n <= 100) ?? null;
       const terms = words.filter((w) => !/^\d+$/.test(w));
-      // Per-source and per-group commands only once the query asks for them.
+      // Per-source, per-group and per-desk commands only once the query asks for them.
       const exactName = (c: Command) => !!tl && c.keys.split(" ").includes(tl);
       const cmds = commands
-        .filter((c) => (terms.length ? terms.every((w) => `${c.label} ${c.keys}`.toLowerCase().includes(w)) : !/^(source|group) /.test(c.keys)))
+        .filter((c) => (terms.length ? terms.every((w) => `${c.label} ${c.keys}`.toLowerCase().includes(w)) : !/^(source|group|desk) /.test(c.keys)))
         .sort((a, b) => Number(exactName(b)) - Number(exactName(a)));
       const shownCmds = !prefix && text ? cmds.slice(0, 3) : cmds;
       for (const c of shownCmds) {

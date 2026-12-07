@@ -158,6 +158,8 @@ import { useWindows } from "./useWindows";
 import { useHistory } from "./useHistory";
 import { MENU_TARGETS, focusApp, useKeySeq, usePaneFocus, useShortcuts, type ActionHandlers } from "./useKeyboard";
 import { useDocNav } from "./useDocNav";
+import { useWorkbench } from "../workbench/useWorkbench";
+import { PadView } from "../workbench/PadView";
 import "./App.css";
 
 /** What a tab of the app's own views is called, and its icon. */
@@ -169,6 +171,7 @@ const VIEW_LABEL = {
   import: "common.bulkImport",
   organize: "organizeView.title",
   jobs: "common.jobs",
+  pad: "deskHeader.pad",
 } as const satisfies Record<ToolKind, PlainKey>;
 const VIEW_ICON = {
   research: "chat",
@@ -178,6 +181,7 @@ const VIEW_ICON = {
   import: "import",
   organize: "folder",
   jobs: "jobs",
+  pad: "note",
 } as const satisfies Record<ToolKind, IconName>;
 
 /** How many titles the confirmation lists when deleting several articles. */
@@ -237,6 +241,9 @@ export default function App() {
   useTypography();
   const { layout, setLayout, layoutRef, views, setViews, viewsRef, loadView, refreshSaved, forgetPage } = useDocuments(fail);
   useScreen(layout);
+  const bench = useWorkbench({ on: IS_MAIN, desks, layout, layoutRef, setLayout, fail });
+  const deskName = (d: WorkbenchRow) => (d.is_scratch ? t("drawer.scratch") : d.name);
+  const openPad = (id: number) => openView({ kind: "pad", workbenchId: id });
   const [pageLang, setPageLang] = usePageLang(t, fail);
 
   /** The palette asked this Reader tab to open its group picker; `seq` grows with each ask. */
@@ -892,6 +899,7 @@ export default function App() {
     discover: (url) => openView({ kind: "feeds", initialUrl: url }),
     search: (q) => runSearch(q),
     view: (kind) => openView(kind === "knowledge" ? { kind, tab: "vocab" } : { kind }),
+    desks: IS_MAIN ? desks.filter((d) => d.id !== bench.active).map((d) => ({ name: deskName(d), run: () => bench.switchTo(d.id) })) : [],
     settings: (section, block) => openView({ kind: "settings", section, block }),
     importMarkdown,
     importPdf,
@@ -1385,6 +1393,9 @@ export default function App() {
       onUp={drawerUp}
       onKind={moveKind}
       desk={desk}
+      activeDesk={bench.active}
+      onSwitchDesk={IS_MAIN ? bench.switchTo : undefined}
+      onOpenPad={openPad}
       onDescribe={(id) => openView({ kind: "organize", describing: id })}
       onSavePad={savePad}
       importantMin={importantMin}
@@ -1450,6 +1461,10 @@ export default function App() {
     if (tab.kind === "reader") {
       const a = views.get(tab.articleId)?.article ?? articleById.get(tab.articleId);
       return { title: a?.title ?? a?.original_url ?? "…", domain: a?.domain ?? "", feed: a?.feed_id };
+    }
+    if (tab.kind === "pad") {
+      const d = desks.find((d) => d.id === tab.workbenchId);
+      return { title: d ? t("padView.title", { name: deskName(d) }) : t("deskHeader.pad"), domain: "", icon: VIEW_ICON.pad };
     }
     return { title: t(VIEW_LABEL[tab.kind]), domain: "", icon: VIEW_ICON[tab.kind] };
   };
@@ -1547,6 +1562,8 @@ export default function App() {
         );
       case "jobs":
         return <JobsView onChanged={loadJobs} />;
+      case "pad":
+        return <PadView desk={desks.find((d) => d.id === tab.workbenchId)} onSavePad={savePad} onClose={() => setLayout((l) => close(l, tab.id))} />;
       case "knowledge":
         return (
           <KnowledgeView
@@ -1681,7 +1698,25 @@ export default function App() {
     <CoverContext.Provider value={coverRect}>
       <div className="shell">
         {/* A pop-out's top tab strips are its title bar (H19, DocArea). */}
-        {HOST.kind !== "doc" && <TitleBar history={{ back: history.back, forward: history.forward, onGo: history.step }} onPalette={openPalette} />}
+        {HOST.kind !== "doc" && (
+          <TitleBar
+            history={{ back: history.back, forward: history.forward, onGo: history.step }}
+            onPalette={openPalette}
+            workbench={
+              IS_MAIN
+                ? {
+                    desks: desks.map((d) => ({ id: d.id, name: deskName(d) })),
+                    active: bench.active,
+                    onSwitch: bench.switchTo,
+                    onCreate: (name) =>
+                      void createGroup(name)
+                        .then((id) => bench.switchTo(id))
+                        .catch(fail),
+                  }
+                : undefined
+            }
+          />
+        )}
         {IS_MAIN && <UpdateNotice onOpenUrl={(url) => openPage(url)} />}
         {banner}
         {indexing > 0 && (

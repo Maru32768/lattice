@@ -4,6 +4,7 @@ import releaseLogo from "./logo.svg";
 import devLogo from "./logo-dev.svg";
 import { useT } from "../i18n";
 import { ActionKey, Icon, useKeyTitle } from "../ui/Icon";
+import { Menu, Popover } from "../ui/Popover";
 
 // A debug build has the blue taskbar icon (src-tauri/build.rs). The Tauri CLI sets TAURI_ENV_DEBUG for `tauri dev` and `tauri build --debug`.
 const logo = import.meta.env.TAURI_ENV_DEBUG === "true" ? devLogo : releaseLogo;
@@ -123,6 +124,58 @@ export function WindowControls() {
   );
 }
 
+export interface DeskSwitch {
+  desks: { id: number; name: string }[];
+  /** Null while the desks load. */
+  active: number | null;
+  onSwitch: (id: number) => void;
+  onCreate: (name: string) => void;
+}
+
+/** The main window's workbench, and a menu to switch to another or make a new one. */
+function DeskSwitcher({ desks, active, onSwitch, onCreate }: DeskSwitch) {
+  const t = useT();
+  const [naming, setNaming] = useState(false);
+  const [box, setBox] = useState<HTMLSpanElement | null>(null);
+  const current = desks.find((d) => d.id === active);
+  return (
+    <span ref={setBox}>
+      <Menu
+        className="ib tb-desk"
+        label={t("workbench.switcher")}
+        trigger={
+          <>
+            <Icon name="folder" size="sm" />
+            <span>{current?.name ?? "…"}</span>
+            <Icon name="down" size="sm" />
+          </>
+        }
+        items={[
+          ...desks.map((d) => ({ label: d.name, checked: d.id === active, onSelect: () => onSwitch(d.id) })),
+          "-",
+          { label: t("workbench.create"), onSelect: () => setNaming(true) },
+        ]}
+      />
+      {naming && box && (
+        <Popover anchor={box} label={t("workbench.create")} width={240} onClose={() => setNaming(false)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = (new FormData(e.currentTarget).get("name") as string).trim();
+              setNaming(false);
+              if (name) {
+                onCreate(name);
+              }
+            }}
+          >
+            <input name="name" className="input sm" aria-label={t("workbench.name")} placeholder={t("workbench.name")} />
+          </form>
+        </Popover>
+      )}
+    </span>
+  );
+}
+
 /**
  * The undecorated window's title bar: press anywhere but the caption buttons to drag the window,
  * double-click to maximize. In the middle, like VS Code's command center, the palette opener (H9).
@@ -130,11 +183,14 @@ export function WindowControls() {
 export function TitleBar({
   history,
   onPalette,
+  workbench,
 }: {
   /** In-app back / forward (H4); absent in the chat window. */
   history?: { back: boolean; forward: boolean; onGo: (d: 1 | -1) => void };
   /** Opens the palette; absent in the chat window, which has none. */
   onPalette?: () => void;
+  /** The main window's alone. */
+  workbench?: DeskSwitch;
 }) {
   const t = useT();
   const keyTitle = useKeyTitle();
@@ -168,6 +224,7 @@ export function TitleBar({
           </button>
         </>
       )}
+      {workbench && <DeskSwitcher {...workbench} />}
       <span className="grow" />
       {onPalette && (
         <button className="tb-cmd" onClick={onPalette} aria-haspopup="dialog">

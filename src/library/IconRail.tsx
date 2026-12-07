@@ -68,7 +68,7 @@ export function IconRail({
   add: AddActions;
   onToggle: () => void;
   onEntry: (e: RailEntry) => void;
-  onView: (v: ToolKind) => void;
+  onView: (v: Exclude<ToolKind, "pad">) => void;
   onChat: () => void;
   onRetryJobs: () => void;
 }) {

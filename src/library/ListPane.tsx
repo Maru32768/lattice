@@ -372,6 +372,9 @@ export function ListPane({
   onUp,
   onKind,
   desk,
+  activeDesk,
+  onSwitchDesk,
+  onOpenPad,
   onDescribe,
   onSavePad,
   importantMin,
@@ -416,6 +419,11 @@ export function ListPane({
   onKind: (ids: number[], kind: ArticleKind) => void;
   /** The workbench the list is, for its description and pad. */
   desk?: WorkbenchRow;
+  /** The main window's workbench; null in a pop-out. */
+  activeDesk: number | null;
+  /** Absent outside the main window. */
+  onSwitchDesk?: (id: number) => void;
+  onOpenPad: (id: number) => void;
   onDescribe: (id: number) => void;
   onSavePad: (desk: WorkbenchRow, body: string, revision: number) => Promise<PadSave>;
   /** The lowest score of the 重要 chip; null hides it (nothing to judge against). */
@@ -564,7 +572,15 @@ export function ListPane({
           <Menu className="ib" label={t("listPane.actions")} align="right" trigger={<Icon name="more" />} items={menu} />
         </div>
         {desk && (
-          <DeskHeader key={desk.id} desk={desk} onDescribe={() => onDescribe(desk.id)} onSavePad={(body, revision) => onSavePad(desk, body, revision)} />
+          <DeskHeader
+            key={desk.id}
+            desk={desk}
+            active={activeDesk === desk.id}
+            onDescribe={() => onDescribe(desk.id)}
+            onSwitch={onSwitchDesk && (() => onSwitchDesk(desk.id))}
+            onOpenPad={() => onOpenPad(desk.id)}
+            onSavePad={(body, revision) => onSavePad(desk, body, revision)}
+          />
         )}
         {!idle && (
           <FacetBar facets={facets} onFacets={onFacets} scoped={scoped} all={all} groups={groupRows} dims={["tags"]} hidden={["state", "relevance"]}>

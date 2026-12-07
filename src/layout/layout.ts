@@ -75,7 +75,9 @@ export type ToolDoc =
   | { kind: "import"; tab?: ImportTab }
   /** `describing`: the group whose description takes focus. */
   | { kind: "organize"; describing?: number | null }
-  | { kind: "jobs" };
+  | { kind: "jobs" }
+  /** A workbench's pad; a window holds one per workbench. */
+  | { kind: "pad"; workbenchId: number };
 export type ToolKind = ToolDoc["kind"];
 /** `ask` grows each time the tab is opened again with something to do (a quote, a setting to show). */
 export type ToolTab = ToolDoc & { id: Id; opener?: Id; ask?: number };
@@ -188,6 +190,9 @@ export function tabById(l: Workspace, id: Id): { pane: Pane; tab: Tab } | undefi
 export const allTabs = (l: Workspace) => panes(l.root).flatMap((p) => p.tabs);
 /** The tab of a kind the window holds one of (`SINGLETONS`), when it is open: opening that kind again shows this one. */
 export const singletonOf = (l: Workspace, kind: Doc["kind"]) => (SINGLETONS.has(kind as ToolKind) ? allTabs(l).find((t) => t.kind === kind) : undefined);
+/** The tab that opening `doc` shows rather than adding another: a singleton's, or the same workbench's pad. */
+export const openOf = (l: Workspace, doc: Doc) =>
+  doc.kind === "pad" ? allTabs(l).find((t) => t.kind === "pad" && t.workbenchId === doc.workbenchId) : singletonOf(l, doc.kind);
 /** The page tab whose webview is `key` (how the backend's events name a tab). */
 export const pageByKey = (l: Workspace, key: string) => allTabs(l).find((t): t is PageTab => t.kind === "page" && t.key === key);
 /** The webviews the tabs hold: each Page tab's, and the hidden one of a Reader that replaced a Page. */
@@ -313,7 +318,7 @@ const isTool = (t: Tab | undefined) => t != null && t.kind !== "reader" && t.kin
  * document, or to a pane split off before the view, so both stay in view.
  */
 export function open(l: Workspace, doc: Doc, where: Where = "active", pane = l.focused, index?: number): Workspace {
-  const have = singletonOf(l, doc.kind);
+  const have = openOf(l, doc);
   if (have) {
     // Feeds with no URL to find has nothing to ask: the tab comes as it is, what is typed in it kept.
     const asked = doc.kind === "feeds" && !doc.initialUrl ? { initialUrl: undefined } : { ask: nextAsk() };
@@ -615,6 +620,8 @@ function stripTab(t: Tab): unknown {
       return { kind: t.kind, id: t.id, tab: t.tab };
     case "settings":
       return { kind: t.kind, id: t.id, section: t.section };
+    case "pad":
+      return { kind: t.kind, id: t.id, workbenchId: t.workbenchId };
     case "feeds":
     case "organize":
     case "jobs":
@@ -642,6 +649,8 @@ function parseTool(t: Record<string, unknown>, id: Id): ToolTab | null {
       return { kind: "settings", id, ...(isStr(t.section) && SECTION_IDS.includes(t.section) && { section: t.section as SettingsSection }) };
     case "import":
       return { kind: "import", id, ...(isStr(t.tab) && IMPORT_TABS.includes(t.tab) && { tab: t.tab as ImportTab }) };
+    case "pad":
+      return isNum(t.workbenchId) ? { kind: "pad", id, workbenchId: t.workbenchId } : null;
     case "feeds":
     case "organize":
     case "jobs":
@@ -733,6 +742,15 @@ export function parse(json: string): Workspace | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * A workbench's stored layout, to show in place of the window's: its pages get webviews of their own, as a key stored with
+ * it may name one another window holds now (a tab dragged out since).
+ */
+export function parseDesk(json: string | null): Workspace {
+  const l = (json && parse(json)) || single();
+  return { ...l, root: mapPanes(l.root, (p) => ({ ...p, tabs: p.tabs.map((t) => (t.kind === "page" ? { ...t, key: newKey() } : t)) })) };
 }
 
 export function load(key = LAYOUT_KEY): Workspace {
