@@ -13,6 +13,7 @@ import {
   paneById,
   panes,
   resize,
+  singletonOf,
   tabById,
   type Dir,
   type Id,
@@ -372,8 +373,8 @@ export function DocArea({
 
   /** Another window sent the dragged tab here: it opens at the slot, its content shown at once. */
   function take({ doc, at }: Take) {
-    // `open` gives the new tab the layout's next id.
-    setTaken(layout.next);
+    // `open` gives the new tab the layout's next id, or shows the one of a kind the window holds once.
+    setTaken(singletonOf(layout, doc.kind)?.id ?? layout.next);
     onLayout((l) => open(l, doc, "new", at?.pane, at?.index));
     taking.current = true;
   }

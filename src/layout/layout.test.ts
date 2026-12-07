@@ -518,6 +518,21 @@ test("openTool: a view of a kind the window holds one of comes to the front, upd
   assert.deepEqual(picture(openTool(single(), { kind: "research" }, "row")), ["research*"], "an empty pane takes it");
 });
 
+test("open: a view of a kind the window holds one of, arriving from another window, shows the one already open", () => {
+  let l = openTool(open(single(), reader(1)), { kind: "settings", section: "ai" });
+  const settings = activeTab(focusedPane(l))!;
+  l = activate(l, focusedPane(l).tabs[0]!.id);
+  l = open(l, { kind: "settings", section: "data" }, "new", l.focused, 0);
+  assert.deepEqual(picture(l), ["1 settings*"], "no second settings tab");
+  const now = activeTab(focusedPane(l))!;
+  assert.ok(now.id === settings.id && now.kind === "settings" && now.section === "data", "the same tab, at the section sent");
+  l = open(l, { kind: "jobs" }, "new");
+  l = open(l, { kind: "jobs" }, "new");
+  assert.deepEqual(picture(l), ["1 settings jobs*"]);
+  const beside = openTool(openTool(open(single(), reader(1)), { kind: "jobs" }), { kind: "jobs" }, "row");
+  assert.deepEqual(picture(beside), ["1 jobs*"], "no pane split off for a view already open");
+});
+
 test("serialize keeps what the view tabs show, not what they were last asked, and parse refuses unknown sections", () => {
   let l = openTool(single(), { kind: "research", threadId: 4, scopeKey: "article", quote: "q" });
   l = openTool(l, { kind: "settings", section: "keyboard", block: "vim" });

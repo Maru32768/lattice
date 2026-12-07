@@ -186,6 +186,8 @@ export function tabById(l: Workspace, id: Id): { pane: Pane; tab: Tab } | undefi
   return undefined;
 }
 export const allTabs = (l: Workspace) => panes(l.root).flatMap((p) => p.tabs);
+/** The tab of a kind the window holds one of (`SINGLETONS`), when it is open: opening that kind again shows this one. */
+export const singletonOf = (l: Workspace, kind: Doc["kind"]) => (SINGLETONS.has(kind as ToolKind) ? allTabs(l).find((t) => t.kind === kind) : undefined);
 /** The page tab whose webview is `key` (how the backend's events name a tab). */
 export const pageByKey = (l: Workspace, key: string) => allTabs(l).find((t): t is PageTab => t.kind === "page" && t.key === key);
 /** The webviews the tabs hold: each Page tab's, and the hidden one of a Reader that replaced a Page. */
@@ -311,6 +313,10 @@ const isTool = (t: Tab | undefined) => t != null && t.kind !== "reader" && t.kin
  * document, or to a pane split off before the view, so both stay in view.
  */
 export function open(l: Workspace, doc: Doc, where: Where = "active", pane = l.focused, index?: number): Workspace {
+  const have = singletonOf(l, doc.kind);
+  if (have) {
+    return activate(replaceTab(l, { ...have, ...doc, id: have.id, ask: nextAsk() } as Tab), have.id);
+  }
   const p = paneById(l, pane) ?? focusedPane(l);
   const cur = activeTab(p);
   if (where === "active" && isTool(cur) && (doc.kind === "reader" || doc.kind === "page")) {
@@ -528,12 +534,8 @@ export function replaceTab(l: Workspace, tab: Tab): Workspace {
  * else opens `doc` in a new tab of the focused pane, or in a pane split off beside the document it shows (`beside`).
  */
 export function openTool(l: Workspace, doc: ToolDoc, beside?: Dir): Workspace {
-  const have = SINGLETONS.has(doc.kind) ? allTabs(l).find((t) => t.kind === doc.kind) : undefined;
-  if (have) {
-    return activate(replaceTab(l, { ...have, ...doc, id: have.id, ask: nextAsk() } as Tab), have.id);
-  }
   const cur = activeTab(focusedPane(l));
-  if (beside && cur && !isTool(cur)) {
+  if (beside && cur && !isTool(cur) && !singletonOf(l, doc.kind)) {
     const s = split(l, l.focused, beside);
     return open(s, doc, "new", s.focused);
   }
