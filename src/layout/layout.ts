@@ -315,7 +315,9 @@ const isTool = (t: Tab | undefined) => t != null && t.kind !== "reader" && t.kin
 export function open(l: Workspace, doc: Doc, where: Where = "active", pane = l.focused, index?: number): Workspace {
   const have = singletonOf(l, doc.kind);
   if (have) {
-    return activate(replaceTab(l, { ...have, ...doc, id: have.id, ask: nextAsk() } as Tab), have.id);
+    // Feeds with no URL to find has nothing to ask: the tab comes as it is, what is typed in it kept.
+    const asked = doc.kind === "feeds" && !doc.initialUrl ? { initialUrl: undefined } : { ask: nextAsk() };
+    return activate(replaceTab(l, { ...have, ...doc, id: have.id, ...asked } as Tab), have.id);
   }
   const p = paneById(l, pane) ?? focusedPane(l);
   const cur = activeTab(p);

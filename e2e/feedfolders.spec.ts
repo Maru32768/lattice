@@ -152,3 +152,16 @@ test("a failed Find shows its error under the field, and editing the field clear
   await field.fill("https://example.com");
   await expect(app.getByRole("alert")).toHaveCount(0);
 });
+
+test("Feeds opened again keeps what is typed in it and does not find the palette's URL again", async ({ app }) => {
+  await app.keyboard.press("Control+p");
+  await app.keyboard.insertText("https://found.test/post");
+  await app.getByRole("dialog", { name: "コマンドパレット" }).getByRole("option", { name: "フィードを検出して登録" }).click();
+  await expect(app.getByText("Discovered feed")).toBeVisible();
+  const found = (await callsOf(app, "discover_feeds")).length;
+  const field = app.getByLabel("サイトまたは記事のURLからフィードを検出");
+  await field.fill("https://typed.test/");
+  await openFeeds(app);
+  await expect(field).toHaveValue("https://typed.test/");
+  expect(await callsOf(app, "discover_feeds")).toHaveLength(found);
+});

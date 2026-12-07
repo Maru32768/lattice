@@ -1500,7 +1500,7 @@ export default function App() {
       case "feeds":
         return (
           <FeedsView
-            key={`${tab.ask ?? ""}${tab.initialUrl ?? ""}`}
+            key={tab.ask}
             articles={articles}
             navFeeds={feeds}
             onChanged={refreshSoon}

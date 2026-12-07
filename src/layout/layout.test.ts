@@ -533,6 +533,20 @@ test("open: a view of a kind the window holds one of, arriving from another wind
   assert.deepEqual(picture(beside), ["1 jobs*"], "no pane split off for a view already open");
 });
 
+test("openTool: Feeds opened again with no URL keeps its tab as it is and forgets the URL it was last asked to find", () => {
+  let l = openTool(single(), { kind: "feeds", initialUrl: "https://a.test/" });
+  const asked = activeTab(focusedPane(l))!;
+  l = openTool(l, { kind: "jobs" });
+  l = openTool(l, { kind: "feeds" });
+  const again = activeTab(focusedPane(l))!;
+  assert.ok(again.kind === "feeds" && again.id === asked.id, "the same tab, in front");
+  assert.equal(again.ask, asked.ask, "not asked again: the view is not mounted anew");
+  assert.equal(again.initialUrl, undefined, "a later move to another window does not find it again");
+  l = openTool(l, { kind: "feeds", initialUrl: "https://b.test/" });
+  const third = activeTab(focusedPane(l))!;
+  assert.ok(third.kind === "feeds" && third.initialUrl === "https://b.test/" && third.ask! > asked.ask!, "a new URL is asked");
+});
+
 test("serialize keeps what the view tabs show, not what they were last asked, and parse refuses unknown sections", () => {
   let l = openTool(single(), { kind: "research", threadId: 4, scopeKey: "article", quote: "q" });
   l = openTool(l, { kind: "settings", section: "keyboard", block: "vim" });
