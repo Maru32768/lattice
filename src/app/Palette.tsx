@@ -558,7 +558,18 @@ export function Palette({
         }
       }}
     >
-      <div className="pal" role="dialog" aria-modal="true" aria-label={t("keys.palette")} onKeyDown={keys}>
+      <div
+        className="pal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("keys.palette")}
+        onKeyDown={keys}
+        onMouseDown={(e) => {
+          if (e.target !== input.current) {
+            e.preventDefault();
+          }
+        }}
+      >
         <label className="pal-q">
           <Icon name="search" />
           <span className="vh">{t("nav.searchPlaceholder")}</span>
