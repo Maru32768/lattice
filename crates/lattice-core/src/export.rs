@@ -1,5 +1,5 @@
-//! JSON export (§17): articles, their translations, summaries, memos, stickies,
-//! groups, and chat, in an open format, so none of it lives only in this database or at an LLM provider. One JSON object per line,
+//! JSON export (§17): articles, their translations, summaries, memos, stickies, workbenches with their pads, concepts,
+//! study sites, vocabulary with its review state, and chat, in an open format, so none of it lives only in this database or at an LLM provider. One JSON object per line,
 //! gzip-compressed, written article by article: 10^5 articles never sit in memory at once.
 //! Left out: settings (API keys and other secrets), raw HTML snapshots, image bytes, embeddings
 //! and jobs; the database backup has the snapshots, images and embeddings. Image blocks carry
@@ -11,14 +11,20 @@ use std::path::{Path, PathBuf};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
-use crate::msg;
-use crate::stickies;
 use crate::store::Store;
+use crate::{concepts, msg, stickies, study_sites, vocab, workbenches};
 
 pub const FORMAT: &str = "lattice-export/1";
 
 fn err(e: impl ToString) -> String {
     e.to_string()
+}
+
+/// `v`'s fields with `"type": kind`.
+fn typed(kind: &str, v: impl serde::Serialize) -> Result<Value, String> {
+    let mut v = serde_json::to_value(v).map_err(err)?;
+    v.as_object_mut().ok_or("not an object")?.insert("type".into(), kind.into());
+    Ok(v)
 }
 
 fn line(out: &mut impl Write, v: &Value) -> Result<(), String> {
@@ -48,26 +54,18 @@ const SUMMARIES: &str = "SELECT json_group_array(json_object(
     FROM summaries s JOIN articles a ON a.id = s.article_id WHERE s.article_id = ?1";
 
 /// Writes the export as JSON lines: a header (`format`), then `feed_folder`, `feed` (with its
-/// `folder_id`), `group`, `article` and
-/// `chat_thread` objects; each article lists the ids of its `groups`. `group` limits it to that
-/// group's articles (and that group), without chats, which may cite articles outside it.
+/// `folder_id`), `workbench`, `article`, `concept`, `study_site`, `vocab` and
+/// `chat_thread` objects; each article lists the ids of the named workbenches it is on (`groups`). `group` limits it to
+/// that workbench's articles (and that workbench), without the rest, which is not the workbench's.
 /// Returns the number of articles written.
 // shortcut: not a snapshot (the store lock is taken per article so jobs and the UI keep going);
 // changes made during an export may be half in it. Export from a `backup_to` copy if that matters.
 pub fn export_to(store: &Store, out: &mut impl Write, group: Option<i64>) -> Result<usize, String> {
-    let groups: Vec<Value> = {
-        let c = store.conn();
-        let mut st = c
-            .prepare("SELECT id, name, color, description, created_at FROM workbenches WHERE NOT is_scratch AND (?1 IS NULL OR id = ?1) ORDER BY id")
-            .map_err(err)?;
-        st.query_map([group], |r| {
-            Ok(json!({"type": "group", "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "color": r.get::<_, Option<String>>(2)?,
-                      "description": r.get::<_, Option<String>>(3)?, "created_at": r.get::<_, String>(4)?}))
-        })
-        .map_err(err)?
-        .collect::<Result<_, _>>()
-        .map_err(err)?
-    };
+    let groups = workbenches::list(store)?
+        .into_iter()
+        .filter(|w| group.is_none_or(|g| w.id == g && !w.is_scratch))
+        .map(|w| typed("workbench", w))
+        .collect::<Result<Vec<_>, _>>()?;
     if group.is_some() && groups.is_empty() {
         return Err(msg!("groups.notFound"));
     }
@@ -139,6 +137,15 @@ pub fn export_to(store: &Store, out: &mut impl Write, group: Option<i64>) -> Res
 
     if group.is_some() {
         return Ok(n);
+    }
+    for v in concepts::list(store)?.into_iter().map(|c| typed("concept", c)) {
+        line(out, &v?)?;
+    }
+    for v in study_sites::list(store)?.into_iter().map(|s| typed("study_site", s)) {
+        line(out, &v?)?;
+    }
+    for v in vocab::list(store)?.into_iter().rev().map(|e| typed("vocab", e)) {
+        line(out, &v?)?;
     }
     for t in store.chat_threads().map_err(err)? {
         let messages = store.chat_messages(t.id).map_err(err)?;
@@ -230,9 +237,10 @@ mod tests {
         assert!(!text.contains("sk-TOPSECRET") && !text.contains("<article>"), "{text}");
         let lines: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(lines[0]["format"], FORMAT);
+        assert_eq!((lines[1]["type"].as_str(), lines[1]["is_scratch"].as_bool()), (Some("workbench"), Some(true)), "the scratch desk");
         let article = lines.iter().find(|l| l["type"] == "article").unwrap();
         assert_eq!(article["note"]["text"], "SSI と比べる");
-        let a = &lines[1];
+        let a = &lines[2];
         assert_eq!((a["type"].as_str(), a["title"].as_str(), a["tags"].clone()), (Some("article"), Some("Post"), json!(["mvcc"])));
         let intro = &a["blocks"][0];
         assert_eq!((intro["kind"].as_str(), intro["text"].as_str()), (Some("heading"), Some("Intro")));
@@ -253,10 +261,10 @@ mod tests {
                     "created_at": stickies[0]["messages"][0]["created_at"]}])
         );
         assert_eq!(stickies[1]["messages"][0]["answer"], "用語の答え");
-        let chat = &lines[2];
+        let chat = &lines[3];
         assert_eq!((chat["type"].as_str(), chat["messages"][0]["answer"].as_str()), (Some("chat_thread"), Some("answer [1]")));
         assert_eq!(chat["llm"], json!({"kind": "gemini", "model": null}));
-        assert_eq!(lines.len(), 3);
+        assert_eq!(lines.len(), 4);
     }
 
     #[test]
@@ -278,11 +286,49 @@ mod tests {
         let (n, lines) = export(Some(g));
         assert_eq!((n, lines[0]["group"].as_i64()), (1, Some(g)));
         let kinds = lines[1..].iter().map(|l| (l["type"].as_str().unwrap(), l["id"].as_i64().unwrap())).collect::<Vec<_>>();
-        assert_eq!(kinds, [("group", g), ("article", 2)], "no chats, no other groups or articles");
+        assert_eq!(kinds, [("workbench", g), ("article", 2)], "no chats, no other workbenches or articles");
         assert_eq!((lines[1]["name"].as_str(), lines[2]["groups"].clone()), (Some("Paper"), json!([g, other])));
         let (n, lines) = export(None);
-        assert_eq!((n, lines.iter().filter(|l| l["type"] == "group").count(), lines.last().unwrap()["type"].as_str()), (2, 2, Some("chat_thread")));
+        assert_eq!((n, lines.iter().filter(|l| l["type"] == "workbench").count(), lines.last().unwrap()["type"].as_str()), (2, 3, Some("chat_thread")));
         assert!(export_to(&s, &mut Vec::new(), Some(999)).is_err());
+        let scratch = crate::workbenches::scratch(&s).unwrap().id;
+        assert!(export_to(&s, &mut Vec::new(), Some(scratch)).is_err(), "the scratch desk is not a group");
+    }
+
+    #[test]
+    fn exports_the_users_desks_concepts_study_sites_and_vocab_review_state() {
+        let s = Store::open_in_memory().unwrap();
+        let desk = crate::workbenches::create(&s, "Isolation").unwrap();
+        crate::workbenches::append_pad(&s, desk, "compare SSI").unwrap();
+        let scratch = crate::workbenches::scratch(&s).unwrap().id;
+        crate::workbenches::append_pad(&s, scratch, "today").unwrap();
+        let input = crate::concepts::ConceptInput { name: "Write skew".into(), definition: "Two snapshots miss each other".into(), ..Default::default() };
+        let concept = crate::concepts::create(&s, &input).unwrap();
+        crate::concepts::record_encounter(&s, concept, true, 1_000).unwrap();
+        let site = crate::study_sites::create(&s, "Book", "https://a.dev/book/", Default::default()).unwrap();
+        crate::study_sites::set_resume_url(&s, site, Some("https://a.dev/book/ch2")).unwrap();
+        s.exec_for_test(
+            "INSERT INTO vocab_entries (id, headword, state, last_seen_at, interval_days, encounters, clean_reads, auto_candidate, graduated)
+             VALUES (1, 'skew', 'ready', 1000, 4, 3, 2, 1, 0);",
+        );
+        let mut out = Vec::new();
+        export_to(&s, &mut out, None).unwrap();
+        let lines: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let of = |t: &str| lines.iter().filter(|l| l["type"] == t).cloned().collect::<Vec<_>>();
+        let desks = of("workbench").iter().map(|w| (w["id"].as_i64().unwrap(), w["pad_body"].clone(), w["is_scratch"].clone())).collect::<Vec<_>>();
+        assert_eq!(desks, [(scratch, json!("today"), json!(true)), (desk, json!("compare SSI"), json!(false))]);
+        let c = &of("concept")[0];
+        assert_eq!(
+            (&c["id"], &c["definition"], &c["encounters"], &c["last_seen_at"]),
+            (&json!(concept), &json!("Two snapshots miss each other"), &json!(1), &json!(1_000))
+        );
+        let site = &of("study_site")[0];
+        assert_eq!((&site["url_prefix"], &site["resume_url"]), (&json!("https://a.dev/book/"), &json!("https://a.dev/book/ch2")));
+        let v = &of("vocab")[0];
+        assert_eq!(
+            [&v["headword"], &v["last_seen_at"], &v["interval_days"], &v["encounters"], &v["clean_reads"], &v["auto_candidate"], &v["graduated"]],
+            [&json!("skew"), &json!(1000), &json!(4), &json!(3), &json!(2), &json!(true), &json!(false)]
+        );
     }
 
     #[test]
