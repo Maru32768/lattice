@@ -1213,11 +1213,15 @@ async fn search_knowledge(
     filter: Option<ArticleFilter>,
     articles: Option<Vec<i64>>,
 ) -> Result<search::KnowledgeSearchResult, String> {
+    let workbench = match filter {
+        Some(ArticleFilter::Group { id }) => Some(id),
+        _ => None,
+    };
     let articles = match articles {
         Some(ids) => Some(ids),
         None => app.store.article_ids(&filter.unwrap_or(ArticleFilter::All)).map_err(err)?,
     };
-    search::search_knowledge(&app.store, &app.providers.embedder, &query, kind, articles.as_deref(), &translate::target(&app.store)?, 30).await
+    search::search_knowledge(&app.store, &app.providers.embedder, &query, kind, articles.as_deref(), workbench, &translate::target(&app.store)?, 30).await
 }
 
 /// The user's earlier writing close to an article, for the reader's companion (design-review §43, Ambient Surfacing).

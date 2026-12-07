@@ -65,41 +65,49 @@ fn kinds_json(kinds: &[UserDocKind]) -> String {
     serde_json::to_string(&kinds.iter().map(|k| k.as_str()).collect::<Vec<_>>()).expect("strings serialize")
 }
 
-/// `kinds` and, when `articles` is given, only the documents on those articles (stickies and notes).
-const SCOPE: &str = "d.kind IN (SELECT value FROM json_each(?{k})) AND (?{a} IS NULL OR d.article_id IN (SELECT value FROM json_each(?{a})))";
+/// `kinds` and, when `articles` is given, only the documents on those articles (stickies and notes) and the pad of
+/// `workbench`.
+const SCOPE: &str = "d.kind IN (SELECT value FROM json_each(?{k}))
+    AND (?{a} IS NULL OR d.article_id IN (SELECT value FROM json_each(?{a})) OR d.workbench_id = ?{w})";
 
-fn scope(k: usize, a: usize) -> String {
-    SCOPE.replace("{k}", &k.to_string()).replace("{a}", &a.to_string())
+fn scope(k: usize) -> String {
+    SCOPE.replace("{k}", &k.to_string()).replace("{a}", &(k + 1).to_string()).replace("{w}", &(k + 2).to_string())
+}
+
+/// Which documents a search looks through: all of `kinds`, or with `articles` only those on them and `workbench`'s pad.
+#[derive(Debug, Clone, Copy)]
+pub struct DocScope<'a> {
+    pub kinds: &'a [UserDocKind],
+    pub articles: Option<&'a [i64]>,
+    pub workbench: Option<i64>,
+}
+
+impl DocScope<'_> {
+    fn params(&self) -> [Option<String>; 2] {
+        [Some(kinds_json(self.kinds)), self.articles.map(|a| serde_json::to_string(a).expect("ids serialize"))]
+    }
 }
 
 /// Document ids ranked by full text, best first.
-pub fn lexical(store: &Store, query: &str, kinds: &[UserDocKind], articles: Option<&[i64]>, limit: usize) -> rusqlite::Result<Vec<i64>> {
-    let Some(FtsTerms { mut args, conds, rank }) = fts_terms(query) else {
+pub fn lexical(store: &Store, query: &str, within: DocScope, limit: usize) -> rusqlite::Result<Vec<i64>> {
+    let Some(FtsTerms { args, conds, rank }) = fts_terms(query) else {
         return Ok(Vec::new());
     };
-    args.push(kinds_json(kinds));
-    let k = args.len();
-    let ids = articles.map(|a| serde_json::to_string(a).expect("ids serialize"));
+    let k = args.len() + 1;
     let sql = format!(
         "SELECT d.id FROM user_docs_fts JOIN user_docs d ON d.id = user_docs_fts.rowid WHERE {} AND {} ORDER BY {} * 1.0, d.id DESC LIMIT {limit}",
         conds.join(" AND ").replace("{t}", "user_docs_fts"),
-        scope(k, k + 1),
+        scope(k),
         rank.replace("{t}", "user_docs_fts"),
     );
     let c = store.conn();
     let mut st = c.prepare(&sql)?;
-    let params = args.into_iter().map(Some).chain([ids]);
+    let params = args.into_iter().map(Some).chain(within.params()).map(rusqlite::types::Value::from).chain([within.workbench.into()]);
     st.query_map(rusqlite::params_from_iter(params), |r| r.get(0))?.collect()
 }
 
-/// Calls `f` with each stored vector of `model` among `kinds` (and `articles`), with its document's article.
-pub fn scan_embeddings(
-    store: &Store,
-    model: &str,
-    kinds: &[UserDocKind],
-    articles: Option<&[i64]>,
-    mut f: impl FnMut(i64, Option<i64>, &[f32]),
-) -> rusqlite::Result<()> {
+/// Calls `f` with each stored vector of `model` within `within`, with its document's article.
+pub fn scan_embeddings(store: &Store, model: &str, within: DocScope, mut f: impl FnMut(i64, Option<i64>, &[f32])) -> rusqlite::Result<()> {
     // shortcut: one read of every vector, fine while the user's own writing stays in the thousands; chunk it as
     // `Store::scan_embeddings` does if it grows past that.
     let rows: Vec<(i64, Option<i64>, Vec<u8>)> = {
@@ -107,10 +115,10 @@ pub fn scan_embeddings(
         let mut st = c.prepare(&format!(
             "SELECT d.id, d.article_id, e.vector FROM user_doc_embeddings e JOIN user_docs d ON d.id = e.doc_id
              WHERE e.model = ?1 AND e.source_hash = d.text_hash AND {}",
-            scope(2, 3)
+            scope(2)
         ))?;
-        let ids = articles.map(|a| serde_json::to_string(a).expect("ids serialize"));
-        st.query_map(params![model, kinds_json(kinds), ids], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?
+        let [kinds, articles] = within.params();
+        st.query_map(params![model, kinds, articles, within.workbench], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?
     };
     let mut buf = Vec::new();
     for (id, article, blob) in rows {
@@ -228,10 +236,17 @@ mod tests {
                 ("workbench_pad".into(), w, None, "Databases".into(), "Read the vacuum chapter".into()),
             ]
         );
-        assert_eq!(lexical(&s, "vacuum", &[UserDocKind::WorkbenchPad], None, 10).unwrap().len(), 1);
-        assert_eq!(lexical(&s, "visibility", UserDocKind::NOTES, Some(&[a]), 10).unwrap().len(), 1);
-        assert!(lexical(&s, "visibility", UserDocKind::NOTES, Some(&[a + 1]), 10).unwrap().is_empty(), "another article's");
-        assert_eq!(lexical(&s, "多版", &[UserDocKind::Concept], None, 10).unwrap().len(), 1, "a short term by LIKE");
+        assert_eq!(lexical(&s, "vacuum", DocScope { kinds: &[UserDocKind::WorkbenchPad], articles: None, workbench: None }, 10).unwrap().len(), 1);
+        assert_eq!(lexical(&s, "visibility", DocScope { kinds: UserDocKind::NOTES, articles: Some(&[a]), workbench: None }, 10).unwrap().len(), 1);
+        assert!(
+            lexical(&s, "visibility", DocScope { kinds: UserDocKind::NOTES, articles: Some(&[a + 1]), workbench: None }, 10).unwrap().is_empty(),
+            "another article's"
+        );
+        assert_eq!(
+            lexical(&s, "多版", DocScope { kinds: &[UserDocKind::Concept], articles: None, workbench: None }, 10).unwrap().len(),
+            1,
+            "a short term by LIKE"
+        );
         let job: String = s.conn().query_row("SELECT status FROM processing_jobs WHERE type = 'embed_notes'", [], |r| r.get(0)).unwrap();
         assert_eq!(job, "pending", "writing queues the embed job");
 
@@ -244,7 +259,10 @@ mod tests {
         s.conn().execute("DELETE FROM sticky_messages", []).unwrap();
         assert_eq!(docs(&s).iter().find(|d| d.0 == "sticky").unwrap().4, "the heap", "the passage stays without its answers");
         assert_eq!(docs(&s).len(), before - 2);
-        assert!(lexical(&s, "MVCC", &[UserDocKind::Concept, UserDocKind::ArticleNote], None, 10).unwrap().is_empty(), "the FTS index follows");
+        assert!(
+            lexical(&s, "MVCC", DocScope { kinds: &[UserDocKind::Concept, UserDocKind::ArticleNote], articles: None, workbench: None }, 10).unwrap().is_empty(),
+            "the FTS index follows"
+        );
         s.delete_article(a).unwrap();
         workbenches::delete(&s, w).unwrap();
         assert!(docs(&s).is_empty());

@@ -709,9 +709,14 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
     let store = &ctx.store;
     match op {
         Op::Search { query, kind, scope, limit } => {
-            let ids = store.scope_articles(&parse_scope(store, scope.as_deref())?).map_err(err)?;
+            let scope = parse_scope(store, scope.as_deref())?;
+            let ids = store.scope_articles(&scope).map_err(err)?;
+            let workbench = match scope {
+                Scope::Filter { filter: ArticleFilter::Group { id } } => Some(id),
+                _ => None,
+            };
             let target = translate::target(store)?;
-            let r = search::search_knowledge(store, &ctx.providers.embedder, &query, kind, ids.as_deref(), &target, limit.max(1)).await?;
+            let r = search::search_knowledge(store, &ctx.providers.embedder, &query, kind, ids.as_deref(), workbench, &target, limit.max(1)).await?;
             let mode = if r.semantic_error.is_some() {
                 "full_text"
             } else {
@@ -1758,6 +1763,15 @@ pub(crate) mod tests {
         let notes = search(SearchKind::Notes).await.unwrap();
         assert_eq!((types(&notes), notes.json["hits"][0]["kind"].clone()), (vec!["doc".to_string()], json!("article_note")));
         assert_eq!(search(SearchKind::Concepts).await.unwrap().json["hits"][0]["kind"], "concept");
+
+        let desk = workbenches::create(s, "Isolation").unwrap();
+        workbenches::append_pad(s, desk, "skew on this desk").unwrap();
+        let other = workbenches::create(s, "Other").unwrap();
+        workbenches::append_pad(s, other, "skew elsewhere").unwrap();
+        let scoped =
+            run(&ctx, Op::Search { query: "skew".into(), kind: SearchKind::Notes, scope: Some(format!("workbench:{desk}")), limit: 10 }).await.unwrap();
+        let pads = scoped.json["hits"].as_array().unwrap().iter().map(|h| (h["kind"].clone(), h["entity_id"].clone())).collect::<Vec<_>>();
+        assert_eq!(pads, [(json!("workbench_pad"), json!(desk))], "the desk's own pad, though it holds no articles");
     }
 
     /// Serves an RSS channel titled "Local" with these items, and a context allowed to load it from its URL.

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::embed::{EmbeddingProvider, Purpose};
 use crate::segments::Target;
 use crate::store::{HitDetail, Store};
-use crate::user_docs::{self, UserDoc, UserDocKind};
+use crate::user_docs::{self, DocScope, UserDoc, UserDocKind};
 use ts_rs::TS;
 
 const CANDIDATES: usize = 50;
@@ -201,18 +201,20 @@ pub struct KnowledgeSearchResult {
 }
 
 /// `search` across the user's own writing too. `articles` scopes the article blocks, and of the writing only the stickies
-/// and notes on those articles.
+/// and notes on those articles, and the pad of `workbench` (the desk the articles are on).
+#[allow(clippy::too_many_arguments, reason = "the search's own inputs, passed straight through from each caller")]
 pub async fn search_knowledge<E: EmbeddingProvider>(
     store: &Store,
     embedder: &E,
     query: &str,
     kind: SearchKind,
     articles: Option<&[i64]>,
+    workbench: Option<i64>,
     target: &Target,
     limit: usize,
 ) -> Result<KnowledgeSearchResult, String> {
     let query = query.trim();
-    if query.is_empty() || articles.is_some_and(<[i64]>::is_empty) {
+    if query.is_empty() || (articles.is_some_and(<[i64]>::is_empty) && workbench.is_none()) {
         return Ok(KnowledgeSearchResult { hits: Vec::new(), semantic_error: None });
     }
     let vector = query_vector(embedder, query).await;
@@ -225,11 +227,12 @@ pub async fn search_knowledge<E: EmbeddingProvider>(
     let kinds = kind.doc_kinds();
     if !kinds.is_empty() {
         let candidates = limit.max(CANDIDATES);
-        let lexical = user_docs::lexical(store, query, kinds, articles, candidates).map_err(|e| e.to_string())?;
+        let within = DocScope { kinds, articles, workbench };
+        let lexical = user_docs::lexical(store, query, within, candidates).map_err(|e| e.to_string())?;
         let semantic = match vector {
             Ok(q) => {
                 let mut top = Top::new(candidates);
-                user_docs::scan_embeddings(store, embedder.model_id(), kinds, articles, |id, _, v| top.offer(id, dot(q, v))).map_err(|e| e.to_string())?;
+                user_docs::scan_embeddings(store, embedder.model_id(), within, |id, _, v| top.offer(id, dot(q, v))).map_err(|e| e.to_string())?;
                 top.ranked().into_iter().map(|(id, _)| id).collect()
             }
             Err(_) => Vec::new(),
@@ -274,8 +277,8 @@ pub fn related_knowledge(store: &Store, model: &str, article_id: i64, min_score:
     }
     let centre = crate::embed::normalize(sum);
     let mut top = Top::new(limit);
-    let all = SearchKind::All.doc_kinds();
-    user_docs::scan_embeddings(store, model, all, None, |id, article, v| {
+    let all = DocScope { kinds: SearchKind::All.doc_kinds(), articles: None, workbench: None };
+    user_docs::scan_embeddings(store, model, all, |id, article, v| {
         if article != Some(article_id) {
             top.offer(id, dot(&centre, v).filter(|s| *s >= min_score));
         }
@@ -477,28 +480,46 @@ pub(crate) mod tests {
         crate::embed::run_user_docs(&s, &Letters).await.unwrap();
         let t = Target::default();
 
-        let all = search_knowledge(&s, &Letters, "epollet", SearchKind::All, None, &t, 10).await.unwrap();
+        let all = search_knowledge(&s, &Letters, "epollet", SearchKind::All, None, None, &t, 10).await.unwrap();
         assert!(matches!(all.hits[0], KnowledgeSearchHit::Doc(_)), "the user's own writing ranks above an equal article match");
         assert!(all.hits.iter().any(|h| matches!(h, KnowledgeSearchHit::Block(b) if b.detail.text.contains("EPOLLET"))));
         assert_eq!(doc_hits(&all).len(), 3);
 
-        let notes = search_knowledge(&s, &Letters, "epollet", SearchKind::Notes, None, &t, 10).await.unwrap();
+        let notes = search_knowledge(&s, &Letters, "epollet", SearchKind::Notes, None, None, &t, 10).await.unwrap();
         let mut kinds = doc_hits(&notes);
         kinds.sort_by_key(|k| k.0.as_str());
         assert_eq!(kinds, [(UserDocKind::ArticleNote, id), (UserDocKind::WorkbenchPad, w)]);
         assert_eq!(notes.hits.len(), 2, "no article blocks");
-        let concepts = search_knowledge(&s, &Letters, "epollet", SearchKind::Concepts, None, &t, 10).await.unwrap();
+        let concepts = search_knowledge(&s, &Letters, "epollet", SearchKind::Concepts, None, None, &t, 10).await.unwrap();
         assert_eq!(doc_hits(&concepts), [(UserDocKind::Concept, c)]);
-        let articles = search_knowledge(&s, &Letters, "epollet", SearchKind::Articles, None, &t, 10).await.unwrap();
+        let articles = search_knowledge(&s, &Letters, "epollet", SearchKind::Articles, None, None, &t, 10).await.unwrap();
         assert!(!articles.hits.is_empty() && doc_hits(&articles).is_empty());
 
         // A scope keeps the notes on its articles; without the model, full text still finds them.
-        let scoped = search_knowledge(&s, &Offline, "epollet", SearchKind::Notes, Some(&[id]), &t, 10).await.unwrap();
+        let scoped = search_knowledge(&s, &Offline, "epollet", SearchKind::Notes, Some(&[id]), None, &t, 10).await.unwrap();
         assert_eq!(doc_hits(&scoped), [(UserDocKind::ArticleNote, id)]);
         assert_eq!(scoped.semantic_error.as_deref(), Some("model not downloaded"));
         // Meaning alone: no word in common with the concept's text, but the same letters.
-        let r = search_knowledge(&s, &Letters, "triggered edge readiness", SearchKind::Concepts, None, &t, 10).await.unwrap();
+        let r = search_knowledge(&s, &Letters, "triggered edge readiness", SearchKind::Concepts, None, None, &t, 10).await.unwrap();
         assert!(matches!(&r.hits[0], KnowledgeSearchHit::Doc(d) if d.doc.entity_id == c));
+    }
+
+    #[tokio::test]
+    async fn a_workbench_scope_searches_its_own_pad_but_not_other_desks() {
+        let (s, id) = store_with(BODY);
+        let desk = crate::workbenches::create(&s, "Networking").unwrap();
+        crate::workbenches::add(&s, desk, &[id]).unwrap();
+        crate::workbenches::append_pad(&s, desk, "EPOLLET versus level-triggered").unwrap();
+        let other = crate::workbenches::create(&s, "Other").unwrap();
+        crate::workbenches::append_pad(&s, other, "EPOLLET elsewhere").unwrap();
+        let empty = crate::workbenches::create(&s, "Empty").unwrap();
+        crate::workbenches::append_pad(&s, empty, "EPOLLET on a desk with no articles").unwrap();
+        crate::embed::run_user_docs(&s, &Letters).await.unwrap();
+        let t = Target::default();
+        let r = search_knowledge(&s, &Letters, "epollet", SearchKind::Notes, Some(&[id]), Some(desk), &t, 10).await.unwrap();
+        assert_eq!(doc_hits(&r), [(UserDocKind::WorkbenchPad, desk)]);
+        let r = search_knowledge(&s, &Offline, "epollet", SearchKind::All, Some(&[]), Some(empty), &t, 10).await.unwrap();
+        assert_eq!(doc_hits(&r), [(UserDocKind::WorkbenchPad, empty)], "full text alone, and a desk with no articles");
     }
 
     #[tokio::test]
@@ -510,7 +531,7 @@ pub(crate) mod tests {
             crate::workbenches::append_pad(&s, w, &format!("people toll {n}")).unwrap();
         }
         crate::embed::run_user_docs(&s, &Letters).await.unwrap();
-        let r = search_knowledge(&s, &Letters, "epollet", SearchKind::All, None, &Target::default(), 10).await.unwrap();
+        let r = search_knowledge(&s, &Letters, "epollet", SearchKind::All, None, None, &Target::default(), 10).await.unwrap();
         assert_eq!(doc_hits(&r).len(), 9, "the pads still come, by meaning");
         assert!(r.hits.iter().any(|h| matches!(h, KnowledgeSearchHit::Block(b) if b.detail.text.contains("EPOLLET"))));
     }
