@@ -31,8 +31,8 @@ function SitePath({ site, pages, url, onOpenUrl }: { site: StudySiteRow; pages: 
   const t = useT();
   const ordered = pages.toSorted((a, b) => a.saved_at.localeCompare(b.saved_at) || a.id - b.id);
   const kept = (u: string) => pages.some((a) => samePage(a.original_url, u));
-  // The page last read, when it is neither where the site goes on nor among the pages listed: a detour to go back to.
-  const detour = site.last_visited_url && !samePage(site.last_visited_url, site.resume_url) && !kept(site.last_visited_url) ? site.last_visited_url : null;
+  // The page last read, when it is not where the site goes on: a detour to go back to, marked on its row if it has one.
+  const detour = site.last_visited_url && !samePage(site.last_visited_url, site.resume_url) ? site.last_visited_url : null;
   return (
     <>
       <header className="list-h">
@@ -64,13 +64,14 @@ function SitePath({ site, pages, url, onOpenUrl }: { site: StudySiteRow; pages: 
                   </span>
                   <span className="t">{a.title || a.original_url}</span>
                   {samePage(a.original_url, site.resume_url) && <span className="path-tag">{t("drawer.pathResume")}</span>}
+                  {detour && samePage(a.original_url, detour) && <span className="path-tag">{t("drawer.pathDetour")}</span>}
                   <StickyCount article={a.id} />
                 </button>
               </li>
             );
           })}
         </ol>
-        {detour && (
+        {detour && !kept(detour) && (
           <div className="path-detour">
             <span className="sec">{t("drawer.pathDetour")}</span>
             <button className="link" onClick={() => onOpenUrl(detour)} title={detour}>

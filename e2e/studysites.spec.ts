@@ -134,6 +134,8 @@ test("the drawer's path lists a site's pages with what is read, shown and contin
   await expect(rows.locator(".path-mark")).toHaveText(["✓", "●"]);
   await expect(rows.nth(0)).toContainText("続き");
   await expect(rows.nth(1)).toHaveAttribute("aria-current", "page");
+  await expect(rows.nth(1), "the page last read, kept, is marked on its row").toContainText("寄り道");
+  await expect(path.locator(".path-detour")).toHaveCount(0);
   await rows.nth(0).click();
   await expect.poll(async () => ((await callsOf(app, "browser_open")).at(-1) as { url: string }).url).toBe(INTRO);
 
