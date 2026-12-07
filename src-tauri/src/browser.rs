@@ -359,18 +359,21 @@ impl Browser {
         app.webviews().into_iter().filter(|(l, _)| is_browser(l)).collect()
     }
 
-    /// Whether the page now in `wv` is one the user excluded from translation.
+    /// The overlay config for the page in `wv`.
     // shortcut: checked at page load and on a settings change, so a same-document navigation (pushState)
     // onto or off an excluded path keeps the page's state until the next load; watch overlay_history if that matters.
-    fn skipped(&self, wv: &Webview) -> bool {
-        wv.url().is_ok_and(|u| lattice_core::translate::page_skipped(&lock(&self.skip_sites), u.as_str()))
+    fn config_for(&self, wv: &Webview) -> OverlayConfig {
+        let manual = page_is_manual(wv);
+        // Read before any lock: url() waits on the main thread, where overlay_config takes the same locks.
+        let url = wv.url().ok();
+        self.config_at(url.as_ref().map(|u| u.as_str()), manual)
     }
 
-    /// The overlay config for the page in `wv`.
-    fn config_for(&self, wv: &Webview) -> OverlayConfig {
-        let config = OverlayConfig { manual: page_is_manual(wv), ..lock(&self.config).clone() };
-        let profile = wv.url().ok().and_then(|u| study_sites::matching(&lock(&self.study_sites), u.as_str()).map(|s| s.profile));
-        profiled(config, profile, self.skipped(wv))
+    fn config_at(&self, url: Option<&str>, manual: bool) -> OverlayConfig {
+        let config = OverlayConfig { manual, ..lock(&self.config).clone() };
+        let profile = url.and_then(|u| study_sites::matching(&lock(&self.study_sites), u).map(|s| s.profile));
+        let skipped = url.is_some_and(|u| lattice_core::translate::page_skipped(&lock(&self.skip_sites), u));
+        profiled(config, profile, skipped)
     }
 
     /// New or changed study sites: their pages take their profiles.
@@ -1366,14 +1369,17 @@ fn take_capture(t: &mut TabState, now: Instant) -> bool {
     ok
 }
 
-/// Guards overlay_translate: the caller must be a browser webview with translation on, not on an excluded site.
+/// Guards overlay_translate: the caller must be a browser webview whose page translates, as its config says.
 pub fn ensure_translation_allowed(webview: &Webview, browser: &Browser) -> Result<(), String> {
     if !is_browser(webview.label()) {
         return Err("not a browser webview".into());
     }
-    // The guard is dropped before skipped() waits on the main thread, where overlay_config takes the same lock.
-    let enabled = lock(&browser.config).enabled;
-    if !enabled || browser.skipped(webview) {
+    let url = webview.url().ok();
+    translation_allowed(browser, url.as_ref().map(|u| u.as_str()))
+}
+
+fn translation_allowed(browser: &Browser, url: Option<&str>) -> Result<(), String> {
+    if !browser.config_at(url, false).enabled {
         return Err("translation is off".into());
     }
     Ok(())
@@ -1397,6 +1403,42 @@ mod tests {
         assert_eq!(got(profiled(app(false, Some(40)), site(SiteTranslate::Translated, false), false)), (true, None, true));
         assert_eq!(got(profiled(app(true, None), site(SiteTranslate::Translated, true), false)), (false, None, true), "skip_translate wins");
         assert_eq!(got(profiled(app(true, None), site(SiteTranslate::Translated, false), true)), (false, None, true), "so does the old list");
+    }
+
+    #[test]
+    fn the_translation_guard_follows_the_pages_profile() {
+        let browser = Browser::default();
+        let site = |id: i64, prefix: &str, default_translate, skip_translate| StudySiteRow {
+            id,
+            name: prefix.into(),
+            url_prefix: prefix.into(),
+            resume_url: None,
+            last_visited_url: None,
+            last_visited_at: None,
+            profile: StudySiteProfile { passthrough_keys: false, default_translate, skip_translate, requires_login: false },
+            created_at: String::new(),
+            updated_at: String::new(),
+            pages: 0,
+        };
+        *lock(&browser.study_sites) = vec![
+            site(1, "https://skip.dev/", SiteTranslate::Inherit, true),
+            site(2, "https://orig.dev/", SiteTranslate::Original, false),
+            site(3, "https://mixed.dev/", SiteTranslate::Mixed, false),
+            site(4, "https://full.dev/", SiteTranslate::Translated, false),
+        ];
+        *lock(&browser.skip_sites) = vec!["old.dev".into()];
+        let allowed = |url: &str| translation_allowed(&browser, Some(url)).is_ok();
+
+        lock(&browser.config).enabled = true;
+        assert!(allowed("https://plain.dev/a"));
+        for url in ["https://skip.dev/a", "https://orig.dev/a", "https://old.dev/a"] {
+            assert!(!allowed(url), "{url} is off although the app translates");
+        }
+        lock(&browser.config).enabled = false;
+        assert!(!allowed("https://plain.dev/a"));
+        for url in ["https://mixed.dev/a", "https://full.dev/a"] {
+            assert!(allowed(url), "{url} translates although the app does not");
+        }
     }
 
     #[test]
