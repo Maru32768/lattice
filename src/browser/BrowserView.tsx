@@ -283,6 +283,10 @@ export function BrowserView({
         return;
       }
       sent.current = JSON.stringify(b);
+      // Narrow panes hide `.page-host` with `display: none` while a side panel covers it; hide the native webview too.
+      if (!b.width || !b.height) {
+        return void browser.hide(id).catch(() => {});
+      }
       const exists = await browser.setBounds(id, b).catch(() => true); // also re-shows it
       // Evicted while hidden: the tab reopens its URL.
       if (exists || opening.current || !(await open(b))) {
