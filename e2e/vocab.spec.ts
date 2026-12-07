@@ -49,6 +49,7 @@ test("単語を登録: select a word in the Reader, save it with its sentence, a
 
 test("単語帳: search, edit a meaning, suspend, export and delete", async ({ app }) => {
   await app.locator(".rail").getByRole("button", { name: "知識" }).click();
+  await app.getByRole("group", { name: "知識" }).getByRole("button", { name: "単語帳" }).click();
   const main = app.locator(".vocab");
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("単語帳");
   await expect(main.locator(".sub")).toHaveText(`${VOCAB.length}語`);

@@ -48,6 +48,7 @@ test("the library's settings win over the ones cached on this PC", async ({ shel
     },
   );
   await shell.locator(".rail").getByRole("button", { name: "知識" }).click();
+  await shell.getByRole("group", { name: "知識" }).getByRole("button", { name: "単語帳" }).click();
   await expect(shell.getByRole("switch", { name: "記事中の登録語に下線を引く" })).not.toBeChecked();
 
   await openSettings(shell);
@@ -121,6 +122,7 @@ test("each of the other settings goes to the library when it changes", async ({ 
 
   await app.keyboard.press("Escape");
   await app.locator(".rail").getByRole("button", { name: "知識" }).click();
+  await app.getByRole("group", { name: "知識" }).getByRole("button", { name: "単語帳" }).click();
   await app.getByRole("switch", { name: "記事中の登録語に下線を引く" }).uncheck();
   await expect.poll(() => lastSaved(app)).toEqual({ prefs: { "lattice.vocabMarks": "off" } });
 });

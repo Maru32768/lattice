@@ -4470,6 +4470,7 @@ test("単語を登録 on a 用語 sticky saves its word in its sentence with wha
   }
 
   await app.locator(".rail").getByRole("button", { name: "知識" }).click();
+  await app.getByRole("group", { name: "知識" }).getByRole("button", { name: "単語帳" }).click();
   const row = app.locator(".vocab tbody tr").filter({ has: app.locator(".hw").getByText("snapshot", { exact: true }) });
   await expect(row.locator(".explain")).toHaveText(explanation);
 });
@@ -4611,6 +4612,7 @@ test("単語を登録: the word list shows the sentence a 用語 sticky explaine
     .click();
   await expect.poll(async () => (await callsOf(app, "vocab_add")).map((c) => (c as { capture: { block_id: number } }).capture.block_id)).toEqual([106, 102]);
   await app.locator(".rail").getByRole("button", { name: "知識" }).click();
+  await app.getByRole("group", { name: "知識" }).getByRole("button", { name: "単語帳" }).click();
   const row = app.locator(".vocab tbody tr").filter({ has: app.locator(".hw").getByText("snapshot", { exact: true }) });
   await expect(row.locator(".ctx")).toContainText("Write skew is still possible under snapshot isolation.");
   await expect(row.locator(".explain")).toHaveText(/^選んだ箇所の説明です。/);

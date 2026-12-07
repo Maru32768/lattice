@@ -44,6 +44,7 @@ test("the Reader, jobs, feeds, organize and vocabulary screens read in English",
   expect(await app.locator("main.organize").innerText(), "no Japanese on the Organize screen but the fixtures' names").not.toMatch(/分類|グループ|件/);
 
   await app.locator(".rail").getByRole("button", { name: "Knowledge" }).click();
+  await app.getByRole("group", { name: "Knowledge" }).getByRole("button", { name: "Vocabulary" }).click();
   await expect(app.locator("main.manage h1")).toHaveText("Vocabulary");
 });
 
@@ -99,6 +100,7 @@ test("the command palette matches English commands", async ({ app }) => {
 
 test("Vocabulary reads in English", async ({ app }) => {
   await app.locator(".rail").getByRole("button", { name: "Knowledge" }).click();
+  await app.getByRole("group", { name: "Knowledge" }).getByRole("button", { name: "Vocabulary" }).click();
   const main = app.locator("main.manage");
   await expect(main.locator("h1")).toHaveText("Vocabulary");
   await expect(main.locator(".sub")).toHaveText("2 words");
