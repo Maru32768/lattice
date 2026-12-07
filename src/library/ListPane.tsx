@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
-import { siteOf, type ArticleKind, type ArticleRow, type ArticleSort, type GroupRow, type WorkbenchRow } from "../api";
+import { siteOf, type ArticleKind, type ArticleRow, type ArticleSort, type GroupRow, type PadSave, type WorkbenchRow } from "../api";
 import {
   DIMS,
   DIM_LABELS,
@@ -417,7 +417,7 @@ export function ListPane({
   /** The workbench the list is, for its description and pad. */
   desk?: WorkbenchRow;
   onDescribe: (id: number) => void;
-  onSavePad: (desk: WorkbenchRow, body: string) => Promise<void>;
+  onSavePad: (desk: WorkbenchRow, body: string, revision: number) => Promise<PadSave>;
   /** The lowest score of the 重要 chip; null hides it (nothing to judge against). */
   importantMin: number | null;
   /** 「重要度を付け直す」 for the picked articles, resolving to how many were queued; absent when there is no profile to rate against. */
@@ -563,7 +563,9 @@ export function ListPane({
           )}
           <Menu className="ib" label={t("listPane.actions")} align="right" trigger={<Icon name="more" />} items={menu} />
         </div>
-        {desk && <DeskHeader key={desk.id} desk={desk} onDescribe={() => onDescribe(desk.id)} onSavePad={(body) => onSavePad(desk, body)} />}
+        {desk && (
+          <DeskHeader key={desk.id} desk={desk} onDescribe={() => onDescribe(desk.id)} onSavePad={(body, revision) => onSavePad(desk, body, revision)} />
+        )}
         {!idle && (
           <FacetBar facets={facets} onFacets={onFacets} scoped={scoped} all={all} groups={groupRows} dims={["tags"]} hidden={["state", "relevance"]}>
             {importantMin != null &&

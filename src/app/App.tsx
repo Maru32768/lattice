@@ -609,12 +609,11 @@ export default function App() {
       openView({ kind: "knowledge", tab: "concepts" });
     }
   }
-  async function savePad(desk: WorkbenchRow, body: string) {
-    const saved = await api.setWorkbenchPad(desk.id, body, desk.pad_revision);
-    await refresh();
-    if (saved.kind === "newer") {
-      throw new Error(t("deskHeader.newer"));
-    }
+  /** A newer pad is not saved over: the refresh brings it to the header, which asks which to keep. */
+  async function savePad(desk: WorkbenchRow, body: string, revision: number) {
+    const saved = await api.setWorkbenchPad(desk.id, body, revision);
+    void refresh();
+    return saved;
   }
 
   /** What an article's context menu does; `from` is the row or tab it opened on. */

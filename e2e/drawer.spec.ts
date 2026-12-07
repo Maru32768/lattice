@@ -1,4 +1,4 @@
-import { test, expect, list, listCount, listTitle, callsOf, drawer, navItem, toRoot } from "./harness.ts";
+import { test, expect, list, listCount, listTitle, callsOf, drawer, invoke, navItem, toRoot } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 
 const rail = (page: import("@playwright/test").Page) => page.getByRole("navigation", { name: "アイコンレール" });
@@ -174,4 +174,45 @@ test("a workbench's list shows its description, and its pad saves in place", asy
   await head.getByRole("button", { name: "保存" }).click();
   await expect.poll(async () => (await callsOf(app, "set_workbench_pad")).at(-1)).toMatchObject({ body: "今日の論点", revision: 1 });
   await expect(head.getByRole("textbox", { name: "Pad" })).toBeHidden();
+});
+
+test("a pad saved elsewhere since it was opened is not saved over until the user picks which to keep", async ({ app }) => {
+  await toRoot(app);
+  await drawer(app).getByRole("button", { name: "自由机(Scratch)" }).click();
+  const head = list(app).getByRole("group", { name: "自由机(Scratch)の説明とPad" });
+  const pad = head.getByRole("textbox", { name: "Pad" });
+  await head.getByRole("button", { name: "Pad" }).click();
+  await pad.fill("mine");
+  const id = ((await invoke(app, "list_workbenches", {})) as { id: number; is_scratch: boolean }[]).find((d) => d.is_scratch)!.id;
+  await invoke(app, "set_workbench_pad", { id, body: "theirs", revision: 1 });
+  await head.getByRole("button", { name: "保存", exact: true }).click();
+  const banner = head.getByRole("alert");
+  await expect(banner).toHaveText(/ほかの場所で保存されました/);
+  await expect(pad, "what was typed stays").toHaveValue("mine");
+  await expect(head.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
+  expect((await callsOf(app, "set_workbench_pad")).filter((c) => (c as { body: string }).body === "mine")).toEqual([{ id, body: "mine", revision: 1 }]);
+
+  await banner.getByRole("button", { name: "保存されたPadを読み込む" }).click();
+  await expect(pad).toHaveValue("theirs");
+  await expect(banner).toBeHidden();
+  await pad.fill("mine again");
+  await invoke(app, "set_workbench_pad", { id, body: "theirs again", revision: 2 });
+  await head.getByRole("button", { name: "保存", exact: true }).click();
+  await head.getByRole("alert").getByRole("button", { name: "ここでの入力で上書き" }).click();
+  await expect(pad).toBeHidden();
+  expect((await callsOf(app, "set_workbench_pad")).at(-1)).toEqual({ id, body: "mine again", revision: 3 });
+});
+
+test("unpinned, a pad being written stays through the drawer closing and opening again", async ({ app }) => {
+  await list(app).locator(".row").first().click();
+  await drawer(app).getByRole("button", { name: "一覧ドロワーを固定" }).click();
+  await toRoot(app);
+  await drawer(app).getByRole("button", { name: "自由机(Scratch)" }).click();
+  const head = list(app).getByRole("group", { name: "自由机(Scratch)の説明とPad" });
+  await head.getByRole("button", { name: "Pad" }).click();
+  await head.getByRole("textbox", { name: "Pad" }).fill("書きかけ");
+  await app.locator(".art-title").click();
+  await expect(drawer(app)).toBeHidden();
+  await rail(app).getByRole("button", { name: "一覧ドロワーを開く" }).click();
+  await expect(head.getByRole("textbox", { name: "Pad" })).toHaveValue("書きかけ");
 });
