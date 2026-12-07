@@ -195,6 +195,13 @@ pub fn update(store: &Store, id: i64, u: &StudySiteUpdate) -> Result<(), String>
     }
     if let Some(prefix) = &u.url_prefix {
         site.url_prefix = normalize_prefix(prefix)?;
+        let inside = |url: &Option<String>| url.as_deref().is_some_and(|u| normalize_prefix(u).is_ok_and(|k| k.starts_with(&site.url_prefix)));
+        if !inside(&site.resume_url) {
+            site.resume_url = None;
+        }
+        if !inside(&site.last_visited_url) {
+            (site.last_visited_url, site.last_visited_at) = (None, None);
+        }
     }
     let p = u.profile.unwrap_or(site.profile);
     store
@@ -202,9 +209,20 @@ pub fn update(store: &Store, id: i64, u: &StudySiteUpdate) -> Result<(), String>
         .execute(
             &format!(
                 "UPDATE study_sites SET name = ?2, url_prefix = ?3, passthrough_keys = ?4, default_translate = ?5, skip_translate = ?6,
-                 requires_login = ?7, {TOUCH} WHERE id = ?1"
+                 requires_login = ?7, resume_url = ?8, last_visited_url = ?9, last_visited_at = ?10, {TOUCH} WHERE id = ?1"
             ),
-            params![id, site.name, site.url_prefix, p.passthrough_keys, p.default_translate.as_str(), p.skip_translate, p.requires_login],
+            params![
+                id,
+                site.name,
+                site.url_prefix,
+                p.passthrough_keys,
+                p.default_translate.as_str(),
+                p.skip_translate,
+                p.requires_login,
+                site.resume_url,
+                site.last_visited_url,
+                site.last_visited_at
+            ],
         )
         .map_err(taken(&site.url_prefix))?;
     Ok(())
@@ -353,6 +371,24 @@ mod tests {
         set_resume_url(&s, id, None).unwrap();
         assert_eq!(get(&s, id).unwrap().resume_url, None);
         assert_eq!(code(set_resume_url(&s, 999, None)), "studySites.notFound");
+    }
+
+    #[test]
+    fn a_new_prefix_drops_the_resume_point_and_last_visit_it_no_longer_covers() {
+        let s = Store::open_in_memory().unwrap();
+        let id = create(&s, "Book", "https://a.dev/", StudySiteProfile::default()).unwrap();
+        set_resume_url(&s, id, Some("https://a.dev/book/ch3")).unwrap();
+        record_visit(&s, id, "https://a.dev/blog/x").unwrap();
+        let urls = || {
+            let r = get(&s, id).unwrap();
+            (r.resume_url, r.last_visited_url, r.last_visited_at.is_some())
+        };
+        update(&s, id, &StudySiteUpdate { name: Some("Renamed".into()), ..Default::default() }).unwrap();
+        assert_eq!(urls(), (Some("https://a.dev/book/ch3".into()), Some("https://a.dev/blog/x".into()), true), "a rename keeps both");
+        update(&s, id, &StudySiteUpdate { url_prefix: Some("https://a.dev/book".into()), ..Default::default() }).unwrap();
+        assert_eq!(urls(), (Some("https://a.dev/book/ch3".into()), None, false));
+        update(&s, id, &StudySiteUpdate { url_prefix: Some("https://a.dev/docs".into()), ..Default::default() }).unwrap();
+        assert_eq!(urls(), (None, None, false));
     }
 
     #[test]
