@@ -57,12 +57,15 @@ const focusIfLost = (el: HTMLElement | null) => {
 export function QuizCard({
   q,
   previews,
+  focusOnMount,
   onGrade,
   onSource,
 }: {
   q: QuizQuestion;
   /** Minutes until the next review after each grade (review only). */
   previews?: number[];
+  /** Take initial focus when nothing holds it (used by QuizReview, not QuizPanel alongside the list). */
+  focusOnMount?: boolean;
   onGrade: (g: Grade) => void;
   onSource: (blockId: number) => void;
 }) {
@@ -84,7 +87,7 @@ export function QuizCard({
             return (
               <button
                 key={i}
-                ref={i === 0 ? focusIfLost : undefined}
+                ref={focusOnMount && i === 0 ? focusIfLost : undefined}
                 className={`qz-opt${tone}`}
                 disabled={shown}
                 aria-pressed={chosen === o}
@@ -102,7 +105,7 @@ export function QuizCard({
         !revealed && (
           <div className="qz-recall">
             <textarea
-              ref={focusIfLost}
+              ref={focusOnMount ? focusIfLost : undefined}
               className="qz-draft"
               rows={2}
               value={draft}

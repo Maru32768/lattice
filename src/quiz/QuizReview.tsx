@@ -180,7 +180,14 @@ export function QuizReview({
               />
             </div>
             {item.type === "quiz" ? (
-              <QuizCard key={`q${item.id}`} q={item} previews={item.previews} onGrade={(g) => void grade(g)} onSource={(b) => onOpen(item.article_id, b)} />
+              <QuizCard
+                key={`q${item.id}`}
+                q={item}
+                previews={item.previews}
+                focusOnMount
+                onGrade={(g) => void grade(g)}
+                onSource={(b) => onOpen(item.article_id, b)}
+              />
             ) : (
               <VocabCard key={`v${item.id}`} item={item} onGrade={(g) => void grade(g)} onSource={() => openContext(item.context)} />
             )}
