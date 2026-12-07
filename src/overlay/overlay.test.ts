@@ -275,7 +275,7 @@ test("exercise keys: single keys and Ctrl shortcuts stay the page's, the prefix 
   const { bindings } = pageKeys(DEFAULT_BINDINGS);
   const prefix = prefixOf(bindings);
   assert.equal(prefix, "Ctrl+A");
-  const app = (seq: typeof IDLE, key: string) => reachesAppInExercise(prefix, seq, key);
+  const app = (seq: typeof IDLE, key: string, now = 0) => reachesAppInExercise(bindings, seq, key, now);
   for (const key of ["J", "G", "?", ":", "Ctrl+W", "Ctrl+J", "Ctrl+T", "Escape", "Shift+H"]) {
     assert.equal(app(IDLE, key), false, key);
   }
@@ -283,8 +283,14 @@ test("exercise keys: single keys and Ctrl shortcuts stay the page's, the prefix 
   assert.equal(app(IDLE, "Ctrl+P"), true, "the palette");
   assert.equal(app(IDLE, "Ctrl+A"), true, "the prefix");
   assert.equal(app({ ...IDLE, first: "Ctrl+A" }, "X"), true, "and the key after it");
-  assert.equal(app({ ...IDLE, repeat: { first: "Ctrl+A", until: 1 } }, "Shift+H"), true, "or its repeat");
-  assert.equal(reachesAppInExercise(prefixOf(pageKeys(merge({}, "Ctrl+B")).bindings), IDLE, "Ctrl+B"), true, "a prefix of the user's");
+  const repeating = { ...IDLE, repeat: { first: "Ctrl+A", until: 500 } };
+  assert.equal(app(repeating, "Shift+H", 499), true, "or a repeat of a repeating action within its window");
+  assert.equal(app(repeating, "Shift+H", 500), false, "not once the window is over");
+  assert.equal(app(repeating, "J", 500), false, "nor a single key after it");
+  for (const key of ["Ctrl+W", "J", "T"]) {
+    assert.equal(app(repeating, key, 100), false, `nor ${key}, which repeats nothing`);
+  }
+  assert.equal(reachesAppInExercise(pageKeys(merge({}, "Ctrl+B")).bindings, IDLE, "Ctrl+B", 0), true, "a prefix of the user's");
 });
 
 test("exercise editors are found from any element inside them", () => {

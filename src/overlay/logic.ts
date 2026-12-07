@@ -4,7 +4,7 @@
  *
  * Adapted from Mazelingo's content-logic (MIT License, Copyright (c) 2026 Yeq6X).
  */
-import { isModified, isSpace, passesOn, type Bindings, type KeySeq, type KeyStep } from "../lib/keymap.ts";
+import { actionFor, isModified, isSpace, passesOn, type Bindings, type KeySeq, type KeyStep } from "../lib/keymap.ts";
 import { isAtom, isIgnored } from "./dom.ts";
 
 const HTML_TAGS = /<[^>]*>/gu;
@@ -240,8 +240,19 @@ export const inExerciseEditor = (t: EventTarget | null | undefined) => t instanc
 export const prefixOf = (b: Bindings) => b.sendPrefix?.[0]?.split(" ")[0];
 
 /**
- * With exercise keys protected, whether a key still goes to the app: the palette's Ctrl+P, the prefix, and the key after
- * it (or its repeat). Every other key, Ctrl+W and Ctrl+J among them, is the exercise's.
+ * With exercise keys protected, whether a key still goes to the app: the palette's Ctrl+P, the prefix, the key after
+ * it, and a repeat of a repeating prefix action within its window. Every other key, Ctrl+W and Ctrl+J among them, is the exercise's.
  */
-export const reachesAppInExercise = (prefix: string | undefined, seq: KeySeq, key: string) =>
-  key === "Ctrl+P" || (prefix != null && (seq.first === prefix || seq.repeat?.first === prefix || (seq.first == null && key === prefix)));
+export function reachesAppInExercise(b: Bindings, seq: KeySeq, key: string, now: number) {
+  const prefix = prefixOf(b);
+  if (key === "Ctrl+P") {
+    return true;
+  }
+  if (prefix == null) {
+    return false;
+  }
+  if (seq.first === prefix || (seq.first == null && key === prefix)) {
+    return true;
+  }
+  return seq.repeat?.first === prefix && now < seq.repeat.until && !!actionFor(b, `${prefix} ${key}`, "doc")?.repeat;
+}

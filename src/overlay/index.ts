@@ -24,7 +24,6 @@ import {
   keepsAtoms,
   pageTarget,
   plainText,
-  prefixOf,
   reachesAppInExercise,
   sanitize,
   snippetHtml,
@@ -829,7 +828,7 @@ function onKey(e: KeyboardEvent) {
   }
   // composedPath: the field itself, not its shadow host.
   const target = e.composedPath()[0];
-  if ((state.config.passthrough_keys || inExerciseEditor(target)) && !reachesAppInExercise(prefixOf(keys.bindings), keySeq, key)) {
+  if ((state.config.passthrough_keys || inExerciseEditor(target)) && !reachesAppInExercise(keys.bindings, keySeq, key, Date.now())) {
     if (keySeq.first) {
       tellApp("");
     }
