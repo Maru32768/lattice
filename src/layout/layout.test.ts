@@ -536,6 +536,7 @@ test("open: a view of a kind the window holds one of, arriving from another wind
 test("openTool: Feeds opened again with no URL keeps its tab as it is and forgets the URL it was last asked to find", () => {
   let l = openTool(single(), { kind: "feeds", initialUrl: "https://a.test/" });
   const asked = activeTab(focusedPane(l))!;
+  assert.ok(asked.kind === "feeds");
   l = openTool(l, { kind: "jobs" });
   l = openTool(l, { kind: "feeds" });
   const again = activeTab(focusedPane(l))!;
