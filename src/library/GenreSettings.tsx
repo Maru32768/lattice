@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type TagCount } from "../api";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { dropSaved } from "./drafts";
+import { dropSaved, pruneDrafts } from "./drafts";
 import { useT } from "../i18n";
 
 /** Genres with counts: add, rename, merge (rename onto an existing genre), delete unused ones. */
@@ -15,15 +15,19 @@ export function GenreSettings({ onChanged }: { onChanged: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [merging, setMerging] = useState<{ from: TagCount; into: TagCount; to: string } | null>(null);
 
+  const applyGenres = (list: TagCount[]) => {
+    setGenres(list);
+    setDrafts((d) => pruneDrafts(d, new Set(list.map((g) => g.name))));
+  };
   const load = () =>
     api
       .listGenres()
-      .then(setGenres)
+      .then(applyGenres)
       .catch((e: unknown) => setError(String(e)));
   useEffect(() => {
     api
       .listGenres()
-      .then(setGenres)
+      .then(applyGenres)
       .catch((e: unknown) => setError(String(e)));
   }, []);
 
