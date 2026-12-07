@@ -89,7 +89,7 @@ export function QuizSettings() {
     setDrafts((d) => ({ ...d, [key]: undefined }));
   };
   const leaveMin = (e: React.FocusEvent<HTMLElement>) => {
-    if (!e.currentTarget.parentElement?.contains(e.relatedTarget as Node | null)) {
+    if (!e.currentTarget.parentElement?.contains(e.relatedTarget)) {
       settle("min");
     }
   };
