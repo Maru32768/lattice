@@ -274,7 +274,7 @@ test("the chat log scrolls with the document's keys once the keyboard is in it, 
   await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await expect(list(app).locator(".row.cur")).toHaveCount(0);
 
-  const input = app.locator("#chat-q");
+  const input = app.locator("[id^=chat-q-]");
   await input.click();
   await app.keyboard.type("jg");
   await expect(input).toHaveValue("jg");
@@ -283,7 +283,7 @@ test("the chat log scrolls with the document's keys once the keyboard is in it, 
 
 test("Ctrl+A Ctrl+A selects all in a field, as tmux's send-prefix passes the key on, and Ctrl+A still leads the app's keys there", async ({ app }) => {
   await app.getByRole("button", { name: "対話" }).click();
-  const input = app.locator("#chat-q");
+  const input = app.locator("[id^=chat-q-]");
   await input.click();
   await app.keyboard.type("draft");
   await press(app, "Control+a", "Control+a");

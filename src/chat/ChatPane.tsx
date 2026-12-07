@@ -136,6 +136,8 @@ export function ChatPane({
   onCite: OnCite;
 }) {
   const t = useT();
+  // One per tab: conversations side by side each have their own input to label, focus and leave.
+  const inputId = `chat-q-${tab}`;
   const kept = keptByTab.get(tab);
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [threadId, setThreadId] = useState<number | null>(kept ? kept.threadId : saved.threadId);
@@ -195,9 +197,9 @@ export function ChatPane({
   }
   useEffect(() => {
     if (requestSeq != null) {
-      document.getElementById("chat-q")?.focus();
+      document.getElementById(inputId)?.focus();
     }
-  }, [requestSeq]);
+  }, [inputId, requestSeq]);
   // The chat window learns the current article after it mounts: take it while the user has not picked a scope.
   const hasArticle = article != null;
   const [hadArticle, setHadArticle] = useState(hasArticle);
@@ -248,7 +250,7 @@ export function ChatPane({
       setError(k.error);
       if (k.question !== latestQuestion.current) {
         setQuestion(k.question);
-        setEditor((ed) => ({ seq: ed.seq + 1, focus: document.activeElement?.id === "chat-q" }));
+        setEditor((ed) => ({ seq: ed.seq + 1, focus: document.activeElement?.id === inputId }));
       }
       void showMessages(k.threadId);
       void loadThreads();
@@ -259,7 +261,7 @@ export function ChatPane({
       resyncs.delete(tab);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- once per mount: the thread `kept` names, and the hook for a send that outlives the pane
-  }, [latestQuestion, tab]);
+  }, [inputId, latestQuestion, tab]);
 
   async function removeThread() {
     if (threadId == null) {
@@ -308,7 +310,7 @@ export function ChatPane({
       } else {
         setQuestion(q);
         // The failure can come long after the send, with the keyboard gone elsewhere.
-        const inInput = document.activeElement?.id === "chat-q";
+        const inInput = document.activeElement?.id === inputId;
         setEditor((ed) => ({ seq: ed.seq + 1, focus: inInput }));
       }
     }
@@ -400,14 +402,14 @@ export function ChatPane({
             void ask(question);
           }}
         >
-          <label className="vh" htmlFor="chat-q">
+          <label className="vh" htmlFor={inputId}>
             {t("chatPane.question")}
           </label>
           {vimOn ? (
             <Suspense fallback={<div className="vim-editor" />}>
               <VimEditor
                 key={editor.seq}
-                id="chat-q"
+                id={inputId}
                 className="vim-editor"
                 initial={question}
                 label={t("chatPane.question")}
@@ -415,14 +417,14 @@ export function ChatPane({
                 autoFocus={editor.focus}
                 onChange={setQuestion}
                 onWrite={(text) => void ask(text)}
-                onQuit={() => document.getElementById("chat-q")?.blur()}
+                onQuit={() => document.getElementById(inputId)?.blur()}
                 onMode={setVimMode}
                 enterWrites={(text) => plainEnterSends(sendKey, text)}
               />
             </Suspense>
           ) : (
             <textarea
-              id="chat-q"
+              id={inputId}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               rows={3}

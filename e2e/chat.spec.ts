@@ -157,7 +157,7 @@ test("the chat scope offers each open article and all of them, and follows the t
   await expect(picker).toBeHidden();
   await expect(scope).toHaveText("開いている記事すべて(3件)");
   await expect(scope, "the keyboard is back on the chip").toBeFocused();
-  const q = app.locator("#chat-q");
+  const q = app.locator("[id^=chat-q-]");
   await q.fill("共通点は？");
   await q.press("Control+Enter");
   await expect.poll(() => askedScopes(app)).toEqual([{ kind: "articles", ids: [a.id, b.id, c.id] }]);
@@ -367,7 +367,7 @@ test("a scope picked from the open list after it left the library is the one the
   await expect(option, "still listed while open").toHaveCount(1);
   await app.keyboard.press("Enter");
   await expect(chatScope(app)).toHaveText("#solo(1件)");
-  const q = app.locator("#chat-q");
+  const q = app.locator("[id^=chat-q-]");
   await q.fill("これは？");
   await q.press("Control+Enter");
   await expect.poll(() => askedScopes(app)).toEqual([{ kind: "filter", filter: { kind: "tag", name: "solo" } }]);
@@ -423,7 +423,7 @@ test("a scope chosen from outside shows on the chip, and one the list no longer 
   await expect(scopeDialog(app).getByRole("option", { name: "全記事", exact: true })).toBeVisible();
   await expect(scopeDialog(app).getByRole("option", { name: "現在の一覧: お気に入り" }), "no longer offered").toHaveCount(0);
   await app.keyboard.press("Escape");
-  const q = app.locator("#chat-q");
+  const q = app.locator("[id^=chat-q-]");
   await q.fill("お気に入りの要点は？");
   await q.press("Control+Enter");
   await expect.poll(() => askedScopes(app)).toEqual([{ kind: "filter", filter: { kind: "favorites" } }]);
@@ -471,7 +471,7 @@ test("the chat scope lists thousands of tags while drawing only the ones in view
   await expect(active, "it opens on the scope in use, far down the list").toHaveAccessibleName(`#${last}(1件)`);
   await expect(active).toBeInViewport();
   await app.keyboard.press("Escape");
-  const q = app.locator("#chat-q");
+  const q = app.locator("[id^=chat-q-]");
   await q.fill("これは？");
   await q.press("Control+Enter");
   await expect.poll(() => askedScopes(app)).toEqual([{ kind: "filter", filter: { kind: "tag", name: last } }]);
@@ -508,7 +508,7 @@ test("at the pane's narrowest, the send row fits Vim's mode, a long model ID and
 
 test("Enter in the model ID box keeps the drafted question", async ({ app }) => {
   await app.locator(".rail").getByRole("button", { name: "対話" }).click();
-  const q = app.locator("#chat-q");
+  const q = app.locator("[id^=chat-q-]");
   await q.fill("draft question");
   await chooseAI(app, ["Claude CLI"], "その他(モデルIDを入力)");
   const modelId = app.getByLabel("回答するモデルのID");
@@ -520,7 +520,7 @@ test("Enter in the model ID box keeps the drafted question", async ({ app }) => 
 
 test("opening a conversation on a custom model leaves the keyboard where it was", async ({ app }) => {
   await app.locator(".rail").getByRole("button", { name: "対話" }).click();
-  const q = app.locator("#chat-q");
+  const q = app.locator("[id^=chat-q-]");
   await chooseAI(app, ["Claude CLI"], "その他(モデルIDを入力)");
   await app.getByLabel("回答するモデルのID").fill("my-model");
   await q.fill("WALとは？");
@@ -541,7 +541,7 @@ test("each conversation asks the AI chosen for it, and opening it again brings t
   const radio = (name: string) => app.getByRole("menuitemradio", { name, exact: true });
   const choose = (path: (string | RegExp)[], pick: string) => chooseAI(app, path, pick);
   const asked = async () => (await callsOf(app, "chat_ask")).map((x) => (x as { llm: unknown }).llm);
-  const q = app.locator("#chat-q");
+  const q = app.locator("[id^=chat-q-]");
   const pickThread = async (title: string) => {
     await app.getByRole("button", { name: "会話を選ぶ" }).click();
     await app.getByRole("menuitemradio", { name: title }).click();

@@ -1,11 +1,11 @@
 // Vim in the chat input and notes: the editor, the keys it shares with the app, and the vimrc.
 import { test, expect, list, listRow, callsOf } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 const title = ARTICLES[0].title!;
 const nav = (page: Page, name: string) => page.locator(".rail").getByRole("button", { name });
-const chatInput = (page: Page) => page.getByRole("textbox", { name: "質問", exact: true });
+const chatInput = (within: Page | Locator) => within.getByRole("textbox", { name: "質問", exact: true });
 const mode = (page: Page) => page.locator(".chat-f-row .vim-mode");
 /** An empty editor shows its placeholder as text, so "no text" is that showing. */
 const isEmpty = (page: Page) => expect(page.locator(".chat-f .cm-placeholder")).toBeVisible();
@@ -54,13 +54,13 @@ test("the engine stays unloaded while Vim is off, even with the vimrc diagnostic
   expect(loaded.length, "turning it on loads the editor").toBeGreaterThan(0);
 });
 
-test("the editor is the label's and focusPane's #chat-q", async ({ page }) => {
+test("the editor is the label's and focusPane's chat input", async ({ page }) => {
   await chat(page);
-  await expect(page.locator("#chat-q")).toHaveClass(/cm-content/);
+  await expect(page.locator("[id^=chat-q-]")).toHaveClass(/cm-content/);
   await page.keyboard.press("Control+h");
-  await expect(page.locator("#chat-q")).not.toBeFocused();
+  await expect(page.locator("[id^=chat-q-]")).not.toBeFocused();
   await page.keyboard.press("Control+l");
-  await expect(page.locator("#chat-q"), "moving into the chat lands in its input").toBeFocused();
+  await expect(page.locator("[id^=chat-q-]"), "moving into the chat lands in its input").toBeFocused();
 });
 
 test("Esc stays in the editor: insert to normal, and normal stays normal", async ({ page }) => {
@@ -105,6 +105,28 @@ test(":w sends and :q leaves the chat input", async ({ page }) => {
   await expect(chatInput(page)).not.toBeFocused();
   await page.keyboard.press("?");
   await expect(page.getByRole("dialog", { name: "キー一覧" }), "the keys are the app's again").toBeVisible();
+});
+
+test("conversations side by side each have their own input: its label, its typing and its :q", async ({ page }) => {
+  const pane = (id: number) => ({ kind: "pane", id, tabs: [{ kind: "research", id: id + 1, threadId: null }], active: id + 1 });
+  const layout = { root: { kind: "split", id: 90, dir: "row", sizes: [0.5, 0.5], children: [pane(1), pane(3)] }, focused: 3 };
+  await page.addInitScript((l) => {
+    localStorage.setItem("lattice.chatVim", "on");
+    localStorage.setItem("lattice.layout", l);
+  }, JSON.stringify(layout));
+  await page.goto("/");
+  const [left, right] = [page.locator(".chat").first(), page.locator(".chat").last()];
+  await expect(page.locator(".chat")).toHaveCount(2, { timeout: 30_000 });
+  const [leftInput, rightInput] = [chatInput(left), chatInput(right)];
+  await expect(leftInput).toHaveCount(1);
+  await expect(rightInput).toHaveCount(1);
+  await rightInput.click();
+  await expect(rightInput).toBeFocused();
+  await page.keyboard.type("right side");
+  await expect(rightInput).toHaveText("right side");
+  await expect(leftInput).not.toHaveText("right side");
+  await ex(page, "q");
+  await expect(rightInput, ":q leaves this pane's input").not.toBeFocused();
 });
 
 test(":w saves and :q closes the note", async ({ page }) => {

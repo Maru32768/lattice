@@ -50,7 +50,7 @@ test("the chat's 範囲 button and AI button each show one focus ring", async ({
   await app.keyboard.press("Shift+Tab");
   await app.keyboard.press("Tab");
   await expectOneRing(scope);
-  await app.locator("#chat-q").focus();
+  await app.locator("[id^=chat-q-]").focus();
   await app.keyboard.press("Tab");
   await expectOneRing(app.getByRole("button", { name: "回答するAI" }));
 });

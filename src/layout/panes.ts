@@ -10,7 +10,7 @@ const TARGETS = [
   ".row.sel",
   ".ni.on",
   ".ib.on",
-  "#chat-q",
+  "[id^=chat-q-]",
   ".row",
   ".hit",
   ".ni",

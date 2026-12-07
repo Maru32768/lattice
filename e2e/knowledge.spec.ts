@@ -82,7 +82,7 @@ test("the app's views open as tabs beside the articles, and come back after a re
 
   await app.reload();
   await expect(app.locator(".dpane").first().locator(".tab-t")).toHaveText([/./, "設定", "フィードを管理"]);
-  await expect(app.locator("#chat-q")).toBeVisible();
+  await expect(app.locator("[id^=chat-q-]")).toBeVisible();
   await app.getByRole("tab", { name: "設定" }).click();
   await expect(app.locator(".stg main h1")).toHaveText("一般");
 });

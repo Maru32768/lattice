@@ -194,8 +194,8 @@ test("a quote cut at its limit does not end in half a character, which the backe
   await reader.keyboard.press("v");
   await expect.poll(async () => (await drawn(reader)).text).toContain("VISUAL");
   await reader.keyboard.press("a");
-  await expect(reader.locator("#chat-q")).toBeFocused();
-  expect(await reader.locator("#chat-q").evaluate((el) => (el as HTMLTextAreaElement).value.isWellFormed())).toBe(true);
+  await expect(reader.locator("[id^=chat-q-]")).toBeFocused();
+  expect(await reader.locator("[id^=chat-q-]").evaluate((el) => (el as HTMLTextAreaElement).value.isWellFormed())).toBe(true);
 });
 
 test("gw puts labels on what is on screen of a long text node, from its first visible line to its last", async ({ reader }) => {
@@ -353,8 +353,8 @@ test("in visual mode s saves the selected word and a puts the quote in the chat'
   await selectWord();
   await reader.keyboard.press("v");
   await reader.keyboard.press("a");
-  await expect(reader.locator("#chat-q")).toHaveValue(`> ${word}\n`);
-  await expect(reader.locator("#chat-q")).toBeFocused();
+  await expect(reader.locator("[id^=chat-q-]")).toHaveValue(`> ${word}\n`);
+  await expect(reader.locator("[id^=chat-q-]")).toBeFocused();
   expect(await callsOf(reader, "chat_ask"), "never sent").toEqual([]);
 });
 
@@ -767,8 +767,8 @@ test("gi goes to the first text field on screen; in the chat that is its input",
   await app.getByRole("button", { name: "対話" }).click();
   await app.locator(".chat-log").click({ position: { x: 5, y: 5 } });
   await press(app, "g", "i");
-  await expect(app.locator("#chat-q")).toBeFocused();
-  await expect(app.locator("#chat-q"), "the i is not typed").toHaveValue("");
+  await expect(app.locator("[id^=chat-q-]")).toBeFocused();
+  await expect(app.locator("[id^=chat-q-]"), "the i is not typed").toHaveValue("");
 });
 
 test("a mode ends for a key of the app's, whose own keys then work", async ({ reader }) => {
@@ -960,8 +960,8 @@ base("a page's quote goes to the chat, unsent", async ({ shell }) => {
   await shell.goto("/");
   await expect(shell.locator(".page-host")).toBeVisible();
   await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k1", quote: "a quoted line" }));
-  await expect(shell.locator("#chat-q")).toHaveValue("> a quoted line\n");
-  await expect(shell.locator("#chat-q")).toBeFocused();
+  await expect(shell.locator("[id^=chat-q-]")).toHaveValue("> a quoted line\n");
+  await expect(shell.locator("[id^=chat-q-]")).toBeFocused();
   expect(await callsOf(shell, "chat_ask")).toEqual([]);
 });
 
@@ -982,7 +982,7 @@ base("a quote from a page that does not hold the keyboard is ignored", async ({ 
   await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k2", quote: "from the side" }));
   await shell.evaluate(() => window.__e2e.emit("browser-ask", { tab: "k1", quote: "while the app has the keyboard" }));
   await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k1", quote: "the real one" }));
-  await expect(shell.locator("#chat-q")).toHaveValue("> the real one\n");
+  await expect(shell.locator("[id^=chat-q-]")).toHaveValue("> the real one\n");
 });
 
 base("yy under the hint keeps the keyboard in the app until the URL is copied, then gives it back", async ({ shell }) => {
@@ -1038,7 +1038,7 @@ base("a quote from a document window goes to a conversation in that window", asy
   await shell.goto("/?window=doc-1");
   await expect(shell.locator(".page-host")).toBeVisible();
   await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k1", quote: "from a pop-out" }));
-  await expect(shell.locator("#chat-q")).toHaveValue("> from a pop-out\n");
+  await expect(shell.locator("[id^=chat-q-]")).toHaveValue("> from a pop-out\n");
   await expect(shell.locator(".dpane"), "beside the page").toHaveCount(2);
 });
 
@@ -1048,18 +1048,18 @@ base("a quote fills the conversation once and is not taken again when its tab co
   await expect(shell.locator(".page-host")).toBeVisible();
   const page = shell.locator(".dpane").first().getByRole("tab");
   await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k1", quote: "first" }));
-  await expect(shell.locator("#chat-q")).toHaveValue("> first\n");
+  await expect(shell.locator("[id^=chat-q-]")).toHaveValue("> first\n");
   await page.click();
   await shell.evaluate(() => window.__e2e.fromPage("browser-ask", { tab: "k1", quote: "second" }));
-  await expect(shell.locator("#chat-q"), "a draft is kept").toHaveValue("> first\n> second\n");
+  await expect(shell.locator("[id^=chat-q-]"), "a draft is kept").toHaveValue("> first\n> second\n");
   const research = shell.getByRole("tab", { name: "対話" });
   await research.click();
   await shell.keyboard.press("Control+t");
-  await expect(shell.locator("#chat-q")).toHaveCount(0);
+  await expect(shell.locator("[id^=chat-q-]")).toHaveCount(0);
   await research.click();
-  await expect(shell.locator("#chat-q"), "back in view without duplicating the quote").toHaveValue("> first\n> second\n");
-  await shell.locator("#chat-q").fill("");
+  await expect(shell.locator("[id^=chat-q-]"), "back in view without duplicating the quote").toHaveValue("> first\n> second\n");
+  await shell.locator("[id^=chat-q-]").fill("");
   await shell.reload();
   await shell.locator(".rail").getByRole("button", { name: "対話" }).click();
-  await expect(shell.locator("#chat-q"), "a cleared draft does not pull the old quote back").toHaveValue("");
+  await expect(shell.locator("[id^=chat-q-]"), "a cleared draft does not pull the old quote back").toHaveValue("");
 });
