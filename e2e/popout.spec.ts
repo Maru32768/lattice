@@ -193,7 +193,7 @@ test("a conversation takes its unsent question to the window it moves to, and ba
   await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   await app.getByLabel("質問", { exact: true }).fill("書きかけの質問");
   await tabMenu(app, app.getByRole("tab", { name: "対話" }), "別ウィンドウで開く");
-  const layout = JSON.parse((await stored(app, DOC))!);
+  const layout: unknown = JSON.parse((await stored(app, DOC))!);
   expect(layout).toMatchObject({ root: { kind: "pane", tabs: [{ kind: "research", draft: "書きかけの質問" }] } });
 
   const doc = await app.context().newPage();

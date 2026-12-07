@@ -521,7 +521,7 @@ test("openTool: a view of a kind the window holds one of comes to the front, upd
 test("open: a view of a kind the window holds one of, arriving from another window, shows the one already open", () => {
   let l = openTool(open(single(), reader(1)), { kind: "settings", section: "ai" });
   const settings = activeTab(focusedPane(l))!;
-  l = activate(l, focusedPane(l).tabs[0]!.id);
+  l = activate(l, focusedPane(l).tabs[0].id);
   l = open(l, { kind: "settings", section: "data" }, "new", l.focused, 0);
   assert.deepEqual(picture(l), ["1 settings*"], "no second settings tab");
   const now = activeTab(focusedPane(l))!;
@@ -571,7 +571,7 @@ test("serialize keeps what the view tabs show, not what they were last asked, an
   const stored = (tab: object) => JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ id: 2, ...tab }] }, focused: 1 });
   assert.deepEqual(docOf(allTabs(parse(stored({ kind: "settings", section: "provider" }))!)[0]), { kind: "settings" }, "an old section id");
   assert.deepEqual(
-    docOf(allTabs(parse(serialize(openTool(single(), { kind: "research", threadId: 4, draft: "unsent" })))!)[0]!),
+    docOf(allTabs(parse(serialize(openTool(single(), { kind: "research", threadId: 4, draft: "unsent" })))!)[0]),
     { kind: "research", threadId: 4, draft: "unsent" },
     "a conversation moved to a new window keeps its draft there",
   );
