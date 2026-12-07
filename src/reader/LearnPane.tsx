@@ -312,6 +312,7 @@ function Feedback({ articleId, feedback, concepts }: { articleId: number; feedba
   const [target, setTarget] = useState<string | null>(null);
   const [name, setName] = useState(feedback.suggested_concept_name ?? "");
   const [kept, setKept] = useState<string | null>(null);
+  const [keeping, setKeeping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     api
@@ -325,12 +326,16 @@ function Feedback({ articleId, feedback, concepts }: { articleId: number; feedba
   const picked = target ?? String(named?.id ?? concepts[0]?.id ?? "new");
   const keep = () => {
     setError(null);
+    setKeeping(true);
     const text = draft.trim();
     const saving =
       picked === "new"
         ? api.createConcept({ name, aliases: [], definition: text, edge_cases: "", source_refs: [{ article_id: articleId }] }).then(() => name.trim())
         : api.appendConceptNote(Number(picked), text).then((c) => c.name);
-    saving.then(setKept, (e: unknown) => setError(String(e)));
+    saving.then(setKept, (e: unknown) => {
+      setError(String(e));
+      setKeeping(false);
+    });
   };
   return (
     <div className="learn-feedback">
@@ -360,7 +365,7 @@ function Feedback({ articleId, feedback, concepts }: { articleId: number; feedba
               <option value="new">{t("learn.newConcept")}</option>
             </select>
             {picked === "new" && <input className="input sm" value={name} onChange={(e) => setName(e.target.value)} aria-label={t("knowledgeView.name")} />}
-            <button className="btn sm pri" onClick={keep} disabled={!draft.trim() || (picked === "new" && !name.trim())}>
+            <button className="btn sm pri" onClick={keep} disabled={keeping || !draft.trim() || (picked === "new" && !name.trim())}>
               {t(picked === "new" ? "learn.create" : "learn.append")}
             </button>
           </div>

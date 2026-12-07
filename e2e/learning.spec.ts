@@ -1,7 +1,7 @@
 // 学習 beside a document (design-review §43): concepts and words met again, earlier writing close to it, the one-question
 // check and the hint ladder. Due ones are underlined in the Reader by a highlight; the Page view only lists them.
 import type { Page } from "@playwright/test";
-import { test, expect, callsOf, invoke, list, openPage, sidePanel } from "./harness.ts";
+import { test, expect, callsOf, holdCommand, invoke, list, openPage, sidePanel } from "./harness.ts";
 import { ARTICLES, SNAPSHOT_ID } from "./fixtures.ts";
 import type { ArticleView } from "../src/api.ts";
 
@@ -128,6 +128,30 @@ test("the one-question check: a question, the answer evaluated with what is beyo
 
   await expect(pane.getByRole("combobox", { name: "残すConcept" }), "the concept the question was about").toHaveValue(String(mvcc));
   await pane.getByRole("button", { name: "Conceptに追記" }).click();
+  await expect(pane.getByRole("status")).toHaveText("MVCCに残しました");
+  expect(await callsOf(app, "append_concept_note")).toEqual([{ id: mvcc, text: "読み手はスナップショットを読む。古い版はvacuumで消える。" }]);
+});
+
+/** Through the check to its evaluation, in the 学習 tab it returns. */
+async function evaluated(app: Page) {
+  await openSnapshot(app);
+  const pane = await sidePanel(app, "学習");
+  await pane.getByRole("button", { name: "1問チェックを試す" }).click();
+  await pane.getByRole("textbox", { name: "自分の言葉で説明" }).fill("読み手は開始時のスナップショットを読む");
+  await pane.getByRole("button", { name: "評価する" }).click();
+  await expect(pane).toContainText("スナップショットの考え方は合っています。");
+  return pane;
+}
+
+test("a second click while the draft is being kept keeps it once", async ({ app }) => {
+  const mvcc = await concept(app, "MVCC", ["multi-version concurrency control"]);
+  const pane = await evaluated(app);
+  const letGo = await holdCommand(app, "append_concept_note");
+  const append = pane.getByRole("button", { name: "Conceptに追記" });
+  await append.click();
+  await expect(append).toBeDisabled();
+  await append.click({ force: true });
+  await letGo();
   await expect(pane.getByRole("status")).toHaveText("MVCCに残しました");
   expect(await callsOf(app, "append_concept_note")).toEqual([{ id: mvcc, text: "読み手はスナップショットを読む。古い版はvacuumで消える。" }]);
 });
