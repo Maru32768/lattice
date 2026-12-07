@@ -56,6 +56,8 @@ const row = (id: number, p: Partial<ArticleRow> = {}): ArticleRow => ({
   relevance_ai: null,
   translate_manual: false,
   auto_title: null,
+  kind: "library",
+  study_site_id: null,
   ...p,
 });
 const all = [

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-workbench"
+description = "Enables the get_workbench command without any pre-configured scope."
+commands.allow = ["get_workbench"]
+
+[[permission]]
+identifier = "deny-get-workbench"
+description = "Denies the get_workbench command without any pre-configured scope."
+commands.deny = ["get_workbench"]

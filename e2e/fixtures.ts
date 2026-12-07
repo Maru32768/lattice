@@ -240,6 +240,8 @@ export const ARTICLES: ArticleRow[] = ROWS.map(([title, feed, tags, read, favori
     relevance_ai: RELEVANCE[id]?.[0] ?? null,
     translate_manual: false,
     auto_title: null,
+    kind: feedId != null && !read ? "feed_inbox" : "library",
+    study_site_id: null,
     ...extra,
   };
 });
@@ -488,6 +490,12 @@ export const VOCAB: VocabEntry[] = [
     state: "ready",
     suspended: false,
     created_at: daysAgo(2),
+    last_seen_at: null,
+    interval_days: 1,
+    encounters: 0,
+    clean_reads: 0,
+    auto_candidate: false,
+    graduated: false,
     contexts: [
       {
         surface: "Write skew",
@@ -511,6 +519,12 @@ export const VOCAB: VocabEntry[] = [
     state: "failed",
     suspended: false,
     created_at: daysAgo(3),
+    last_seen_at: null,
+    interval_days: 1,
+    encounters: 0,
+    clean_reads: 0,
+    auto_candidate: false,
+    graduated: false,
     contexts: [
       {
         surface: "bloat",

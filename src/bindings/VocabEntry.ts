@@ -9,7 +9,23 @@ state: "pending" | "ready" | "failed", suspended: boolean, created_at: string,
 /**
  * Oldest first.
  */
-contexts: Array<VocabContext>, headword: string, pos: string, 
+contexts: Array<VocabContext>, 
+/**
+ * Unix seconds of the last encounter (`encounters.rs`).
+ */
+last_seen_at: number | null, interval_days: number, encounters: number, 
+/**
+ * Pages read in a row with the word in them and no flip to the translation.
+ */
+clean_reads: number, 
+/**
+ * Added by a flip to the translation (`record_flip_signal`), not picked by the user.
+ */
+auto_candidate: boolean, 
+/**
+ * Read without flipping `GRADUATE_AFTER` times in a row: no longer reviewed.
+ */
+graduated: boolean, headword: string, pos: string, 
 /**
  * A short Japanese gloss, as the word is used in the sentence.
  */

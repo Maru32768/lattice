@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-append-concept-note"
+description = "Enables the append_concept_note command without any pre-configured scope."
+commands.allow = ["append_concept_note"]
+
+[[permission]]
+identifier = "deny-append-concept-note"
+description = "Denies the append_concept_note command without any pre-configured scope."
+commands.deny = ["append_concept_note"]

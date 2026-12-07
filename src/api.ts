@@ -5,6 +5,7 @@ import type { Lang, T } from "./i18n/index.ts";
 
 import type {
   ArticleFilter,
+  ArticleKind,
   ArticleRow,
   ArticleSort,
   ArticleView,
@@ -15,6 +16,8 @@ import type {
   ChatMessage,
   ChatScope,
   ChatThread,
+  ConceptInput,
+  ConceptRow,
   CustomInstructions,
   EngineKind,
   Form,
@@ -45,6 +48,12 @@ import type {
   MobileSettings,
   Note,
   NoteSave,
+  Pad,
+  PadSave,
+  SaveSitePageInput,
+  StudySiteProfile,
+  StudySiteRow,
+  StudySiteUpdate,
   MobileStatus,
   TailscaleStatus,
   R2Status,
@@ -62,6 +71,7 @@ import type {
   VocabAdded,
   VocabCapture,
   VocabEntry,
+  WorkbenchRow,
 } from "./bindings";
 export type * from "./bindings";
 
@@ -115,6 +125,43 @@ export const api = {
   deleteGroup: (id: number) => invoke<void>("delete_group", { id }),
   groupAdd: (id: number, articles: number[]) => invoke<void>("group_add", { id, articles }),
   groupRemove: (id: number, articles: number[]) => invoke<void>("group_remove", { id, articles }),
+  setArticleKind: (id: number, kind: ArticleKind) => invoke<void>("set_article_kind", { id, kind }),
+  /** Archives inbox entries left alone longer than the setting; returns how many moved. */
+  archiveStaleInbox: () => invoke<number>("archive_stale_inbox"),
+  listStudySites: () => invoke<StudySiteRow[]>("list_study_sites"),
+  getStudySite: (id: number) => invoke<StudySiteRow>("get_study_site", { id }),
+  createStudySite: (name: string, urlPrefix: string, profile: StudySiteProfile) => invoke<number>("create_study_site", { name, urlPrefix, profile }),
+  /** Fields left out stay. */
+  updateStudySite: (id: number, update: StudySiteUpdate) => invoke<void>("update_study_site", { id, update }),
+  /** The site's pages stay, unlinked. */
+  deleteStudySite: (id: number) => invoke<void>("delete_study_site", { id }),
+  /** "Continue from here"; null clears it. */
+  setStudySiteResume: (id: number, url: string | null) => invoke<void>("set_study_site_resume", { id, url }),
+  /** The page last read; never moves the resume point. */
+  recordStudySiteVisit: (id: number, url: string) => invoke<void>("record_study_site_visit", { id, url }),
+  /** Keeps a page read on a study site from its DOM; returns the article id. */
+  saveSitePage: (input: SaveSitePageInput) => invoke<number>("save_site_page", { input }),
+  listWorkbenches: () => invoke<WorkbenchRow[]>("list_workbenches"),
+  getWorkbench: (id: number) => invoke<WorkbenchRow>("get_workbench", { id }),
+  createWorkbench: (name: string) => invoke<number>("create_workbench", { name }),
+  renameWorkbench: (id: number, name: string) => invoke<void>("rename_workbench", { id, name }),
+  setWorkbenchDescription: (id: number, description: string) => invoke<void>("set_workbench_description", { id, description }),
+  setWorkbenchLayout: (id: number, layout: string | null) => invoke<void>("set_workbench_layout", { id, layout }),
+  /** Saves the pad written from `revision`, unless a newer save landed (`newer`). */
+  setWorkbenchPad: (id: number, body: string, revision: number) => invoke<PadSave>("set_workbench_pad", { id, body, revision }),
+  appendWorkbenchPad: (id: number, text: string) => invoke<Pad>("append_workbench_pad", { id, text }),
+  /** The desk's articles stay in the library; the scratch desk is refused. */
+  deleteWorkbench: (id: number) => invoke<void>("delete_workbench", { id }),
+  workbenchAddArticles: (id: number, articles: number[]) => invoke<void>("workbench_add_articles", { id, articles }),
+  workbenchRemoveArticles: (id: number, articles: number[]) => invoke<void>("workbench_remove_articles", { id, articles }),
+  listConcepts: () => invoke<ConceptRow[]>("list_concepts"),
+  getConcept: (id: number) => invoke<ConceptRow>("get_concept", { id }),
+  createConcept: (input: ConceptInput) => invoke<number>("create_concept", { input }),
+  updateConcept: (id: number, input: ConceptInput) => invoke<void>("update_concept", { id, input }),
+  /** Adds `text` after the definition. */
+  appendConceptNote: (id: number, text: string) => invoke<ConceptRow>("append_concept_note", { id, text }),
+  deleteConcept: (id: number) => invoke<void>("delete_concept", { id }),
+  recordConceptEncounter: (id: number, recalled: boolean) => invoke<ConceptRow>("record_concept_encounter", { id, recalled }),
   getArticle: (id: number) => invoke<ArticleView | null>("get_article", { id }),
   /** Removes the article with its HTML, blocks, translations only it uses, summaries, images and jobs. */
   deleteArticles: (ids: number[]) => invoke<number>("delete_articles", { ids }),
@@ -131,6 +178,11 @@ export const api = {
   vocabSetMeaning: (id: number, meaning: string) => invoke<void>("vocab_set_meaning", { id, meaning }),
   vocabSuspend: (id: number, suspended: boolean) => invoke<void>("vocab_suspend", { id, suspended }),
   vocabDelete: (id: number) => invoke<void>("vocab_delete", { id }),
+  vocabRecordEncounter: (id: number, recalled: boolean) => invoke<void>("vocab_record_encounter", { id, recalled }),
+  /** Words read without a flip to the translation; returns the ones that graduated. */
+  vocabRecordCleanReads: (ids: number[]) => invoke<number[]>("vocab_record_clean_reads", { ids }),
+  /** A sentence flipped to its translation: the word becomes a candidate. */
+  vocabRecordFlipSignal: (capture: VocabCapture) => invoke<VocabAdded>("vocab_record_flip_signal", { capture }),
   /** Asks the LLM again about a failed word. */
   vocabRetry: (id: number) => invoke<void>("vocab_retry", { id }),
   /** Writes an Anki-importable CSV into the exports folder; returns its path. */

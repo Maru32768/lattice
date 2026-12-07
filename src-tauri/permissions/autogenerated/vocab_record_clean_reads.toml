@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-vocab-record-clean-reads"
+description = "Enables the vocab_record_clean_reads command without any pre-configured scope."
+commands.allow = ["vocab_record_clean_reads"]
+
+[[permission]]
+identifier = "deny-vocab-record-clean-reads"
+description = "Denies the vocab_record_clean_reads command without any pre-configured scope."
+commands.deny = ["vocab_record_clean_reads"]

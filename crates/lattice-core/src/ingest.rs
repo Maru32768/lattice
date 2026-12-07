@@ -4,7 +4,7 @@
 
 use crate::extract::{EXTRACTION_VERSION, extract};
 use crate::fetch::{Fetched, HttpClient, Resource, fetch_resource};
-use crate::store::{Reextracted, Store, THIN_TEXT_CHARS};
+use crate::store::{ArticleKind, Reextracted, Store, THIN_TEXT_CHARS};
 use crate::url_norm::normalize;
 use quick_xml::escape::escape;
 use rusqlite::{OptionalExtension, params};
@@ -129,6 +129,11 @@ pub struct ImportSummary {
 /// Registers every URL as a pending article and queues a fetch job for those not yet saved.
 /// Invalid URLs are counted, not fatal.
 pub fn enqueue_urls(store: &Store, urls: &[String]) -> Result<ImportSummary, String> {
+    enqueue_urls_as(store, urls, ArticleKind::Library)
+}
+
+/// `enqueue_urls` saving new articles as `kind` (a feed's go to the inbox).
+pub fn enqueue_urls_as(store: &Store, urls: &[String], kind: ArticleKind) -> Result<ImportSummary, String> {
     let mut s = ImportSummary { found: urls.len(), ..Default::default() };
     for url in urls {
         let Ok(norm) = normalize(url) else {
@@ -136,7 +141,7 @@ pub fn enqueue_urls(store: &Store, urls: &[String]) -> Result<ImportSummary, Str
             continue;
         };
         let domain = norm.host_str().unwrap_or_default();
-        let (id, needs_work) = store.upsert_pending(url, norm.as_str(), domain).map_err(|e| e.to_string())?;
+        let (id, needs_work) = store.upsert_pending_as(url, norm.as_str(), domain, kind).map_err(|e| e.to_string())?;
         s.ids.push(id);
         if needs_work {
             store.enqueue_job(JOB_TYPE, id, "{}", &format!("{JOB_TYPE}:{id}")).map_err(|e| e.to_string())?;

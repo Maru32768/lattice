@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-study-site"
+description = "Enables the get_study_site command without any pre-configured scope."
+commands.allow = ["get_study_site"]
+
+[[permission]]
+identifier = "deny-get-study-site"
+description = "Denies the get_study_site command without any pre-configured scope."
+commands.deny = ["get_study_site"]

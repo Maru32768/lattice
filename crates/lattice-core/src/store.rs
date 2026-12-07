@@ -73,6 +73,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../db/migrations/00052_sticky_context.sql"),
     include_str!("../db/migrations/00053_pdf_regions.sql"),
     include_str!("../db/migrations/00054_drop_legacy_classify_and_quiz.sql"),
+    include_str!("../db/migrations/00055_redesign_core_models.sql"),
 ];
 /// After this migration every article's `content_hash` is recomputed (`rehash_content`). Not after 38 or 39, whose
 /// definitions 43 replaced: a library before 43 recomputes once. The files of 38 and 39 still say they recompute;
@@ -192,8 +193,11 @@ pub struct ArticleRow {
     pub read_status: String,
     pub favorite: bool,
     pub tags: Vec<String>,
-    /// Ids of the groups the article is in (`groups.rs`).
+    /// Ids of the workbenches the article is in, the scratch desk aside (`workbenches.rs`).
     pub groups: Vec<i64>,
+    pub kind: ArticleKind,
+    /// The study site the page was saved under (`study_sites.rs`).
+    pub study_site_id: Option<i64>,
     pub feed_id: Option<i64>,
     pub feed_title: Option<String>,
     /// The folder of the article's feed (feed_folders.rs).
@@ -217,6 +221,52 @@ pub struct ArticleRow {
     /// The title the app found, when `title` is the user's name for the article (`Store::set_title`).
     pub auto_title: Option<String>,
 }
+
+/// Where an article lives (design-review §43): feed entries arrive in the inbox, what the user saves goes to the
+/// library, inbox entries left alone are archived (`Store::archive_stale_inbox`), and pages read on a study site are
+/// kept under it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "snake_case")]
+pub enum ArticleKind {
+    FeedInbox,
+    Library,
+    Archived,
+    SitePage,
+}
+
+impl ArticleKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FeedInbox => "feed_inbox",
+            Self::Library => "library",
+            Self::Archived => "archived",
+            Self::SitePage => "site_page",
+        }
+    }
+}
+
+impl rusqlite::types::ToSql for ArticleKind {
+    fn to_sql(&self) -> Result<rusqlite::types::ToSqlOutput<'_>> {
+        Ok(self.as_str().into())
+    }
+}
+
+impl rusqlite::types::FromSql for ArticleKind {
+    fn column_result(v: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        match v.as_str()? {
+            "feed_inbox" => Ok(Self::FeedInbox),
+            "library" => Ok(Self::Library),
+            "archived" => Ok(Self::Archived),
+            "site_page" => Ok(Self::SitePage),
+            other => Err(rusqlite::types::FromSqlError::Other(format!("unknown article kind {other}").into())),
+        }
+    }
+}
+
+/// Days an untouched inbox entry stays before `Store::archive_stale_inbox` archives it; 0 turns it off.
+pub const INBOX_AUTO_ARCHIVE_DAYS: &str = "inbox_auto_archive_days";
+pub const DEFAULT_INBOX_AUTO_ARCHIVE_DAYS: i64 = 14;
 
 /// Inbox views (§12). "Recently added" is `All`, which is already newest first.
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize, TS)]
@@ -244,6 +294,13 @@ pub enum ArticleFilter {
     Important {
         min: i64,
     },
+    /// `kind` is the tag of this enum, hence the field's name.
+    Kind {
+        article_kind: ArticleKind,
+    },
+    StudySite {
+        id: i64,
+    },
 }
 
 /// SQL condition on `articles` for `filter`, with its one parameter (`?1`) if any.
@@ -257,7 +314,9 @@ fn filter_cond(filter: &ArticleFilter) -> (&'static str, Option<rusqlite::types:
         }
         ArticleFilter::Feed { id: Some(id) } => ("feed_id = ?1", Some((*id).into())),
         ArticleFilter::Feed { id: None } => ("feed_id IS NULL", None),
-        ArticleFilter::Group { id } => ("EXISTS (SELECT 1 FROM group_articles WHERE article_id = articles.id AND group_id = ?1)", Some((*id).into())),
+        ArticleFilter::Group { id } => ("EXISTS (SELECT 1 FROM workbench_articles WHERE article_id = articles.id AND workbench_id = ?1)", Some((*id).into())),
+        ArticleFilter::Kind { article_kind } => ("kind = ?1", Some(article_kind.as_str().to_string().into())),
+        ArticleFilter::StudySite { id } => ("study_site_id = ?1", Some((*id).into())),
         ArticleFilter::Important { min } => (concat!(crate::relevance::score_sql!(), " >= ?1"), Some((*min).into())),
         ArticleFilter::Folder { id } => ("feed_id IN (SELECT id FROM feeds WHERE folder_id = ?1)", Some((*id).into())),
     }
@@ -453,14 +512,15 @@ const ARTICLE_COLS: &str = concat!(
     (SELECT json_group_array(name) FROM (SELECT t.name FROM article_tags x JOIN tags t ON t.id = x.tag_id WHERE x.article_id = articles.id ORDER BY t.name)),
     feed_id, (SELECT coalesce(custom_title, title, url) FROM feeds WHERE id = articles.feed_id), text_length,
     (SELECT content_type FROM snapshots WHERE article_id = articles.id ORDER BY id DESC LIMIT 1),
-    (SELECT json_group_array(group_id) FROM (SELECT group_id FROM group_articles WHERE article_id = articles.id ORDER BY group_id)),
+    (SELECT json_group_array(workbench_id) FROM (SELECT workbench_id FROM workbench_articles WHERE article_id = articles.id
+        AND workbench_id NOT IN (SELECT id FROM workbenches WHERE is_scratch) ORDER BY workbench_id)),
     ",
     crate::relevance::score_sql!(),
     ", (SELECT reason FROM relevance WHERE article_id = articles.id),
     relevance_manual IS NULL AND coalesce((SELECT NOT ",
     crate::relevance::current_sql!(),
     " FROM relevance WHERE article_id = articles.id), 0),
-    (SELECT folder_id FROM feeds WHERE id = articles.feed_id), relevance_manual IS NOT NULL, (SELECT score FROM relevance WHERE article_id = articles.id), translate_manual, auto_title"
+    (SELECT folder_id FROM feeds WHERE id = articles.feed_id), relevance_manual IS NOT NULL, (SELECT score FROM relevance WHERE article_id = articles.id), translate_manual, auto_title, kind, study_site_id"
 );
 
 fn article_row(r: &rusqlite::Row) -> Result<ArticleRow> {
@@ -501,6 +561,8 @@ fn article_row(r: &rusqlite::Row) -> Result<ArticleRow> {
         relevance_ai: r.get(26)?,
         translate_manual: r.get(27)?,
         auto_title: r.get(28)?,
+        kind: r.get(29)?,
+        study_site_id: r.get(30)?,
     })
 }
 
@@ -813,11 +875,16 @@ impl Store {
 
     /// Returns the article id and whether it still needs fetching/extraction (`NEEDS_FETCH`).
     pub fn upsert_pending(&self, original_url: &str, normalized_url: &str, domain: &str) -> Result<(i64, bool)> {
+        self.upsert_pending_as(original_url, normalized_url, domain, ArticleKind::Library)
+    }
+
+    /// `upsert_pending` for a new article of `kind`; one already saved keeps its kind.
+    pub fn upsert_pending_as(&self, original_url: &str, normalized_url: &str, domain: &str, kind: ArticleKind) -> Result<(i64, bool)> {
         let c = self.conn();
         c.execute(
-            "INSERT INTO articles (id, original_url, normalized_url, domain) VALUES ((SELECT last + 1 FROM article_ids), ?1, ?2, ?3)
+            "INSERT INTO articles (id, original_url, normalized_url, domain, kind) VALUES ((SELECT last + 1 FROM article_ids), ?1, ?2, ?3, ?4)
              ON CONFLICT(normalized_url) DO NOTHING",
-            params![original_url, normalized_url, domain],
+            params![original_url, normalized_url, domain, kind],
         )?;
         c.query_row(&format!("SELECT id, {NEEDS_FETCH} FROM articles WHERE normalized_url = ?1"), params![normalized_url, FEED_CONTENT_TYPE], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -889,7 +956,7 @@ impl Store {
                     [id, existing],
                 )?;
                 tx.execute(
-                    "INSERT OR IGNORE INTO group_articles (group_id, article_id, added_at) SELECT group_id, ?2, added_at FROM group_articles WHERE article_id = ?1",
+                    "INSERT OR IGNORE INTO workbench_articles (workbench_id, article_id, added_at) SELECT workbench_id, ?2, added_at FROM workbench_articles WHERE article_id = ?1",
                     [id, existing],
                 )?;
                 tx.execute(
@@ -1706,6 +1773,35 @@ impl Store {
         )
     }
 
+    /// Returns whether the article exists.
+    pub fn set_article_kind(&self, id: i64, kind: ArticleKind) -> Result<bool> {
+        let n = self.conn().execute(
+            "UPDATE articles SET kind = ?2, kind_changed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1 AND kind IS NOT ?2",
+            params![id, kind],
+        )?;
+        Ok(n > 0 || self.article_url(id)?.is_some())
+    }
+
+    /// Archives the inbox entries saved more than `days` days ago that nobody touched: unread, not starred, in no
+    /// workbench. They stay searchable. `days` 0 archives nothing. Returns how many moved.
+    pub fn archive_stale_inbox(&self, days: i64) -> Result<usize> {
+        if days <= 0 {
+            return Ok(0);
+        }
+        self.conn().execute(
+            "UPDATE articles SET kind = 'archived', kind_changed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE kind = 'feed_inbox' AND read_status = 'unread' AND favorite = 0
+               AND julianday(coalesce(kind_changed_at, saved_at)) < julianday('now') - ?1
+               AND NOT EXISTS (SELECT 1 FROM workbench_articles WHERE article_id = articles.id)",
+            [days],
+        )
+    }
+
+    /// The `inbox_auto_archive_days` setting, or its default when unset or unreadable.
+    pub fn inbox_auto_archive_days(&self) -> Result<i64> {
+        Ok(self.setting(INBOX_AUTO_ARCHIVE_DAYS)?.and_then(|v| v.trim().parse().ok()).filter(|d: &i64| *d >= 0).unwrap_or(DEFAULT_INBOX_AUTO_ARCHIVE_DAYS))
+    }
+
     pub fn set_read_status(&self, id: i64, read: bool) -> Result<()> {
         self.conn().execute(
             "UPDATE articles SET read_status = ?2 WHERE id = ?1",
@@ -1876,6 +1972,113 @@ mod tests {
         let s = Store::init(conn).unwrap();
         let origins = crate::stickies::list(&s, 1).unwrap().into_iter().map(|t| (t.id, t.parent, t.origin)).collect::<Vec<_>>();
         assert_eq!(origins, [(1, None, crate::stickies::StickyOrigin::Text), (2, Some(5), crate::stickies::StickyOrigin::Answer)]);
+    }
+
+    #[test]
+    fn the_redesign_migration_sorts_articles_and_promotes_groups_to_workbenches() {
+        let at = MIGRATIONS.iter().position(|m| m.contains("CREATE TABLE study_sites")).unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        for sql in &MIGRATIONS[..at] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", at as i64).unwrap();
+        conn.execute_batch(
+            "INSERT INTO feeds (id, url) VALUES (1, 'https://a.dev/feed');
+             INSERT INTO articles (id, original_url, normalized_url, domain, feed_id, read_status) VALUES
+                 (1, 'https://a.dev/1', 'https://a.dev/1', 'a.dev', 1, 'unread'),
+                 (2, 'https://a.dev/2', 'https://a.dev/2', 'a.dev', 1, 'read'),
+                 (3, 'https://a.dev/3', 'https://a.dev/3', 'a.dev', NULL, 'unread');
+             INSERT INTO groups (id, name, color, description, created_at) VALUES (7, 'Scratch', 'red', 'old group', '2026-01-01T00:00:00.000Z'), (9, 'WAL', NULL, NULL, '2026-02-01T00:00:00.000Z');
+             INSERT INTO group_articles (group_id, article_id, added_at) VALUES (7, 1, '2026-01-02T00:00:00.000Z'), (9, 1, '2026-02-02T00:00:00.000Z'), (9, 3, '2026-02-03T00:00:00.000Z');
+             INSERT INTO vocab_entries (id, headword) VALUES (1, 'skew');",
+        )
+        .unwrap();
+        let s = Store::init(conn).unwrap();
+        let kind = |id| s.article_row(id).unwrap().unwrap().kind;
+        assert_eq!([kind(1), kind(2), kind(3)], [ArticleKind::FeedInbox, ArticleKind::Library, ArticleKind::Library], "unread feed entries are the inbox");
+        assert_eq!(s.article_row(1).unwrap().unwrap().groups, [7, 9], "ids are kept");
+        let desks = crate::workbenches::list(&s).unwrap();
+        let named = desks.iter().map(|w| (w.id, w.name.as_str(), w.is_scratch, w.count)).collect::<Vec<_>>();
+        assert_eq!(named, [(desks[0].id, "Scratch (desk)", true, 0), (7, "Scratch", false, 1), (9, "WAL", false, 2)]);
+        assert_eq!(
+            (desks[1].color.as_deref(), desks[1].description.as_deref(), desks[1].updated_at.as_str()),
+            (Some("red"), Some("old group"), "2026-01-01T00:00:00.000Z")
+        );
+        let c = s.conn();
+        let count = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT count(*) FROM sqlite_schema WHERE name IN ('groups', 'group_articles')"), 0);
+        assert_eq!(count("SELECT count(*) FROM workbench_articles WHERE added_at = '2026-02-03T00:00:00.000Z'"), 1);
+        assert_eq!(count("SELECT count(*) FROM vocab_entries WHERE interval_days = 1 AND encounters = 0 AND NOT graduated AND last_seen_at IS NULL"), 1);
+        assert!(c.execute("UPDATE articles SET kind = 'elsewhere' WHERE id = 1", []).is_err(), "kinds are checked");
+    }
+
+    #[test]
+    fn a_new_library_gets_the_scratch_desk_named_scratch() {
+        let s = Store::open_in_memory().unwrap();
+        assert_eq!(crate::workbenches::scratch(&s).unwrap().name, "Scratch");
+    }
+
+    #[test]
+    fn feed_entries_arrive_in_the_inbox_and_saves_in_the_library() {
+        let s = Store::open_in_memory().unwrap();
+        let (manual, _) = s.upsert_pending("https://a.dev/1", "https://a.dev/1", "a.dev").unwrap();
+        let (feed, _) = s.upsert_pending_as("https://a.dev/2", "https://a.dev/2", "a.dev", ArticleKind::FeedInbox).unwrap();
+        let (again, _) = s.upsert_pending_as("https://a.dev/1", "https://a.dev/1", "a.dev", ArticleKind::FeedInbox).unwrap();
+        assert_eq!(again, manual);
+        let kind = |id| s.article_row(id).unwrap().unwrap().kind;
+        assert_eq!((kind(manual), kind(feed)), (ArticleKind::Library, ArticleKind::FeedInbox), "a saved article keeps its kind");
+        let ids = |k| s.list_articles(&ArticleFilter::Kind { article_kind: k }).unwrap().iter().map(|a| a.id).collect::<Vec<_>>();
+        assert_eq!((ids(ArticleKind::FeedInbox), ids(ArticleKind::Library)), (vec![feed], vec![manual]));
+        assert!(s.set_article_kind(feed, ArticleKind::Library).unwrap());
+        assert!(s.set_article_kind(feed, ArticleKind::Library).unwrap(), "unchanged is still found");
+        assert!(!s.set_article_kind(999, ArticleKind::Library).unwrap());
+        assert_eq!(kind(feed), ArticleKind::Library);
+        let changed: Option<String> = s.conn().query_row("SELECT kind_changed_at FROM articles WHERE id = ?1", [feed], |r| r.get(0)).unwrap();
+        assert!(changed.is_some());
+        let f: ArticleFilter = serde_json::from_str(r#"{"kind":"kind","article_kind":"feed_inbox"}"#).unwrap();
+        assert_eq!(f, ArticleFilter::Kind { article_kind: ArticleKind::FeedInbox });
+        assert_eq!(serde_json::to_string(&ArticleFilter::StudySite { id: 3 }).unwrap(), r#"{"kind":"study_site","id":3}"#);
+    }
+
+    #[test]
+    fn stale_untouched_inbox_entries_are_archived() {
+        let s = Store::open_in_memory().unwrap();
+        let add = |n: usize, days_ago: i64| {
+            let u = format!("https://a.dev/{n}");
+            let (id, _) = s.upsert_pending_as(&u, &u, "a.dev", ArticleKind::FeedInbox).unwrap();
+            s.conn()
+                .execute("UPDATE articles SET saved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?2) WHERE id = ?1", params![id, format!("-{days_ago} days")])
+                .unwrap();
+            id
+        };
+        let old = add(1, 20);
+        let fresh = add(2, 3);
+        let read = add(3, 20);
+        let starred = add(4, 20);
+        let on_desk = add(5, 20);
+        let edge = add(6, 13);
+        s.set_read_status(read, true).unwrap();
+        s.set_favorite(starred, true).unwrap();
+        crate::workbenches::add(&s, crate::workbenches::scratch(&s).unwrap().id, &[on_desk]).unwrap();
+        let (library, _) = s.upsert_pending("https://a.dev/lib", "https://a.dev/lib", "a.dev").unwrap();
+        s.conn().execute("UPDATE articles SET saved_at = '2000-01-01T00:00:00.000Z' WHERE id = ?1", [library]).unwrap();
+
+        assert_eq!(s.archive_stale_inbox(0).unwrap(), 0, "0 turns it off");
+        assert_eq!(s.archive_stale_inbox(-1).unwrap(), 0);
+        assert_eq!(s.archive_stale_inbox(14).unwrap(), 1);
+        let kind = |id| s.article_row(id).unwrap().unwrap().kind;
+        assert_eq!(kind(old), ArticleKind::Archived);
+        for id in [fresh, read, starred, on_desk, edge, library] {
+            assert_ne!(kind(id), ArticleKind::Archived, "{id}");
+        }
+        assert_eq!(s.article_ids(&ArticleFilter::Kind { article_kind: ArticleKind::Archived }).unwrap(), Some(vec![old]));
+
+        assert_eq!(s.inbox_auto_archive_days().unwrap(), DEFAULT_INBOX_AUTO_ARCHIVE_DAYS);
+        s.set_setting(INBOX_AUTO_ARCHIVE_DAYS, Some("0")).unwrap();
+        assert_eq!(s.inbox_auto_archive_days().unwrap(), 0);
+        s.set_setting(INBOX_AUTO_ARCHIVE_DAYS, Some("soon")).unwrap();
+        assert_eq!(s.inbox_auto_archive_days().unwrap(), DEFAULT_INBOX_AUTO_ARCHIVE_DAYS);
     }
 
     #[test]

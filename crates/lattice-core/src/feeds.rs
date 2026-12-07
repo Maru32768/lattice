@@ -401,7 +401,7 @@ pub fn import(store: &Store, feed_id: i64, entries: &[Entry]) -> Result<usize, S
         };
         judged.insert(norm, (status, reason, serde_json::to_string(&input).expect("inputs serialize")));
     }
-    let summary = ingest::enqueue_urls(store, &urls)?;
+    let summary = ingest::enqueue_urls_as(store, &urls, crate::store::ArticleKind::FeedInbox)?;
     let items: Vec<serde_json::Value> = unseen.iter().map(|(e, n)| serde_json::json!({"u": n, "p": e.published})).collect();
     let items = serde_json::to_string(&items).expect("json serializes");
     // Marked seen only after queueing, so a crash in between re-imports rather than loses entries.

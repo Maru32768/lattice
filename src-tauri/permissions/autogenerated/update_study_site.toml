@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-study-site"
+description = "Enables the update_study_site command without any pre-configured scope."
+commands.allow = ["update_study_site"]
+
+[[permission]]
+identifier = "deny-update-study-site"
+description = "Denies the update_study_site command without any pre-configured scope."
+commands.deny = ["update_study_site"]

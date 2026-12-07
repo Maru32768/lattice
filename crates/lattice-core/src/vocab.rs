@@ -354,6 +354,16 @@ pub struct Entry {
     pub created_at: String,
     /// Oldest first.
     pub contexts: Vec<Context>,
+    /// Unix seconds of the last encounter (`encounters.rs`).
+    pub last_seen_at: Option<i64>,
+    pub interval_days: i64,
+    pub encounters: i64,
+    /// Pages read in a row with the word in them and no flip to the translation.
+    pub clean_reads: i64,
+    /// Added by a flip to the translation (`record_flip_signal`), not picked by the user.
+    pub auto_candidate: bool,
+    /// Read without flipping `GRADUATE_AFTER` times in a row: no longer reviewed.
+    pub graduated: bool,
 }
 
 const SENSE_COLS: &str = "e.headword, e.pos, e.meaning, e.definition, e.ipa, e.example";
@@ -367,13 +377,27 @@ pub fn list(store: &Store) -> Result<Vec<Entry>, String> {
     let c = store.conn();
     let mut st = c
         .prepare(&format!(
-            "SELECT e.id, {SENSE_COLS}, e.state, e.suspended, e.created_at
+            "SELECT e.id, {SENSE_COLS}, e.state, e.suspended, e.created_at,
+                    e.last_seen_at, e.interval_days, e.encounters, e.clean_reads, e.auto_candidate, e.graduated
              FROM vocab_entries e ORDER BY e.id DESC"
         ))
         .map_err(err)?;
     let mut entries: Vec<Entry> = st
         .query_map([], |r| {
-            Ok(Entry { id: r.get(0)?, sense: sense_row(r, 1)?, state: r.get(7)?, suspended: r.get(8)?, created_at: r.get(9)?, contexts: Vec::new() })
+            Ok(Entry {
+                id: r.get(0)?,
+                sense: sense_row(r, 1)?,
+                state: r.get(7)?,
+                suspended: r.get(8)?,
+                created_at: r.get(9)?,
+                contexts: Vec::new(),
+                last_seen_at: r.get(10)?,
+                interval_days: r.get(11)?,
+                encounters: r.get(12)?,
+                clean_reads: r.get(13)?,
+                auto_candidate: r.get(14)?,
+                graduated: r.get(15)?,
+            })
         })
         .map_err(err)?
         .collect::<Result<_, _>>()
@@ -410,6 +434,66 @@ pub fn set_suspended(store: &Store, id: i64, suspended: bool) -> Result<(), Stri
 pub fn delete(store: &Store, id: i64) -> Result<(), String> {
     store.conn().execute("DELETE FROM vocab_entries WHERE id = ?1", [id]).map_err(err)?;
     Ok(())
+}
+
+// ---- encounters --------------------------------------------------------------------------
+
+/// Pages read in a row without flipping a word to its translation that graduate it.
+pub const GRADUATE_AFTER: i64 = 3;
+
+/// The word was met again at `now_unix`: recalled, its interval grows; not, it starts over and is reviewed again.
+pub fn record_encounter(store: &Store, entry_id: i64, recalled: bool, now_unix: i64) -> Result<(), String> {
+    let c = store.conn();
+    let interval: i64 = c
+        .query_row("SELECT interval_days FROM vocab_entries WHERE id = ?1", [entry_id], |r| r.get(0))
+        .optional()
+        .map_err(err)?
+        .ok_or_else(|| msg!("vocab.gone"))?;
+    c.execute(
+        "UPDATE vocab_entries SET last_seen_at = ?2, interval_days = ?3, encounters = encounters + 1,
+         clean_reads = iif(?4, clean_reads, 0), graduated = iif(?4, graduated, 0) WHERE id = ?1",
+        params![entry_id, now_unix, crate::encounters::next_interval(interval, recalled), recalled],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// The entries were in a page read without flipping them to the translation; `GRADUATE_AFTER` such reads in a row
+/// graduate one. Suspended and unknown entries are skipped. Returns the ids that graduated now.
+pub fn record_clean_reads(store: &Store, entry_ids: &[i64], now_unix: i64) -> Result<Vec<i64>, String> {
+    let ids = serde_json::to_string(entry_ids).map_err(err)?;
+    let c = store.conn();
+    c.execute(
+        "UPDATE vocab_entries SET clean_reads = clean_reads + 1, last_seen_at = ?2
+         WHERE NOT suspended AND NOT graduated AND id IN (SELECT value FROM json_each(?1))",
+        params![ids, now_unix],
+    )
+    .map_err(err)?;
+    let mut st = c
+        .prepare("UPDATE vocab_entries SET graduated = 1 WHERE NOT graduated AND clean_reads >= ?2 AND id IN (SELECT value FROM json_each(?1)) RETURNING id")
+        .map_err(err)?;
+    let mut done: Vec<i64> = st.query_map(params![ids, GRADUATE_AFTER], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    done.sort_unstable();
+    Ok(done)
+}
+
+/// The reader flipped this word's sentence to the translation: a sign it could not be read in English. The word goes
+/// into the book (a new entry is marked as an automatic candidate) and its run of clean reads starts over.
+pub fn record_flip_signal(store: &Store, capture: &Capture) -> Result<Added, String> {
+    let added = self::capture(store, capture)?;
+    store
+        .conn()
+        .execute(
+            "UPDATE vocab_entries SET clean_reads = 0, graduated = 0, auto_candidate = iif(?2, 1, auto_candidate) WHERE id = ?1",
+            params![added.entry_id, added.new],
+        )
+        .map_err(err)?;
+    Ok(added)
+}
+
+/// The entries to bring up when met: not suspended, not graduated, and never met or met at least their interval ago.
+pub fn due_entries(store: &Store, now_unix: i64) -> Result<Vec<Entry>, String> {
+    Ok(list(store)?.into_iter().filter(|e| !e.suspended && !e.graduated && crate::encounters::is_due(e.last_seen_at, e.interval_days, now_unix)).collect())
 }
 
 /// Asks the LLM again about an entry: a failed one, or one whose sense is redone (再生成, e.g. an
@@ -773,6 +857,12 @@ mod tests {
             suspended: false,
             created_at: String::new(),
             contexts: vec![ctx("a & b", None), ctx("amp b", Some("https://x.dev/?q=\"1\"")), ctx("b", Some("javascript:alert(1)"))],
+            last_seen_at: None,
+            interval_days: 1,
+            encounters: 0,
+            clean_reads: 0,
+            auto_candidate: false,
+            graduated: false,
         };
         let defined = Entry { sense: Sense { definition: "If you b, you do.".into(), ..e.sense.clone() }, contexts: vec![], ..e.clone() };
         let pending = Entry { sense: Sense { meaning: String::new(), ..e.sense.clone() }, ..e.clone() };
@@ -782,5 +872,51 @@ mod tests {
              \"a &quot;b&quot;<br>/eɪ/\",\"&lt;script&gt;<br><br><i>x, y</i><br><br><small>a &amp; <b>b</b><br>amp <b>b</b> <a href=\"\"https://x.dev/?q=&quot;1&quot;\"\">T &lt;1&gt;</a><br><b>b</b></small>\",\"lattice phrasal_verb\"\n\
              \"a &quot;b&quot;<br>/eɪ/\",\"If you b, you do.<br><br><i>x, y</i><br><br><small>&lt;script&gt;</small>\",\"lattice phrasal_verb\"\n"
         );
+    }
+
+    #[test]
+    fn encounters_lengthen_the_interval_and_a_miss_starts_over() {
+        let s = Store::open_in_memory().unwrap();
+        let id = capture(&s, &cap("flaky", "A flaky test.")).unwrap().entry_id;
+        let entry = |s: &Store| list(s).unwrap().into_iter().find(|e| e.id == id).unwrap();
+        let e = entry(&s);
+        assert_eq!((e.last_seen_at, e.interval_days, e.encounters, e.clean_reads, e.auto_candidate, e.graduated), (None, 1, 0, 0, false, false));
+        assert_eq!(due_entries(&s, 0).unwrap().len(), 1, "never met: due");
+        record_encounter(&s, id, true, 1_000).unwrap();
+        record_encounter(&s, id, true, 2_000).unwrap();
+        let e = entry(&s);
+        assert_eq!((e.last_seen_at, e.interval_days, e.encounters), (Some(2_000), 7, 2));
+        assert!(due_entries(&s, 2_000 + 7 * 86_400 - 1).unwrap().is_empty());
+        assert_eq!(due_entries(&s, 2_000 + 7 * 86_400).unwrap().len(), 1);
+        record_clean_reads(&s, &[id], 3_000).unwrap();
+        record_encounter(&s, id, false, 4_000).unwrap();
+        let e = entry(&s);
+        assert_eq!((e.interval_days, e.encounters, e.clean_reads), (1, 3, 0));
+        set_suspended(&s, id, true).unwrap();
+        assert!(due_entries(&s, i64::MAX / 2).unwrap().is_empty(), "suspended: never due");
+        assert_eq!(serde_json::from_str::<Value>(&record_encounter(&s, 999, true, 0).unwrap_err()).unwrap()["code"], "vocab.gone");
+    }
+
+    #[test]
+    fn three_clean_reads_in_a_row_graduate_and_a_flip_brings_the_word_back() {
+        let s = Store::open_in_memory().unwrap();
+        let a = capture(&s, &cap("flaky", "A flaky test.")).unwrap().entry_id;
+        let b = capture(&s, &cap("idempotent", "The call is idempotent.")).unwrap().entry_id;
+        assert_eq!(record_clean_reads(&s, &[a, b, 999], 1).unwrap(), Vec::<i64>::new());
+        assert_eq!(record_clean_reads(&s, &[a], 2).unwrap(), Vec::<i64>::new());
+        let flipped = record_flip_signal(&s, &cap("idempotent", "Retries must be idempotent.")).unwrap();
+        assert_eq!((flipped.entry_id, flipped.new), (b, false));
+        assert_eq!(record_clean_reads(&s, &[a, b], 3).unwrap(), [a], "b's run started over");
+        assert_eq!(record_clean_reads(&s, &[a], 4).unwrap(), Vec::<i64>::new(), "graduates once");
+        let got = |id| list(&s).unwrap().into_iter().find(|e| e.id == id).unwrap();
+        assert!(got(a).graduated && got(a).clean_reads == 3 && got(a).last_seen_at == Some(3));
+        assert!(!got(b).graduated && got(b).clean_reads == 1 && !got(b).auto_candidate, "a word the user picked is no candidate");
+        assert!(due_entries(&s, 10).unwrap().iter().all(|e| e.id != a), "graduated: not reviewed");
+
+        let added = record_flip_signal(&s, &cap("flaky", "Another flaky run.")).unwrap();
+        assert!(!got(added.entry_id).graduated && got(added.entry_id).clean_reads == 0, "a flip undoes the graduation");
+        let new = record_flip_signal(&s, &cap("quorum", "A quorum of replicas.")).unwrap();
+        assert!(new.new && got(new.entry_id).auto_candidate);
+        assert!(record_flip_signal(&s, &cap("quorum", "No such word here.")).is_err(), "captures are validated");
     }
 }

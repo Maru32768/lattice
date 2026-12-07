@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-append-workbench-pad"
+description = "Enables the append_workbench_pad command without any pre-configured scope."
+commands.allow = ["append_workbench_pad"]
+
+[[permission]]
+identifier = "deny-append-workbench-pad"
+description = "Denies the append_workbench_pad command without any pre-configured scope."
+commands.deny = ["append_workbench_pad"]

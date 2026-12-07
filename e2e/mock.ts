@@ -4,6 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import type {
   api,
   ArticleFilter,
+  ArticleKind,
   ArticleRow,
   ArticleSort,
   ArticleView,
@@ -12,6 +13,8 @@ import type {
   ChatBudget,
   ChatMessage,
   ChatScope,
+  ConceptInput,
+  ConceptRow,
   CustomInstructions,
   EngineKind,
   Form,
@@ -34,6 +37,12 @@ import type {
   McpStatus,
   McpTarget,
   Note,
+  Pad,
+  PadSave,
+  SaveSitePageInput,
+  StudySiteProfile,
+  StudySiteRow,
+  StudySiteUpdate,
   MobileSettings,
   MobileStatus,
   TailscaleStatus,
@@ -50,6 +59,7 @@ import type {
   UpdateInfo,
   VocabCapture,
   VocabEntry,
+  WorkbenchRow,
 } from "../src/api.ts";
 import {
   ARTICLES,
@@ -256,6 +266,10 @@ function matches(a: ArticleRow, f: ArticleFilter | null): boolean {
       return (a.relevance ?? 0) >= f.min;
     case "folder":
       return feeds.find((x) => x.id === a.feed_id)?.folder_id === f.id;
+    case "kind":
+      return a.kind === f.article_kind;
+    case "study_site":
+      return a.study_site_id === f.id;
   }
 }
 
@@ -307,6 +321,66 @@ function search(query: string, filter: ArticleFilter | null, ids: number[] | nul
 }
 
 /** Memos by article id, as stored: a blank one keeps its revision. */
+/** Study sites, workbench state beyond the groups, and concepts (design-review §43): empty until a spec makes them. */
+const studySites: StudySiteRow[] = [];
+const studySite = (id: number) => studySites.find((s) => s.id === id) ?? reject("studySites.notFound");
+function siteName(name: string): string {
+  const n = name.trim();
+  return n || reject("studySites.emptyName");
+}
+function sitePrefix(url: string): string {
+  try {
+    const u = new URL(url.trim());
+    if (u.protocol !== "https:" && u.protocol !== "http:") {
+      throw new Error(u.protocol);
+    }
+    return `${u.protocol === "http:" && !u.port ? "https:" : u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}/`;
+  } catch {
+    return reject("studySites.badUrl");
+  }
+}
+/** The scratch desk, which the groups list never shows. */
+const SCRATCH = 1000;
+let scratchDescription: string | null = null;
+const scratchArticles = new Set<number>();
+const desks = new Map<number, { layout_json: string | null; pad_body: string; pad_revision: number }>();
+function deskState(id: number) {
+  if (id !== SCRATCH && !groups.some((g) => g.id === id)) {
+    reject("workbenches.notFound");
+  }
+  if (!desks.has(id)) {
+    desks.set(id, { layout_json: null, pad_body: "", pad_revision: 1 });
+  }
+  return desks.get(id)!;
+}
+function desk(id: number): WorkbenchRow {
+  const d = deskState(id);
+  const g = groups.find((g) => g.id === id);
+  return {
+    id,
+    name: g?.name ?? "Scratch",
+    color: null,
+    description: g ? g.description : scratchDescription,
+    is_scratch: !g,
+    ...d,
+    position: g ? groups.indexOf(g) : -1,
+    created_at: g?.created_at ?? new Date(NOW).toISOString(),
+    updated_at: g?.created_at ?? new Date(NOW).toISOString(),
+    count: g ? articles.filter((a) => a.groups.includes(id)).length : scratchArticles.size,
+  };
+}
+const concepts: ConceptRow[] = [];
+const concept = (id: number) => concepts.find((c) => c.id === id) ?? reject("concepts.notFound");
+function conceptFields(input: ConceptInput, id: number | null) {
+  const name = input.name.trim() || reject("concepts.emptyName");
+  if (concepts.some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase())) {
+    reject("concepts.exists", { name });
+  }
+  const aliases = [...new Set(input.aliases.map((a) => a.trim()).filter((a) => a && a.toLowerCase() !== name.toLowerCase()))];
+  return { name, aliases, definition: input.definition.trim(), edge_cases: input.edge_cases.trim(), source_refs: input.source_refs };
+}
+const LADDER = [1, 3, 7, 14, 30, 60, 120, 365];
+const nextInterval = (current: number, recalled: boolean) => (recalled ? (LADDER.find((d) => d > current) ?? 365) : 1);
 const notes = new Map<number, Note>();
 const noteOf = (id: number): Note => notes.get(id) ?? { article_id: id, body: "", revision: 0 };
 function writeNote(id: number, body: string) {
@@ -397,6 +471,8 @@ function addArticle(url: string, title: string | null, extra: Partial<ArticleRow
     relevance_ai: null,
     translate_manual: false,
     auto_title: null,
+    kind: "library",
+    study_site_id: null,
     ...extra,
   });
   return id;
@@ -501,6 +577,140 @@ export const handlers = {
       }
     }
   },
+  set_article_kind: ({ id, kind }: { id: number; kind: ArticleKind }) => void (article(id).kind = kind),
+  archive_stale_inbox: (): number => 0,
+  list_study_sites: (): StudySiteRow[] =>
+    [...studySites].map((s) => ({ ...s, pages: articles.filter((a) => a.study_site_id === s.id).length })).sort((a, b) => a.name.localeCompare(b.name)),
+  get_study_site: ({ id }: { id: number }): StudySiteRow => studySite(id),
+  create_study_site: ({ name, urlPrefix, profile }: { name: string; urlPrefix: string; profile: StudySiteProfile }): number => {
+    const url_prefix = sitePrefix(urlPrefix);
+    if (studySites.some((s) => s.url_prefix === url_prefix)) {
+      reject("studySites.exists", { prefix: url_prefix });
+    }
+    const id = Math.max(0, ...studySites.map((s) => s.id)) + 1;
+    const now = new Date(NOW).toISOString();
+    studySites.push({
+      id,
+      name: siteName(name),
+      url_prefix,
+      resume_url: null,
+      last_visited_url: null,
+      last_visited_at: null,
+      profile,
+      created_at: now,
+      updated_at: now,
+      pages: 0,
+    });
+    return id;
+  },
+  update_study_site: ({ id, update }: { id: number; update: StudySiteUpdate }) => {
+    const s = studySite(id);
+    Object.assign(s, {
+      name: update.name == null ? s.name : siteName(update.name),
+      url_prefix: update.url_prefix == null ? s.url_prefix : sitePrefix(update.url_prefix),
+      profile: update.profile ?? s.profile,
+    });
+  },
+  delete_study_site: ({ id }: { id: number }) => {
+    studySites.splice(
+      studySites.findIndex((s) => s.id === id),
+      1,
+    );
+    for (const a of articles.filter((a) => a.study_site_id === id)) {
+      a.study_site_id = null;
+    }
+  },
+  set_study_site_resume: ({ id, url }: { id: number; url: string | null }) => void (studySite(id).resume_url = url),
+  record_study_site_visit: ({ id, url }: { id: number; url: string }) =>
+    void Object.assign(studySite(id), { last_visited_url: url, last_visited_at: new Date(NOW).toISOString() }),
+  save_site_page: ({ input }: { input: SaveSitePageInput }): number => {
+    studySite(input.study_site_id);
+    const known = articles.find((a) => a.original_url === input.url);
+    if (known) {
+      known.study_site_id = input.study_site_id;
+      return known.id;
+    }
+    return addArticle(input.url, input.url, { extraction_status: "ok", fetch_status: "ok", kind: "site_page", study_site_id: input.study_site_id });
+  },
+  list_workbenches: (): WorkbenchRow[] => [desk(SCRATCH), ...groups.map((g) => desk(g.id))],
+  get_workbench: ({ id }: { id: number }): WorkbenchRow => desk(id),
+  create_workbench: ({ name }: { name: string }): number => handlers.create_group({ name }),
+  rename_workbench: ({ id, name }: { id: number; name: string }) => (id === SCRATCH ? reject("workbenches.scratchFixed") : handlers.rename_group({ id, name })),
+  set_workbench_description: ({ id, description }: { id: number; description: string }) => {
+    desk(id);
+    if (id === SCRATCH) {
+      scratchDescription = description.trim() || null;
+    } else {
+      handlers.set_group_description({ id, description });
+    }
+  },
+  set_workbench_layout: ({ id, layout }: { id: number; layout: string | null }) => void (deskState(id).layout_json = layout),
+  set_workbench_pad: ({ id, body, revision }: { id: number; body: string; revision: number }): PadSave => {
+    const d = deskState(id);
+    const pad = (): Pad => ({ workbench_id: id, body: d.pad_body, revision: d.pad_revision });
+    if (d.pad_revision !== revision) {
+      return { kind: "newer", ...pad() };
+    }
+    Object.assign(d, { pad_body: body.trim() ? body : "", pad_revision: revision + 1 });
+    return { kind: "saved", ...pad() };
+  },
+  append_workbench_pad: ({ id, text }: { id: number; text: string }): Pad => {
+    const d = deskState(id);
+    const was = d.pad_body.trimEnd();
+    Object.assign(d, { pad_body: was ? `${was}\n\n${text}` : text, pad_revision: d.pad_revision + 1 });
+    return { workbench_id: id, body: d.pad_body, revision: d.pad_revision };
+  },
+  delete_workbench: ({ id }: { id: number }) => {
+    desk(id);
+    if (id === SCRATCH) {
+      reject("workbenches.scratchFixed");
+    }
+    handlers.delete_group({ id });
+  },
+  workbench_add_articles: ({ id, articles: ids }: { id: number; articles: number[] }) => {
+    desk(id);
+    if (id === SCRATCH) {
+      ids.forEach((a) => scratchArticles.add(a));
+    } else {
+      handlers.group_add({ id, articles: ids });
+    }
+  },
+  workbench_remove_articles: ({ id, articles: ids }: { id: number; articles: number[] }) => {
+    desk(id);
+    if (id === SCRATCH) {
+      ids.forEach((a) => scratchArticles.delete(a));
+    } else {
+      handlers.group_remove({ id, articles: ids });
+    }
+  },
+  list_concepts: (): ConceptRow[] => [...concepts].sort((a, b) => a.name.localeCompare(b.name)),
+  get_concept: ({ id }: { id: number }): ConceptRow => concept(id),
+  create_concept: ({ input }: { input: ConceptInput }): number => {
+    const id = Math.max(0, ...concepts.map((c) => c.id)) + 1;
+    const now = new Date(NOW).toISOString();
+    concepts.push({ id, ...conceptFields(input, null), last_seen_at: null, interval_days: 1, encounters: 0, created_at: now, updated_at: now });
+    return id;
+  },
+  update_concept: ({ id, input }: { id: number; input: ConceptInput }) => void Object.assign(concept(id), conceptFields(input, id)),
+  append_concept_note: ({ id, text }: { id: number; text: string }): ConceptRow => {
+    const c = concept(id);
+    const was = c.definition.trimEnd();
+    if (text.trim()) {
+      c.definition = was ? `${was}\n\n${text.trim()}` : text.trim();
+    }
+    return c;
+  },
+  delete_concept: ({ id }: { id: number }) => {
+    const i = concepts.findIndex((c) => c.id === id);
+    if (i >= 0) {
+      concepts.splice(i, 1);
+    }
+  },
+  record_concept_encounter: ({ id, recalled }: { id: number; recalled: boolean }): ConceptRow => {
+    const c = concept(id);
+    Object.assign(c, { last_seen_at: Math.floor(NOW / 1000), interval_days: nextInterval(c.interval_days, recalled), encounters: c.encounters + 1 });
+    return c;
+  },
   get_article: ({ id }: { id: number }): ArticleView | null => view(id),
   delete_articles: ({ ids }: { ids: number[] }): number => {
     const before = articles.length;
@@ -558,6 +768,12 @@ export const handlers = {
       suspended: false,
       created_at: new Date(NOW).toISOString(),
       contexts: [context],
+      last_seen_at: null,
+      interval_days: 1,
+      encounters: 0,
+      clean_reads: 0,
+      auto_candidate: false,
+      graduated: false,
     });
     return { entry_id: id, new: true };
   },
@@ -571,6 +787,29 @@ export const handlers = {
   vocab_suspend: ({ id, suspended }: { id: number; suspended: boolean }) => void (entry(id).suspended = suspended),
   vocab_delete: ({ id }: { id: number }) => {
     vocab.splice(vocab.indexOf(entry(id)), 1);
+  },
+  vocab_record_encounter: ({ id, recalled }: { id: number; recalled: boolean }) => {
+    const e = entry(id);
+    Object.assign(e, { last_seen_at: Math.floor(NOW / 1000), interval_days: nextInterval(e.interval_days, recalled), encounters: e.encounters + 1 });
+    if (!recalled) {
+      Object.assign(e, { clean_reads: 0, graduated: false });
+    }
+  },
+  vocab_record_clean_reads: ({ ids }: { ids: number[] }): number[] => {
+    const graduated: number[] = [];
+    for (const e of vocab.filter((e) => ids.includes(e.id) && !e.suspended && !e.graduated)) {
+      Object.assign(e, { clean_reads: e.clean_reads + 1, last_seen_at: Math.floor(NOW / 1000) });
+      if (e.clean_reads >= 3) {
+        e.graduated = true;
+        graduated.push(e.id);
+      }
+    }
+    return graduated.sort((a, b) => a - b);
+  },
+  vocab_record_flip_signal: ({ capture }: { capture: VocabCapture }): { entry_id: number; new: boolean } => {
+    const added = handlers.vocab_add({ capture });
+    Object.assign(entry(added.entry_id), { clean_reads: 0, graduated: false }, added.new ? { auto_candidate: true } : {});
+    return added;
   },
   vocab_retry: ({ id }: { id: number }) => void (entry(id).state = "pending"),
   export_vocab_csv: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-vocab-20261020T030000Z.csv",

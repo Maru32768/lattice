@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workbench-remove-articles"
+description = "Enables the workbench_remove_articles command without any pre-configured scope."
+commands.allow = ["workbench_remove_articles"]
+
+[[permission]]
+identifier = "deny-workbench-remove-articles"
+description = "Denies the workbench_remove_articles command without any pre-configured scope."
+commands.deny = ["workbench_remove_articles"]

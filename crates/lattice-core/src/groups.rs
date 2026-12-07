@@ -1,6 +1,6 @@
-//! Resource groups (G53): collections the user makes, like NotebookLM's notebooks. An article
-//! can be in many groups and is never put in one automatically. Lists, search, chat and export
-//! take a group as `ArticleFilter::Group`.
+//! Resource groups (G53): the named workbenches (`workbenches.rs`) under their old name, for the screens, MCP tools and
+//! CLI commands that still speak of groups. The scratch desk is not a group. An article can be in many groups and is
+//! never put in one automatically. Lists, search, chat and export take a group as `ArticleFilter::Group`.
 
 use rusqlite::{ErrorCode, OptionalExtension, params};
 use serde::Serialize;
@@ -48,7 +48,8 @@ fn taken(name: &str) -> impl Fn(rusqlite::Error) -> String + '_ {
     }
 }
 
-const SELECT: &str = "SELECT g.id, g.name, g.created_at, (SELECT count(*) FROM group_articles x WHERE x.group_id = g.id), g.description FROM groups g";
+const SELECT: &str = "SELECT g.id, g.name, g.created_at, (SELECT count(*) FROM workbench_articles x WHERE x.workbench_id = g.id), g.description
+                      FROM workbenches g WHERE NOT g.is_scratch";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<GroupRow> {
     Ok(GroupRow { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, count: r.get(3)?, description: r.get(4)? })
@@ -61,19 +62,23 @@ pub fn list(store: &Store) -> Result<Vec<GroupRow>, String> {
 }
 
 pub fn get(store: &Store, id: i64) -> Result<GroupRow, String> {
-    store.conn().query_row(&format!("{SELECT} WHERE g.id = ?1"), [id], row).optional().map_err(err)?.ok_or_else(|| msg!("groups.notFound"))
+    store.conn().query_row(&format!("{SELECT} AND g.id = ?1"), [id], row).optional().map_err(err)?.ok_or_else(|| msg!("groups.notFound"))
 }
 
 pub fn create(store: &Store, name: &str) -> Result<i64, String> {
     let name = clean(name)?;
     let c = store.conn();
-    c.execute("INSERT INTO groups (name) VALUES (?1)", [name]).map_err(taken(name))?;
+    c.execute("INSERT INTO workbenches (name, position) VALUES (?1, (SELECT coalesce(max(position), -1) + 1 FROM workbenches))", [name])
+        .map_err(taken(name))?;
     Ok(c.last_insert_rowid())
 }
 
 pub fn rename(store: &Store, id: i64, name: &str) -> Result<(), String> {
     let name = clean(name)?;
-    let n = store.conn().execute("UPDATE groups SET name = ?2 WHERE id = ?1", params![id, name]).map_err(taken(name))?;
+    let n = store
+        .conn()
+        .execute("UPDATE workbenches SET name = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1 AND NOT is_scratch", params![id, name])
+        .map_err(taken(name))?;
     if n == 0 {
         Err(msg!("groups.notFound"))
     } else {
@@ -87,7 +92,13 @@ pub fn set_description(store: &Store, id: i64, description: &str) -> Result<(), 
     if description.is_some_and(|d| d.chars().count() > MAX_DESCRIPTION_CHARS) {
         return Err(msg!("groups.descriptionTooLong", max = MAX_DESCRIPTION_CHARS));
     }
-    let n = store.conn().execute("UPDATE groups SET description = ?2 WHERE id = ?1", params![id, description]).map_err(err)?;
+    let n = store
+        .conn()
+        .execute(
+            "UPDATE workbenches SET description = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1 AND NOT is_scratch",
+            params![id, description],
+        )
+        .map_err(err)?;
     if n == 0 {
         Err(msg!("groups.notFound"))
     } else {
@@ -97,7 +108,7 @@ pub fn set_description(store: &Store, id: i64, description: &str) -> Result<(), 
 
 /// Deletes the group; its articles stay in the library.
 pub fn delete(store: &Store, id: i64) -> Result<(), String> {
-    store.conn().execute("DELETE FROM groups WHERE id = ?1", [id]).map_err(err)?;
+    store.conn().execute("DELETE FROM workbenches WHERE id = ?1 AND NOT is_scratch", [id]).map_err(err)?;
     Ok(())
 }
 
@@ -105,11 +116,12 @@ pub fn delete(store: &Store, id: i64) -> Result<(), String> {
 pub fn add(store: &Store, id: i64, articles: &[i64]) -> Result<(), String> {
     let mut c = store.conn();
     let tx = c.transaction().map_err(err)?;
-    if tx.query_row("SELECT count(*) FROM groups WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).map_err(err)? == 0 {
+    if tx.query_row("SELECT count(*) FROM workbenches WHERE id = ?1 AND NOT is_scratch", [id], |r| r.get::<_, i64>(0)).map_err(err)? == 0 {
         return Err(msg!("groups.notFound"));
     }
     {
-        let mut st = tx.prepare("INSERT OR IGNORE INTO group_articles (group_id, article_id) SELECT ?1, id FROM articles WHERE id = ?2").map_err(err)?;
+        let mut st =
+            tx.prepare("INSERT OR IGNORE INTO workbench_articles (workbench_id, article_id) SELECT ?1, id FROM articles WHERE id = ?2").map_err(err)?;
         for a in articles {
             st.execute(params![id, a]).map_err(err)?;
         }
@@ -121,7 +133,7 @@ pub fn remove(store: &Store, id: i64, articles: &[i64]) -> Result<(), String> {
     let mut c = store.conn();
     let tx = c.transaction().map_err(err)?;
     {
-        let mut st = tx.prepare("DELETE FROM group_articles WHERE group_id = ?1 AND article_id = ?2").map_err(err)?;
+        let mut st = tx.prepare("DELETE FROM workbench_articles WHERE workbench_id = ?1 AND article_id = ?2").map_err(err)?;
         for a in articles {
             st.execute(params![id, a]).map_err(err)?;
         }
@@ -181,6 +193,18 @@ mod tests {
     }
 
     #[test]
+    fn the_scratch_desk_is_not_a_group() {
+        let s = library(1);
+        let scratch = crate::workbenches::scratch(&s).unwrap().id;
+        assert!(list(&s).unwrap().is_empty());
+        assert!(get(&s, scratch).is_err());
+        assert!(rename(&s, scratch, "Mine").is_err());
+        assert!(add(&s, scratch, &[1]).is_err());
+        delete(&s, scratch).unwrap();
+        assert_eq!(crate::workbenches::scratch(&s).unwrap().id, scratch, "still there");
+    }
+
+    #[test]
     fn a_description_is_trimmed_and_a_blank_one_removed() {
         let s = library(0);
         let id = create(&s, "Paper").unwrap();
@@ -209,7 +233,7 @@ mod tests {
         assert_eq!(s.list_articles(&ArticleFilter::All).unwrap().len(), 2);
         assert_eq!(s.article_row(1).unwrap().unwrap().groups, [b]);
         s.delete_article(1).unwrap();
-        let left: i64 = s.conn().query_row("SELECT count(*) FROM group_articles", [], |r| r.get(0)).unwrap();
+        let left: i64 = s.conn().query_row("SELECT count(*) FROM workbench_articles", [], |r| r.get(0)).unwrap();
         assert_eq!((left, list(&s).unwrap()[0].count), (0, 0), "membership cascades, the group stays");
     }
 }

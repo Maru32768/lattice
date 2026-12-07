@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rename-workbench"
+description = "Enables the rename_workbench command without any pre-configured scope."
+commands.allow = ["rename_workbench"]
+
+[[permission]]
+identifier = "deny-rename-workbench"
+description = "Denies the rename_workbench command without any pre-configured scope."
+commands.deny = ["rename_workbench"]

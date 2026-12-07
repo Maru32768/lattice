@@ -17,6 +17,15 @@ export function chatScopeLabel(scope: ChatScope, articles: ArticleRow[], groups:
     case "articles":
       return t("chatPane.allOpen", { n: scope.ids.length });
     case "filter":
-      return scope.filter.kind === "tag" ? scope.filter.name : scopeLabel(scope.filter, articles, groups, t);
+      switch (scope.filter.kind) {
+        case "tag":
+          return scope.filter.name;
+        // shortcut: no screen asks over an article kind or a study site yet; name them when the redesigned lists do.
+        case "kind":
+        case "study_site":
+          return t("common.allArticles");
+        default:
+          return scopeLabel(scope.filter, articles, groups, t);
+      }
   }
 }

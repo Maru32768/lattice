@@ -57,7 +57,9 @@ const SUMMARIES: &str = "SELECT json_group_array(json_object(
 pub fn export_to(store: &Store, out: &mut impl Write, group: Option<i64>) -> Result<usize, String> {
     let groups: Vec<Value> = {
         let c = store.conn();
-        let mut st = c.prepare("SELECT id, name, color, description, created_at FROM groups WHERE ?1 IS NULL OR id = ?1 ORDER BY id").map_err(err)?;
+        let mut st = c
+            .prepare("SELECT id, name, color, description, created_at FROM workbenches WHERE NOT is_scratch AND (?1 IS NULL OR id = ?1) ORDER BY id")
+            .map_err(err)?;
         st.query_map([group], |r| {
             Ok(json!({"type": "group", "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "color": r.get::<_, Option<String>>(2)?,
                       "description": r.get::<_, Option<String>>(3)?, "created_at": r.get::<_, String>(4)?}))
@@ -105,7 +107,7 @@ pub fn export_to(store: &Store, out: &mut impl Write, group: Option<i64>) -> Res
     let ids: Vec<i64> = {
         let c = store.conn();
         let mut st = c
-            .prepare("SELECT id FROM articles WHERE ?1 IS NULL OR id IN (SELECT article_id FROM group_articles WHERE group_id = ?1) ORDER BY id")
+            .prepare("SELECT id FROM articles WHERE ?1 IS NULL OR id IN (SELECT article_id FROM workbench_articles WHERE workbench_id = ?1) ORDER BY id")
             .map_err(err)?;
         st.query_map([group], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?
     };

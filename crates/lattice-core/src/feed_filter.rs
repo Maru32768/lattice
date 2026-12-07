@@ -341,7 +341,7 @@ fn import(store: &Store, feed_id: i64, inputs: &[(&str, &Input)]) -> Result<usiz
         return Ok(0);
     }
     let urls: Vec<String> = inputs.iter().map(|(_, i)| i.url.clone()).collect();
-    let summary = ingest::enqueue_urls(store, &urls)?;
+    let summary = ingest::enqueue_urls_as(store, &urls, crate::store::ArticleKind::FeedInbox)?;
     let norms = json!(inputs.iter().map(|(n, _)| *n).collect::<Vec<_>>()).to_string();
     let c = store.conn();
     c.execute(

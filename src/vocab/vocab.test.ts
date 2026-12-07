@@ -51,6 +51,12 @@ const entry = (id: number, headword: string, meaning: string, surfaces: string[]
   state: "ready",
   suspended: false,
   created_at: "",
+  last_seen_at: null,
+  interval_days: 1,
+  encounters: 0,
+  clean_reads: 0,
+  auto_candidate: false,
+  graduated: false,
   contexts: surfaces.map((surface) => ({ surface, sentence: surface, article_id: null, block_id: null, url: null, title: null, explanation: null })),
   ...extra,
 });

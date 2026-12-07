@@ -16,7 +16,9 @@ use std::sync::{Arc, Mutex};
 
 use lattice_core::chain::{self, ChainEntry, LlmChain, ProviderKind};
 use lattice_core::chat::{self, ChatMessage, ChatThread, Scope};
+use lattice_core::concepts::{self, ConceptInput, ConceptRow};
 use lattice_core::embed::{self, EmbeddingProvider, LocalE5};
+use lattice_core::encounters;
 use lattice_core::feeds::{self, FeedRow};
 use lattice_core::fetch::HttpClient;
 use lattice_core::groups::{self, GroupRow};
@@ -29,8 +31,10 @@ use lattice_core::search::{self, SearchResult};
 use lattice_core::segments::{self, Unit};
 use lattice_core::stickies::{Sticky, StickyKind, StickyOrigin};
 use lattice_core::store::JobRow;
-use lattice_core::store::{ArticleFilter, ArticleRow, ArticleSort, ArticleView, Note, NoteSave, SegmentRow, Store, TagCount};
+use lattice_core::store::{ArticleFilter, ArticleKind, ArticleRow, ArticleSort, ArticleView, Note, NoteSave, SegmentRow, Store, TagCount};
+use lattice_core::study_sites::{self, SaveSitePageInput, StudySiteProfile, StudySiteRow, StudySiteUpdate};
 use lattice_core::url_norm::normalize;
+use lattice_core::workbenches::{self, Pad, PadSave, WorkbenchRow};
 use lattice_core::{
     backup, classify, epub, export, favicons, feed_filter, feed_folders, images, instructions, markdown, pdf, r2, relevance, render, stickies, summarize,
     translate, vocab,
@@ -760,6 +764,155 @@ fn group_remove(app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<(), 
     groups::remove(&app.store, id, &articles)
 }
 
+#[tauri::command(async)]
+fn set_article_kind(handle: tauri::AppHandle, app: State<'_, App>, id: i64, kind: ArticleKind) -> Result<(), String> {
+    if !app.store.set_article_kind(id, kind).map_err(err)? {
+        return Err(msg!("article.gone"));
+    }
+    let _ = handle.emit("article-changed", id);
+    Ok(())
+}
+
+/// Archives the inbox entries left alone longer than the `inbox_auto_archive_days` setting.
+#[tauri::command(async)]
+fn archive_stale_inbox(app: State<'_, App>) -> Result<usize, String> {
+    let days = app.store.inbox_auto_archive_days().map_err(err)?;
+    app.store.archive_stale_inbox(days).map_err(err)
+}
+
+#[tauri::command(async)]
+fn list_study_sites(app: State<'_, App>) -> Result<Vec<StudySiteRow>, String> {
+    study_sites::list(&app.store)
+}
+
+#[tauri::command(async)]
+fn get_study_site(app: State<'_, App>, id: i64) -> Result<StudySiteRow, String> {
+    study_sites::get(&app.store, id)
+}
+
+#[tauri::command(async)]
+fn create_study_site(app: State<'_, App>, name: String, url_prefix: String, profile: StudySiteProfile) -> Result<i64, String> {
+    study_sites::create(&app.store, &name, &url_prefix, profile)
+}
+
+#[tauri::command(async)]
+fn update_study_site(app: State<'_, App>, id: i64, update: StudySiteUpdate) -> Result<(), String> {
+    study_sites::update(&app.store, id, &update)
+}
+
+#[tauri::command(async)]
+fn delete_study_site(app: State<'_, App>, id: i64) -> Result<(), String> {
+    study_sites::delete(&app.store, id)
+}
+
+#[tauri::command(async)]
+fn set_study_site_resume(app: State<'_, App>, id: i64, url: Option<String>) -> Result<(), String> {
+    study_sites::set_resume_url(&app.store, id, url.as_deref())
+}
+
+#[tauri::command(async)]
+fn record_study_site_visit(app: State<'_, App>, id: i64, url: String) -> Result<(), String> {
+    study_sites::record_visit(&app.store, id, &url)
+}
+
+#[tauri::command(async)]
+fn save_site_page(handle: tauri::AppHandle, app: State<'_, App>, input: SaveSitePageInput) -> Result<i64, String> {
+    let id = study_sites::save_site_page(&app.store, &input, app.providers.embedder.model_id())?;
+    app.wake_local.notify_one();
+    let _ = handle.emit("article-changed", id);
+    Ok(id)
+}
+
+#[tauri::command(async)]
+fn list_workbenches(app: State<'_, App>) -> Result<Vec<WorkbenchRow>, String> {
+    workbenches::list(&app.store)
+}
+
+#[tauri::command(async)]
+fn get_workbench(app: State<'_, App>, id: i64) -> Result<WorkbenchRow, String> {
+    workbenches::get(&app.store, id)
+}
+
+#[tauri::command(async)]
+fn create_workbench(app: State<'_, App>, name: String) -> Result<i64, String> {
+    workbenches::create(&app.store, &name)
+}
+
+#[tauri::command(async)]
+fn rename_workbench(app: State<'_, App>, id: i64, name: String) -> Result<(), String> {
+    workbenches::rename(&app.store, id, &name)
+}
+
+#[tauri::command(async)]
+fn set_workbench_description(app: State<'_, App>, id: i64, description: String) -> Result<(), String> {
+    workbenches::set_description(&app.store, id, &description)
+}
+
+#[tauri::command(async)]
+fn set_workbench_layout(app: State<'_, App>, id: i64, layout: Option<String>) -> Result<(), String> {
+    workbenches::set_layout(&app.store, id, layout.as_deref())
+}
+
+#[tauri::command(async)]
+fn set_workbench_pad(app: State<'_, App>, id: i64, body: String, revision: i64) -> Result<PadSave, String> {
+    workbenches::set_pad(&app.store, id, &body, revision)
+}
+
+#[tauri::command(async)]
+fn append_workbench_pad(app: State<'_, App>, id: i64, text: String) -> Result<Pad, String> {
+    workbenches::append_pad(&app.store, id, &text)
+}
+
+#[tauri::command(async)]
+fn delete_workbench(app: State<'_, App>, id: i64) -> Result<(), String> {
+    workbenches::delete(&app.store, id)
+}
+
+#[tauri::command(async)]
+fn workbench_add_articles(app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<(), String> {
+    workbenches::add(&app.store, id, &articles)
+}
+
+#[tauri::command(async)]
+fn workbench_remove_articles(app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<(), String> {
+    workbenches::remove(&app.store, id, &articles)
+}
+
+#[tauri::command(async)]
+fn list_concepts(app: State<'_, App>) -> Result<Vec<ConceptRow>, String> {
+    concepts::list(&app.store)
+}
+
+#[tauri::command(async)]
+fn get_concept(app: State<'_, App>, id: i64) -> Result<ConceptRow, String> {
+    concepts::get(&app.store, id)
+}
+
+#[tauri::command(async)]
+fn create_concept(app: State<'_, App>, input: ConceptInput) -> Result<i64, String> {
+    concepts::create(&app.store, &input)
+}
+
+#[tauri::command(async)]
+fn update_concept(app: State<'_, App>, id: i64, input: ConceptInput) -> Result<(), String> {
+    concepts::update(&app.store, id, &input)
+}
+
+#[tauri::command(async)]
+fn append_concept_note(app: State<'_, App>, id: i64, text: String) -> Result<ConceptRow, String> {
+    concepts::append_note(&app.store, id, &text)
+}
+
+#[tauri::command(async)]
+fn delete_concept(app: State<'_, App>, id: i64) -> Result<(), String> {
+    concepts::delete(&app.store, id)
+}
+
+#[tauri::command(async)]
+fn record_concept_encounter(app: State<'_, App>, id: i64, recalled: bool) -> Result<ConceptRow, String> {
+    concepts::record_encounter(&app.store, id, recalled, encounters::unix_now())
+}
+
 /// The user's name for the article; blank goes back to the title the app found.
 #[tauri::command(async)]
 fn set_article_title(handle: tauri::AppHandle, app: State<'_, App>, id: i64, title: String) -> Result<(), String> {
@@ -991,6 +1144,25 @@ fn vocab_retry(app: State<'_, App>, id: i64) -> Result<(), String> {
     vocab::retry(&app.store, id)?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
     Ok(())
+}
+
+#[tauri::command(async)]
+fn vocab_record_encounter(app: State<'_, App>, id: i64, recalled: bool) -> Result<(), String> {
+    vocab::record_encounter(&app.store, id, recalled, encounters::unix_now())
+}
+
+/// Returns the entries that graduated.
+#[tauri::command(async)]
+fn vocab_record_clean_reads(app: State<'_, App>, ids: Vec<i64>) -> Result<Vec<i64>, String> {
+    vocab::record_clean_reads(&app.store, &ids, encounters::unix_now())
+}
+
+#[tauri::command(async)]
+fn vocab_record_flip_signal(handle: tauri::AppHandle, app: State<'_, App>, capture: vocab::Capture) -> Result<vocab::Added, String> {
+    let added = vocab::record_flip_signal(&app.store, &capture)?;
+    app.wake_llm.iter().for_each(|w| w.notify_one());
+    let _ = handle.emit("vocab-changed", ());
+    Ok(added)
 }
 
 #[tauri::command(async)]
@@ -1546,6 +1718,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     store.enqueue_missing_embeddings(embed::JOB_TYPE, providers.embedder.model_id(), PROSE_KINDS)?;
     images::enqueue_missing(&store)?;
     ingest::enqueue_outdated(&store)?;
+    store.archive_stale_inbox(store.inbox_auto_archive_days()?)?;
     classify::enqueue_missing(&store)?;
     vocab::enqueue_missing(&store)?;
     feed_filter::enqueue_pending(&store)?;
@@ -1806,6 +1979,37 @@ pub fn run() {
             delete_group,
             group_add,
             group_remove,
+            set_article_kind,
+            archive_stale_inbox,
+            list_study_sites,
+            get_study_site,
+            create_study_site,
+            update_study_site,
+            delete_study_site,
+            set_study_site_resume,
+            record_study_site_visit,
+            save_site_page,
+            list_workbenches,
+            get_workbench,
+            create_workbench,
+            rename_workbench,
+            set_workbench_description,
+            set_workbench_layout,
+            set_workbench_pad,
+            append_workbench_pad,
+            delete_workbench,
+            workbench_add_articles,
+            workbench_remove_articles,
+            list_concepts,
+            get_concept,
+            create_concept,
+            update_concept,
+            append_concept_note,
+            delete_concept,
+            record_concept_encounter,
+            vocab_record_encounter,
+            vocab_record_clean_reads,
+            vocab_record_flip_signal,
             remove_tag,
             get_article,
             delete_articles,

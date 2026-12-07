@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-delete-study-site"
+description = "Enables the delete_study_site command without any pre-configured scope."
+commands.allow = ["delete_study_site"]
+
+[[permission]]
+identifier = "deny-delete-study-site"
+description = "Denies the delete_study_site command without any pre-configured scope."
+commands.deny = ["delete_study_site"]
