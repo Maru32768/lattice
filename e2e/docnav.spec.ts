@@ -1043,7 +1043,7 @@ base("a quote from a document window goes to the main window, for the chat there
   await expect.poll(requests).toEqual(["from a pop-out"]);
 });
 
-base("the main window's quote fills the chat dock once: closed and opened again, it starts empty", async ({ app }) => {
+base("the main window's quote fills the chat dock once and is not re-applied after closing and reopening", async ({ app }) => {
   await app.evaluate(() => window.__e2e.emit("main-request", { kind: "chat", scopeKey: "all", quote: "first" }));
   await expect(app.locator("#chat-q")).toHaveValue("> first\n");
   await app.evaluate(() => window.__e2e.emit("main-request", { kind: "chat", scopeKey: "all", quote: "second" }));
@@ -1051,5 +1051,10 @@ base("the main window's quote fills the chat dock once: closed and opened again,
   await app.getByRole("button", { name: "対話ペインを閉じる" }).click();
   await expect(app.locator(".chat")).toHaveCount(0);
   await app.locator(".nav").getByRole("button", { name: "対話" }).click();
-  await expect(app.locator("#chat-q")).toHaveValue("");
+  await expect(app.locator("#chat-q"), "draft survives dock toggle without duplicating the quote").toHaveValue("> first\n> second\n");
+  await app.locator("#chat-q").fill("");
+  await app.getByRole("button", { name: "対話ペインを閉じる" }).click();
+  await expect(app.locator(".chat")).toHaveCount(0);
+  await app.locator(".nav").getByRole("button", { name: "対話" }).click();
+  await expect(app.locator("#chat-q"), "a cleared draft does not pull the old quote back").toHaveValue("");
 });
