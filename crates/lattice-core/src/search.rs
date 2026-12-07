@@ -15,8 +15,9 @@ use ts_rs::TS;
 
 const CANDIDATES: usize = 50;
 const RRF_K: f64 = 60.0;
-/// In `SearchKind::All`, the user's own writing scores this many times its fused score: what they thought about a
-/// subject is what they look for first (design-review §43).
+/// In `SearchKind::All`, the user's own writing that matches a word of the query scores this many times its fused score:
+/// what they thought about a subject is what they look for first (design-review §43). Writing close only in meaning is
+/// not boosted, or any pile of loosely related notes would push an exact article match off the page.
 const OWN_WRITING_BOOST: f64 = 1.5;
 /// `related_knowledge`'s least cosine similarity. multilingual-e5 puts unrelated passages at about 0.75 and paraphrases
 /// above 0.85.
@@ -234,13 +235,15 @@ pub async fn search_knowledge<E: EmbeddingProvider>(
             Err(_) => Vec::new(),
         };
         let fused = fuse(&lexical, &semantic, limit);
-        let boost = if kind == SearchKind::All {
-            OWN_WRITING_BOOST
-        } else {
-            1.0
+        let boost = |source| {
+            if kind == SearchKind::All && source != MatchSource::Semantic {
+                OWN_WRITING_BOOST
+            } else {
+                1.0
+            }
         };
         let docs = user_docs::get(store, &fused.iter().map(|f| f.0).collect::<Vec<_>>()).map_err(|e| e.to_string())?;
-        let by_id: HashMap<i64, (MatchSource, f64)> = fused.into_iter().map(|(id, s, sc)| (id, (s, sc * boost))).collect();
+        let by_id: HashMap<i64, (MatchSource, f64)> = fused.into_iter().map(|(id, s, sc)| (id, (s, sc * boost(s)))).collect();
         for doc in docs {
             let (source, score) = by_id[&doc.doc_id];
             hits.push((score, KnowledgeSearchHit::Doc(UserDocHit { doc, source, score })));
@@ -496,6 +499,20 @@ pub(crate) mod tests {
         // Meaning alone: no word in common with the concept's text, but the same letters.
         let r = search_knowledge(&s, &Letters, "triggered edge readiness", SearchKind::Concepts, None, &t, 10).await.unwrap();
         assert!(matches!(&r.hits[0], KnowledgeSearchHit::Doc(d) if d.doc.entity_id == c));
+    }
+
+    #[tokio::test]
+    async fn writing_close_only_in_meaning_does_not_push_out_an_exact_article_match() {
+        // The article is not embedded yet, so its block matches by its words alone.
+        let (s, _) = store_with(BODY);
+        for n in 0..25 {
+            let w = crate::workbenches::create(&s, &format!("Desk {n}")).unwrap();
+            crate::workbenches::append_pad(&s, w, &format!("people toll {n}")).unwrap();
+        }
+        crate::embed::run_user_docs(&s, &Letters).await.unwrap();
+        let r = search_knowledge(&s, &Letters, "epollet", SearchKind::All, None, &Target::default(), 10).await.unwrap();
+        assert_eq!(doc_hits(&r).len(), 9, "the pads still come, by meaning");
+        assert!(r.hits.iter().any(|h| matches!(h, KnowledgeSearchHit::Block(b) if b.detail.text.contains("EPOLLET"))));
     }
 
     #[tokio::test]
