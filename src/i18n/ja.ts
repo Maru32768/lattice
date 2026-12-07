@@ -1103,6 +1103,7 @@ export const ja = {
   "be.studySites.exists": "{prefix}はすでにStudy Siteです",
   "be.studySites.notFound": "Study Siteがありません(削除された可能性があります)",
   "be.studySites.outside": "このページはStudy SiteのURLの範囲外です",
+  "be.studySites.pageTooLarge": "{max} MBを超えるページは保存できません",
   "be.fetch.dns": "サーバーが見つかりません。アドレスとネット接続を確かめてください({detail})",
   "be.fetch.refused": "サーバーに接続を断られました({detail})",
   "be.fetch.timeout": "サーバーが時間内に応答しませんでした({detail})",

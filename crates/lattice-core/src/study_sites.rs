@@ -260,6 +260,9 @@ pub fn record_visit(store: &Store, id: i64, url: &str) -> Result<(), String> {
 // compare the text and re-save when study sites that change come up.
 pub fn save_site_page(store: &Store, input: &SaveSitePageInput, embed_model: &str) -> Result<i64, String> {
     site_of(store, input.study_site_id, &input.url)?;
+    if input.html.len() > crate::fetch::MAX_BODY {
+        return Err(msg!("studySites.pageTooLarge", max = crate::fetch::MAX_BODY / (1024 * 1024)));
+    }
     let norm = normalize(&input.url).map_err(|_| msg!("studySites.badUrl"))?;
     let (id, needs_work) = store.upsert_pending_as(&input.url, norm.as_str(), norm.host_str().unwrap_or_default(), ArticleKind::SitePage).map_err(err)?;
     let id = if needs_work {
@@ -373,6 +376,9 @@ mod tests {
         assert_eq!((linked, a.kind, a.study_site_id), (saved, ArticleKind::Library, Some(site)));
 
         assert_eq!(code(save_site_page(&s, &SaveSitePageInput { url: "https://a.dev/blog".into(), ..page.clone() }, "m")), "studySites.outside");
+        let huge = SaveSitePageInput { url: "https://a.dev/book/huge".into(), html: "x".repeat(crate::fetch::MAX_BODY + 1), ..page.clone() };
+        assert_eq!(code(save_site_page(&s, &huge, "m")), "studySites.pageTooLarge");
+        assert_eq!(s.find_article_by_url("https://a.dev/book/huge").unwrap(), None, "no pending row is left behind");
         delete(&s, site).unwrap();
         let a = s.article_row(id).unwrap().unwrap();
         assert_eq!((a.kind, a.study_site_id), (ArticleKind::SitePage, None), "the pages stay");

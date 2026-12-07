@@ -1116,6 +1116,7 @@ export const en = {
   "be.studySites.exists": "{prefix} is already a study site",
   "be.studySites.notFound": "The study site no longer exists",
   "be.studySites.outside": "This page is outside the study site's URL",
+  "be.studySites.pageTooLarge": "Pages over {max} MB are not saved",
   "be.fetch.dns": "Could not find the server: check the address and your internet connection ({detail})",
   "be.fetch.refused": "The server refused the connection ({detail})",
   "be.fetch.timeout": "The server did not respond in time ({detail})",
