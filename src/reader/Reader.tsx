@@ -1070,22 +1070,33 @@ export function Reader({
 
   /** This session's flips to the translation: the sentences already signalled, and the words in them (no clean read). */
   const flips = useRef({ sentences: new Set<string>(), words: new Set<number>() });
-  /** A sentence turned from English to its translation: a sign its word was not read (`record_flip_signal`). */
-  function signalFlip(b: Block, i: number) {
-    const key = `${b.id}:${i}`;
-    if (!english || flips.current.sentences.has(key)) {
-      return;
-    }
-    flips.current.sentences.add(key);
-    const p = pieces.get(b.id)![i]!;
-    const sentence = b.text.slice(p.start, p.end);
-    const known = vocab.flatMap((e) => {
-      const hit = anyForm(formsOf(e))?.exec(sentence);
-      return hit ? [{ id: e.id, surface: hit[0] }] : [];
+  /**
+   * Sentences `is` of `b` turned from English to their translation: a sign their words were not read (`record_flip_signal`).
+   * Every saved word in them is signalled; a word not saved yet only when none is, and one for the whole block turned at
+   * once, as a paragraph would otherwise add a word per sentence to the book and to the model's queue.
+   */
+  function signalFlips(b: Block, is: number[], whole: boolean) {
+    const fresh = english ? is.filter((i) => !flips.current.sentences.has(`${b.id}:${i}`)) : [];
+    fresh.forEach((i) => flips.current.sentences.add(`${b.id}:${i}`));
+    const known = (text: string) =>
+      vocab.flatMap((e) => {
+        const hit = anyForm(formsOf(e))?.exec(text);
+        return hit ? [{ id: e.id, surface: hit[0] }] : [];
+      });
+    const turned = fresh.map((i) => {
+      const p = pieces.get(b.id)![i]!;
+      const sentence = b.text.slice(p.start, p.end);
+      return { sentence, known: known(sentence) };
     });
-    const surfaces = known.length ? known.map((k) => k.surface) : [flipCandidate(sentence)].filter((w) => w != null);
-    known.forEach((k) => flips.current.words.add(k.id));
-    for (const surface of surfaces) {
+    turned.forEach((s) => s.known.forEach((k) => flips.current.words.add(k.id)));
+    const signals = turned.flatMap((s) => s.known.map((k) => ({ surface: k.surface, sentence: s.sentence })));
+    if (!signals.length && !(whole && known(b.text).length)) {
+      const best = turned
+        .flatMap((s) => [flipCandidate(s.sentence)].flatMap((surface) => (surface == null ? [] : [{ surface, sentence: s.sentence }])))
+        .reduce<{ surface: string; sentence: string } | null>((x, y) => (x == null || y.surface.length > x.surface.length ? y : x), null);
+      signals.push(...(best ? [best] : []));
+    }
+    for (const { surface, sentence } of signals) {
       api
         .vocabRecordFlipSignal({ surface, sentence, article_id: a.id, block_id: b.id })
         .then((r) => {
@@ -1170,12 +1181,11 @@ export function Reader({
     const keys = pieces
       .get(b.id)!
       .flatMap((p, i) => (p.translation != null && (piece === undefined ? shows(b.id, i) !== to : i === piece) ? [`${b.id}:${i}`] : []));
-    for (const k of keys) {
-      const i = Number(k.split(":")[1]);
-      if (!shows(b.id, i)) {
-        signalFlip(b, i);
-      }
-    }
+    signalFlips(
+      b,
+      keys.map((k) => Number(k.split(":")[1])).filter((i) => !shows(b.id, i)),
+      piece === undefined,
+    );
     setFlipped((s) => {
       const n = new Set(s);
       for (const k of keys) {

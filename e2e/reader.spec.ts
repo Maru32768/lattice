@@ -1,4 +1,4 @@
-import { test, expect, list, listRow, callsOf, sidePanel } from "./harness.ts";
+import { test, expect, list, listRow, callsOf, invoke, sidePanel } from "./harness.ts";
 import { ARTICLES, MARKDOWN_ID, SNAPSHOT_ID, blocksOf } from "./fixtures.ts";
 
 const snapshot = ARTICLES.find((a) => a.id === SNAPSHOT_ID)!;
@@ -314,6 +314,32 @@ test("flipping English to the translation signals its word; reading on without a
     .toContainEqual({
       capture: { surface: "Write skew", sentence: skew.text, article_id: snapshot.id, block_id: skew.id },
     });
+});
+
+test("a whole paragraph turned to its translation signals one new word, and none beside a saved one", async ({ app }) => {
+  await app.setViewportSize({ width: 1440, height: 360 });
+  await open(app, snapshot.title!);
+  await app.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "原文", exact: true }).click();
+  await app.locator(`#b-${sentences.id}`).getByRole("button", { name: "このblockを訳文に切り替え" }).click();
+  await expect
+    .poll(() => callsOf(app, "vocab_record_flip_signal"), "the longest long word of its four sentences")
+    .toEqual([{ capture: { surface: "transactions", sentence: "Long transactions keep them alive.", article_id: snapshot.id, block_id: sentences.id } }]);
+  await app.waitForTimeout(300);
+  expect(await callsOf(app, "vocab_record_flip_signal")).toHaveLength(1);
+});
+
+test("a whole paragraph turned with a saved word in it signals that word, and no new one", async ({ app }) => {
+  await app.setViewportSize({ width: 1440, height: 360 });
+  await invoke(app, "vocab_add", { capture: { surface: "closely", sentence: "Monitor them closely.", article_id: snapshot.id, block_id: sentences.id } });
+  await app.evaluate(() => window.__e2e.emit("vocab-changed", null));
+  await open(app, snapshot.title!);
+  await app.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "原文", exact: true }).click();
+  await app.locator(`#b-${sentences.id}`).getByRole("button", { name: "このblockを訳文に切り替え" }).click();
+  await expect
+    .poll(() => callsOf(app, "vocab_record_flip_signal"))
+    .toEqual([{ capture: { surface: "closely", sentence: "Monitor them closely.", article_id: snapshot.id, block_id: sentences.id } }]);
+  await app.waitForTimeout(300);
+  expect(await callsOf(app, "vocab_record_flip_signal")).toHaveLength(1);
 });
 
 const toEnd = (page: import("@playwright/test").Page) => page.locator(".doc-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
