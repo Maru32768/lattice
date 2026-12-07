@@ -154,13 +154,13 @@ pub enum Op {
     RenameWorkbench { id: i64, name: String },
     /// Say what a workbench is for; an empty description removes it (needs --allow-write)
     SetWorkbenchDescription { id: i64, description: String },
-    /// Replace a workbench's pad; with --revision, only if nobody saved it since that revision (needs --allow-write)
+    /// Replace a workbench's pad written from --revision (get-workbench shows it), unless it was saved since; emptying a
+    /// pad that has notes needs --allow-delete (needs --allow-write)
     SetWorkbenchPad {
         id: i64,
         body: String,
         #[arg(long)]
-        #[serde(default)]
-        revision: Option<i64>,
+        revision: i64,
     },
     /// Add text to the end of a workbench's pad (needs --allow-write)
     AppendWorkbenchPad { id: i64, text: String },
@@ -182,7 +182,7 @@ pub enum Op {
         #[serde(default)]
         edge_cases: String,
     },
-    /// Change a concept; what is left out stays (needs --allow-write)
+    /// Change a concept; what is left out stays, and emptying its definition or edge cases needs --allow-delete (needs --allow-write)
     UpdateConcept {
         id: i64,
         #[arg(long)]
@@ -698,6 +698,9 @@ fn folder(store: &Store, id: i64) -> Result<feed_folders::FolderRow, String> {
     feed_folders::list(store)?.into_iter().find(|f| f.id == id).ok_or_else(|| msg!("feedFolders.notFound"))
 }
 
+/// Emptying what the user wrote is a deletion, though the operation that does it only edits.
+const ERASES: &str = "this empties what the user wrote, which only a client allowed to delete may do: pass --allow-delete, or append instead";
+
 pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
     if op.role() > ctx.role {
         return Err(match op.role() {
@@ -972,10 +975,9 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             workbenches_out(store)
         }
         Op::SetWorkbenchPad { id, body, revision } => {
-            let revision = match revision {
-                Some(r) => r,
-                None => workbenches::get(store, id)?.pad_revision,
-            };
+            if body.trim().is_empty() && ctx.role < Role::Delete && !workbenches::get(store, id)?.pad_body.is_empty() {
+                return Err(ERASES.into());
+            }
             match workbenches::set_pad(store, id, &body, revision)? {
                 workbenches::PadSave::Saved(_) => workbench_out(store, id),
                 workbenches::PadSave::Newer(pad) => {
@@ -1003,6 +1005,10 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
         }
         Op::UpdateConcept { id, name, aliases, definition, edge_cases } => {
             let c = concepts::get(store, id)?;
+            let erases = |new: &Option<String>, was: &str| new.as_deref().is_some_and(|n| n.trim().is_empty()) && !was.is_empty();
+            if ctx.role < Role::Delete && (erases(&definition, &c.definition) || erases(&edge_cases, &c.edge_cases)) {
+                return Err(ERASES.into());
+            }
             let input = concepts::ConceptInput {
                 name: name.unwrap_or(c.name),
                 aliases: aliases.unwrap_or(c.aliases),
@@ -1496,7 +1502,7 @@ pub(crate) mod tests {
             Op::CreateWorkbench { name: "Reading".into() },
             Op::RenameWorkbench { id: 2, name: "Later".into() },
             Op::SetWorkbenchDescription { id: 1, description: "Everyday".into() },
-            Op::SetWorkbenchPad { id: 1, body: "Mine".into(), revision: None },
+            Op::SetWorkbenchPad { id: 1, body: "Mine".into(), revision: 1 },
             Op::AppendWorkbenchPad { id: 1, text: "More".into() },
             Op::AddToWorkbench { workbench: 1, article: id },
             Op::RemoveFromWorkbench { workbench: 1, article: id },
@@ -1643,10 +1649,17 @@ pub(crate) mod tests {
         assert_eq!((got.json["workbench"]["pad_body"].clone(), got.json["workbench"]["pad_revision"].clone()), (json!("First thought"), json!(2)));
         assert_eq!(got.json["articles"][0]["id"], id);
         assert!(got.text.contains("## Pad (revision 2)\n\nFirst thought"), "{}", got.text);
-        let stale = run(&ctx, Op::SetWorkbenchPad { id: g, body: "Overwritten".into(), revision: Some(1) }).await.err().unwrap();
+        let stale = run(&ctx, Op::SetWorkbenchPad { id: g, body: "Overwritten".into(), revision: 1 }).await.err().unwrap();
         assert!(stale.contains("revision 2"), "{stale}");
-        run(&ctx, Op::SetWorkbenchPad { id: g, body: "Rewritten".into(), revision: Some(2) }).await.unwrap();
-        run(&ctx, Op::SetWorkbenchPad { id: g, body: "Again".into(), revision: None }).await.unwrap();
+        run(&ctx, Op::SetWorkbenchPad { id: g, body: "Rewritten".into(), revision: 2 }).await.unwrap();
+        assert_eq!(workbenches::get(s, g).unwrap().pad_body, "Rewritten");
+        let edit = Ctx { store: ctx.store.clone(), providers: ctx.providers.clone(), role: Role::Edit, on_screen: None };
+        let erased = run(&edit, Op::SetWorkbenchPad { id: g, body: " ".into(), revision: 3 }).await.err().unwrap();
+        assert!(erased.contains("--allow-delete"), "{erased}");
+        assert_eq!(workbenches::get(s, g).unwrap().pad_body, "Rewritten", "an editor cannot empty the pad");
+        run(&ctx, Op::SetWorkbenchPad { id: g, body: String::new(), revision: 3 }).await.unwrap();
+        run(&edit, Op::SetWorkbenchPad { id: g, body: String::new(), revision: 4 }).await.unwrap();
+        run(&edit, Op::SetWorkbenchPad { id: g, body: "Again".into(), revision: 5 }).await.unwrap();
         assert_eq!(workbenches::get(s, g).unwrap().pad_body, "Again");
 
         assert!(run(&ctx, Op::AddToWorkbench { workbench: g, article: id + 1 }).await.is_err(), "no such article");
@@ -1696,6 +1709,17 @@ pub(crate) mod tests {
             (json!("MVCC"), json!(["Multiversion concurrency control"]), json!("Readers see a snapshot."), json!("Long transactions bloat.")),
             "what was left out stays"
         );
+        let edit = Ctx { store: ctx.store.clone(), providers: ctx.providers.clone(), role: Role::Edit, on_screen: None };
+        let erase = |definition: &str, edge_cases: Option<&str>| Op::UpdateConcept {
+            id: c,
+            name: None,
+            aliases: None,
+            definition: Some(definition.into()),
+            edge_cases: edge_cases.map(Into::into),
+        };
+        assert!(run(&edit, erase(" ", None)).await.err().unwrap().contains("--allow-delete"));
+        assert!(run(&edit, erase("Readers see a snapshot.", Some(""))).await.is_err(), "nor its edge cases");
+        assert_eq!(concepts::get(&ctx.store, c).unwrap().definition, "Readers see a snapshot.", "an editor cannot empty the definition");
         let out = run(&ctx, Op::AppendConceptNote { id: c, text: "Vacuum reclaims.".into() }).await.unwrap();
         assert_eq!(out.json["definition"], "Readers see a snapshot.\n\nVacuum reclaims.");
         assert!(out.text.contains("## Edge cases\n\nLong transactions bloat."), "{}", out.text);
@@ -1964,6 +1988,9 @@ pub(crate) mod tests {
         let op: Op = serde_json::from_value(json!({ "name": "save", "arguments": { "url": "https://example.com" } })).unwrap();
         assert_eq!(op.role(), Role::Edit);
         assert!(serde_json::from_value::<Op>(json!({ "name": "get", "arguments": {} })).is_err(), "id is required");
+        let pad = |arguments| serde_json::from_value::<Op>(json!({ "name": "set_workbench_pad", "arguments": arguments }));
+        assert!(pad(json!({ "id": 1, "body": "x" })).is_err(), "revision is required");
+        assert!(matches!(pad(json!({ "id": 1, "body": "x", "revision": 3 })), Ok(Op::SetWorkbenchPad { revision: 3, .. })));
         assert!(serde_json::from_value::<Op>(json!({ "name": "delete", "arguments": { "id": 1 } })).is_err());
     }
 }

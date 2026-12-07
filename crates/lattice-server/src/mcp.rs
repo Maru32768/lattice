@@ -183,10 +183,10 @@ fn all_tools() -> Vec<(Role, Value)> {
         tool(
             Edit,
             "set_workbench_pad",
-            "Replace a workbench's pad with body. Prefer append_workbench_pad: this overwrites what the user wrote. With revision (from \
-             get_workbench), it is refused when the pad was saved since.",
-            json!({ "id": workbench, "body": text("The whole new pad"), "revision": int("Optional: the revision the body was written from") }),
-            &["id", "body"],
+            "Replace a workbench's pad with body. Prefer append_workbench_pad: this overwrites what the user wrote. It is refused when \
+             the pad was saved since revision (from get_workbench), and an empty body is refused while the pad has notes.",
+            json!({ "id": workbench, "body": text("The whole new pad"), "revision": int("The revision the body was written from") }),
+            &["id", "body", "revision"],
         ),
         tool(
             Edit,
@@ -218,7 +218,8 @@ fn all_tools() -> Vec<(Role, Value)> {
         tool(
             Edit,
             "update_concept",
-            "Change a concept. What is left out stays; aliases, when given, replace them all.",
+            "Change a concept. What is left out stays; aliases, when given, replace them all. An empty definition or edge cases is \
+             refused while the concept has them.",
             json!({
                 "id": concept,
                 "name": text("Optional: the new name"),

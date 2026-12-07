@@ -998,8 +998,8 @@ bucketの中の記事と一覧は暗号化されないので、Cloudflareから�
 | `untag ID 名前`・`unread ID`・`unfavorite ID` | `tag`・`read`・`favorite`を取り消します。書き込みの許可が必要です。 |
 | `rename-article ID タイトル` | 記事に自分でタイトルを付けます。空にすると、Latticeが見つけたタイトルに戻ります。書き込みの許可が必要です。 |
 | `create-workbench 名前`･`rename-workbench ID 名前`･`set-workbench-description ID 説明` | 机を作り、名前を変え、何のための机かを書きます。書き込みの許可が必要です。 |
-| `set-workbench-pad ID 本文`･`append-workbench-pad ID 文`･`add-to-workbench 机 記事`･`remove-from-workbench 机 記事` | 机のPadを置き換えるか末尾に足し(`--revision`を付けると、その後に保存されていれば置き換えません)、記事を机に置くか机から外します。書き込みの許可が必要です。 |
-| `create-concept 名前`･`update-concept ID`･`append-concept-note ID 文` | Conceptを作り、変え(`--aliases`･`--definition`･`--edge-cases`。省いたものはそのまま)、定義の末尾に足します。書き込みの許可が必要です。 |
+| `set-workbench-pad ID 本文`･`append-workbench-pad ID 文`･`add-to-workbench 机 記事`･`remove-from-workbench 机 記事` | 机のPadを置き換えるか末尾に足し(置き換えるには`get-workbench`で見た`--revision`が要り、その後に保存されていれば置き換えません。書いてあるPadを空にするには`--allow-delete`が要ります)、記事を机に置くか机から外します。書き込みの許可が必要です。 |
+| `create-concept 名前`･`update-concept ID`･`append-concept-note ID 文` | Conceptを作り、変え(`--aliases`･`--definition`･`--edge-cases`。省いたものはそのまま。書いてある定義やエッジケースを空にするには`--allow-delete`が要ります)、定義の末尾に足します。書き込みの許可が必要です。 |
 | `create-study-site 名前 URL`･`update-study-site ID`･`set-study-site-resume ID` | URLの前方一致でStudy Siteを登録し、変え、続きから読む場所を決めます(`--url`。省くと忘れます)。書き込みの許可が必要です。 |
 | `add-feed URL` | RSSかAtomのフィードを登録します。確かめるために1回取得します。`--folder 名前`でそのフォルダに入れます(無ければ作ります)。書き込みの許可が必要です。 |
 | `rename-feed ID [名前]`・`move-feed ID [フォルダ]`・`rename-folder ID 名前` | フィードの名前を変え(名前を省くとフィード自身のタイトルに戻ります)、フィードを名前で指定したフォルダに移し(省くとフォルダから出します)、フォルダの名前を変えます。書き込みの許可が必要です。 |
