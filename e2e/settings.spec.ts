@@ -1,4 +1,4 @@
-import { test, expect, navItem, callsOf, toRoot } from "./harness.ts";
+import { test, expect, navItem, callsOf, holdCommand, invoke, toRoot } from "./harness.ts";
 
 const SECTIONS: [string, string[]][] = [
   ["一般", ["表示言語", "起動・タスクバー", "アップデート"]],
@@ -299,6 +299,37 @@ test("自分について and 要約・対話 each save their own instructions wi
   await profile.getByRole("button", { name: "保存", exact: true }).click();
   await expect(profile.getByRole("status")).toHaveText("保存しました");
   expect((await callsOf(app, "set_custom_instructions")).at(-1)).toEqual({ settings: { profile: "DBの運用担当", summary: "箇条書きで", chat: "" } });
+});
+
+test("saves of 自分について and 要約・対話 made at once both reach the store", async ({ app }) => {
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
+  await app.getByRole("navigation", { name: "設定カテゴリ" }).getByRole("button", { name: "要約・対話" }).click();
+  const summary = app.locator("#stg-instructions");
+  const profile = app.locator("#stg-profile");
+  const letGo = await holdCommand(app, "set_custom_instructions");
+  await summary.getByLabel("要約の追加の指示").fill("箇条書きで");
+  await summary.getByRole("button", { name: "保存", exact: true }).click();
+  await profile.getByLabel("自分について").fill("DBの運用担当");
+  await profile.getByRole("button", { name: "保存", exact: true }).click();
+  await letGo();
+  await expect(profile.getByRole("status")).toHaveText("保存しました");
+  await expect(summary.getByRole("status")).toHaveText("保存しました");
+  expect(await invoke(app, "get_custom_instructions", {})).toEqual({ profile: "DBの運用担当", summary: "箇条書きで", chat: "" });
+});
+
+test("what is typed into an instruction while it saves stays, unsaved", async ({ app }) => {
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
+  await app.getByRole("navigation", { name: "設定カテゴリ" }).getByRole("button", { name: "要約・対話" }).click();
+  const profile = app.locator("#stg-profile");
+  const field = profile.getByLabel("自分について");
+  const letGo = await holdCommand(app, "set_custom_instructions");
+  await field.fill("DBの運用担当");
+  await profile.getByRole("button", { name: "保存", exact: true }).click();
+  await field.pressSequentially("です");
+  await letGo();
+  await expect(profile.getByRole("status")).toHaveText("保存しました");
+  await expect(field).toHaveValue("DBの運用担当です");
+  await expect(profile.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
 });
 
 test("要約を自動で作る starts off and saves all articles or an importance threshold", async ({ app }) => {

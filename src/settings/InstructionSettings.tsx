@@ -27,6 +27,8 @@ const FIELDS: { key: keyof CustomInstructions; label: PlainKey; desc: PlainKey; 
 
 const EMPTY: CustomInstructions = { profile: "", summary: "", chat: "" };
 
+let saving = Promise.resolve();
+
 /** The free-text instructions `fields` names: 自分について and 要約・対話 each have one of these, on the same settings page. */
 export function InstructionSettings({ fields, onSaved }: { fields: (keyof CustomInstructions)[]; onSaved?: () => void }) {
   const t = useT();
@@ -45,28 +47,33 @@ export function InstructionSettings({ fields, onSaved }: { fields: (keyof Custom
       .catch((e: unknown) => setError(String(e)));
   }, []);
 
-  async function save() {
+  function save() {
     setError(null);
     setStatus(null);
+    const sent = value;
     // Each block saves only its own fields: the others keep what is stored now, which the block beside it may have just saved.
-    await api
-      .customInstructions()
-      .then((stored) => {
-        const trimmed = { ...stored };
-        for (const key of fields) {
-          trimmed[key] = value[key].trim();
-        }
-        return api.setCustomInstructions(trimmed).then(() => trimmed);
-      })
-      .then(
-        (trimmed) => {
-          setValue((v) => ({ ...v, ...Object.fromEntries(fields.map((k) => [k, trimmed[k]])) }));
-          setSaved(trimmed);
-          setStatus(t("common.saved"));
-          onSaved?.();
-        },
-        (e: unknown) => setError(String(e)),
-      );
+    // The queue keeps two blocks' read-modify-writes from interleaving and undoing each other.
+    saving = saving.then(() =>
+      api
+        .customInstructions()
+        .then((stored) => {
+          const trimmed = { ...stored };
+          for (const key of fields) {
+            trimmed[key] = sent[key].trim();
+          }
+          return api.setCustomInstructions(trimmed).then(() => trimmed);
+        })
+        .then(
+          (trimmed) => {
+            // What was typed while saving stays, and stays unsaved.
+            setValue((v) => ({ ...v, ...Object.fromEntries(fields.filter((k) => v[k] === sent[k]).map((k) => [k, trimmed[k]])) }));
+            setSaved(trimmed);
+            setStatus(t("common.saved"));
+            onSaved?.();
+          },
+          (e: unknown) => setError(String(e)),
+        ),
+    );
   }
 
   const shown = FIELDS.filter(({ key }) => fields.includes(key));

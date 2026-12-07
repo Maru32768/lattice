@@ -69,6 +69,18 @@ export async function holdEvents(page: Page, name: string) {
   return () => page.evaluate(() => (window as unknown as { __letEventsGo: () => void }).__letEventsGo());
 }
 
+/** Holds every call of command `cmd` until what this resolves to lets them go, as a slow backend would. */
+export async function holdCommand(page: Page, cmd: string) {
+  await page.evaluate((cmd) => {
+    type Invoke = (cmd: string, args?: object, options?: unknown) => Promise<unknown>;
+    const w = window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke }; __letCommandsGo: () => void };
+    const held = new Promise<void>((go) => (w.__letCommandsGo = go));
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = (c, args, options) => (c === cmd ? held.then(() => invoke(c, args, options)) : invoke(c, args, options));
+  }, cmd);
+  return () => page.evaluate(() => (window as unknown as { __letCommandsGo: () => void }).__letCommandsGo());
+}
+
 /** The arguments of every call of `cmd` so far. */
 export const callsOf = (page: Page, cmd: string) => page.evaluate((c) => window.__e2e.calls.filter((x) => x.cmd === c).map((x) => x.args), cmd);
 
