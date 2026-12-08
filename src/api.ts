@@ -102,6 +102,8 @@ export const pageUrl = (a: Pick<ArticleRow, "id" | "pdf" | "original_url">) => (
 /** The site shown for an article: its domain, or "local" for an imported file. */
 export const siteOf = (a: Pick<ArticleRow, "domain">, t: T) => a.domain || t("common.local");
 
+export type ChatAskStatus = { state: "pending" } | { state: "done"; threadId: number; message: ChatMessage } | { state: "failed"; error: string };
+
 export const api = {
   saveUrl: (url: string) => invoke<Mutated<number>>("save_url", { url }),
   /** Saves the page a browser tab (by its webview key) shows, as rendered. */
@@ -217,6 +219,7 @@ export const api = {
   exerciseHint: (articleId: number, level: number, stuckNote: string | null) => invoke<ExerciseHint>("exercise_hint", { articleId, level, stuckNote }),
   chatAsk: (threadId: number | null, question: string, scope: ChatScope, llm: ChainEntry | null, requestId?: string) =>
     invoke<ChatMessage>("chat_ask", { threadId, question, scope, llm, ...(requestId && { requestId }) }),
+  chatAskStatus: (requestId: string) => invoke<ChatAskStatus | null>("chat_ask_status", { requestId }),
   chatThreads: () => invoke<ChatThread[]>("chat_threads"),
   chatMessages: (threadId: number) => invoke<ChatMessage[]>("chat_messages", { threadId }),
   chatDeleteThread: (threadId: number) => invoke<void>("chat_delete_thread", { threadId }),

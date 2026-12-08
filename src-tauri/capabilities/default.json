@@ -177,6 +177,7 @@
     "allow-comprehension-evaluate",
     "allow-exercise-hint",
     "allow-chat-ask",
+    "allow-chat-ask-status",
     "allow-chat-threads",
     "allow-chat-messages",
     "allow-chat-delete-thread",

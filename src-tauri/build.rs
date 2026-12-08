@@ -148,6 +148,7 @@ const COMMANDS: &[&str] = &[
     "comprehension_evaluate",
     "exercise_hint",
     "chat_ask",
+    "chat_ask_status",
     "chat_threads",
     "chat_messages",
     "chat_delete_thread",

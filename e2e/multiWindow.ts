@@ -280,9 +280,9 @@ export class MultiWindowRig {
         }, options.storage);
       }
 
-      await page.exposeFunction("__e2eBridgeInvoke", (cmd: string, args: unknown) => {
+      await page.exposeFunction("__e2eBridgeInvoke", async (cmd: string, args: unknown) => {
         try {
-          return { ok: true as const, value: this.backend.handle(cmd, args) };
+          return { ok: true as const, value: await this.backend.handle(cmd, args) };
         } catch (e) {
           const unmocked = String(e).includes("unmocked");
           return { ok: false as const, error: e instanceof Error ? e.message : e, unmocked };

@@ -1849,6 +1849,53 @@ async fn exercise_hint(app: State<'_, App>, article_id: i64, level: u8, stuck_no
     learning::exercise_hint(&app.store, &app.providers.llm, &app.chat_llm, article_id, level, stuck_note.as_deref()).await
 }
 
+const MAX_SETTLED_CHAT_REQUESTS: usize = 64;
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+enum ChatAskStatus {
+    Pending,
+    Done {
+        #[serde(rename = "threadId")]
+        thread_id: i64,
+        message: ChatMessage,
+    },
+    Failed {
+        error: String,
+    },
+}
+
+#[derive(Default)]
+struct ChatRequestStore {
+    entries: HashMap<String, ChatAskStatus>,
+    settled_order: std::collections::VecDeque<String>,
+}
+
+impl ChatRequestStore {
+    fn start(&mut self, id: String) {
+        self.entries.insert(id, ChatAskStatus::Pending);
+    }
+
+    fn finish(&mut self, id: String, status: ChatAskStatus) {
+        self.entries.insert(id.clone(), status);
+        self.settled_order.push_back(id);
+        while self.settled_order.len() > MAX_SETTLED_CHAT_REQUESTS {
+            if let Some(old) = self.settled_order.pop_front()
+                && !matches!(self.entries.get(&old), Some(ChatAskStatus::Pending))
+            {
+                self.entries.remove(&old);
+            }
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<ChatAskStatus> {
+        self.entries.get(id).cloned()
+    }
+}
+
+#[derive(Default)]
+struct ChatRequests(Mutex<ChatRequestStore>);
+
 #[derive(Clone, serde::Serialize)]
 struct ChatSettledEvent {
     #[serde(rename = "sendId")]
@@ -1865,21 +1912,37 @@ struct ChatSettledEvent {
 async fn chat_ask(
     handle: tauri::AppHandle,
     app: State<'_, App>,
+    requests: State<'_, ChatRequests>,
     thread_id: Option<i64>,
     question: String,
     scope: Scope,
     llm: Option<ChainEntry>,
     request_id: Option<String>,
 ) -> Result<ChatMessage, String> {
+    if let Some(send_id) = request_id.as_ref() {
+        browser::lock(&requests.0).start(send_id.clone());
+    }
     let res = app.chat(thread_id, &question, scope, llm).await;
     if let Some(send_id) = request_id {
-        let payload = match &res {
-            Ok(m) => ChatSettledEvent { send_id, thread_id: Some(m.thread_id), message: Some(m.clone()), error: None },
-            Err(e) => ChatSettledEvent { send_id, thread_id: None, message: None, error: Some(e.clone()) },
+        let (status, payload) = match &res {
+            Ok(m) => (
+                ChatAskStatus::Done { thread_id: m.thread_id, message: m.clone() },
+                ChatSettledEvent { send_id: send_id.clone(), thread_id: Some(m.thread_id), message: Some(m.clone()), error: None },
+            ),
+            Err(e) => (
+                ChatAskStatus::Failed { error: e.clone() },
+                ChatSettledEvent { send_id: send_id.clone(), thread_id: None, message: None, error: Some(e.clone()) },
+            ),
         };
+        browser::lock(&requests.0).finish(send_id, status);
         let _ = handle.emit("chat-settled", payload);
     }
     res
+}
+
+#[tauri::command]
+fn chat_ask_status(requests: State<'_, ChatRequests>, request_id: String) -> Option<ChatAskStatus> {
+    browser::lock(&requests.0).get(&request_id)
 }
 
 #[tauri::command(async)]
@@ -2584,6 +2647,7 @@ pub fn run() {
         .manage(tabdrag::TabDrag::default())
         .manage(popout::Spare::default())
         .manage(popout::ReservedLabels::default())
+        .manage(ChatRequests::default())
         .manage(mobile::MobileServer::default())
         .manage(mcp::McpServer::default())
         .register_asynchronous_uri_scheme_protocol(browser::PDF_SCHEME, |ctx, request, responder| {
@@ -2751,6 +2815,7 @@ pub fn run() {
             comprehension_evaluate,
             exercise_hint,
             chat_ask,
+            chat_ask_status,
             chat_threads,
             chat_messages,
             chat_delete_thread,
@@ -2859,6 +2924,24 @@ mod tests {
         for name in ["UniJIS-UCS2-V.bcmap", "UniGB-UCS2-H.bcmap", "UniKS-UCS2-V.bcmap", "90ms-RKSJ-V.bcmap"] {
             assert!(PDF_CMAPS.iter().any(|(n, bytes)| *n == name && !bytes.is_empty()), "{name} is served");
         }
+    }
+
+    #[test]
+    fn chat_request_store_tracks_pending_settled_and_evicts_only_oldest_settled() {
+        let mut store = ChatRequestStore::default();
+        store.start("live".into());
+        assert!(matches!(store.get("live"), Some(ChatAskStatus::Pending)));
+        for i in 0..=MAX_SETTLED_CHAT_REQUESTS {
+            let id = format!("done-{i}");
+            store.start(id.clone());
+            store.finish(id, ChatAskStatus::Failed { error: format!("e{i}") });
+        }
+        assert!(matches!(store.get("live"), Some(ChatAskStatus::Pending)), "in-flight request is never evicted");
+        assert!(store.get("done-0").is_none(), "oldest settled entry evicted past cap");
+        assert!(matches!(
+            store.get(&format!("done-{MAX_SETTLED_CHAT_REQUESTS}")),
+            Some(ChatAskStatus::Failed { ref error }) if error == &format!("e{MAX_SETTLED_CHAT_REQUESTS}")
+        ));
     }
 
     #[test]

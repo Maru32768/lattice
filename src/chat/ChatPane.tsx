@@ -1,7 +1,6 @@
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
-import { emit, listen } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import { api, type ChatMessage, type ChatThread, type Citation } from "../api";
-import { fireAndForget } from "../lib/fireAndForget";
 import { newKey, type PendingChat } from "../layout/layout";
 import { toChoice, toEntry } from "../settings/providers";
 import { OPEN_ALL, type OpenDoc, openKey, scopeOf, scopeSections, splitCitations, withQuote } from "./chat";
@@ -97,6 +96,8 @@ interface ChatSettled {
 }
 // Per tab of this window, until the app restarts; a tab moved to another window starts there from its thread, draft, and pending send.
 const keptByTab = new Map<number, Kept>();
+/** Send ids initiated by this window: handled directly by `ask()`, so `chat-settled` events never double-settle them. */
+const ownedSendIds = new Set<string>();
 /** The mounted pane of each tab, taking what an answer that came back while it was out of view left in its `kept`. */
 const resyncs = new Map<number, () => void>();
 
@@ -178,7 +179,6 @@ export function ChatPane({
   /** `seq` grows when the question is set from here: the Vim editor starts over on the new text, in insert mode. `focus`: it takes the keyboard. */
   const [editor, setEditor] = useState({ seq: 0, focus: request != null });
   const latestQuestion = useLatest(question);
-  const latestPending = useLatest(pending);
   const log = useRef<HTMLDivElement>(null);
   /** False once the pane unmounted: a send still out then reports to `kept` and the pane mounted since. */
   const alive = useRef(true);
@@ -246,14 +246,10 @@ export function ChatPane({
           });
     if (seq === openSeq.current) {
       setMessages(ms);
-      if (latestPending.current && ms.length > 0 && ms[ms.length - 1]?.question === latestPending.current) {
-        setPending(null);
-        setSendId(null);
-      }
     }
   }
   const onSettled = useEffectEvent((ev: ChatSettled) => {
-    if (!sendId || ev.sendId !== sendId || !pending) {
+    if (!sendId || ev.sendId !== sendId || !pending || ownedSendIds.has(ev.sendId)) {
       return;
     }
     const q = pending;
@@ -281,12 +277,46 @@ export function ChatPane({
     }
     void loadThreads();
   });
-  useEffect(() => {
-    if (!sendId) {
+  const onOrphanedPending = useEffectEvent((id: string) => {
+    if (!sendId || sendId !== id || !pending || ownedSendIds.has(id)) {
       return;
     }
+    const q = pending;
+    setPending(null);
+    setSendId(null);
+    if (latestQuestion.current.trim()) {
+      setUnsent(q);
+    } else {
+      setQuestion(q);
+      const inInput = document.activeElement?.id === inputId;
+      setEditor((ed) => ({ seq: ed.seq + 1, focus: inInput }));
+    }
+  });
+  useEffect(() => {
+    if (!sendId || ownedSendIds.has(sendId)) {
+      return;
+    }
+    let active = true;
     const sub = listen<ChatSettled>("chat-settled", (e) => onSettled(e.payload));
-    return () => void sub.then((f) => f());
+    void api
+      .chatAskStatus(sendId)
+      .then((status) => {
+        if (!active) {
+          return;
+        }
+        if (status === null) {
+          onOrphanedPending(sendId);
+        } else if (status.state === "done") {
+          onSettled({ sendId, threadId: status.threadId, message: status.message });
+        } else if (status.state === "failed") {
+          onSettled({ sendId, error: status.error });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      void sub.then((f) => f());
+    };
   }, [sendId]);
   async function openThread(id: number | null) {
     setError(null);
@@ -345,6 +375,7 @@ export function ChatPane({
       return;
     }
     const id = newKey();
+    ownedSendIds.add(id);
     setPending(q);
     setSendId(id);
     const prevKept = keptByTab.get(tab);
@@ -368,8 +399,8 @@ export function ChatPane({
     try {
       const m = await api.chatAsk(threadId, q, s, llm, id);
       settle(tab, q, { threadId: m.thread_id, pending: null, sendId: null }, !alive.current);
-      fireAndForget(emit("chat-settled", { sendId: id, threadId: m.thread_id, message: m } satisfies ChatSettled));
       if (!alive.current) {
+        ownedSendIds.delete(id);
         return;
       }
       setThreadId(m.thread_id);
@@ -379,8 +410,8 @@ export function ChatPane({
       const hasDraft = (alive.current ? latestQuestion.current : (keptByTab.get(tab)?.question ?? "")).trim().length > 0;
       const errText = String(e);
       settle(tab, q, { error: errText, pending: null, sendId: null, ...(hasDraft ? { unsent: q } : { question: q }) }, !alive.current);
-      fireAndForget(emit("chat-settled", { sendId: id, error: errText } satisfies ChatSettled));
       if (!alive.current) {
+        ownedSendIds.delete(id);
         return;
       }
       fail(e);
@@ -393,6 +424,7 @@ export function ChatPane({
         setEditor((ed) => ({ seq: ed.seq + 1, focus: inInput }));
       }
     }
+    ownedSendIds.delete(id);
     setPending(null);
     setSendId(null);
   }

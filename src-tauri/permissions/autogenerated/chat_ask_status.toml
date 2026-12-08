@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-chat-ask-status"
+description = "Enables the chat_ask_status command without any pre-configured scope."
+commands.allow = ["chat_ask_status"]
+
+[[permission]]
+identifier = "deny-chat-ask-status"
+description = "Denies the chat_ask_status command without any pre-configured scope."
+commands.deny = ["chat_ask_status"]

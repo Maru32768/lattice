@@ -255,6 +255,9 @@ export function createMockBackend(env: MockEnv = {}) {
   let unusedTranslations = 12;
   /** What a Page view translated since: a test sets `window.__moreUnused`. */
   const moreUnused = () => globals.__moreUnused ?? 0;
+  const chatRequests = new Map<string, import("../src/api.ts").ChatAskStatus>();
+  let holdChatResolve: (() => void) | null = null;
+  let holdChatPromise: Promise<void> | null = null;
   const reservedDocLabels = new Map<string, number>();
   let nextDocReserveToken = 0;
   const openDocLabels = new Set<string>();
@@ -1107,28 +1110,55 @@ export function createMockBackend(env: MockEnv = {}) {
       }
       return { level, hint: ["まず不変条件を書き出す", "CASで先頭を差し替える", "loop: read head; CAS(head, new)"][level - 1] };
     },
-    chat_ask: ({ threadId, question, scope, llm }: { threadId: number | null; question: string; scope: ChatScope; llm: ChainEntry | null }): ChatMessage => {
-      const thread = threadId ?? Math.max(0, ...threads.map((t) => t.id)) + 1;
-      if (threadId == null) {
-        threads.unshift({ id: thread, title: question, updated_at: new Date(NOW).toISOString(), llm });
-      } else {
-        threads.find((t) => t.id === thread)!.llm = llm;
-      }
-      const m: ChatMessage = {
-        id: messages.length + 1,
-        thread_id: thread,
-        question,
-        answer: "保存した記事には、この質問に答える記述が見つかりませんでした。",
-        citations: [],
-        scope,
-        mode: "retrieval",
-        provider: llm?.kind ?? "claude_cli",
-        model: llm?.model ?? null,
-        created_at: new Date(NOW).toISOString(),
+    chat_ask: ({
+      threadId,
+      question,
+      scope,
+      llm,
+      requestId,
+    }: {
+      threadId: number | null;
+      question: string;
+      scope: ChatScope;
+      llm: ChainEntry | null;
+      requestId?: string;
+    }): ChatMessage | Promise<ChatMessage> => {
+      const complete = (): ChatMessage => {
+        const thread = threadId ?? Math.max(0, ...threads.map((t) => t.id)) + 1;
+        if (threadId == null) {
+          threads.unshift({ id: thread, title: question, updated_at: new Date(NOW).toISOString(), llm });
+        } else {
+          threads.find((t) => t.id === thread)!.llm = llm;
+        }
+        const m: ChatMessage = {
+          id: messages.length + 1,
+          thread_id: thread,
+          question,
+          answer: "保存した記事には、この質問に答える記述が見つかりませんでした。",
+          citations: [],
+          scope,
+          mode: "retrieval",
+          provider: llm?.kind ?? "claude_cli",
+          model: llm?.model ?? null,
+          created_at: new Date(NOW).toISOString(),
+        };
+        messages.push(m);
+        if (requestId) {
+          chatRequests.set(requestId, { state: "done", threadId: m.thread_id, message: m });
+          emit("chat-settled", { sendId: requestId, threadId: m.thread_id, message: m });
+        }
+        return m;
       };
-      messages.push(m);
-      return m;
+      if (holdChatPromise) {
+        if (requestId) {
+          chatRequests.set(requestId, { state: "pending" });
+        }
+        const wait = holdChatPromise;
+        return wait.then(() => complete());
+      }
+      return complete();
     },
+    chat_ask_status: ({ requestId }: { requestId: string }) => chatRequests.get(requestId) ?? null,
     chat_threads: () => threads,
     sticky_ask: ({ articleId, blockId, parent, origin, kind, quote, quotePrefix, quoteSuffix, question }: Parameters<typeof api.stickyAsk>[0]): Sticky => {
       const of = stickies.find((s) => s.article_id === articleId && s.messages.some((m) => m.id === parent));
@@ -1833,7 +1863,11 @@ export function createMockBackend(env: MockEnv = {}) {
       throw new Error(`unmocked command: ${cmd}`);
     }
     // Results cross the IPC boundary as JSON: callers never share the mock's objects.
-    return structuredClone(h(args) ?? null);
+    const out = h(args);
+    if (out instanceof Promise) {
+      return out.then((v) => structuredClone(v ?? null));
+    }
+    return structuredClone(out ?? null);
   }
 
   /** Simulates a background enrichment job or external CLI process updating a vocab entry and emitting `data-changed`. */
@@ -1895,6 +1929,19 @@ export function createMockBackend(env: MockEnv = {}) {
     }
   }
 
+  function holdChatAsk() {
+    holdChatPromise = new Promise<void>((resolve) => {
+      holdChatResolve = resolve;
+    });
+  }
+
+  function releaseChatAsk() {
+    const go = holdChatResolve;
+    holdChatResolve = null;
+    holdChatPromise = null;
+    go?.();
+  }
+
   return {
     handlers,
     pluginHandlers,
@@ -1907,6 +1954,8 @@ export function createMockBackend(env: MockEnv = {}) {
     overlayVocabCapture,
     completeFeedPoll,
     setWindowOpen,
+    holdChatAsk,
+    releaseChatAsk,
   };
 }
 

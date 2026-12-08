@@ -161,26 +161,13 @@ test("moving a conversation tab while a chat send is in flight carries the pendi
   const doc = await rig.openWindow("doc-1", { storage: { "lattice.window.doc-1": docLayout } });
   await expect(doc.locator(".art-title")).toHaveText(a.title!);
 
-  // Open a conversation in doc-1, hold chat_ask so the send stays in flight, then send the tab back to main.
-  await doc.evaluate((id) => {
+  await doc.evaluate(() => {
     void window.__e2e.deliverLocal("main-request", { kind: "open", docs: [{ kind: "research", threadId: null, scopeKey: "all" }] });
-    void id;
-  }, a.id);
+  });
   const input = doc.getByLabel("質問", { exact: true });
   await expect(input).toBeVisible();
 
-  // Hold chat_ask inside doc-1 using an invoke wrapper so we control exact settlement timing.
-  await doc.evaluate(() => {
-    const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown, o?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
-    const orig = internals.invoke;
-    internals.invoke = (cmd, args, opts) =>
-      cmd === "chat_ask"
-        ? new Promise((resolve) => {
-            (window as unknown as { __finishAsk?: () => void }).__finishAsk = () => resolve(orig(cmd, args, opts));
-          })
-        : orig(cmd, args, opts);
-  });
-
+  rig.backend.holdChatAsk();
   await input.fill("転送中に送信中の質問");
   await doc.getByRole("button", { name: "送信", exact: true }).click();
   await expect(doc.locator(".chat .pending")).toBeVisible();
@@ -194,11 +181,44 @@ test("moving a conversation tab while a chat send is in flight carries the pendi
   await expect(main.locator(".chat .pending")).toBeVisible();
   await expect(titles(doc)).toHaveText([a.title!]);
 
-  // Settle the in-flight ask: destination receives chat-settled and renders the answer.
-  await doc.evaluate(() => (window as unknown as { __finishAsk?: () => void }).__finishAsk?.());
+  // Settle the in-flight ask in the backend: destination receives chat-settled and renders the answer.
+  rig.backend.releaseChatAsk();
   await rig.settle();
   await expect(main.locator(".chat .pending")).toHaveCount(0);
   await expect(main.locator(".chat .answer")).toHaveCount(1);
+});
+
+test("an in-flight conversation that settles before the new pop-out window mounts recovers via chat_ask_status", async ({ rig }) => {
+  const main = await rig.openWindow("main");
+  await main.locator(".rail").getByRole("button", { name: "対話" }).click();
+  const input = main.getByLabel("質問", { exact: true });
+  await expect(input).toBeVisible();
+
+  rig.backend.holdChatAsk();
+  await input.fill("起動前に完了した質問");
+  await main.getByRole("button", { name: "送信", exact: true }).click();
+  await expect(main.locator(".chat .pending")).toBeVisible();
+
+  // Pop out the conversation while still pending, then let the backend finish BEFORE doc-1 boots.
+  await tabMenu(main, 0, "別ウィンドウで開く");
+  await expect.poll(() => main.evaluate(() => localStorage.getItem("lattice.transfer.doc-1"))).not.toBeNull();
+  const storedLayout = (await main.evaluate(() => localStorage.getItem("lattice.window.doc-1")))!;
+  const storedHandoff = (await main.evaluate(() => localStorage.getItem("lattice.transfer.doc-1")))!;
+
+  rig.backend.releaseChatAsk();
+  await rig.settle();
+
+  // Now boot doc-1: it missed the broadcast, so chat_ask_status settles it immediately without staying stuck pending.
+  const doc = await rig.openWindow("doc-1", {
+    storage: {
+      "lattice.window.doc-1": storedLayout,
+      "lattice.transfer.doc-1": storedHandoff,
+    },
+  });
+  await rig.settle();
+  await expect(doc.locator(".chat .pending")).toHaveCount(0);
+  await expect(doc.locator(".chat .question")).toHaveText(["起動前に完了した質問"]);
+  await expect(doc.locator(".chat .answer")).toHaveCount(1);
 });
 
 test("switching Reader -> Page -> Reader -> Page keeps the hidden webview until the Reader leaves for another window", async ({ rig }) => {
