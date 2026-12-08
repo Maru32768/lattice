@@ -39,24 +39,34 @@ export function useDocuments() {
     () => [...new Set(allTabs(layout).flatMap((t) => (t.kind === "reader" ? [t.articleId] : t.kind === "page" && t.saved != null ? [t.saved] : [])))],
     [layout],
   );
-  const viewQueries = useQueries({
+  const combined = useQueries({
     queries: readerIds.map((id) => articleViewQueryOptions(id)),
+    combine: (results) => {
+      const entries: [number, ArticleView][] = [];
+      const gone: number[] = [];
+      const stale: number[] = [];
+      let firstError: Error | null = null;
+      for (const [i, id] of readerIds.entries()) {
+        const q = results[i];
+        if (q?.data) {
+          entries.push([id, q.data]);
+          if (q.isStale || q.isFetching) {
+            stale.push(id);
+          }
+        } else if (q?.isFetched && q.data === null && !q.isFetching) {
+          gone.push(id);
+        }
+        if (firstError === null && q?.error != null) {
+          firstError = q.error;
+        }
+      }
+      return { entries, gone, stale, error: firstError };
+    },
   });
-
-  const views = new Map<number, ArticleView>();
-  const goneIds: number[] = [];
-  let viewError: Error | null = null;
-  for (const [i, id] of readerIds.entries()) {
-    const q = viewQueries[i];
-    if (q?.data) {
-      views.set(id, q.data);
-    } else if (q?.isFetched && q.data === null && !q.isFetching) {
-      goneIds.push(id);
-    }
-    if (viewError === null && q?.error != null) {
-      viewError = q.error;
-    }
-  }
+  const views = useMemo(() => new Map(combined.entries), [combined.entries]);
+  const staleViews = useMemo(() => new Set(combined.stale), [combined.stale]);
+  const goneIds = combined.gone;
+  const viewError = combined.error;
   const viewsRef = useLatest(views);
 
   // Gone from the library (deleted here or in another window): close Reader tabs and clear Page saved badges.
@@ -184,5 +194,5 @@ export function useDocuments() {
     forgetOpened(t.key);
   }
 
-  return { layout, setLayout, layoutRef, views, viewsRef, viewError, refreshSaved, forgetPage };
+  return { layout, setLayout, layoutRef, views, viewsRef, staleViews, viewError, refreshSaved, forgetPage };
 }
