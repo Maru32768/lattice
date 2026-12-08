@@ -92,6 +92,7 @@ export const drawer = (page: Page) => page.getByRole("complementary", { name: /^
 
 /** Up to the drawer's upper level, out of a list or the search. */
 export async function toRoot(page: Page) {
+  await expect(drawer(page)).toBeVisible();
   const nav = drawer(page).locator("[data-pane='nav']");
   if (await nav.isVisible()) {
     return;
