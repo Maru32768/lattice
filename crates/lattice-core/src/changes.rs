@@ -17,6 +17,7 @@ pub enum DataChange {
     Vocab,
     Feeds,
     FeedFolders,
+    FeedIcon { id: i64 },
 }
 
 /// Monotonic version token for missed-event recovery (design-review §44 D2).

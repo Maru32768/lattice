@@ -421,3 +421,20 @@ test("reconcile catches missed events when an isolated event arrives without a s
   u1();
   u2();
 });
+
+test("feed_icon changes notify the icon callback once and reconcile clears all feed icons", async () => {
+  const qc = createQueryClient();
+  const seen: (number | null)[] = [];
+  const coord = new ChangeCoordinator(qc, { coalesceMs: 0, onFeedIconChanged: (id) => seen.push(id) });
+  coord.seedToken({ data_version: 1, seq: 0 });
+
+  coord.applyChange(envelope(1, [{ kind: "feeds" }, { kind: "feed_icon", id: 7 }]), { immediate: true });
+  // Duplicate broadcast for the same token must not fire the icon callback a second time.
+  coord.applyChange(envelope(1, [{ kind: "feeds" }, { kind: "feed_icon", id: 7 }]));
+  assert.deepEqual(seen, [7]);
+
+  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 1, seq: 3 })), true);
+  assert.deepEqual(seen, [7, null]);
+
+  coord.dispose();
+});

@@ -622,7 +622,7 @@ fn exec_rename_feed(store: &Store, id: i64, name: Option<&str>, emit: impl FnOnc
 
 fn exec_set_feed_icon(store: &Store, id: i64, bytes: Option<&[u8]>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
     feeds::set_icon(store, id, bytes)?;
-    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds], emit))
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::FeedIcon { id }], emit))
 }
 
 fn exec_set_feed_filter(store: &Store, feed_id: Option<i64>, filter: feed_filter::Filter, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
@@ -2635,7 +2635,7 @@ mod tests {
         assert_eq!(rf.change.changes, vec![DataChange::Feeds, DataChange::FeedFolders]);
 
         let icon = exec_set_feed_icon(&store, feed_id, None, |e| emitted.push(e.clone())).unwrap();
-        assert_eq!(icon.change.changes, vec![DataChange::Feeds]);
+        assert_eq!(icon.change.changes, vec![DataChange::Feeds, DataChange::FeedIcon { id: feed_id }]);
 
         let flt = exec_set_feed_filter(&store, Some(feed_id), feed_filter::Filter::default(), |e| emitted.push(e.clone())).unwrap();
         assert_eq!(flt.change.changes, vec![DataChange::Feeds]);

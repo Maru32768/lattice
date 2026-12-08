@@ -4,7 +4,7 @@ import { api, type ArticleRow, type FeedCandidate, type FeedRow } from "../api";
 import { EMPTY_FEEDS, EMPTY_FOLDERS, feedFoldersQueryOptions, feedKeys, feedListQueryOptions } from "../queries/feeds";
 import { useCommitMutation } from "../queries/provider";
 import { relTime } from "../lib/time";
-import { Favicon, feedIconChanged, hostOf } from "../ui/Favicon";
+import { Favicon, hostOf } from "../ui/Favicon";
 import { FilterEditor, RejectedList } from "./FeedFilterEditor";
 import { FeedFoldersCard } from "./FeedFoldersCard";
 import { DndContext, closestCenter, type DragEndEvent } from "@dnd-kit/core";
@@ -52,7 +52,6 @@ function FeedEditor({ feed: f, onSaved }: { feed: FeedRow; onSaved: () => void }
   const setIcon = (bytes: () => Promise<number[] | null>) =>
     act(async () => {
       await commitMutation(api.setFeedIcon(f.id, await bytes()));
-      feedIconChanged(f.id);
     });
   const pick = (file: File | undefined) => {
     if (!file) {

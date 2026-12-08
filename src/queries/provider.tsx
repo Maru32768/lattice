@@ -7,6 +7,7 @@ import { createQueryClient } from "./client";
 import { listenBroadcast } from "./events";
 import { markDataSyncReady } from "./gate";
 import { ChangeCoordinator } from "./sync";
+import { clearFeedIcons, feedIconChanged } from "../ui/Favicon";
 
 const CoordinatorContext = createContext<ChangeCoordinator | null>(null);
 const RETRY_DELAYS_MS = [200, 1000, 3000];
@@ -34,7 +35,9 @@ export function useCommitMutation() {
 export function DataProvider({ children }: { children: ReactNode }) {
   const [{ queryClient, coordinator }] = useState(() => {
     const qc = createQueryClient();
-    const coord = new ChangeCoordinator(qc);
+    const coord = new ChangeCoordinator(qc, {
+      onFeedIconChanged: (id) => (id === null ? clearFeedIcons() : feedIconChanged(id)),
+    });
     // Do not keep a QueryCache listener active from StrictMode's discarded first initializer run; attach in the effect.
     coord.detach();
     return { queryClient: qc, coordinator: coord };

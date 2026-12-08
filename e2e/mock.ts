@@ -128,6 +128,7 @@ export function createMockBackend(env: MockEnv = {}) {
     });
 
   const articles = structuredClone(ARTICLES);
+  const feedIcons = new Map<number, string>();
   let dataVersion = 1;
   let changeSeq = 0;
   const currentSyncToken = (): SyncToken => ({ data_version: dataVersion, seq: changeSeq });
@@ -1367,7 +1368,21 @@ export function createMockBackend(env: MockEnv = {}) {
       }
       return mutated(null, [{ kind: "feeds" }]);
     },
-    set_feed_icon: (): Mutated<null> => mutated(null, [{ kind: "feeds" }]),
+    set_feed_icon: ({ id, bytes }: { id: number; bytes: number[] | null }): Mutated<null> => {
+      const f = feeds.find((x) => x.id === id);
+      if (bytes) {
+        feedIcons.set(id, `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`);
+        if (f) {
+          f.has_icon = true;
+        }
+      } else {
+        feedIcons.delete(id);
+        if (f) {
+          f.has_icon = false;
+        }
+      }
+      return mutated(null, [{ kind: "feeds" }, { kind: "feed_icon", id }]);
+    },
     get_feed_filter: ({ feedId }: { feedId: number | null }): FeedFilter => filters.get(feedId ?? 0) ?? NO_FILTER,
     set_feed_filter: ({ feedId, filter }: { feedId: number | null; filter: FeedFilter }): Mutated<null> => {
       for (const r of filter.rules.filter((x) => x.regex)) {
@@ -1423,7 +1438,7 @@ export function createMockBackend(env: MockEnv = {}) {
       }
       return mutated(out, [{ kind: "feeds" }]);
     },
-    feed_icon: none,
+    feed_icon: ({ id }: { id: number }): string | null => feedIcons.get(id) ?? null,
     job_overview: () => jobs,
     retry_job: settleJob,
     retry_failed_jobs: (): number => jobs.issues.filter((j) => j.status === "failed").length,

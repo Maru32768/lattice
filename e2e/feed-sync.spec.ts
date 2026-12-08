@@ -71,6 +71,17 @@ test("feed and folder edits share one cache across sidebar and FeedsView and pro
 
   await expect(main.locator(".nav-folder .nav-sub .label")).toHaveText(["PG Weekly"]);
   await expect(main.locator("main.manage .tbl tbody .fn")).toContainText(["PG Weekly"]);
+
+  // Updating and clearing a feed icon in doc-1 propagates to main's Favicon cache too.
+  const mainPgRow = main.getByRole("row", { name: /PG Weekly/ });
+  await expect(mainPgRow.locator("img.favicon")).toHaveCount(0);
+  rig.backend.handle("set_feed_icon", { id: 1, bytes: [137, 80, 78, 71] });
+  await rig.settle();
+  await expect(mainPgRow.locator("img.favicon")).toHaveAttribute("src", /^data:image\/png;base64,/);
+
+  rig.backend.handle("set_feed_icon", { id: 1, bytes: null });
+  await rig.settle();
+  await expect(mainPgRow.locator("img.favicon")).toHaveCount(0);
 });
 
 test("background feed poll, delayed/reordered/duplicated events, and dropped-event focus recovery work for feeds", async ({ rig }) => {

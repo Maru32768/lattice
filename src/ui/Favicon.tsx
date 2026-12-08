@@ -19,6 +19,24 @@ listen<string>("favicon-changed", (e) => forget(e.payload)).catch(() => {});
 /** After the user picked or removed a feed's icon. */
 export const feedIconChanged = (id: number) => forget(`feed:${id}`);
 
+/** Clears all cached custom feed icons (e.g. after missed-event reconciliation or external drift). */
+export function clearFeedIcons() {
+  const keys = new Set<string>();
+  for (const key of icons.keys()) {
+    if (key.startsWith("feed:")) {
+      keys.add(key);
+    }
+  }
+  for (const key of waiting.keys()) {
+    if (key.startsWith("feed:")) {
+      keys.add(key);
+    }
+  }
+  for (const key of keys) {
+    forget(key);
+  }
+}
+
 function icon(key: string) {
   let p = icons.get(key);
   if (!p) {

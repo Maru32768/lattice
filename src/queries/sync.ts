@@ -10,7 +10,7 @@ export interface ChangeDispatch {
 }
 
 /** Maps a semantic `DataChange` to the query keys (one or many, optionally ID-scoped) and optional direct patches it affects. */
-function resolveChange(change: DataChange): ChangeDispatch {
+function resolveChange(change: DataChange, onFeedIconChanged?: (id: number | null) => void): ChangeDispatch {
   switch (change.kind) {
     case "vocab":
       return { invalidate: [vocabKeys.all] };
@@ -18,6 +18,8 @@ function resolveChange(change: DataChange): ChangeDispatch {
       return { invalidate: [feedKeys.list(), feedKeys.filters(), feedKeys.rejectedAll()] };
     case "feed_folders":
       return { invalidate: [feedKeys.folders()] };
+    case "feed_icon":
+      return { invalidate: [], patch: () => onFeedIconChanged?.(change.id) };
   }
 }
 
@@ -29,6 +31,8 @@ export interface ChangeCoordinatorOptions {
   /** Leading-interval coalescing window in milliseconds for external broadcast events. */
   coalesceMs?: number;
   now?: () => number;
+  /** Called when a specific feed icon changes (`id`), or on full reconciliation (`null`). */
+  onFeedIconChanged?: (id: number | null) => void;
 }
 
 function tokenKey(token: SyncToken): string {
@@ -43,6 +47,7 @@ export class ChangeCoordinator {
   private readonly queryClient: QueryClient;
   private readonly coalesceMs: number;
   private readonly now: () => number;
+  private readonly onFeedIconChanged?: (id: number | null) => void;
   private readonly seenTokens = new Set<string>();
   private readonly timers = new Map<string, { timer: ReturnType<typeof setTimeout>; queryKey: QueryKey }>();
   private readonly lastRunAt = new Map<string, number>();
@@ -60,6 +65,7 @@ export class ChangeCoordinator {
     this.queryClient = queryClient;
     this.coalesceMs = options.coalesceMs ?? 350;
     this.now = options.now ?? (() => Date.now());
+    this.onFeedIconChanged = options.onFeedIconChanged;
     this.attach();
   }
 
@@ -170,7 +176,7 @@ export class ChangeCoordinator {
     }
 
     for (const change of envelope.changes) {
-      resolveChange(change).patch?.(this.queryClient);
+      resolveChange(change, this.onFeedIconChanged).patch?.(this.queryClient);
     }
 
     for (const queryKey of keysToInvalidate.values()) {
@@ -241,7 +247,7 @@ export class ChangeCoordinator {
   private collectKeys(changes: readonly DataChange[]): Map<string, QueryKey> {
     const unique = new Map<string, QueryKey>();
     for (const change of changes) {
-      for (const queryKey of resolveChange(change).invalidate) {
+      for (const queryKey of resolveChange(change, this.onFeedIconChanged).invalidate) {
         unique.set(hashKey(queryKey), queryKey);
       }
     }
@@ -253,6 +259,7 @@ export class ChangeCoordinator {
   }
 
   private invalidateAllManaged(): void {
+    this.onFeedIconChanged?.(null);
     for (const keyHash of this.timers.keys()) {
       this.cancelTimer(keyHash);
     }
