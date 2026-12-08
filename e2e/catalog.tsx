@@ -296,6 +296,184 @@ function Catalog() {
           <div style={{ marginTop: 4, color: "var(--prose-dim)", fontSize: 13 }}>補足訳: 定足数読み取りにより線形化可能性を保つ。</div>
         </div>
       </Section>
+
+      <Section title="List Rows">
+        <div className="list" style={{ border: "1px solid var(--line)", borderRadius: 6, overflow: "hidden" }}>
+          <button type="button" className="row sel">
+            <span className="dot" aria-hidden="true" />
+            <span className="t">PostgreSQL MVCC and Snapshot Isolation Internals</span>
+            <span className="meta">
+              <span className="with-ico">
+                <span className="favicon letter">P</span>
+                <span>postgres.org</span>
+              </span>
+              <span className="imp s5">★5</span>
+              <span className="fav">
+                <Icon name="star" size="sm" />
+              </span>
+              <span>04/12</span>
+              <span className="tags">#postgres #storage</span>
+            </span>
+          </button>
+          <button type="button" className="row cur">
+            <span className="dot" aria-hidden="true" />
+            <span className="t">Designing Reliable Multi-Window Desktop Apps</span>
+            <span className="meta">
+              <span className="with-ico">
+                <span className="favicon letter">L</span>
+                <span>lattice.dev</span>
+              </span>
+              <span className="imp">★4</span>
+              <span>04/11</span>
+            </span>
+          </button>
+          <button type="button" className="row read">
+            <span className="t">Zero-downtime Schema Migrations in Practice</span>
+            <span className="meta">
+              <span className="with-ico">
+                <span className="favicon letter">N</span>
+                <span>netflixtechblog.com</span>
+              </span>
+              <span>04/10</span>
+              <span className="tags">#db</span>
+            </span>
+          </button>
+        </div>
+      </Section>
+
+      <Section title="Tab Strip & Drawer">
+        <div style={{ border: "1px solid var(--line)", borderRadius: 6, overflow: "hidden" }}>
+          <div className="tabs">
+            <div className="tab-list" role="tablist">
+              <div className="tab on" role="tab" aria-selected="true">
+                <span className="favicon letter">P</span>
+                <span className="tab-t">PostgreSQL MVCC</span>
+                <span className="tab-tr">50%</span>
+                <button type="button" className="x" aria-label="閉じる">
+                  <Icon name="x" size="sm" />
+                </button>
+              </div>
+              <div className="tab" role="tab" aria-selected="false">
+                <span className="favicon letter">D</span>
+                <span className="tab-t">Distributed Consensus</span>
+                <button type="button" className="x" aria-label="閉じる">
+                  <Icon name="x" size="sm" />
+                </button>
+              </div>
+            </div>
+            <span className="grow" />
+            <button type="button" className="ib" aria-label="新しいタブ">
+              <Icon name="plus" size="sm" />
+            </button>
+          </div>
+          <div className="drawer" style={{ width: "100%", borderRight: 0, height: 180 }}>
+            <div className="drawer-top">
+              <div className="drawer-q">
+                <Icon name="search" size="sm" />
+                <input type="text" className="input" defaultValue="mvcc" aria-label="ドロワー検索" />
+              </div>
+              <button type="button" className="ib on" aria-label="固定">
+                <Icon name="pin" size="sm" />
+              </button>
+            </div>
+            <div className="nav">
+              <div className="sec">ライブラリ</div>
+              <button type="button" className="ni on">
+                <span className="label">すべての記事</span>
+                <span className="n">42</span>
+              </button>
+              <button type="button" className="ni">
+                <span className="label">未読</span>
+                <span className="n">9</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Reader Body">
+        <div style={{ background: "var(--doc)", border: "1px solid var(--line)", borderRadius: 6, overflow: "hidden" }}>
+          <article className="reader" style={{ padding: "20px 24px 24px", maxWidth: "none" }}>
+            <div className="art-meta">
+              <span className="src">postgres.org</span>
+              <span>2026-04-12</span>
+              <span>8 min</span>
+            </div>
+            <h1 className="prose art-title" style={{ fontSize: 22, margin: "8px 0 10px" }}>
+              Snapshot Isolation Without Blocking Readers
+            </h1>
+            <div className="art-chips" style={{ marginBottom: 12 }}>
+              <span className="chip">
+                <span className="k">タグ</span>postgres
+              </span>
+              <span className="chip">
+                <span className="k">グループ</span>DB設計
+              </span>
+            </div>
+            <div className="prose blocks">
+              <div className="blk p">
+                Readers inspect tuple visibility against a{" "}
+                <span className="vw" data-stage="learning">
+                  snapshot
+                </span>{" "}
+                using <code>TransactionId</code> bounds rather than acquiring shared locks.
+              </div>
+              <div className="blk p bi">
+                <div>Each transaction observes a consistent view of committed state.</div>
+                <div className="bi-tr">各トランザクションはコミット済み状態の一貫したビューを観測する。</div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </Section>
+
+      <Section title="Sticky Cards & Dialog">
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <article className="sticky">
+            <div className="sticky-h">
+              <span className="sticky-kind">質問</span>
+              <button type="button" className="ib fold" aria-label="折りたたむ">
+                <Icon name="down" size="sm" />
+              </button>
+            </div>
+            <blockquote className="sticky-quote">Readers inspect tuple visibility against a snapshot</blockquote>
+            <p className="sticky-q">なぜ読み取りは共有ロックを取らないのか?</p>
+            <div className="answer">行のバージョンにxmin/xmaxを持たせることで、読み取りと書き込みが互いに待たずに済むためです。</div>
+            <div className="sticky-acts">
+              <button type="button" className="btn sm">
+                チャットで続ける
+              </button>
+            </div>
+          </article>
+          <article className="sticky" data-folded="">
+            <div className="sticky-h">
+              <span className="sticky-kind">メモ</span>
+              <span className="sticky-quote">VACUUMとの関係をあとで確認する</span>
+              <button type="button" className="ib fold" aria-label="開く">
+                <Icon name="right" size="sm" />
+              </button>
+            </div>
+          </article>
+          <div className="dlg" role="dialog" aria-label="削除の確認" style={{ width: "100%", marginTop: 0 }}>
+            <h2>2件の記事を削除しますか?</h2>
+            <div className="dlg-body">
+              <p>関連するメモと付箋も削除されます。</p>
+              <ul className="delete-list">
+                <li>PostgreSQL MVCC and Snapshot Isolation Internals</li>
+                <li>Zero-downtime Schema Migrations in Practice</li>
+              </ul>
+            </div>
+            <div className="dlg-acts">
+              <button type="button" className="btn">
+                キャンセル
+              </button>
+              <button type="button" className="btn danger">
+                削除する
+              </button>
+            </div>
+          </div>
+        </div>
+      </Section>
     </main>
   );
 }
