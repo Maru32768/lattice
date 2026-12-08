@@ -9,20 +9,28 @@ const DAY = 86_400;
 /** As `encounters::is_due`: never met, or met at least its interval ago. */
 export const isDue = (lastSeenAt: number | null, intervalDays: number, now: number) => lastSeenAt == null || now - lastSeenAt >= intervalDays * DAY;
 
+/** As `encounters::LADDER`: days between encounters, step by step. */
+const LADDER = [1, 3, 7, 14, 30, 60, 120, 365];
+
+/** As `encounters::next_interval`: the next step up when recalled, else the first. */
+export const nextInterval = (current: number, recalled: boolean) => (recalled ? (LADDER.find((d) => d > current) ?? LADDER[LADDER.length - 1]) : LADDER[0]);
+
 /** The notes and words as the encounters sent from this phone, not yet in a list, leave them: met at once. */
 export function withEncounters(concepts: ConceptRow[], vocab: MobileVocab[], local: LocalOp[]): { concepts: ConceptRow[]; vocab: MobileVocab[] } {
-  const met = new Map<string, number>();
+  const met = new Map<string, { at: number; recalled: boolean }[]>();
+  const meet = (key: string, at: number, recalled: boolean) => met.set(key, [...(met.get(key) ?? []), { at: Math.floor(at / 1000), recalled }]);
   for (const { op, at } of local) {
     if (op.kind === "concept_encounter") {
-      met.set(`c${op.concept_id}`, Math.floor(at / 1000));
+      meet(`c${op.concept_id}`, at, op.recalled);
     } else if (op.kind === "vocab_encounter") {
-      met.set(`v${op.entry_id}`, Math.floor(at / 1000));
+      meet(`v${op.entry_id}`, at, op.recalled);
     }
   }
-  const seen = <T extends { id: number; last_seen_at: number | null; encounters: number }>(row: T, key: string): T => {
-    const at = met.get(key);
-    return at == null ? row : { ...row, last_seen_at: at, encounters: row.encounters + 1 };
-  };
+  const seen = <T extends { id: number; last_seen_at: number | null; interval_days: number; encounters: number }>(row: T, key: string): T =>
+    (met.get(key) ?? []).reduce(
+      (r, e) => ({ ...r, last_seen_at: e.at, interval_days: nextInterval(r.interval_days, e.recalled), encounters: r.encounters + 1 }),
+      row,
+    );
   return { concepts: concepts.map((c) => seen(c, `c${c.id}`)), vocab: vocab.map((v) => seen(v, `v${v.id}`)) };
 }
 

@@ -5,7 +5,7 @@ import type { ArticleRow, ChatMessage, GroupRow, Sticky, StickyKind } from "../b
 import { type LocalOp, answeredIn, answeredInChat, askStateOf, fragmentOf, inboxWaits, newOpId, resultOf, settled, settledByPc, withOps } from "./client.ts";
 import { savableUrl } from "./urls.ts";
 import { FIRST_VIEW, type ListView, importantUnread, isOldList, options, visibleArticles } from "./list.ts";
-import { isDue, metIn, withEncounters } from "./learn.ts";
+import { isDue, metIn, nextInterval, withEncounters } from "./learn.ts";
 import type { ConceptRow, MobileVocab } from "../bindings";
 import { NO_FACETS, NO_KEPT, keep, viewKey, type Facets } from "../library/library.ts";
 import { articleInHash } from "./route.ts";
@@ -400,4 +400,22 @@ test("an encounter answered on the phone is no longer due before the list says s
   );
   assert.equal(got.vocab[0].last_seen_at, 6000);
   assert.ok(!isDue(got.concepts[0].last_seen_at, 1, 5000));
+});
+
+test("an encounter answered on the phone moves the interval on as the PC will", () => {
+  assert.deepEqual(
+    [nextInterval(1, true), nextInterval(10, true), nextInterval(365, true), nextInterval(120, false), nextInterval(0, true)],
+    [3, 14, 365, 1, 1],
+  );
+  const day = 86_400;
+  const ops: LocalOp[] = [
+    { id: "a", op: { kind: "vocab_encounter", entry_id: 10, recalled: true }, at: 0, sent: false },
+    { id: "b", op: { kind: "vocab_encounter", entry_id: 10, recalled: true }, at: 3 * day * 1000, sent: false },
+    { id: "c", op: { kind: "concept_encounter", concept_id: 1, recalled: false }, at: 0, sent: false },
+  ];
+  const got = withEncounters([concept(1, "Raft", { last_seen_at: -100 * day, interval_days: 60 })], [word(10, "elect")], ops);
+  assert.deepEqual([got.vocab[0].interval_days, got.vocab[0].encounters], [7, 2]);
+  assert.ok(!isDue(got.vocab[0].last_seen_at, got.vocab[0].interval_days, 4 * day), "recalled offline, not asked again the next day");
+  assert.equal(got.concepts[0].interval_days, 1);
+  assert.ok(isDue(got.concepts[0].last_seen_at, got.concepts[0].interval_days, day), "forgotten offline, asked again the next day");
 });
