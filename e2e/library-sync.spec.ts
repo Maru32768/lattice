@@ -122,3 +122,27 @@ test("dropped library data-changed event recovers when window regains focus via 
   await doc.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(doc.locator(".reader h1")).toHaveText("Recovered After Drop");
 });
+
+test("reopening a closed article after marking it unread marks it read again despite cached view", async ({ rig }) => {
+  const main = await rig.openWindow("main");
+  await expect(list(main).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  const row = list(main).locator(`.row[data-id="${SNAPSHOT_ID}"]`);
+
+  // 1. Open article -> marked read.
+  await row.click();
+  await rig.settle();
+  await expect(main.locator(".reader h1")).toBeVisible();
+  await expect(row).toHaveClass(/\bread\b/);
+
+  // 2. Close its tab (leaving cached ArticleView inside gcTime), then mark it unread.
+  await main.getByRole("button", { name: /を閉じる$/ }).click();
+  await rig.settle();
+  rig.backend.handle("set_read", { id: SNAPSHOT_ID, read: false });
+  await rig.settle();
+  await expect(row).not.toHaveClass(/\bread\b/);
+
+  // 3. Reopen the same article -> must mark read again rather than trusting the stale cached view.
+  await row.click();
+  await rig.settle();
+  await expect(row).toHaveClass(/\bread\b/);
+});

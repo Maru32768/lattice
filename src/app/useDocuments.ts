@@ -67,7 +67,6 @@ export function useDocuments() {
   const staleViews = useMemo(() => new Set(combined.stale), [combined.stale]);
   const goneIds = combined.gone;
   const viewError = combined.error;
-  const viewsRef = useLatest(views);
 
   // Gone from the library (deleted here or in another window): close Reader tabs and clear Page saved badges.
   const goneKey = goneIds.join(",");
@@ -194,5 +193,5 @@ export function useDocuments() {
     forgetOpened(t.key);
   }
 
-  return { layout, setLayout, layoutRef, views, viewsRef, staleViews, viewError, refreshSaved, forgetPage };
+  return { layout, setLayout, layoutRef, views, staleViews, viewError, refreshSaved, forgetPage };
 }

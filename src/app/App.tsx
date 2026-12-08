@@ -248,7 +248,7 @@ export default function App() {
   const [groupPick, setGroupPick] = useState<{ el: HTMLElement; ids: number[] } | null>(null);
   const [tagPick, setTagPick] = useState<{ el: HTMLElement; ids: number[] } | null>(null);
 
-  const { layout, setLayout, layoutRef, views, viewsRef, viewError, refreshSaved, forgetPage } = useDocuments();
+  const { layout, setLayout, layoutRef, views, staleViews, viewError, refreshSaved, forgetPage } = useDocuments();
   useScreen(layout);
 
   // Pop-outs only fetch library-wide collections when a view or picker in that window actually needs them.
@@ -735,18 +735,26 @@ export default function App() {
         .filter((t): t is PageTab => t.kind === "page")
         .map((t) => refreshSaved(t.id, t.url)),
     );
-  // Opening an article reads it.
-  const markRead = useEffectEvent((id: number) => {
-    const a = viewsRef.current.get(id)?.article ?? articleById.get(id);
-    if (a?.read_status === "unread") {
+  // Opening an article reads it; wait for fresh read_status rather than a stale cached view from a closed tab.
+  const selectedFreshRow =
+    selectedId == null ? null : (articleById.get(selectedId) ?? (!staleViews.has(selectedId) ? (views.get(selectedId)?.article ?? null) : null));
+  const selectedFreshStatus = selectedFreshRow?.read_status ?? null;
+  const markState = useRef<{ selected: number | null; checked: number | null }>({ selected: null, checked: null });
+  const markRead = useEffectEvent((id: number, readStatus: string) => {
+    if (readStatus === "unread") {
       void act(() => commitMutation(api.setRead(id, true)));
     }
   });
   useEffect(() => {
-    if (selectedId != null) {
-      markRead(selectedId);
+    if (markState.current.selected !== selectedId) {
+      markState.current = { selected: selectedId, checked: null };
     }
-  }, [selectedId]);
+    if (selectedId == null || selectedFreshStatus == null || markState.current.checked === selectedId) {
+      return;
+    }
+    markState.current.checked = selectedId;
+    markRead(selectedId, selectedFreshStatus);
+  }, [selectedId, selectedFreshStatus]);
   const toggleFavorite = (a: ArticleRow) => act(() => commitMutation(api.setFavorite(a.id, !a.favorite)));
   const toggleRead = (a: ArticleRow) => act(() => commitMutation(api.setRead(a.id, a.read_status !== "read")));
   /** A bulk change from a context menu. */
