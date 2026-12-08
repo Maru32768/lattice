@@ -2,7 +2,7 @@
 .knowledge { height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .knowledge > .manage { flex: 1 1 auto; }
 .knowledge-tabs { align-self: flex-start; margin: 14px 40px 0; }
-.concepts { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.concepts { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
 .concepts > li { display: flex; min-width: 0; }
 .concepts > li.editing { grid-column: 1 / -1; }
 .concepts > li > * { flex: 1 1 auto; min-width: 0; }
