@@ -66,6 +66,11 @@ import type {
   Settings,
   TagCount,
   UpdateInfo,
+  ChangeEnvelope,
+  DataChange,
+  Mutated,
+  SyncToken,
+  VocabAdded,
   VocabCapture,
   VocabEntry,
   WorkbenchRow,
@@ -123,6 +128,65 @@ export function createMockBackend(env: MockEnv = {}) {
     });
 
   const articles = structuredClone(ARTICLES);
+  let dataVersion = 1;
+  let changeSeq = 0;
+  const currentSyncToken = (): SyncToken => ({ data_version: dataVersion, seq: changeSeq });
+  const emitDataChange = (changes: DataChange[]): ChangeEnvelope => {
+    changeSeq += 1;
+    const envelope: ChangeEnvelope = { token: { data_version: dataVersion, seq: changeSeq }, changes };
+    emit("data-changed", envelope);
+    return envelope;
+  };
+  const mutatedVocab = <T>(value: T): Mutated<T> => ({ value, change: emitDataChange([{ kind: "vocab" }]) });
+  const addVocabEntry = (c: VocabCapture): VocabAdded => {
+    if (!/[A-Za-z]/.test(c.surface)) {
+      reject("vocab.notEnglish");
+    }
+    if (!c.sentence.includes(c.surface)) {
+      reject("vocab.notInSentence");
+    }
+    const a = c.article_id == null ? null : article(c.article_id);
+    const context = {
+      surface: c.surface,
+      sentence: c.sentence,
+      article_id: c.article_id ?? null,
+      block_id: c.block_id ?? null,
+      url: c.url ?? null,
+      title: a?.title ?? null,
+      explanation: c.explanation?.trim() || null,
+    };
+    const known = vocab.find((e) => [e.headword, ...e.contexts.map((x) => x.surface)].some((f) => f.toLowerCase() === c.surface.toLowerCase()));
+    if (known) {
+      const same = known.contexts.find((x) => x.sentence === c.sentence);
+      if (!same) {
+        known.contexts.push(context);
+      } else if (context.explanation) {
+        same.explanation = context.explanation;
+      }
+      return { entry_id: known.id, new: false };
+    }
+    const id = Math.max(0, ...vocab.map((e) => e.id)) + 1;
+    vocab.push({
+      id,
+      headword: c.surface.toLowerCase(),
+      pos: "noun",
+      meaning: `${c.surface}の意味`,
+      definition: `${c.surface} is a word the mock explains.`,
+      ipa: "",
+      example: `An example sentence with ${c.surface}.`,
+      state: "ready",
+      suspended: false,
+      created_at: new Date(NOW).toISOString(),
+      contexts: [context],
+      last_seen_at: null,
+      interval_days: 1,
+      encounters: 0,
+      clean_reads: 0,
+      auto_candidate: false,
+      graduated: false,
+    });
+    return { entry_id: id, new: true };
+  };
   const feeds = structuredClone(FEEDS);
   const groups = structuredClone(GROUPS);
   const folders = structuredClone(FOLDERS);
@@ -802,74 +866,33 @@ export function createMockBackend(env: MockEnv = {}) {
     translation_status: () =>
       [...translating].map((id) => ({ article_id: id, running: false, done: 0, total: blocksOf(articles.find((a) => a.id === id)!).length })),
     summarize_article: none,
-    vocab_add: ({ capture: c }: { capture: VocabCapture }): { entry_id: number; new: boolean } => {
-      if (!/[A-Za-z]/.test(c.surface)) {
-        reject("vocab.notEnglish");
-      }
-      if (!c.sentence.includes(c.surface)) {
-        reject("vocab.notInSentence");
-      }
-      const a = c.article_id == null ? null : article(c.article_id);
-      const context = {
-        surface: c.surface,
-        sentence: c.sentence,
-        article_id: c.article_id ?? null,
-        block_id: c.block_id ?? null,
-        url: c.url ?? null,
-        title: a?.title ?? null,
-        explanation: c.explanation?.trim() || null,
-      };
-      const known = vocab.find((e) => [e.headword, ...e.contexts.map((x) => x.surface)].some((f) => f.toLowerCase() === c.surface.toLowerCase()));
-      if (known) {
-        const same = known.contexts.find((x) => x.sentence === c.sentence);
-        if (!same) {
-          known.contexts.push(context);
-        } else if (context.explanation) {
-          same.explanation = context.explanation;
-        }
-        return { entry_id: known.id, new: false };
-      }
-      const id = Math.max(0, ...vocab.map((e) => e.id)) + 1;
-      vocab.push({
-        id,
-        headword: c.surface.toLowerCase(),
-        pos: "noun",
-        meaning: `${c.surface}の意味`,
-        definition: `${c.surface} is a word the mock explains.`,
-        ipa: "",
-        example: `An example sentence with ${c.surface}.`,
-        state: "ready",
-        suspended: false,
-        created_at: new Date(NOW).toISOString(),
-        contexts: [context],
-        last_seen_at: null,
-        interval_days: 1,
-        encounters: 0,
-        clean_reads: 0,
-        auto_candidate: false,
-        graduated: false,
-      });
-      return { entry_id: id, new: true };
-    },
+    sync_token: (): SyncToken => currentSyncToken(),
+    vocab_add: ({ capture: c }: { capture: VocabCapture }): Mutated<VocabAdded> => mutatedVocab(addVocabEntry(c)),
     vocab_list: (): VocabEntry[] => [...vocab].sort((a, b) => b.id - a.id),
-    vocab_set_meaning: ({ id, meaning }: { id: number; meaning: string }) => {
+    vocab_set_meaning: ({ id, meaning }: { id: number; meaning: string }): Mutated<null> => {
       if (!meaning.trim()) {
         reject("vocab.meaningLength", { max: 300 });
       }
       Object.assign(entry(id), { meaning: meaning.trim(), state: "ready" });
+      return mutatedVocab(null);
     },
-    vocab_suspend: ({ id, suspended }: { id: number; suspended: boolean }) => void (entry(id).suspended = suspended),
-    vocab_delete: ({ id }: { id: number }) => {
+    vocab_suspend: ({ id, suspended }: { id: number; suspended: boolean }): Mutated<null> => {
+      entry(id).suspended = suspended;
+      return mutatedVocab(null);
+    },
+    vocab_delete: ({ id }: { id: number }): Mutated<null> => {
       vocab.splice(vocab.indexOf(entry(id)), 1);
+      return mutatedVocab(null);
     },
-    vocab_record_encounter: ({ id, recalled }: { id: number; recalled: boolean }) => {
+    vocab_record_encounter: ({ id, recalled }: { id: number; recalled: boolean }): Mutated<null> => {
       const e = entry(id);
       Object.assign(e, { last_seen_at: Math.floor(NOW / 1000), interval_days: nextInterval(e.interval_days, recalled), encounters: e.encounters + 1 });
       if (!recalled) {
         Object.assign(e, { clean_reads: 0, graduated: false });
       }
+      return mutatedVocab(null);
     },
-    vocab_record_clean_reads: ({ ids }: { ids: number[] }): number[] => {
+    vocab_record_clean_reads: ({ ids }: { ids: number[] }): Mutated<number[]> => {
       const graduated: number[] = [];
       for (const e of vocab.filter((e) => ids.includes(e.id) && !e.suspended && !e.graduated)) {
         Object.assign(e, { clean_reads: e.clean_reads + 1, last_seen_at: Math.floor(NOW / 1000) });
@@ -878,14 +901,17 @@ export function createMockBackend(env: MockEnv = {}) {
           graduated.push(e.id);
         }
       }
-      return graduated.sort((a, b) => a - b);
+      return mutatedVocab(graduated.sort((a, b) => a - b));
     },
-    vocab_record_flip_signal: ({ capture }: { capture: VocabCapture }): { entry_id: number; new: boolean } => {
-      const added = handlers.vocab_add({ capture });
+    vocab_record_flip_signal: ({ capture }: { capture: VocabCapture }): Mutated<VocabAdded> => {
+      const added = addVocabEntry(capture);
       Object.assign(entry(added.entry_id), { clean_reads: 0, graduated: false }, added.new ? { auto_candidate: true } : {});
-      return added;
+      return mutatedVocab(added);
     },
-    vocab_retry: ({ id }: { id: number }) => void (entry(id).state = "pending"),
+    vocab_retry: ({ id }: { id: number }): Mutated<null> => {
+      entry(id).state = "pending";
+      return mutatedVocab(null);
+    },
     export_vocab_csv: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-vocab-20261020T030000Z.csv",
     search_blocks: ({ query, filter, articles }: { query: string; filter: ArticleFilter | null; articles?: number[] | null }): SearchResult =>
       search(query, filter, articles ?? null),
@@ -1549,7 +1575,32 @@ export function createMockBackend(env: MockEnv = {}) {
     return structuredClone(h(args) ?? null);
   }
 
-  return { handlers, pluginHandlers, mcpActivity, mcpAgentError, mcpApprovals, handle };
+  /** Simulates a background enrichment job or external CLI process updating a vocab entry and emitting `data-changed`. */
+  function completeVocabJob(id: number, patch: Partial<VocabEntry>, options: { externalProcess?: boolean; silent?: boolean } = {}): ChangeEnvelope {
+    Object.assign(entry(id), patch);
+    if (options.externalProcess) {
+      dataVersion += 1;
+      const envelope: ChangeEnvelope = { token: currentSyncToken(), changes: [{ kind: "vocab" }] };
+      if (!options.silent) {
+        emit("data-changed", envelope);
+      }
+      return envelope;
+    }
+    if (options.silent) {
+      changeSeq += 1;
+      return { token: currentSyncToken(), changes: [{ kind: "vocab" }] };
+    }
+    return emitDataChange([{ kind: "vocab" }]);
+  }
+
+  /** Simulates `overlay_vocab` capturing a word from an in-app browser page (returns `VocabAdded`, broadcasts `data-changed`). */
+  function overlayVocabCapture(capture: VocabCapture): VocabAdded {
+    const added = addVocabEntry(capture);
+    emitDataChange([{ kind: "vocab" }]);
+    return added;
+  }
+
+  return { handlers, pluginHandlers, mcpActivity, mcpAgentError, mcpApprovals, handle, completeVocabJob, overlayVocabCapture };
 }
 
 export type MockBackend = ReturnType<typeof createMockBackend>;

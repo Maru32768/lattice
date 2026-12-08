@@ -132,6 +132,7 @@ const COMMANDS: &[&str] = &[
     "translate_article",
     "translation_status",
     "summarize_article",
+    "sync_token",
     "vocab_add",
     "vocab_list",
     "vocab_set_meaning",

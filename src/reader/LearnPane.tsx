@@ -11,6 +11,7 @@ import {
   type ExerciseHint,
   type UserDocHit,
 } from "../api";
+import { useCommitMutation } from "../queries/provider";
 import { DOC_LABEL } from "../search/SearchPane";
 import { useT } from "../i18n";
 import { conceptKey, groupDue, vocabKey, type EncounterGroup } from "./encounterMarks";
@@ -40,6 +41,7 @@ export function useLearning(view: ArticleView | null): Learning {
   const blocks = view?.blocks ?? [];
   const revision = `${blocks.length}:${blocks[0]?.id}:${blocks.at(-1)?.id}`;
   const [reloads, setReloads] = useState(0);
+  const commitMutation = useCommitMutation();
   const [loaded, setLoaded] = useState<{ id: number; encounters: ArticleEncounters; related: UserDocHit[] } | null>(null);
   const [done, setDone] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export function useLearning(view: ArticleView | null): Learning {
     const key = kind === "concept" ? conceptKey(item as EncounterConcept) : vocabKey(item as EncounterVocab);
     setError(null);
     setDone((d) => new Map(d).set(key, recalled));
-    const saving = kind === "concept" ? api.recordConceptEncounter(item.id, recalled) : api.vocabRecordEncounter(item.id, recalled);
+    const saving = kind === "concept" ? api.recordConceptEncounter(item.id, recalled) : commitMutation(api.vocabRecordEncounter(item.id, recalled));
     saving.catch((e: unknown) => {
       setError(String(e));
       setDone((d) => {

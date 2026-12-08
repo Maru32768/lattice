@@ -348,6 +348,17 @@ pub struct Effects {
     pub feeds: bool,
 }
 
+impl Effects {
+    /// Converts the domains migrated to the unified `data-changed` stream into `DataChange` entries.
+    pub fn to_data_changes(&self) -> Vec<crate::changes::DataChange> {
+        let mut out = Vec::new();
+        if self.vocab {
+            out.push(crate::changes::DataChange::Vocab);
+        }
+        out
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Applied(Effects),

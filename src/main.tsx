@@ -14,6 +14,7 @@ import { api, windows } from "./api";
 import { ja } from "./i18n/ja";
 import { guardDrops } from "./lib/files";
 import { errorFilter } from "./lib/uiErrors";
+import { DataProvider } from "./queries/provider";
 
 guardDrops();
 
@@ -36,7 +37,9 @@ adopted.then(
   () =>
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <React.StrictMode>
-        <App />
+        <DataProvider>
+          <App />
+        </DataProvider>
       </React.StrictMode>,
     ),
   () => {},

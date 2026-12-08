@@ -35,6 +35,7 @@ import type {
   DetectedCli,
   ProviderHealth,
   LocalBackup,
+  Mutated,
   NetworkSettings,
   OpmlFeed,
   OverlayLabels,
@@ -74,6 +75,7 @@ import type {
   ComprehensionFeedback,
   ExerciseHint,
   Settings,
+  SyncToken,
   TagCount,
   UpdateInfo,
   VocabAdded,
@@ -183,18 +185,19 @@ export const api = {
   /** `on`: automatic translation of this article is off, and what it has queued or running is taken back. */
   setTranslateManual: (id: number, on: boolean) => invoke<void>("set_translate_manual", { id, on }),
   summarizeArticle: (id: number) => invoke<void>("summarize_article", { id }),
-  vocabAdd: (capture: VocabCapture) => invoke<VocabAdded>("vocab_add", { capture }),
+  syncToken: () => invoke<SyncToken>("sync_token"),
+  vocabAdd: (capture: VocabCapture) => invoke<Mutated<VocabAdded>>("vocab_add", { capture }),
   vocabList: () => invoke<VocabEntry[]>("vocab_list"),
-  vocabSetMeaning: (id: number, meaning: string) => invoke<void>("vocab_set_meaning", { id, meaning }),
-  vocabSuspend: (id: number, suspended: boolean) => invoke<void>("vocab_suspend", { id, suspended }),
-  vocabDelete: (id: number) => invoke<void>("vocab_delete", { id }),
-  vocabRecordEncounter: (id: number, recalled: boolean) => invoke<void>("vocab_record_encounter", { id, recalled }),
+  vocabSetMeaning: (id: number, meaning: string) => invoke<Mutated<null>>("vocab_set_meaning", { id, meaning }),
+  vocabSuspend: (id: number, suspended: boolean) => invoke<Mutated<null>>("vocab_suspend", { id, suspended }),
+  vocabDelete: (id: number) => invoke<Mutated<null>>("vocab_delete", { id }),
+  vocabRecordEncounter: (id: number, recalled: boolean) => invoke<Mutated<null>>("vocab_record_encounter", { id, recalled }),
   /** Words read without a flip to the translation; returns the ones that graduated. */
-  vocabRecordCleanReads: (ids: number[]) => invoke<number[]>("vocab_record_clean_reads", { ids }),
+  vocabRecordCleanReads: (ids: number[]) => invoke<Mutated<number[]>>("vocab_record_clean_reads", { ids }),
   /** A sentence flipped to its translation: the word becomes a candidate. */
-  vocabRecordFlipSignal: (capture: VocabCapture) => invoke<VocabAdded>("vocab_record_flip_signal", { capture }),
+  vocabRecordFlipSignal: (capture: VocabCapture) => invoke<Mutated<VocabAdded>>("vocab_record_flip_signal", { capture }),
   /** Asks the LLM again about a failed word. */
-  vocabRetry: (id: number) => invoke<void>("vocab_retry", { id }),
+  vocabRetry: (id: number) => invoke<Mutated<null>>("vocab_retry", { id }),
   /** Writes an Anki-importable CSV into the exports folder; returns its path. */
   exportVocabCsv: () => invoke<string>("export_vocab_csv"),
   search: (query: string, articles: number[]) => invoke<SearchResult>("search_blocks", { query, articles }),

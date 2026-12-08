@@ -15,13 +15,13 @@ Reactコンポーネント、スタイル、設計一般のベストプラクテ
 - **スタイルの閉じ込め方にCSS Modulesを採る**(決定)。クラス名は`[name]_[local]`に固定する。スマホのページは17.4より前のiOSでも動かすので(`e2e/mobile.spec.ts:2416`)共有するCSSに`@scope`を使えず、`@scope`では詳細度が近さより先に効くため外側の文脈のセレクタによる上書きを仕組みで防げない。CSS Modulesなら親は子のクラス名を書けず、名前を読める形に固定すればe2eのロケータ(約200種類)も部品を移すたびに機械的に置換できる。
 - **ワークスペースのストアにZustand v5を採る**(決定)。配列を作って返すセレクタの比較と、レイアウトの保存･閉じたタブのwebviewを閉じる処理をReactのeffectでなくストアの購読に置く仕組み(セレクタつきの購読)を備える。
 - **この設計とスライス表で着手する**(決定)。スライス表は承認済みとして使い、スライス0からworktreeで順に着地させる。
+- **変更の記述を応答に載せる形(D2、スライス1aで決定):** 変更コマンドの戻り値を`Mutated<T> = { value: T, change: ChangeEnvelope }`のエンベロープにし、`ChangeEnvelope = { token: SyncToken, changes: DataChange[] }`をコマンド応答とブロードキャストイベント(`data-changed`)の両方で共有する。フロントエンドはどちらから来ても同じ1つの冪等な`ChangeCoordinator.applyChange`で適用し、自分の変更は応答で即座に反映して同一`SyncToken`のイベントを重複排除する。第三者ページから呼ばれる`overlay_*`コマンド(`overlay_vocab`)は信頼境界(D6)のため内部トークンを返さず`VocabAdded`のままにし、アプリ側ウィンドウへは`data-changed`イベントのみで届ける。`SyncToken`はSQLiteの`PRAGMA data_version`とプロセス内の単調連番`seq`の組とし、イベント欠落や別プロセス(`lattice-cli`)の書き込みは前面復帰時の`sync_token`照合で回復する。
+- **TanStack Query v5とReact Compiler 1.0、StrictModeの組み合わせ(スライス1aで決定):** 既存の`scripts/react-compiler.ts`の検査をそのまま維持でき、`useQuery`･`useMutation`･`QueryClientProvider`を使う`VocabView`･`Reader`･`DataProvider`を含め全関数が0スキップでコンパイルされる。ただしReact Compiler 1.0は`const { data: x = [] } = useQuery(...)`のようにリネームと既定値を兼ねた分割代入(`ObjectProperty`の値が`AssignmentPattern`)を`BuildHIR::lowerAssignment`でスキップするため、`const query = useQuery(...); const x = query.data ?? EMPTY;`の形(参照安定なモジュール定数フォールバック)を規約とする。StrictModeのmount→unmount→remountに対しては、`QueryClient`と`ChangeCoordinator`をウィンドウごとに1つ保ち、`DataProvider`のeffect内で`data-changed`購読と`QueryCache`購読の開始･解除･再購読(`attach`/`detach`および`cancelled`フラグ)を行うことで二重購読とリークを防ぐ。
 
 ## 未決事項
 
 ### 実装の中で決めるもの
 
-- **変更の記述を応答に載せる形(D2)。** スライス1aの語彙で決める。
-- **TanStack QueryとReact Compiler 1.0、StrictModeの組み合わせ。** スライス1aの最初の画面で、既存のCompilerの検査と、購読の開始、解除、再購読を確かめる。
 - **送信中の対話タブを別のウィンドウへ移すときの扱い。** 移動後も照会できる操作IDを用意するか、送信が終わるまで移動を保留する。スライス2で決める。
 - **｢画面にある記事｣(`setArticlesOnScreen`)の定義。** 今はズームで隠れたペインの先頭タブも含む。スライス3で決める。
 - **既読とお気に入りを楽観的に更新するか。** 確定した応答での反映から始め、測った待ち時間が目立てば足す。

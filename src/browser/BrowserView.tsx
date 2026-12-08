@@ -16,6 +16,7 @@ import { getEngine, homeOf, toNavigation } from "./engines";
 import { useT, type T } from "../i18n";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { NEW_SITE_PROFILE, samePage, siteToRegister } from "../library/studySites";
+import { useCommitMutation } from "../queries/provider";
 
 /** The `seq` each tab's webview (by key) was last told to open: a tab shown again is not reloaded. */
 const opened = new Map<string, number>();
@@ -190,6 +191,7 @@ export function BrowserView({
   onLoading: (loading: boolean) => void;
 }) {
   const t = useT();
+  const commitMutation = useCommitMutation();
   const id = tab.key;
   const host = useRef<HTMLDivElement>(null);
   // Open app overlays (palette, popover, menu): the native webview would hide any it overlaps, so a still of it stands in.
@@ -609,7 +611,7 @@ ${t("browserView.addToGroup", { name: saveGroup })}`
                 blocks={shown.blocks}
                 onSource={(b) => shownAct.onFocusBlock(b, "sticky")}
                 onNote={(text) => addToNote(shown, text)}
-                onWord={(word) => api.vocabAdd(word)}
+                onWord={(word) => commitMutation(api.vocabAdd(word))}
               />
             )}
           </CompanionPanel>

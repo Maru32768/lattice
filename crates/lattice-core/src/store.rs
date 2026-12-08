@@ -4,12 +4,14 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::changes::{ChangeEnvelope, DataChange, SyncToken};
 use crate::extract::EXTRACTION_VERSION;
 use crate::fetch::Fetched;
 use crate::ingest::FEED_CONTENT_TYPE;
@@ -171,6 +173,8 @@ pub struct Store {
     running: Mutex<HashSet<i64>>,
     /// Held through `own_pdf_regions`, which can take minutes; never locked while holding `conn`.
     pdf_regions: Mutex<()>,
+    /// Monotonic counter for in-process changes emitted through this Store.
+    change_seq: AtomicI64,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -803,7 +807,24 @@ impl Store {
             tx.commit()?;
         }
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        Ok(Self { conn: Mutex::new(conn), running: Mutex::default(), pdf_regions: Mutex::default() })
+        Ok(Self { conn: Mutex::new(conn), running: Mutex::default(), pdf_regions: Mutex::default(), change_seq: AtomicI64::new(0) })
+    }
+
+    /// Current sync token (`PRAGMA data_version` paired with this process's monotonic change sequence).
+    pub fn sync_token(&self) -> Result<SyncToken> {
+        let conn = self.conn();
+        let data_version: i64 = conn.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        let seq = self.change_seq.load(Ordering::Acquire);
+        Ok(SyncToken { data_version, seq })
+    }
+
+    /// Records a semantic change on this Store and returns its stamped `ChangeEnvelope`.
+    /// Acquires `conn` so `(data_version, seq)` stays strictly ordered with commits on this connection.
+    pub fn record_change(&self, changes: Vec<DataChange>) -> Result<ChangeEnvelope> {
+        let conn = self.conn();
+        let data_version: i64 = conn.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        let seq = self.change_seq.fetch_add(1, Ordering::AcqRel) + 1;
+        Ok(ChangeEnvelope { token: SyncToken { data_version, seq }, changes })
     }
 
     pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {

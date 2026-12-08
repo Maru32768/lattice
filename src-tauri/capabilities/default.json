@@ -159,6 +159,7 @@
     "allow-translate-article",
     "allow-translation-status",
     "allow-summarize-article",
+    "allow-sync-token",
     "allow-vocab-add",
     "allow-vocab-list",
     "allow-vocab-set-meaning",

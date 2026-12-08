@@ -2,6 +2,7 @@ pub mod anthropic;
 pub mod article_ref;
 pub mod backup;
 pub mod chain;
+pub mod changes;
 pub mod chat;
 pub mod classify;
 pub mod claude;

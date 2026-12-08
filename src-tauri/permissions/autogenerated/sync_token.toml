@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-token"
+description = "Enables the sync_token command without any pre-configured scope."
+commands.allow = ["sync_token"]
+
+[[permission]]
+identifier = "deny-sync-token"
+description = "Denies the sync_token command without any pre-configured scope."
+commands.deny = ["sync_token"]

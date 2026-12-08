@@ -54,7 +54,7 @@ import { feedName } from "../library/groups";
 import { terms } from "../search/search";
 import { runReextract } from "../lib/pdfProgress";
 import { MATCH_LABEL, SearchPane } from "../search/SearchPane";
-import { Reader, WordMarksContext, type DocActions, type Focus } from "../reader/Reader";
+import { Reader, type DocActions, type Focus } from "../reader/Reader";
 import { IconRail, type AddActions, type RailEntry } from "../library/IconRail";
 import { DrawerRoot, ListDrawer, StudySites, loadPinned, savePinned, type DrawerLevel, type SiteFocus } from "../library/ListDrawer";
 import { ListPane, type Grouping } from "../library/ListPane";
@@ -155,7 +155,6 @@ import { PaneNumbers } from "./PaneNumbers";
 import { useLibrary } from "./useLibrary";
 import { importantMinOf, useLibraryView } from "./useLibraryView";
 import { useActivity, useTranslations, useUnreadBadge } from "./useActivity";
-import { useVocab } from "./useVocab";
 import { useSearch } from "./useSearch";
 import { useDocuments } from "./useDocuments";
 import { useScreen } from "./useScreen";
@@ -244,7 +243,8 @@ export default function App() {
   const articlesRef = useLatest(articles);
   const { jobFailures, loadJobs } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
-  const { vocab, marksOn, setMarks, marks, loadVocab, saveWordSeq, saveWord } = useVocab();
+  const [saveWordSeq, setSaveWordSeq] = useState(0);
+  const saveWord = () => setSaveWordSeq((n) => n + 1);
   // Puts the saved theme and text settings on the document, and follows another window's change of them.
   useTypography();
   const { layout, setLayout, layoutRef, views, setViews, viewsRef, loadView, refreshSaved, forgetPage } = useDocuments(fail);
@@ -1637,14 +1637,7 @@ export default function App() {
       case "pad":
         return <PadView desk={desks.find((d) => d.id === tab.workbenchId)} onSavePad={savePad} onClose={() => setLayout((l) => close(l, tab.id))} />;
       case "knowledge":
-        return (
-          <KnowledgeView
-            concept={tab.concept}
-            tab={tab.tab ?? "concepts"}
-            onTab={(t) => change({ tab: t })}
-            vocab={{ entries: vocab, marks: marksOn, onMarks: setMarks, onChanged: loadVocab, onSource: openContext }}
-          />
-        );
+        return <KnowledgeView concept={tab.concept} tab={tab.tab ?? "concepts"} onTab={(t) => change({ tab: t })} vocab={{ onSource: openContext }} />;
     }
   };
 
@@ -1753,8 +1746,6 @@ export default function App() {
         onTag={(name, add) => act(() => (add ? api.addTag(a.id, name) : api.removeTag(a.id, name)), a.id)}
         onRelevance={(score) => act(() => api.setRelevance(a.id, score), a.id)}
         saveWordSeq={saveWordSeq}
-        onVocabChanged={loadVocab}
-        vocab={vocab}
         groups={groupRows}
         onGroup={(id, add) => groupMembers(id, [a.id], add)}
         onCreateGroup={createGroup}
@@ -1814,18 +1805,16 @@ export default function App() {
           >
             {shell}
             <div className="doc-area-wrap" onContextMenu={tabMenu}>
-              <WordMarksContext.Provider value={marks}>
-                <DocArea
-                  layout={layout}
-                  onLayout={setLayout}
-                  labelOf={labelOf}
-                  renderPane={renderPane}
-                  onNew={(pane) => openPage(homeOf(getEngine()), undefined, undefined, "new", pane, true)}
-                  movable={HOST.kind === "doc"}
-                  onSend={win.passTab}
-                  onTear={(tab) => win.popOutTab(tab, true)}
-                />
-              </WordMarksContext.Provider>
+              <DocArea
+                layout={layout}
+                onLayout={setLayout}
+                labelOf={labelOf}
+                renderPane={renderPane}
+                onNew={(pane) => openPage(homeOf(getEngine()), undefined, undefined, "new", pane, true)}
+                movable={HOST.kind === "doc"}
+                onSend={win.passTab}
+                onTear={(tab) => win.popOutTab(tab, true)}
+              />
             </div>
             {palette != null && (
               <Palette

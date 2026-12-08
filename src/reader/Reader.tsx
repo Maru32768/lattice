@@ -1,5 +1,6 @@
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   api,
   isLocal,
@@ -14,7 +15,6 @@ import {
   type StudySiteRow,
   type UserDocHit,
   type VocabCapture,
-  type VocabEntry,
 } from "../api";
 import { translatedShare } from "../overlay/logic";
 import {
@@ -47,12 +47,13 @@ import { articleRef } from "../lib/articleRef";
 import { selectPassage } from "../app/useScreen";
 import { useLatest } from "../lib/useLatest";
 import { formatPdfProgress, pdfProgressPercent, useReextractProgress } from "../lib/pdfProgress";
-import { anyForm, captureIn, formsOf, isWord, wordIn } from "../vocab/vocab";
+import { anyForm, captureIn, formsOf, isWord, wordIn, wordMarks } from "../vocab/vocab";
+import { useVocabMarks } from "../vocab/useVocabMarks";
+import { useCommitMutation, useDataSyncReady } from "../queries/provider";
+import { EMPTY_VOCAB, vocabListQueryOptions } from "../queries/vocab";
 import { locale, useT } from "../i18n";
 import "../vocab/vocab.css";
-import { BlockView, ImageFallback, OpenLink, Sentences, listMarkers, shownText } from "./BlockView";
-
-export { WordMarksContext } from "./BlockView";
+import { BlockView, ImageFallback, OpenLink, Sentences, WordMarksContext, listMarkers, shownText } from "./BlockView";
 
 /** A block to scroll to and mark: a search hit or a chat citation. `seq` re-triggers the scroll. */
 export interface Focus {
@@ -662,8 +663,6 @@ export function Reader({
   onTag,
   onRelevance,
   saveWordSeq,
-  onVocabChanged,
-  vocab,
   groups,
   onGroup,
   onCreateGroup,
@@ -690,10 +689,6 @@ export function Reader({
   onRelevance: (score: number | null) => void;
   /** Bumped by the 単語を登録 shortcut: saves the word selected in this article, if any. */
   saveWordSeq: number;
-  /** A word was saved. */
-  onVocabChanged: () => void;
-  /** The word book: words being learnt stay in English in 混在, and flips and clean reads are recorded for them. */
-  vocab: VocabEntry[];
   /** Every group, for the article's group chips and picker. */
   groups: GroupRow[];
   onGroup: (id: number, add: boolean) => void;
@@ -706,6 +701,12 @@ export function Reader({
   site: StudySiteRow | null;
 }) {
   const t = useT();
+  const syncReady = useDataSyncReady();
+  const vocabQuery = useQuery(vocabListQueryOptions(syncReady));
+  const vocab = vocabQuery.data ?? EMPTY_VOCAB;
+  const [marksOn] = useVocabMarks();
+  const wordMarkMap = marksOn ? wordMarks(vocab) : null;
+  const commitMutation = useCommitMutation();
   const { article: a, blocks } = view;
   // Per-sentence click overrides on top of the mode (`${block id}:${piece}`); App remounts Reader per article.
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
@@ -987,11 +988,9 @@ export function Reader({
 
   async function saveWord(c: { capture: VocabCapture; x: number; y: number }) {
     clearTimeout(timers.current.cap);
-    await api
-      .vocabAdd(c.capture)
+    await commitMutation(api.vocabAdd(c.capture))
       .then((r) => {
         setCap({ ...c, status: t(r.new ? "vocab.saved" : "vocab.added", { word: c.capture.surface }) });
-        onVocabChanged();
       })
       .catch((e: unknown) => setCap({ ...c, error: String(e) }));
     timers.current.cap = window.setTimeout(() => setCap(null), 2000);
@@ -1097,11 +1096,9 @@ export function Reader({
       signals.push(...(best ? [best] : []));
     }
     for (const { surface, sentence } of signals) {
-      api
-        .vocabRecordFlipSignal({ surface, sentence, article_id: a.id, block_id: b.id })
+      commitMutation(api.vocabRecordFlipSignal({ surface, sentence, article_id: a.id, block_id: b.id }))
         .then((r) => {
           flips.current.words.add(r.entry_id);
-          onVocabChanged();
         })
         .catch(() => {});
     }
@@ -1143,10 +1140,7 @@ export function Reader({
     const ids = learning.filter((e) => !flips.current.words.has(e.id) && anyForm(formsOf(e))?.test(shownEnglish)).map((e) => e.id);
     if (ids.length) {
       cleanReadsSent.add(a.id);
-      api
-        .vocabRecordCleanReads(ids)
-        .then(onVocabChanged)
-        .catch(() => {});
+      commitMutation(api.vocabRecordCleanReads(ids)).catch(() => {});
     }
   }
 
@@ -1381,31 +1375,33 @@ export function Reader({
               </div>
             )}
 
-            <OpenLink.Provider value={onLink}>
-              <div className="prose blocks" ref={blocksEl} onClickCapture={onEncounterClick}>
-                {blocks.map((b, i) => (
-                  <ReaderBlock
-                    key={b.id}
-                    b={b}
-                    pieces={pieces.get(b.id)!}
-                    shownKey={pieces
-                      .get(b.id)!
-                      .map((_, j) => (shows(b.id, j) ? "1" : "0"))
-                      .join("")}
-                    popPiece={pop?.block === b.id ? pop.piece : null}
-                    pending={b.translation == null && translating && TRANSLATABLE.has(b.kind)}
-                    focused={focus?.block === b.id ? focus : undefined}
-                    marker={markers[i]}
-                    imagesJob={imagesJob}
-                    bilingual={mode === "bilingual"}
-                    onFlip={onFlip}
-                    onHover={hover}
-                    onLeave={leave}
-                    onKeepPop={keepPop}
-                  />
-                ))}
-              </div>
-            </OpenLink.Provider>
+            <WordMarksContext.Provider value={wordMarkMap}>
+              <OpenLink.Provider value={onLink}>
+                <div className="prose blocks" ref={blocksEl} onClickCapture={onEncounterClick}>
+                  {blocks.map((b, i) => (
+                    <ReaderBlock
+                      key={b.id}
+                      b={b}
+                      pieces={pieces.get(b.id)!}
+                      shownKey={pieces
+                        .get(b.id)!
+                        .map((_, j) => (shows(b.id, j) ? "1" : "0"))
+                        .join("")}
+                      popPiece={pop?.block === b.id ? pop.piece : null}
+                      pending={b.translation == null && translating && TRANSLATABLE.has(b.kind)}
+                      focused={focus?.block === b.id ? focus : undefined}
+                      marker={markers[i]}
+                      imagesJob={imagesJob}
+                      bilingual={mode === "bilingual"}
+                      onFlip={onFlip}
+                      onHover={hover}
+                      onLeave={leave}
+                      onKeepPop={keepPop}
+                    />
+                  ))}
+                </div>
+              </OpenLink.Provider>
+            </WordMarksContext.Provider>
           </article>
           <StickyColumn
             article={a.id}
@@ -1415,12 +1411,7 @@ export function Reader({
             onSource={(b) => act.onFocusBlock(b, "sticky")}
             onNote={(text) => addToNote(view, text)}
             wordOf={stickyWord}
-            onWord={(word) =>
-              api.vocabAdd(word).then((r) => {
-                onVocabChanged();
-                return r;
-              })
-            }
+            onWord={(word) => commitMutation(api.vocabAdd(word))}
           />
         </div>
         {companion.open && (

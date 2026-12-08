@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type ConceptInput, type ConceptRow, type VocabContext, type VocabEntry } from "../api";
+import { api, type ConceptInput, type ConceptRow, type VocabContext } from "../api";
 import { VocabView } from "../vocab/VocabView";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import type { KnowledgeTab } from "../layout/layout";
@@ -218,7 +218,7 @@ export function KnowledgeView({
   /** A concept to show: the list opens filtered by its name. */
   concept?: string;
   onTab: (tab: KnowledgeTab) => void;
-  vocab: { entries: VocabEntry[]; marks: boolean; onMarks: (on: boolean) => void; onChanged: () => void; onSource: (c: VocabContext) => void };
+  vocab: { onSource: (c: VocabContext) => void };
 }) {
   const t = useT();
   return (

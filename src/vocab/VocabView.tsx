@@ -1,6 +1,10 @@
 import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type VocabContext, type VocabEntry } from "../api";
 import { shownEntries, findWord } from "./vocab";
+import { useVocabMarks } from "./useVocabMarks";
+import { useCommitMutation, useDataSyncReady } from "../queries/provider";
+import { EMPTY_VOCAB, vocabListQueryOptions } from "../queries/vocab";
 import { Menu } from "../ui/Popover";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -62,22 +66,17 @@ function MeaningEdit({ entry, onSave, onCancel }: { entry: VocabEntry; onSave: (
 
 /** 単語帳: the words captured in the Reader and pages, with search, editing and the CSV export. */
 export function VocabView({
-  entries,
-  marks,
-  onMarks,
-  onChanged,
   onSource,
 }: {
-  entries: VocabEntry[];
-  /** Saved words are underlined in the Reader. */
-  marks: boolean;
-  onMarks: (on: boolean) => void;
-  /** The book changed: reload it. */
-  onChanged: () => void;
   /** Opens where a word was captured. */
   onSource: (c: VocabContext) => void;
 }) {
   const t = useT();
+  const syncReady = useDataSyncReady();
+  const vocabQuery = useQuery(vocabListQueryOptions(syncReady));
+  const entries = vocabQuery.data ?? EMPTY_VOCAB;
+  const [marks, setMarks] = useVocabMarks();
+  const commitMutation = useCommitMutation();
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<VocabEntry | null>(null);
@@ -85,16 +84,33 @@ export function VocabView({
   const [error, setError] = useState<string | null>(null);
   const shown = shownEntries(entries, query);
 
-  async function act(task: () => Promise<unknown>) {
-    setError(null);
-    try {
-      await task();
-      onChanged();
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-  const exportCsv = () => act(async () => setStatus(t("vocabView.exported", { path: await api.exportVocabCsv() })));
+  const setMeaning = useMutation({
+    mutationFn: ({ id, meaning }: { id: number; meaning: string }) => commitMutation(api.vocabSetMeaning(id, meaning)),
+    onMutate: () => setError(null),
+    onSuccess: () => setEditing(null),
+    onError: (e: unknown) => setError(String(e)),
+  });
+  const suspend = useMutation({
+    mutationFn: ({ id, suspended }: { id: number; suspended: boolean }) => commitMutation(api.vocabSuspend(id, suspended)),
+    onMutate: () => setError(null),
+    onError: (e: unknown) => setError(String(e)),
+  });
+  const retry = useMutation({
+    mutationFn: (id: number) => commitMutation(api.vocabRetry(id)),
+    onMutate: () => setError(null),
+    onError: (e: unknown) => setError(String(e)),
+  });
+  const remove = useMutation({
+    mutationFn: (id: number) => commitMutation(api.vocabDelete(id)),
+    onMutate: () => setError(null),
+    onError: (e: unknown) => setError(String(e)),
+  });
+  const exportCsv = useMutation({
+    mutationFn: () => api.exportVocabCsv(),
+    onMutate: () => setError(null),
+    onSuccess: (path) => setStatus(t("vocabView.exported", { path })),
+    onError: (e: unknown) => setError(String(e)),
+  });
   const state = (e: VocabEntry) =>
     e.suspended ? (
       <span className="bd">{t("vocabView.suspended")}</span>
@@ -128,11 +144,11 @@ export function VocabView({
             aria-label={t("vocabView.search")}
           />
           <span className="marks">
-            <Switch id="vocab-marks" checked={marks} onChange={onMarks} />
+            <Switch id="vocab-marks" checked={marks} onChange={setMarks} />
             <label htmlFor="vocab-marks">{t("vocabView.marks")}</label>
           </span>
           <div className="acts">
-            <button className="btn" onClick={() => void exportCsv()} disabled={entries.length === 0} title={t("vocabView.exportHint")}>
+            <button className="btn" onClick={() => exportCsv.mutate()} disabled={entries.length === 0} title={t("vocabView.exportHint")}>
               {t("vocabView.export")}
             </button>
           </div>
@@ -178,16 +194,7 @@ export function VocabView({
                       </td>
                       <td>
                         {editing === e.id ? (
-                          <MeaningEdit
-                            entry={e}
-                            onCancel={() => setEditing(null)}
-                            onSave={(m) =>
-                              void act(async () => {
-                                await api.vocabSetMeaning(e.id, m);
-                                setEditing(null);
-                              })
-                            }
-                          />
+                          <MeaningEdit entry={e} onCancel={() => setEditing(null)} onSave={(meaning) => setMeaning.mutate({ id: e.id, meaning })} />
                         ) : (
                           <>
                             {e.meaning || <span className="muted">—</span>}
@@ -222,19 +229,19 @@ export function VocabView({
                             { label: t("vocabView.editMeaning"), onSelect: () => setEditing(e.id) },
                             { label: t("vocabCard.source"), onSelect: () => c && onSource(c), disabled: !c || (c.article_id == null && !c.url) },
                             ...(e.state === "failed"
-                              ? [{ label: t("vocabView.retry"), onSelect: () => void act(() => api.vocabRetry(e.id)) }]
+                              ? [{ label: t("vocabView.retry"), onSelect: () => retry.mutate(e.id) }]
                               : e.state === "ready"
                                 ? [
                                     {
                                       label: t("vocabView.regenerate"),
                                       hint: t("vocabView.regenerateHint"),
-                                      onSelect: () => void act(() => api.vocabRetry(e.id)),
+                                      onSelect: () => retry.mutate(e.id),
                                     },
                                   ]
                                 : []),
                             {
                               label: e.suspended ? t("vocabView.resume") : t("vocabView.suspend"),
-                              onSelect: () => void act(() => api.vocabSuspend(e.id, !e.suspended)),
+                              onSelect: () => suspend.mutate({ id: e.id, suspended: !e.suspended }),
                             },
                             "-",
                             { label: <span className="error-text">{t("common.delete")}</span>, onSelect: () => setDeleting(e) },
@@ -257,7 +264,7 @@ export function VocabView({
           onConfirm={() => {
             const id = deleting.id;
             setDeleting(null);
-            void act(() => api.vocabDelete(id));
+            remove.mutate(id);
           }}
           onCancel={() => setDeleting(null)}
         >

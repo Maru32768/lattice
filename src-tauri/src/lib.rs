@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use lattice_core::chain::{self, ChainEntry, LlmChain, ProviderKind};
+use lattice_core::changes::{ChangeEnvelope, DATA_CHANGED_EVENT, DataChange, Mutated, SyncToken};
 use lattice_core::chat::{self, ChatMessage, ChatThread, Scope};
 use lattice_core::concepts::{self, ConceptInput, ConceptRow};
 use lattice_core::embed::{self, EmbeddingProvider, LocalE5};
@@ -1142,16 +1143,48 @@ fn summarize_article(app: State<'_, App>, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+/// Records a semantic store change and broadcasts it on `data-changed`.
+pub(crate) fn emit_change(store: &Store, handle: &tauri::AppHandle, changes: Vec<DataChange>) -> Result<ChangeEnvelope, String> {
+    let envelope = store.record_change(changes).map_err(err)?;
+    let _ = handle.emit(DATA_CHANGED_EVENT, &envelope);
+    Ok(envelope)
+}
+
+fn job_data_changes(job: &JobRow) -> Vec<DataChange> {
+    if job.article_id.is_none() && job.job_type == vocab::JOB_TYPE {
+        return vec![DataChange::Vocab];
+    }
+    Vec::new()
+}
+
+fn commit_vocab_mutation<T>(store: &Store, value: T) -> Result<Mutated<T>, String> {
+    let change = store.record_change(vec![DataChange::Vocab]).map_err(err)?;
+    Ok(Mutated { value, change })
+}
+
+fn finish_vocab_mutation<T>(store: &Store, handle: &tauri::AppHandle, value: T) -> Result<Mutated<T>, String> {
+    let mutated = commit_vocab_mutation(store, value)?;
+    let _ = handle.emit(DATA_CHANGED_EVENT, &mutated.change);
+    Ok(mutated)
+}
+
 #[tauri::command(async)]
-fn vocab_add(app: State<'_, App>, capture: vocab::Capture) -> Result<vocab::Added, String> {
+fn sync_token(app: State<'_, App>) -> Result<SyncToken, String> {
+    app.store.sync_token().map_err(err)
+}
+
+#[tauri::command(async)]
+fn vocab_add(handle: tauri::AppHandle, app: State<'_, App>, capture: vocab::Capture) -> Result<Mutated<vocab::Added>, String> {
     let added = vocab::capture(&app.store, &capture)?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(added)
+    finish_vocab_mutation(&app.store, &handle, added)
 }
 
 /// 単語を登録 from a page's overlay. Exposed to remote pages: the selection is untrusted and
 /// bounded (`vocab::validate`), the page must be on screen, and captures are spaced out
 /// (`browser::ensure_capture_allowed`). The source is the webview's own URL, not the page's word.
+/// Keeps its response to `vocab::Added` (never exposing internal sync tokens to remote pages);
+/// app windows receive the change through `data-changed`.
 #[tauri::command(async)]
 fn overlay_vocab(app: State<'_, App>, browser: State<'_, Browser>, webview: Webview, selection: String, sentence: String) -> Result<vocab::Added, String> {
     if selection.len() > 4 * vocab::MAX_SURFACE || sentence.len() > 4 * vocab::MAX_SENTENCE {
@@ -1164,7 +1197,7 @@ fn overlay_vocab(app: State<'_, App>, browser: State<'_, Browser>, webview: Webv
     let url = browser::pdf_article(&url).is_none().then(|| url.to_string());
     let added = vocab::capture(&app.store, &vocab::Capture { surface: selection, sentence, article_id, block_id: None, url, explanation: None })?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    let _ = webview.app_handle().emit("vocab-changed", ());
+    let _ = emit_change(&app.store, webview.app_handle(), vec![DataChange::Vocab]);
     Ok(added)
 }
 
@@ -1174,44 +1207,48 @@ fn vocab_list(app: State<'_, App>) -> Result<Vec<vocab::Entry>, String> {
 }
 
 #[tauri::command(async)]
-fn vocab_set_meaning(app: State<'_, App>, id: i64, meaning: String) -> Result<(), String> {
-    vocab::set_meaning(&app.store, id, &meaning)
+fn vocab_set_meaning(handle: tauri::AppHandle, app: State<'_, App>, id: i64, meaning: String) -> Result<Mutated<()>, String> {
+    vocab::set_meaning(&app.store, id, &meaning)?;
+    finish_vocab_mutation(&app.store, &handle, ())
 }
 
 #[tauri::command(async)]
-fn vocab_suspend(app: State<'_, App>, id: i64, suspended: bool) -> Result<(), String> {
-    vocab::set_suspended(&app.store, id, suspended)
+fn vocab_suspend(handle: tauri::AppHandle, app: State<'_, App>, id: i64, suspended: bool) -> Result<Mutated<()>, String> {
+    vocab::set_suspended(&app.store, id, suspended)?;
+    finish_vocab_mutation(&app.store, &handle, ())
 }
 
 #[tauri::command(async)]
-fn vocab_delete(app: State<'_, App>, id: i64) -> Result<(), String> {
-    vocab::delete(&app.store, id)
+fn vocab_delete(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
+    vocab::delete(&app.store, id)?;
+    finish_vocab_mutation(&app.store, &handle, ())
 }
 
 #[tauri::command(async)]
-fn vocab_retry(app: State<'_, App>, id: i64) -> Result<(), String> {
+fn vocab_retry(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
     vocab::retry(&app.store, id)?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(())
+    finish_vocab_mutation(&app.store, &handle, ())
 }
 
 #[tauri::command(async)]
-fn vocab_record_encounter(app: State<'_, App>, id: i64, recalled: bool) -> Result<(), String> {
-    vocab::record_encounter(&app.store, id, recalled, encounters::unix_now())
+fn vocab_record_encounter(handle: tauri::AppHandle, app: State<'_, App>, id: i64, recalled: bool) -> Result<Mutated<()>, String> {
+    vocab::record_encounter(&app.store, id, recalled, encounters::unix_now())?;
+    finish_vocab_mutation(&app.store, &handle, ())
 }
 
 /// Returns the entries that graduated.
 #[tauri::command(async)]
-fn vocab_record_clean_reads(app: State<'_, App>, ids: Vec<i64>) -> Result<Vec<i64>, String> {
-    vocab::record_clean_reads(&app.store, &ids, encounters::unix_now())
+fn vocab_record_clean_reads(handle: tauri::AppHandle, app: State<'_, App>, ids: Vec<i64>) -> Result<Mutated<Vec<i64>>, String> {
+    let graduated = vocab::record_clean_reads(&app.store, &ids, encounters::unix_now())?;
+    finish_vocab_mutation(&app.store, &handle, graduated)
 }
 
 #[tauri::command(async)]
-fn vocab_record_flip_signal(handle: tauri::AppHandle, app: State<'_, App>, capture: vocab::Capture) -> Result<vocab::Added, String> {
+fn vocab_record_flip_signal(handle: tauri::AppHandle, app: State<'_, App>, capture: vocab::Capture) -> Result<Mutated<vocab::Added>, String> {
     let added = vocab::record_flip_signal(&app.store, &capture)?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    let _ = handle.emit("vocab-changed", ());
-    Ok(added)
+    finish_vocab_mutation(&app.store, &handle, added)
 }
 
 #[tauri::command(async)]
@@ -1848,23 +1885,28 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .into_iter()
         .chain(wake_net.iter().map(|w| (NET_JOBS, w.clone())));
     for (types, wake) in runners {
-        let (handle, embedder_wake, llm_wake, render_wake) = (app.handle().clone(), wake_local.clone(), wake_llm.clone(), wake_render.clone());
+        let (handle, job_store, embedder_wake, llm_wake, render_wake) =
+            (app.handle().clone(), store.clone(), wake_local.clone(), wake_llm.clone(), wake_render.clone());
         let fetchers = wake_net.clone();
         let on_change = move |job: &JobRow| {
-            let _ = match job.article_id {
-                Some(id) => handle.emit("article-changed", id),
-                // Favicon jobs are per domain, not per article.
-                None => match job.params.as_deref().and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok()) {
-                    Some(p) if job.job_type == favicons::JOB_TYPE => handle.emit("favicon-changed", p["domain"].as_str()),
-                    _ if job.job_type == vocab::JOB_TYPE => handle.emit("vocab-changed", ()),
-                    // The LLM filter has queued the entries it let through.
-                    Some(_) if job.job_type == feed_filter::JOB_TYPE => {
-                        fetchers.iter().for_each(|w| w.notify_one());
-                        handle.emit("feeds-changed", 0)
-                    }
-                    _ => Ok(()),
-                },
-            };
+            let changes = job_data_changes(job);
+            if !changes.is_empty() {
+                let _ = emit_change(&job_store, &handle, changes);
+            } else {
+                let _ = match job.article_id {
+                    Some(id) => handle.emit("article-changed", id),
+                    // Favicon jobs are per domain, not per article.
+                    None => match job.params.as_deref().and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok()) {
+                        Some(p) if job.job_type == favicons::JOB_TYPE => handle.emit("favicon-changed", p["domain"].as_str()),
+                        // The LLM filter has queued the entries it let through.
+                        Some(_) if job.job_type == feed_filter::JOB_TYPE => {
+                            fetchers.iter().for_each(|w| w.notify_one());
+                            handle.emit("feeds-changed", 0)
+                        }
+                        _ => Ok(()),
+                    },
+                };
+            }
             if job.job_type == ingest::REEXTRACT_JOB {
                 fetchers.iter().for_each(|w| w.notify_one()); // a re-extracted article has queued its images job
                 embedder_wake.notify_one(); // ... and its embed job
@@ -2132,6 +2174,7 @@ pub fn run() {
             set_translate_manual,
             translation_status,
             summarize_article,
+            sync_token,
             vocab_add,
             vocab_list,
             vocab_set_meaning,
@@ -2265,5 +2308,57 @@ mod tests {
             assert!(ui_pref_setting(key).is_err(), "{key:?} is refused");
         }
         assert!(ui_pref_setting(&long[..64]).is_ok(), "64 bytes is the limit");
+    }
+
+    #[test]
+    fn vocab_mutations_and_jobs_emit_vocab_data_changes() {
+        let store = Store::open_in_memory().unwrap();
+        let cap = vocab::Capture {
+            surface: "quorum".into(),
+            sentence: "A quorum read stays linearizable.".into(),
+            article_id: None,
+            block_id: None,
+            url: None,
+            explanation: None,
+        };
+
+        let added = commit_vocab_mutation(&store, vocab::capture(&store, &cap).unwrap()).unwrap();
+        assert_eq!(added.change.changes, vec![DataChange::Vocab]);
+        assert_eq!(added.change.token.seq, 1);
+
+        let id = added.value.entry_id;
+        vocab::set_meaning(&store, id, "定足数").unwrap();
+        let m2 = commit_vocab_mutation(&store, ()).unwrap();
+        assert_eq!(m2.change.changes, vec![DataChange::Vocab]);
+        assert_eq!(m2.change.token.seq, 2);
+
+        vocab::set_suspended(&store, id, true).unwrap();
+        let m3 = commit_vocab_mutation(&store, ()).unwrap();
+        assert_eq!(m3.change.token.seq, 3);
+
+        vocab::record_encounter(&store, id, true, 1_700_000_000).unwrap();
+        let m4 = commit_vocab_mutation(&store, ()).unwrap();
+        assert_eq!(m4.change.token.seq, 4);
+
+        let graduated = vocab::record_clean_reads(&store, &[id], 1_700_000_100).unwrap();
+        let m5 = commit_vocab_mutation(&store, graduated).unwrap();
+        assert_eq!(m5.change.token.seq, 5);
+
+        vocab::delete(&store, id).unwrap();
+        let m6 = commit_vocab_mutation(&store, ()).unwrap();
+        assert_eq!(m6.change.token.seq, 6);
+        assert!(vocab::list(&store).unwrap().is_empty());
+
+        let vocab_job = JobRow {
+            id: 1,
+            job_type: vocab::JOB_TYPE.into(),
+            article_id: None,
+            params: None,
+            status: "succeeded".into(),
+            attempt_count: 1,
+            last_error: None,
+            next_run_at: None,
+        };
+        assert_eq!(job_data_changes(&vocab_job), vec![DataChange::Vocab]);
     }
 }

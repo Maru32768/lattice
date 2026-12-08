@@ -352,7 +352,6 @@ test("a whole paragraph turned to its translation signals one new word, and none
 test("a whole paragraph turned with a saved word in it signals that word, and no new one", async ({ app }) => {
   await app.setViewportSize({ width: 1440, height: 360 });
   await invoke(app, "vocab_add", { capture: { surface: "closely", sentence: "Monitor them closely.", article_id: snapshot.id, block_id: sentences.id } });
-  await app.evaluate(() => window.__e2e.emit("vocab-changed", null));
   await open(app, snapshot.title!);
   await app.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "原文", exact: true }).click();
   await app.locator(`#b-${sentences.id}`).getByRole("button", { name: "このblockを訳文に切り替え" }).click();
