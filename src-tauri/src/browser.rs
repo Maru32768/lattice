@@ -143,6 +143,8 @@ pub struct Browser {
 struct TabState {
     /// `browser_hide` came while there was no webview yet, so `browser_open` must not show the one it is creating.
     hidden_while_opening: bool,
+    /// Label of the window currently creating this tab's webview; only that window may set `hidden_while_opening`.
+    opening_window: Option<String>,
     /// Where to scroll once the next page finishes loading.
     jump: Option<Jump>,
     /// The jump the last page got as it loaded, and when it first ran. A page that moves on by script as it loads still
@@ -179,6 +181,7 @@ impl Default for TabState {
     fn default() -> Self {
         Self {
             hidden_while_opening: false,
+            opening_window: None,
             jump: None,
             jumped: None,
             begun: false,
@@ -238,6 +241,15 @@ impl TabState {
             self.jumped = Some((jump, now));
         }
         Some(script)
+    }
+
+    fn hide_while_opening(&mut self, caller_window: &str) -> bool {
+        if self.opening_window.as_deref().is_some_and(|owner| same_window(owner, caller_window)) {
+            self.hidden_while_opening = true;
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -844,6 +856,7 @@ pub async fn browser_open(
     browser.with_tab(&label, |t| {
         t.open(jump);
         t.hidden_while_opening = false;
+        t.opening_window = Some(window.label().to_string());
         t.blank = true;
     });
     browser.evict(&app);
@@ -897,12 +910,22 @@ pub async fn browser_open(
         Some(d) => builder.data_directory(d),
         None => builder,
     };
-    let wv = window
+    let built = window
         .add_child(builder, LogicalPosition::new(PARKED.0, PARKED.1), LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string());
+    let wv = match built {
+        Ok(wv) => wv,
+        Err(e) => {
+            browser.with_tab(&label, |t| t.opening_window = None);
+            return Err(e);
+        }
+    };
     #[cfg(windows)]
     watch_focus(&wv);
-    let wanted = !browser.with_tab(&label, |t| t.hidden_while_opening);
+    let wanted = !browser.with_tab(&label, |t| {
+        t.opening_window = None;
+        t.hidden_while_opening
+    });
     update_visibility(&wv, &browser, |v| *v = Visibility { wanted, ..opened }).map(|()| true).map_err(|e| e.to_string())
 }
 
@@ -935,7 +958,7 @@ pub fn browser_hide(app: AppHandle, browser: State<'_, Browser>, webview: Webvie
         // would then show the page over whatever the user has switched to.
         None => {
             if let Some(t) = lock(&browser.tabs).get_mut(&label) {
-                t.hidden_while_opening = true;
+                t.hide_while_opening(webview.window().label());
             }
             Ok(())
         }
@@ -1794,5 +1817,11 @@ mod tests {
         assert!(same_window("doc-1", "doc-1"));
         assert!(!same_window("doc-1", "main"), "a late close from main must not kill a webview attached to doc-1");
         assert!(!same_window("main", "doc-1"));
+
+        let mut tab = TabState { opening_window: Some("doc-1".into()), ..TabState::default() };
+        assert!(!tab.hide_while_opening("main"), "a stale hide from the old window must not suppress doc-1's opening webview");
+        assert!(!tab.hidden_while_opening);
+        assert!(tab.hide_while_opening("doc-1"), "the opening window itself may hide before creation finishes");
+        assert!(tab.hidden_while_opening);
     }
 }
