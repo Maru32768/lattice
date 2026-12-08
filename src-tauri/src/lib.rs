@@ -421,10 +421,11 @@ fn get_image_settings(app: State<'_, App>) -> Result<images::ImageSettings, Stri
 #[tauri::command(async)]
 fn set_image_settings(handle: tauri::AppHandle, app: State<'_, App>, settings: images::ImageSettings) -> Result<Mutated<()>, String> {
     images::set_settings(&app.store, settings)?;
+    let out = finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]);
     if images::enqueue_missing(&app.store)? > 0 {
         app.wake_net.iter().for_each(|w| w.notify_one());
     }
-    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
+    Ok(out)
 }
 
 #[tauri::command(async)]
@@ -565,8 +566,9 @@ fn get_page_translate_skip_sites(app: State<'_, App>) -> Result<String, String> 
 fn set_page_translate_skip_sites(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, text: String) -> Result<Mutated<String>, String> {
     let sites = translate::set_page_skip_sites(&app.store, &text)?;
     let shown = sites.join("\n");
+    let out = finish_mutation(&app.store, &handle, shown, vec![DataChange::TranslationSettings]);
     browser.set_skip_sites(&handle, sites)?;
-    Ok(finish_mutation(&app.store, &handle, shown, vec![DataChange::TranslationSettings]))
+    Ok(out)
 }
 
 #[tauri::command(async)]
@@ -2153,15 +2155,17 @@ fn llm_health(app: State<'_, App>) -> Vec<chain::ProviderHealth> {
 #[tauri::command(async)]
 fn set_llm_chain(handle: tauri::AppHandle, app: State<'_, App>, chain: Vec<ChainEntry>) -> Result<Mutated<()>, String> {
     chain::save_config(&app.store, chain)?;
+    let out = finish_mutation(&app.store, &handle, (), vec![DataChange::LlmSettings]);
     app.providers.llm.set(chain::load(&app.store)?);
-    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::LlmSettings]))
+    Ok(out)
 }
 
 #[tauri::command(async)]
 fn set_api_key(handle: tauri::AppHandle, app: State<'_, App>, kind: ProviderKind, key: Option<String>) -> Result<Mutated<()>, String> {
     chain::set_api_key(&app.store, kind, key.as_deref())?;
+    let out = finish_mutation(&app.store, &handle, (), vec![DataChange::LlmSettings]);
     app.providers.llm.set(chain::load(&app.store)?);
-    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::LlmSettings]))
+    Ok(out)
 }
 
 fn backup_dir(app: &App) -> PathBuf {

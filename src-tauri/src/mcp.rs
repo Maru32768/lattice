@@ -180,15 +180,30 @@ pub async fn mcp_edit(
     }
     let was_on = mcp::enabled(&app.store)?;
     let about = mcp::edit(&app.store, &edit)?;
-    if matches!(edit, Edit::Enable { .. }) || mcp::enabled(&app.store)? != was_on {
-        apply(&handle).await?;
+    let should_apply = match mcp::enabled(&app.store) {
+        Ok(on) => matches!(edit, Edit::Enable { .. }) || on != was_on,
+        Err(err) => {
+            let _ = crate::emit_change(&app.store, &handle, vec![DataChange::Mcp]);
+            return Err(err);
+        }
+    };
+    if should_apply && let Err(err) = apply(&handle).await {
+        let _ = crate::emit_change(&app.store, &handle, vec![DataChange::Mcp]);
+        return Err(err);
     }
     let agent = match Agents::default().follow(&app.store, &edit, about.as_ref()).await {
         Ok(true) => Some(McpAgentWrite::Written),
         Ok(false) => None,
         Err(error) => Some(McpAgentWrite::Failed { error }),
     };
-    let out = McpEdited { status: status(&mcp_server, &app, &loc).await?, agent };
+    let st = match status(&mcp_server, &app, &loc).await {
+        Ok(st) => st,
+        Err(err) => {
+            let _ = crate::emit_change(&app.store, &handle, vec![DataChange::Mcp]);
+            return Err(err);
+        }
+    };
+    let out = McpEdited { status: st, agent };
     Ok(crate::finish_mutation(&app.store, &handle, out, vec![DataChange::Mcp]))
 }
 

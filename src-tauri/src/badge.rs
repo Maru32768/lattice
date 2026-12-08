@@ -142,6 +142,7 @@ pub fn get_taskbar_badge(app: State<'_, App>) -> Result<bool, String> {
 #[tauri::command(async)]
 pub fn set_taskbar_badge(app: State<'_, App>, badge: State<'_, Badge>, handle: AppHandle, on: bool) -> Result<Mutated<()>, String> {
     app.store.set_setting(SETTING, (!on).then_some("off")).map_err(err)?;
+    let out = crate::finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]);
     let count = *badge.0.lock().unwrap_or_else(|e| e.into_inner());
     show(
         &handle,
@@ -151,7 +152,7 @@ pub fn set_taskbar_badge(app: State<'_, App>, badge: State<'_, Badge>, handle: A
             0
         },
     )?;
-    Ok(crate::finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
+    Ok(out)
 }
 
 #[cfg(test)]

@@ -225,11 +225,19 @@ pub async fn mobile_save(
         return Err(msg!("mobile.fellBack"));
     }
     mobile::save_settings(&app.store, &settings)?;
-    apply(&handle).await?;
+    if let Err(err) = apply(&handle).await {
+        let _ = crate::emit_change(&app.store, &handle, vec![DataChange::Mobile]);
+        return Err(err);
+    }
     // The snapshot names the PC's address, and its page may connect to no other.
     mobile_server.publish_now.notify_one();
-    let st = status(&mobile_server, &app, &loc).await?;
-    Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile]))
+    match status(&mobile_server, &app, &loc).await {
+        Ok(st) => Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile])),
+        Err(err) => {
+            let _ = crate::emit_change(&app.store, &handle, vec![DataChange::Mobile]);
+            Err(err)
+        }
+    }
 }
 
 #[tauri::command]
@@ -244,8 +252,13 @@ pub async fn mobile_regenerate_token(
     }
     mobile::regenerate_token(&app.store)?;
     mobile_server.publish_now.notify_one();
-    let st = status(&mobile_server, &app, &loc).await?;
-    Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile]))
+    match status(&mobile_server, &app, &loc).await {
+        Ok(st) => Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile])),
+        Err(err) => {
+            let _ = crate::emit_change(&app.store, &handle, vec![DataChange::Mobile]);
+            Err(err)
+        }
+    }
 }
 
 #[tauri::command]
@@ -265,11 +278,16 @@ pub async fn mobile_snapshot_save(
     // Also after a refusal: a leave that failed halfway has taken the token out, and a full pass puts it back.
     mobile_server.publish_now.notify_one();
     if let Err(err) = changed {
-        let _ = crate::finish_mutation(&app.store, &handle, (), vec![DataChange::Mobile]);
+        let _ = crate::emit_change(&app.store, &handle, vec![DataChange::Mobile]);
         return Err(err);
     }
-    let st = status(&mobile_server, &app, &loc).await?;
-    Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile]))
+    match status(&mobile_server, &app, &loc).await {
+        Ok(st) => Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile])),
+        Err(err) => {
+            let _ = crate::emit_change(&app.store, &handle, vec![DataChange::Mobile]);
+            Err(err)
+        }
+    }
 }
 
 #[tauri::command]
@@ -284,8 +302,13 @@ pub async fn mobile_publish_now(
     }
     mobile_publish::clear_rejected(&app.store)?;
     mobile_server.publish_now.notify_one();
-    let st = status(&mobile_server, &app, &loc).await?;
-    Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile]))
+    match status(&mobile_server, &app, &loc).await {
+        Ok(st) => Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile])),
+        Err(err) => {
+            let _ = crate::emit_change(&app.store, &handle, vec![DataChange::Mobile]);
+            Err(err)
+        }
+    }
 }
 
 /// Runs the snapshot's schedule for this app's library.

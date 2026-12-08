@@ -111,6 +111,7 @@ pub fn get_close_to_tray(app: State<'_, App>) -> Result<bool, String> {
 #[tauri::command(async)]
 pub fn set_close_to_tray(app: State<'_, App>, handle: AppHandle, on: bool) -> Result<Mutated<()>, String> {
     app.store.set_setting(SETTING, on.then_some("on")).map_err(err)?;
+    let out = crate::finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]);
     refresh(&handle, &app)?;
-    Ok(crate::finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
+    Ok(out)
 }
