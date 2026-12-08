@@ -27,16 +27,24 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
   const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const filterQuery = useQuery(feedFilterQueryOptions(feedId));
+  const loaded = filterQuery.data !== undefined;
   const saved = filterQuery.data ?? EMPTY_FILTER;
   const [draft, setDraft] = useState<FeedFilter | null>(null);
   const f = draft ?? saved;
+  const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [offerReevaluate, setOfferReevaluate] = useState(false);
   const id = feedId ?? "global";
   const shownError = error ?? (filterQuery.isError ? String(filterQuery.error) : null);
+  const locked = !loaded || busy;
 
-  const edit = (fn: (cur: FeedFilter) => FeedFilter) => setDraft((cur) => fn(cur ?? saved));
+  const edit = (fn: (cur: FeedFilter) => FeedFilter) => {
+    if (locked) {
+      return;
+    }
+    setDraft((cur) => fn(cur ?? saved));
+  };
   const setRule = (i: number, r: Partial<FilterRule>) =>
     edit((x) => ({
       ...x,
@@ -49,10 +57,11 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
         return next;
       }),
     }));
-  const changed = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+  const changed = loaded && draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
   useDirty(changed);
 
   async function run(task: () => Promise<string | null>) {
+    setBusy(true);
     setError(null);
     setStatus(null);
     try {
@@ -60,23 +69,33 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
     } catch (e) {
       setError(String(e));
     }
+    setBusy(false);
   }
-  const save = () =>
-    run(async () => {
+  const save = () => {
+    if (locked) {
+      return;
+    }
+    const submitted = draft;
+    void run(async () => {
       await commitMutation(api.setFeedFilter(feedId, f));
       await queryClient.refetchQueries({ queryKey: feedKeys.filter(feedId) });
-      setDraft(null);
+      setDraft((cur) => (cur === submitted ? null : cur));
       setOfferReevaluate(true);
       onSaved();
       return t("common.saved");
     });
-  const reevaluate = () =>
-    run(async () => {
+  };
+  const reevaluate = () => {
+    if (busy) {
+      return;
+    }
+    void run(async () => {
       const r = await commitMutation(api.reevaluateRejected(feedId));
       setOfferReevaluate(false);
       onSaved();
       return reevaluatedText(r, t);
     });
+  };
 
   return (
     <section className="ff" aria-label={feedId == null ? t("feedFilter.globalTitle") : t("feedFilter.title")}>
@@ -90,6 +109,7 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
             className="select"
             aria-label={t("feedFilter.field")}
             value={r.field}
+            disabled={locked}
             onChange={(e) => setRule(i, { field: e.target.value as FilterRule["field"] })}
           >
             {FIELDS.map(([v, l]) => (
@@ -102,6 +122,7 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
             className="input sm mono"
             aria-label={t("feedFilter.pattern")}
             value={r.pattern}
+            disabled={locked}
             maxLength={200}
             spellCheck={false}
             placeholder={r.regex ? t("feedFilter.regexPlaceholder") : t("feedFilter.patternPlaceholder")}
@@ -111,18 +132,20 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
             className="select"
             aria-label={t("feedFilter.action")}
             value={r.action}
+            disabled={locked}
             onChange={(e) => setRule(i, { action: e.target.value as FilterRule["action"] })}
           >
             <option value="exclude">{t("feedFilter.exclude")}</option>
             <option value="include">{t("feedFilter.include")}</option>
           </select>
           <label className="ff-check">
-            <input type="checkbox" checked={r.regex} onChange={(e) => setRule(i, { regex: e.target.checked })} />
+            <input type="checkbox" checked={r.regex} disabled={locked} onChange={(e) => setRule(i, { regex: e.target.checked })} />
             {t("feedFilter.regex")}
           </label>
           <button
             type="button"
             className="ib"
+            disabled={locked}
             aria-label={t("feedFilter.removeRule", { n: i + 1 })}
             onClick={() => edit((x) => ({ ...x, rules: x.rules.filter((_, j) => j !== i) }))}
           >
@@ -131,7 +154,7 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
         </div>
       ))}
       <div>
-        <button type="button" className="btn sm" onClick={() => edit((x) => ({ ...x, rules: [...x.rules, newRule()] }))}>
+        <button type="button" className="btn sm" disabled={locked} onClick={() => edit((x) => ({ ...x, rules: [...x.rules, newRule()] }))}>
           {t("feedFilter.addRule")}
         </button>
       </div>
@@ -143,13 +166,21 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
           type="number"
           min={0}
           max={100000}
+          disabled={locked}
           value={f.min_chars ?? ""}
           onChange={(e) => edit((x) => ({ ...x, min_chars: e.target.value ? Number(e.target.value) : null }))}
         />
         <span className="muted">{t("feedFilter.minCharsHint")}</span>
       </label>
       <label className="ff-line">
-        <input type="checkbox" role="switch" className="tg" checked={f.llm} onChange={(e) => edit((x) => ({ ...x, llm: e.target.checked }))} />
+        <input
+          type="checkbox"
+          role="switch"
+          className="tg"
+          checked={f.llm}
+          disabled={locked}
+          onChange={(e) => edit((x) => ({ ...x, llm: e.target.checked }))}
+        />
         {t("feedFilter.llm")}
       </label>
       <div className="muted">{t("feedFilter.llmHint")}</div>
@@ -162,6 +193,7 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
             id={`ff-ins-${id}`}
             rows={2}
             maxLength={1000}
+            disabled={locked}
             value={f.instruction}
             placeholder={t("feedFilter.instructionPlaceholder")}
             onChange={(e) => edit((x) => ({ ...x, instruction: e.target.value }))}
@@ -171,6 +203,7 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
             <select
               id={`ff-rel-${id}`}
               className="select"
+              disabled={locked}
               value={f.min_relevance ?? ""}
               onChange={(e) => edit((x) => ({ ...x, min_relevance: e.target.value ? Number(e.target.value) : null }))}
             >
@@ -185,11 +218,11 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
         </>
       )}
       <div className="ff-acts">
-        <button type="button" className="btn sm pri" onClick={save} disabled={!changed}>
+        <button type="button" className="btn sm pri" onClick={save} disabled={locked || !changed}>
           {t("common.save")}
         </button>
         {offerReevaluate && (
-          <button type="button" className="btn sm" onClick={reevaluate}>
+          <button type="button" className="btn sm" onClick={reevaluate} disabled={busy}>
             {t("feedFilter.reevaluate")}
           </button>
         )}
