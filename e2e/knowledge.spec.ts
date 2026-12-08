@@ -48,18 +48,21 @@ test("concepts are added, found, edited and deleted in the Knowledge tab", async
   await expect(app.getByText("一致する概念はありません。")).toBeVisible();
   await search.fill("");
 
-  await card.getByRole("button", { name: "MVCCの操作" }).click();
-  await app.getByRole("menuitem", { name: "編集" }).click();
+  await expect(app.locator(".concepts").getByRole("button", { name: /の操作$/ }), "no menu on the cards").toHaveCount(0);
+  await card.click();
   const edit = app.getByRole("form", { name: "MVCCを編集" });
   await edit.getByLabel("エッジケース").fill("Long transactions hold old versions.");
   await edit.getByRole("button", { name: "保存" }).click();
   await expect(card).toContainText("Long transactions hold old versions.");
   expect((await callsOf(app, "update_concept")).at(-1)).toMatchObject({ input: { name: "MVCC", edge_cases: "Long transactions hold old versions." } });
 
-  await app.locator(".concept", { hasText: "Write skew" }).getByRole("button", { name: "Write skewの操作" }).click();
-  await app.getByRole("menuitem", { name: "削除" }).click();
+  await app.getByRole("button", { name: "Write skewを編集" }).focus();
+  await app.keyboard.press("Enter");
+  const skew = app.getByRole("form", { name: "Write skewを編集" });
+  await skew.getByRole("button", { name: "削除" }).click();
   await app.getByRole("alertdialog", { name: "概念「Write skew」を削除しますか？" }).getByRole("button", { name: "削除" }).click();
   await expect(app.locator(".concept h3")).toHaveText(["MVCC"]);
+  await expect(skew, "the form closes with the concept").toHaveCount(0);
   expect(await callsOf(app, "delete_concept")).toHaveLength(1);
 
   await app.locator(".rail").getByRole("button", { name: "知識" }).click();

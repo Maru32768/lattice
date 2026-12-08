@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import { api, type ConceptInput, type ConceptRow, type VocabContext, type VocabEntry } from "../api";
 import { VocabView } from "../vocab/VocabView";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { Menu } from "../ui/Popover";
-import { Icon } from "../ui/Icon";
 import type { KnowledgeTab } from "../layout/layout";
 import { useT } from "../i18n";
 import "../ui/manage.css";
@@ -27,7 +25,17 @@ export const parseAliases = (s: string) =>
     .map((a) => a.trim())
     .filter(Boolean);
 
-function ConceptForm({ initial, onSave, onCancel }: { initial: ConceptInput; onSave: (c: ConceptInput) => Promise<void>; onCancel: () => void }) {
+function ConceptForm({
+  initial,
+  onSave,
+  onCancel,
+  onDelete,
+}: {
+  initial: ConceptInput;
+  onSave: (c: ConceptInput) => Promise<void>;
+  onCancel: () => void;
+  onDelete?: () => void;
+}) {
   const t = useT();
   const [name, setName] = useState(initial.name);
   const [aliases, setAliases] = useState(initial.aliases.join(", "));
@@ -61,7 +69,12 @@ function ConceptForm({ initial, onSave, onCancel }: { initial: ConceptInput; onS
         <textarea className="input" rows={3} value={edge} onChange={(e) => setEdge(e.target.value)} />
       </label>
       <div className="acts">
-        <button type="submit" className="btn pri" disabled={busy || !name.trim()}>
+        {onDelete && (
+          <button type="button" className="btn danger" onClick={onDelete}>
+            {t("common.delete")}
+          </button>
+        )}
+        <button type="submit" className="btn pri push" disabled={busy || !name.trim()}>
           {t("common.save")}
         </button>
         <button type="button" className="btn" onClick={onCancel}>
@@ -132,33 +145,39 @@ function Concepts({ initial }: { initial?: string }) {
       <ul className="concepts">
         {shown.map((c) =>
           editing === c.id ? (
-            <li key={c.id}>
-              <ConceptForm initial={c} onSave={(input) => save(c.id, input)} onCancel={() => setEditing(null)} />
+            <li key={c.id} className="editing">
+              <ConceptForm initial={c} onSave={(input) => save(c.id, input)} onCancel={() => setEditing(null)} onDelete={() => setDeleting(c)} />
             </li>
           ) : (
-            <li key={c.id} className="card concept" aria-label={c.name}>
-              <header>
+            <li key={c.id}>
+              <div
+                className="card concept"
+                role="button"
+                tabIndex={0}
+                aria-label={t("knowledgeView.editOf", { name: c.name })}
+                onClick={() => setEditing(c.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setEditing(c.id);
+                  }
+                }}
+              >
                 <h3>{c.name}</h3>
-                {c.aliases.length > 0 && <span className="muted">{c.aliases.join(", ")}</span>}
-                <Menu
-                  className="ib push"
-                  label={t("knowledgeView.actions", { name: c.name })}
-                  align="right"
-                  trigger={<Icon name="more" />}
-                  items={[
-                    { label: t("knowledgeView.edit"), onSelect: () => setEditing(c.id) },
-                    "-",
-                    { label: <span className="error-text">{t("common.delete")}</span>, onSelect: () => setDeleting(c) },
-                  ]}
-                />
-              </header>
-              {c.definition && <p>{c.definition}</p>}
-              {c.edge_cases && (
-                <p className="edge">
-                  <span className="muted">{t("knowledgeView.edgeCases")}: </span>
-                  {c.edge_cases}
-                </p>
-              )}
+                {c.aliases.length > 0 && <p className="aliases muted">{c.aliases.join(", ")}</p>}
+                {c.definition && <p className="def">{c.definition}</p>}
+                {c.edge_cases && (
+                  <p className="edge">
+                    <span className="muted">{t("knowledgeView.edgeCases")}: </span>
+                    {c.edge_cases}
+                  </p>
+                )}
+                {c.encounters > 0 && (
+                  <p className="meta muted">
+                    {t("knowledgeView.seen", { n: c.encounters })} · {t("vocabView.interval", { n: c.interval_days })}
+                  </p>
+                )}
+              </div>
             </li>
           ),
         )}
@@ -171,6 +190,7 @@ function Concepts({ initial }: { initial?: string }) {
           onConfirm={() => {
             const id = deleting.id;
             setDeleting(null);
+            setEditing(null);
             void api
               .deleteConcept(id)
               .then(load)
