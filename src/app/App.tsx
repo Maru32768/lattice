@@ -1721,7 +1721,14 @@ export default function App() {
       case "jobs":
         return <JobsView onChanged={loadJobs} />;
       case "pad":
-        return <PadView desk={desks.find((d) => d.id === tab.workbenchId)} onSavePad={savePad} onClose={() => setLayout((l) => close(l, tab.id))} />;
+        return (
+          <PadView
+            desk={desks.find((d) => d.id === tab.workbenchId)}
+            loaded={desksQuery.data !== undefined}
+            onSavePad={savePad}
+            onClose={() => setLayout((l) => close(l, tab.id))}
+          />
+        );
       case "knowledge":
         return <KnowledgeView concept={tab.concept} tab={tab.tab ?? "concepts"} onTab={(t) => change({ tab: t })} vocab={{ onSource: openContext }} />;
     }

@@ -7,11 +7,14 @@ import { isNewer, savePad, setDraft, storedPad, usePad } from "./padStore";
 /** A workbench's pad in a tab of its own: the same writing as the drawer's header shows, with room to write. */
 export function PadView({
   desk,
+  loaded,
   onSavePad,
   onClose,
 }: {
   /** Gone when the workbench was deleted. */
   desk: WorkbenchRow | undefined;
+  /** False while workbenches are loading or failed to load, so a missing row does not read as deleted. */
+  loaded: boolean;
   onSavePad: (desk: WorkbenchRow, body: string, revision: number) => Promise<PadSave>;
   /** Vim's `:q`. */
   onClose: () => void;
@@ -24,7 +27,7 @@ export function PadView({
   // nothing is written here makes it anew, but a save of this window's does not (that would lose the cursor).
   const [outside, setOutside] = useState(desk?.pad_revision ?? 0);
   if (!desk) {
-    return <p className="doc-empty muted">{t("padView.gone")}</p>;
+    return loaded ? <p className="doc-empty muted">{t("padView.gone")}</p> : null;
   }
   const { draft, error } = state;
   const pad = storedPad(desk, state);
