@@ -263,15 +263,23 @@ pub fn delete(store: &Store, id: i64) -> Result<(), String> {
 
 /// The concept was met again at `now_unix`: recalled, its interval grows; not, it starts over.
 pub fn record_encounter(store: &Store, id: i64, recalled: bool, now_unix: i64) -> Result<ConceptRow, String> {
-    let interval = get(store, id)?.interval_days;
-    store
-        .conn()
-        .execute(
-            "UPDATE concepts SET last_seen_at = ?2, interval_days = ?3, encounters = encounters + 1 WHERE id = ?1",
-            params![id, now_unix, next_interval(interval, recalled)],
-        )
-        .map_err(err)?;
+    encounter_on(&store.conn(), id, recalled, now_unix)?;
     get(store, id)
+}
+
+/// `record_encounter` on a connection, to share a transaction.
+pub(crate) fn encounter_on(c: &rusqlite::Connection, id: i64, recalled: bool, now_unix: i64) -> Result<(), String> {
+    let interval: i64 = c
+        .query_row("SELECT interval_days FROM concepts WHERE id = ?1", [id], |r| r.get(0))
+        .optional()
+        .map_err(err)?
+        .ok_or_else(|| msg!("concepts.notFound"))?;
+    c.execute(
+        "UPDATE concepts SET last_seen_at = ?2, interval_days = ?3, encounters = encounters + 1 WHERE id = ?1",
+        params![id, now_unix, next_interval(interval, recalled)],
+    )
+    .map_err(err)?;
+    Ok(())
 }
 
 /// Where `term` stands alone in `lower` (already lowercased): an ASCII word must not run into letters, digits or `_`

@@ -363,7 +363,7 @@ const MAX_SOURCE_URL: usize = 2048;
 static APPLYING: Mutex<()> = Mutex::new(());
 
 /// Applies an operation unless it has been before. The operation is recorded after it applies, so a crash in
-/// between applies it again, which changes nothing: each kind only sets a value or adds what is not there yet.
+/// between applies it again, which changes nothing: each kind but an encounter only sets a value or adds what is not there yet.
 /// The record is for later: an operation sent again must not undo what the reader has changed on the PC since.
 pub fn apply(store: &Store, op: &MobileOp) -> Result<Outcome, String> {
     if !valid_op_id(&op.id) {
@@ -415,35 +415,52 @@ pub fn apply(store: &Store, op: &MobileOp) -> Result<Outcome, String> {
             Effects { article: Some(*article_id), ..Effects::default() }
         }
         OpKind::ConceptEncounter { concept_id, recalled } => {
-            if let Err(e) = concepts::record_encounter(store, *concept_id, *recalled, unix_now()) {
-                return if e == msg!("concepts.notFound") {
-                    Ok(Outcome::Rejected(e))
-                } else {
-                    Err(e)
-                };
-            }
-            Effects::default()
+            return encounter(store, &op.id, Effects::default(), &msg!("concepts.notFound"), |c, now| concepts::encounter_on(c, *concept_id, *recalled, now));
         }
         OpKind::VocabEncounter { entry_id, recalled } => {
-            if let Err(e) = vocab::record_encounter(store, *entry_id, *recalled, unix_now()) {
-                return if e == msg!("vocab.gone") {
-                    Ok(Outcome::Rejected(e))
-                } else {
-                    Err(e)
-                };
-            }
-            Effects { vocab: true, ..Effects::default() }
+            let effects = Effects { vocab: true, ..Effects::default() };
+            return encounter(store, &op.id, effects, &msg!("vocab.gone"), |c, now| vocab::encounter_on(c, *entry_id, *recalled, now));
         }
     };
     record(store, &op.id)?;
     Ok(Outcome::Applied(effects))
 }
 
+/// An encounter is not safe to apply twice, as the others are: it moves the interval on again. So it commits together
+/// with its record, or not at all, and checks the record again inside: a `lattice-cli serve` on the same library does
+/// not share `APPLYING`.
+fn encounter(
+    store: &Store,
+    op_id: &str,
+    effects: Effects,
+    gone: &str,
+    meet: impl FnOnce(&rusqlite::Connection, i64) -> Result<(), String>,
+) -> Result<Outcome, String> {
+    let mut c = store.conn();
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    if tx.query_row("SELECT 1 FROM mobile_ops_applied WHERE id = ?1", [op_id], |_| Ok(())).optional().map_err(err)?.is_some() {
+        return Ok(Outcome::AlreadyApplied);
+    }
+    if let Err(e) = meet(&tx, unix_now()) {
+        return if e == gone {
+            Ok(Outcome::Rejected(e))
+        } else {
+            Err(e)
+        };
+    }
+    record_on(&tx, op_id)?;
+    tx.commit().map_err(err)?;
+    Ok(Outcome::Applied(effects))
+}
+
 /// Remembers an operation as done with. Also one that can never apply, when it came by the inbox: the phone was told only
 /// that it was queued, and keeps sending what follows the same way until a list names it.
 pub(crate) fn record(store: &Store, id: &str) -> Result<(), String> {
+    record_on(&store.conn(), id)
+}
+
+fn record_on(conn: &rusqlite::Connection, id: &str) -> Result<(), String> {
     let now = unix_now();
-    let conn = store.conn();
     conn.execute("INSERT OR IGNORE INTO mobile_ops_applied (id, applied_at) VALUES (?1, ?2)", params![id, now]).map_err(err)?;
     conn.execute("DELETE FROM mobile_ops_applied WHERE applied_at < ?1", [now - KEEP_APPLIED_SECS]).map_err(err)?;
     Ok(())
@@ -931,6 +948,31 @@ Second line.",
         let applied: MobileOp =
             serde_json::from_str(r#"{"id":"a","op":{"kind":"set_kind","article_id":1,"article_kind":"library"}}"#).unwrap_or_else(|e| panic!("{e}"));
         assert!(matches!(applied.op, OpKind::SetKind { article_kind: ArticleKind::Library, .. }));
+    }
+
+    #[test]
+    fn an_encounter_that_could_not_be_recorded_did_not_happen() {
+        let s = store();
+        let concept = concepts::create(&s, &concepts::ConceptInput { name: "Raft".into(), ..Default::default() }).unwrap();
+        let id = saved_article(&s);
+        apply(&s, &op("w", capture(Some(id), None, None))).unwrap();
+        let entry = vocab::list(&s).unwrap()[0].id;
+        let ops =
+            [op("c", OpKind::ConceptEncounter { concept_id: concept, recalled: true }), op("v", OpKind::VocabEncounter { entry_id: entry, recalled: true })];
+        s.conn().execute_batch("CREATE TEMP TRIGGER fail BEFORE INSERT ON mobile_ops_applied BEGIN SELECT RAISE(ABORT, 'crash'); END").unwrap();
+        for o in &ops {
+            assert!(apply(&s, o).is_err());
+        }
+        assert_eq!((concepts::get(&s, concept).unwrap().encounters, vocab::list(&s).unwrap()[0].encounters), (0, 0));
+        s.conn().execute_batch("DROP TRIGGER fail").unwrap();
+        for o in &ops {
+            assert!(matches!(apply(&s, o).unwrap(), Outcome::Applied(_)));
+        }
+        assert_eq!(
+            (concepts::get(&s, concept).unwrap().encounters, vocab::list(&s).unwrap()[0].encounters),
+            (1, 1),
+            "sent again after the failure, each moves on once"
+        );
     }
 
     #[test]

@@ -443,7 +443,11 @@ pub const GRADUATE_AFTER: i64 = 3;
 
 /// The word was met again at `now_unix`: recalled, its interval grows; not, it starts over and is reviewed again.
 pub fn record_encounter(store: &Store, entry_id: i64, recalled: bool, now_unix: i64) -> Result<(), String> {
-    let c = store.conn();
+    encounter_on(&store.conn(), entry_id, recalled, now_unix)
+}
+
+/// `record_encounter` on a connection, to share a transaction.
+pub(crate) fn encounter_on(c: &Connection, entry_id: i64, recalled: bool, now_unix: i64) -> Result<(), String> {
     let interval: i64 = c
         .query_row("SELECT interval_days FROM vocab_entries WHERE id = ?1", [entry_id], |r| r.get(0))
         .optional()
