@@ -11,6 +11,8 @@ declare global {
       unmocked: string[];
       emit: typeof emit;
       listen: typeof listen;
+      /** Delivers an event locally inside this page without bouncing back through the multi-window bridge. */
+      deliverLocal: (event: string, payload?: unknown) => Promise<void>;
       fromPage: typeof emit;
       deleteArticles: typeof api.deleteArticles;
       mcpActivity: typeof mcpActivity;
@@ -21,6 +23,7 @@ declare global {
     };
     /** Multi-window e2e bridge injected by e2e/multiWindow.ts; absent in single-window specs. */
     __e2eBridgeInvoke?: (cmd: string, args: unknown) => Promise<{ ok: true; value: unknown } | { ok: false; error: unknown; unmocked?: boolean }>;
+    __e2eBridgeEmit?: (event: string, payload: unknown) => Promise<void>;
     __e2eBridgeEmitTo?: (target: string, event: string, payload: unknown) => Promise<void>;
     /** Set by an init script: commands whose calls wait for `__e2e.release`, as slow reads would. */
     __e2eHold?: string[];
@@ -55,11 +58,15 @@ function release(cmd: string, n = Infinity) {
     go();
   }
 }
+let rawInvoke: ((cmd: string, args?: unknown, options?: { headers?: Record<string, string> }) => Promise<unknown>) | null = null;
+const deliverLocal = (event: string, payload?: unknown) =>
+  rawInvoke ? rawInvoke("plugin:event|emit", { event, payload }).then(() => undefined) : emit(event, payload);
 const e2e: Window["__e2e"] = {
   calls: [],
   unmocked: [],
   emit,
   listen,
+  deliverLocal,
   fromPage,
   deleteArticles: api.deleteArticles,
   mcpActivity,
@@ -112,7 +119,14 @@ mockIPC(
 type Invoke = (cmd: string, args?: unknown, options?: { headers?: Record<string, string> }) => Promise<unknown>;
 const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } }).__TAURI_INTERNALS__;
 const invoke = internals.invoke;
+rawInvoke = invoke;
 internals.invoke = (cmd, args, options) => {
+  if (cmd === "plugin:event|emit" && window.__e2eBridgeEmit) {
+    const a = args as { event?: string; payload?: unknown } | undefined;
+    if (a?.event) {
+      return window.__e2eBridgeEmit(a.event, a.payload);
+    }
+  }
   if (cmd === "plugin:event|emit_to") {
     e2e.calls.push({ cmd, args });
     if (window.__e2eBridgeEmitTo) {

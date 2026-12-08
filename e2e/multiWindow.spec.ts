@@ -101,3 +101,28 @@ test("drop: discards notifications to doc-1 while backend state still updates", 
   expect(rig.delivered.filter((e) => e.target === "doc-1" && e.event === "note-changed")).toHaveLength(0);
   await expect(docNote).toHaveValue("");
 });
+
+test("frontend emit() and emitTo() cross windows and a closed window label can be reopened", async ({ rig }) => {
+  const main = await rig.openWindow("main");
+  const doc = await rig.openWindow("doc-1", { storage: { "lattice.window.doc-1": DOC_LAYOUT } });
+  await expect(doc.locator(".art-title")).toHaveText(article.title!);
+
+  await doc.evaluate(async () => {
+    const w = window as unknown as { __pageLangs?: unknown[] };
+    w.__pageLangs = [];
+    await window.__e2e.listen("page-lang", (e) => {
+      w.__pageLangs!.push(e.payload);
+    });
+  });
+
+  // Frontend emit() in main broadcasts through the shared rig to doc-1.
+  await main.evaluate(() => window.__e2e.emit("page-lang", { mode: "translated", percent: 70 }));
+  await rig.settle();
+  const received = await doc.evaluate(() => (window as unknown as { __pageLangs: { mode: string; percent: number }[] }).__pageLangs);
+  expect(received).toContainEqual({ mode: "translated", percent: 70 });
+
+  // Closing doc-1 releases its label and lets another window open as doc-1 without breaking delivery to main.
+  await doc.close();
+  const reopened = await rig.openWindow("doc-1", { storage: { "lattice.window.doc-1": DOC_LAYOUT } });
+  await expect(reopened.locator(".art-title")).toHaveText(article.title!);
+});

@@ -1,5 +1,7 @@
 // Shared mock backend and deterministic event delivery controller for multi-window e2e tests (design-review §44 slice 0).
 // Single-window specs continue to use the in-page mock in setup.ts unchanged.
+// shortcut: emit_to routes only to its target window (does not mirror Tauri's Any-target global listen semantics);
+// listen() vs getCurrentWindow().listen() separation is enforced statically by typed wrappers in slice 1a+.
 import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
 import { createMockBackend, type MockBackend, type MockGlobals } from "./mock.ts";
 import { NOW } from "./fixtures.ts";
@@ -22,7 +24,7 @@ export interface DeliveredEvent {
 
 interface WindowEntry {
   label: string;
-  page: Page;
+  page: Page | null;
   errors: string[];
   ready: boolean;
 }
@@ -31,6 +33,8 @@ export class MultiWindowRig {
   readonly backend: MockBackend;
   readonly globals: MockGlobals = {};
   readonly delivered: DeliveredEvent[] = [];
+  readonly deliveryErrors: string[] = [];
+  private readonly closedErrors: string[] = [];
 
   private readonly context: BrowserContext;
   private readonly windows = new Map<string, WindowEntry>();
@@ -117,16 +121,27 @@ export class MultiWindowRig {
 
   private async dispatchNow(target: string, event: string, payload: unknown) {
     const entry = this.windows.get(target);
-    if (!entry || !entry.ready || entry.page.isClosed()) {
+    if (!entry || !entry.ready || !entry.page || entry.page.isClosed()) {
       return;
     }
-    this.delivered.push({ target, event, payload: structuredClone(payload) });
-    await entry.page.evaluate(([name, data]) => window.__e2e.emit(name, data), [event, payload] as const);
+    const page = entry.page;
+    try {
+      await page.evaluate(([name, data]) => window.__e2e.deliverLocal(name, data), [event, payload] as const);
+      this.delivered.push({ target, event, payload: structuredClone(payload) });
+    } catch (e) {
+      if (!page.isClosed()) {
+        this.deliveryErrors.push(`${target} (${event}): ${String(e)}`);
+      }
+    }
   }
 
-  /** Waits until every immediately scheduled event has been delivered to its page. */
+  /** Waits until every scheduled event (including follow-up events triggered during delivery) has settled. */
   async settle(): Promise<void> {
-    await this.deliveryChain;
+    let tail: Promise<void>;
+    do {
+      tail = this.deliveryChain;
+      await tail;
+    } while (tail !== this.deliveryChain);
   }
 
   /** Broadcasts an event as the backend (e.g. a background job or overlay command) would. */
@@ -162,8 +177,9 @@ export class MultiWindowRig {
     await this.settle();
     const items = this.takeMatching(target, event);
     for (const item of items) {
-      await this.dispatchNow(item.target, item.event, item.payload);
+      this.scheduleDispatch(item.target, item.event, item.payload);
     }
+    await this.settle();
     return items.length;
   }
 
@@ -172,23 +188,38 @@ export class MultiWindowRig {
     await this.settle();
     const items = this.takeMatching(target, event).toReversed();
     for (const item of items) {
-      await this.dispatchNow(item.target, item.event, item.payload);
+      this.scheduleDispatch(item.target, item.event, item.payload);
     }
+    await this.settle();
     return items.length;
   }
 
-  /** Delivers held events according to the given zero-based index permutation. */
+  /** Delivers selected held events in the given zero-based index order; unselected events stay queued. */
   async deliverOrder(indices: number[], target?: string, event?: string): Promise<number> {
     await this.settle();
-    const items = this.takeMatching(target, event);
+    const matching = this.pending(target, event);
+    const seen = new Set<number>();
     for (const idx of indices) {
-      const item = items[idx];
-      if (!item) {
-        throw new Error(`deliverOrder index out of range: ${idx} (len ${items.length})`);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= matching.length) {
+        throw new Error(`deliverOrder index out of range: ${idx} (len ${matching.length})`);
       }
-      await this.dispatchNow(item.target, item.event, item.payload);
+      if (seen.has(idx)) {
+        throw new Error(`deliverOrder duplicate index: ${idx}`);
+      }
+      seen.add(idx);
     }
-    return indices.length;
+    const chosen = indices.map((idx) => matching[idx]);
+    const chosenIds = new Set(chosen.map((item) => item.id));
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      if (chosenIds.has(this.queue[i].id)) {
+        this.queue.splice(i, 1);
+      }
+    }
+    for (const item of chosen) {
+      this.scheduleDispatch(item.target, item.event, item.payload);
+    }
+    await this.settle();
+    return chosen.length;
   }
 
   /** Delivers each held event `times` times to simulate duplicate delivery. */
@@ -197,9 +228,10 @@ export class MultiWindowRig {
     const items = this.takeMatching(target, event);
     for (const item of items) {
       for (let i = 0; i < times; i++) {
-        await this.dispatchNow(item.target, item.event, item.payload);
+        this.scheduleDispatch(item.target, item.event, item.payload);
       }
     }
+    await this.settle();
     return items.length * times;
   }
 
@@ -213,60 +245,89 @@ export class MultiWindowRig {
     if (this.windows.has(label)) {
       throw new Error(`window already open: ${label}`);
     }
-    const page = await this.context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(String(e)));
-    page.on("console", (m) => {
-      if (m.type() === "error") {
-        errors.push(m.text());
-      }
-    });
-    await page.clock.setFixedTime(NOW);
-
-    if (options.storage) {
-      await page.addInitScript((entries) => {
-        for (const [k, v] of Object.entries(entries)) {
-          localStorage.setItem(k, v);
-        }
-      }, options.storage);
-    }
-
-    await page.exposeFunction("__e2eBridgeInvoke", (cmd: string, args: unknown) => {
-      try {
-        return { ok: true as const, value: this.backend.handle(cmd, args) };
-      } catch (e) {
-        const unmocked = String(e).includes("unmocked");
-        return { ok: false as const, error: e instanceof Error ? e.message : e, unmocked };
-      }
-    });
-
-    await page.exposeFunction("__e2eBridgeEmitTo", async (target: string, event: string, payload: unknown) => {
-      await this.emitTo(target, event, payload);
-    });
-
-    const entry: WindowEntry = { label, page, errors, ready: false };
+    // Reserve the label synchronously before any await so concurrent openWindow calls with the same label cannot race.
+    const entry: WindowEntry = { label, page: null, errors: [], ready: false };
     this.windows.set(label, entry);
 
-    const url = label === "main" ? "/" : `/?window=${encodeURIComponent(label)}`;
-    await page.goto(url);
-    entry.ready = true;
-    if (options.waitForList ?? label === "main") {
-      await expect(list(page).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+    let page: Page | null = null;
+    try {
+      page = await this.context.newPage();
+      entry.page = page;
+      page.on("pageerror", (e) => entry.errors.push(String(e)));
+      page.on("console", (m) => {
+        if (m.type() === "error") {
+          entry.errors.push(m.text());
+        }
+      });
+      page.on("close", () => {
+        if (entry.errors.length > 0) {
+          this.closedErrors.push(...entry.errors.map((err) => `${label}: ${err}`));
+        }
+        if (this.windows.get(label) === entry) {
+          this.windows.delete(label);
+          this.dropPending(label);
+        }
+      });
+      await page.clock.setFixedTime(NOW);
+
+      if (options.storage) {
+        await page.addInitScript((entries) => {
+          for (const [k, v] of Object.entries(entries)) {
+            localStorage.setItem(k, v);
+          }
+        }, options.storage);
+      }
+
+      await page.exposeFunction("__e2eBridgeInvoke", (cmd: string, args: unknown) => {
+        try {
+          return { ok: true as const, value: this.backend.handle(cmd, args) };
+        } catch (e) {
+          const unmocked = String(e).includes("unmocked");
+          return { ok: false as const, error: e instanceof Error ? e.message : e, unmocked };
+        }
+      });
+
+      await page.exposeFunction("__e2eBridgeEmit", async (event: string, payload: unknown) => {
+        await this.emit(event, payload);
+      });
+
+      await page.exposeFunction("__e2eBridgeEmitTo", async (target: string, event: string, payload: unknown) => {
+        await this.emitTo(target, event, payload);
+      });
+
+      const url = label === "main" ? "/" : `/?window=${encodeURIComponent(label)}`;
+      await page.goto(url);
+      entry.ready = true;
+      if (options.waitForList ?? label === "main") {
+        await expect(list(page).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+      }
+      return page;
+    } catch (e) {
+      if (this.windows.get(label) === entry) {
+        this.windows.delete(label);
+        this.dropPending(label);
+      }
+      if (page && !page.isClosed()) {
+        await page.close();
+      }
+      throw e;
     }
-    return page;
   }
 
-  /** Verifies no window encountered an unmocked command or page error, then closes opened pages. */
+  /** Verifies no window encountered an unmocked command, delivery error, or page error, then closes opened pages. */
   async verifyAndClose() {
     await this.settle();
-    for (const entry of this.windows.values()) {
-      if (!entry.page.isClosed()) {
+    const entries = [...this.windows.values()];
+    for (const entry of entries) {
+      if (entry.page && !entry.page.isClosed()) {
         expect(await entry.page.evaluate(() => window.__e2e.unmocked), `${entry.label}: unmocked commands`).toEqual([]);
       }
       expect(entry.errors, `${entry.label}: page errors`).toEqual([]);
     }
-    for (const entry of this.windows.values()) {
-      if (!entry.page.isClosed()) {
+    expect(this.closedErrors, "closed window page errors").toEqual([]);
+    expect(this.deliveryErrors, "event delivery errors").toEqual([]);
+    for (const entry of entries) {
+      if (entry.page && !entry.page.isClosed()) {
         await entry.page.close();
       }
     }
