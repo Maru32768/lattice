@@ -202,6 +202,13 @@ export class ChangeCoordinator {
     if (externalDrift) {
       this.markReconciled(envelope.token);
       this.invalidateAllManaged();
+      // Preserve explicit non-managed probe invalidations (e.g. `tailscale` on `mobile`) alongside full managed reconciliation.
+      for (const queryKey of keysToInvalidate.values()) {
+        if (!ALL_MANAGED_KEYS.some((prefix) => matchesPrefix(queryKey, prefix))) {
+          this.cancelTimer(hashKey(queryKey));
+          this.triggerKey(queryKey);
+        }
+      }
       return true;
     }
 

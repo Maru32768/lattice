@@ -532,22 +532,39 @@ test("settings dispatch isolates domains and reconcile skips expensive probes", 
   const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
   coord.seedToken({ data_version: 1, seq: 0 });
 
-  coord.applyChange(envelope(1, [{ kind: "llm_settings" }]), { immediate: true });
+  coord.applyChange(envelope(1, [{ kind: "settings" }]), { immediate: true });
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(counts, { general: 0, llm: 1, health: 1, translation: 0, r2: 0, mobile: 0, tailscale: 0, mcp: 0, unused: 0, clis: 0 });
+  assert.deepEqual(counts, { general: 1, llm: 0, health: 0, translation: 0, r2: 0, mobile: 0, tailscale: 0, mcp: 0, unused: 0, clis: 0 });
 
-  coord.applyChange(envelope(2, [{ kind: "translation_settings" }]), { immediate: true });
+  coord.applyChange(envelope(2, [{ kind: "llm_settings" }]), { immediate: true });
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(counts, { general: 0, llm: 1, health: 1, translation: 1, r2: 0, mobile: 0, tailscale: 0, mcp: 0, unused: 0, clis: 0 });
+  assert.deepEqual(counts, { general: 1, llm: 1, health: 1, translation: 0, r2: 0, mobile: 0, tailscale: 0, mcp: 0, unused: 0, clis: 0 });
 
-  coord.applyChange(envelope(3, [{ kind: "mobile" }]), { immediate: true });
+  coord.applyChange(envelope(3, [{ kind: "translation_settings" }]), { immediate: true });
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(counts, { general: 0, llm: 1, health: 1, translation: 1, r2: 0, mobile: 1, tailscale: 1, mcp: 0, unused: 0, clis: 0 });
+  assert.deepEqual(counts, { general: 1, llm: 1, health: 1, translation: 1, r2: 0, mobile: 0, tailscale: 0, mcp: 0, unused: 0, clis: 0 });
+
+  coord.applyChange(envelope(4, [{ kind: "r2" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { general: 1, llm: 1, health: 1, translation: 1, r2: 1, mobile: 0, tailscale: 0, mcp: 0, unused: 0, clis: 0 });
+
+  coord.applyChange(envelope(5, [{ kind: "mcp" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { general: 1, llm: 1, health: 1, translation: 1, r2: 1, mobile: 0, tailscale: 0, mcp: 1, unused: 0, clis: 0 });
+
+  coord.applyChange(envelope(6, [{ kind: "mobile" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { general: 1, llm: 1, health: 1, translation: 1, r2: 1, mobile: 1, tailscale: 1, mcp: 1, unused: 0, clis: 0 });
 
   // Focus reconcile invalidates all DB-backed managed settings, never expensive OS/CLI/PDF probes.
-  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 2, seq: 3 })), true);
+  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 2, seq: 6 })), true);
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(counts, { general: 1, llm: 2, health: 2, translation: 2, r2: 1, mobile: 2, tailscale: 1, mcp: 1, unused: 0, clis: 0 });
+  assert.deepEqual(counts, { general: 2, llm: 2, health: 2, translation: 2, r2: 2, mobile: 2, tailscale: 1, mcp: 2, unused: 0, clis: 0 });
+
+  // External data_version drift accompanying an explicit `mobile` event still refreshes its `tailscale` probe without triggering unrelated probes.
+  coord.applyChange(envelope(7, [{ kind: "mobile" }], 3), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { general: 3, llm: 3, health: 3, translation: 3, r2: 3, mobile: 3, tailscale: 2, mcp: 3, unused: 0, clis: 0 });
 
   coord.dispose();
   unsubs.forEach((u) => u());
