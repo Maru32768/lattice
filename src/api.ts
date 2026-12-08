@@ -416,8 +416,8 @@ export const browser = {
  * pop-out. A pop-out is created hidden and shown once it says `ready` (its UI has mounted).
  */
 export const windows = {
-  reserveLabel: () => invoke<string>("reserve_doc_label"),
-  releaseLabel: (label: string) => invoke<void>("release_doc_label", { label }),
+  reserveLabel: (avoid: string[] = []) => invoke<{ label: string; token: number }>("reserve_doc_label", { avoid }),
+  releaseLabel: (label: string, token: number) => invoke<void>("release_doc_label", { label, token }),
   open: (label: string) => invoke<void>("open_window", { label }),
   close: () => invoke<void>("close_window"),
   ready: () => invoke<void>("window_ready"),

@@ -25,7 +25,7 @@ import { TAB_DRAG_END, TAB_DRAG_TAKE, type Take } from "../layout/tabDrag";
 import { HOST, IS_MAIN, STORAGE } from "./host";
 import { draftOf, pendingOf } from "../chat/ChatPane";
 import { companionOf, forgetCompanion } from "../reader/sidePanel";
-import { MAIN, TRANSFER_ACK, newTransferId, toMain, toWindow, windowHandoffKey, windowKey, type TransferAck } from "./windows";
+import { MAIN, TRANSFER_ACK, newTransferId, openWindows, storageKeys, toMain, toWindow, windowHandoffKey, windowKey, type TransferAck } from "./windows";
 
 const TRANSFER_ACK_TIMEOUT_MS = 5000;
 
@@ -48,19 +48,24 @@ function hasHandoffState(transfer: TabTransfer): boolean {
   return false;
 }
 
-/** Stores a new document window's initial layout and optional one-shot transfer handoff. */
-function writeDocWindow(label: string, doc: Doc, handoff?: TabTransfer) {
-  localStorage.setItem(windowKey(label), serialize(open(single(), doc, "new")));
+/** Stores a new document window's initial layout and optional one-shot transfer handoff; returns the serialized layout. */
+function writeDocWindow(label: string, doc: Doc, handoff?: TabTransfer): string {
+  const serialized = serialize(open(single(), doc, "new"));
+  localStorage.setItem(windowKey(label), serialized);
   if (handoff && hasHandoffState(handoff)) {
     localStorage.setItem(windowHandoffKey(label), JSON.stringify(handoff));
   }
+  return serialized;
 }
 
-/** Removes a failed or closed document window's storage entries. */
-function clearDocWindow(label: string) {
+/** Removes a failed or closed document window's storage entries (when `expected` is given, only if still owned by this write). */
+function clearDocWindow(label: string, expected?: string) {
   const key = windowKey(label);
-  forgetSaved(key);
   try {
+    if (expected !== undefined && localStorage.getItem(key) !== expected) {
+      return;
+    }
+    forgetSaved(key);
     localStorage.removeItem(key);
     localStorage.removeItem(windowHandoffKey(label));
   } catch {
@@ -70,16 +75,19 @@ function clearDocWindow(label: string) {
 
 /** Reserves a label, stores the layout + optional handoff, and opens or floats the new document window; rolls back on error. */
 async function openNewDocWindow(doc: Doc, handoff: TabTransfer | undefined, drag: boolean): Promise<{ ok: true } | { ok: false; error: unknown }> {
-  let label: string | null = null;
+  let reservation: { label: string; token: number } | null = null;
+  let writtenLayout: string | undefined;
   try {
-    label = await windows.reserveLabel();
-    writeDocWindow(label, doc, handoff);
-    await (drag ? tabDrag.float(label) : windows.open(label));
+    reservation = await windows.reserveLabel(openWindows(storageKeys()));
+    writtenLayout = writeDocWindow(reservation.label, doc, handoff);
+    await (drag ? tabDrag.float(reservation.label) : windows.open(reservation.label));
     return { ok: true };
   } catch (error) {
-    if (label) {
-      clearDocWindow(label);
-      fireAndForget(windows.releaseLabel(label));
+    if (reservation) {
+      if (writtenLayout !== undefined) {
+        clearDocWindow(reservation.label, writtenLayout);
+      }
+      fireAndForget(windows.releaseLabel(reservation.label, reservation.token));
     }
     return { ok: false, error };
   }

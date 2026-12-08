@@ -255,7 +255,8 @@ export function createMockBackend(env: MockEnv = {}) {
   let unusedTranslations = 12;
   /** What a Page view translated since: a test sets `window.__moreUnused`. */
   const moreUnused = () => globals.__moreUnused ?? 0;
-  const reservedDocLabels = new Set<string>();
+  const reservedDocLabels = new Map<string, number>();
+  let nextDocReserveToken = 0;
   const openDocLabels = new Set<string>();
   let snapshotPublishReady = false;
   const store = {
@@ -1626,26 +1627,29 @@ export function createMockBackend(env: MockEnv = {}) {
     browser_focus: none,
     browser_run_doc: none,
     browser_repeat_keys: none,
-    reserve_doc_label: (): string => {
-      const stored = new Set<string>();
+    reserve_doc_label: ({ avoid = [] }: { avoid?: string[] } = {}): { label: string; token: number } => {
+      const blocked = new Set<string>(avoid);
       if (typeof localStorage !== "undefined") {
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
           if (k?.startsWith("lattice.window.")) {
-            stored.add(k.slice("lattice.window.".length));
+            blocked.add(k.slice("lattice.window.".length));
           }
         }
       }
       for (let n = 1; ; n++) {
         const label = `doc-${n}`;
-        if (!reservedDocLabels.has(label) && !openDocLabels.has(label) && !stored.has(label)) {
-          reservedDocLabels.add(label);
-          return label;
+        if (!reservedDocLabels.has(label) && !openDocLabels.has(label) && !blocked.has(label)) {
+          const token = ++nextDocReserveToken;
+          reservedDocLabels.set(label, token);
+          return { label, token };
         }
       }
     },
-    release_doc_label: ({ label }: { label: string }): null => {
-      reservedDocLabels.delete(label);
+    release_doc_label: ({ label, token }: { label: string; token?: number }): null => {
+      if (token === undefined || reservedDocLabels.get(label) === token) {
+        reservedDocLabels.delete(label);
+      }
       return null;
     },
     open_window: ({ label }: { label: string }): null => {

@@ -8,7 +8,7 @@
 //! or popped out goes to it and shows at once. A new window takes 2-3 s to start WebView2 and load
 //! the frontend, which is how long a torn-off tab took to appear.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -35,34 +35,62 @@ const SPARE_AFTER: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub struct Spare(Mutex<Option<(String, Option<oneshot::Sender<()>>)>>);
 
+#[derive(Default)]
+struct ReservationState {
+    next_token: u64,
+    active: HashMap<String, u64>,
+}
+
 /// Labels handed out to windows about to open a pop-out before `open_window` or `tab_drag_float` creates it.
 #[derive(Default)]
-pub struct ReservedLabels(Mutex<HashSet<String>>);
+pub struct ReservedLabels(Mutex<ReservationState>);
 
-/// Picks the lowest `doc-<n>` not already reserved and not open as a live non-spare window.
-/// Allowing the spare's own label lets the caller hit the warm-window path in `take_spare`.
-fn pick_free_label(reserved: &HashSet<String>, spare: Option<&str>, is_open: impl Fn(&str) -> bool) -> String {
-    (1u32..)
-        .map(|n| format!("doc-{n}"))
-        .find(|label| !reserved.contains(label) && (spare == Some(label.as_str()) || !is_open(label)))
-        .expect("unbounded doc label sequence")
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LabelReservation {
+    pub label: String,
+    pub token: u64,
+}
+
+impl ReservationState {
+    fn reserve(&mut self, spare: Option<&str>, avoid: &HashSet<&str>, is_open: impl Fn(&str) -> bool) -> LabelReservation {
+        let label = (1u32..)
+            .map(|n| format!("doc-{n}"))
+            .find(|label| {
+                !self.active.contains_key(label)
+                    && !avoid.contains(label.as_str())
+                    && (spare == Some(label.as_str()) || !is_open(label))
+            })
+            .expect("unbounded doc label sequence");
+        self.next_token += 1;
+        let token = self.next_token;
+        self.active.insert(label.clone(), token);
+        LabelReservation { label, token }
+    }
+
+    fn release(&mut self, label: &str, token: u64) -> bool {
+        if self.active.get(label) == Some(&token) {
+            self.active.remove(label);
+            true
+        } else {
+            false
+        }
+    }
 }
 
 /// Reserves the next free `doc-<n>` label atomically across windows so concurrent pop-outs never collide.
 #[tauri::command]
-pub fn reserve_doc_label(app: AppHandle, reserved: State<'_, ReservedLabels>, spare: State<'_, Spare>) -> String {
+pub fn reserve_doc_label(app: AppHandle, reserved: State<'_, ReservedLabels>, spare: State<'_, Spare>, avoid: Vec<String>) -> LabelReservation {
     let mut r = lock(&reserved.0);
     let s = lock(&spare.0);
     let spare_label = s.as_ref().map(|(l, _)| l.as_str());
-    let label = pick_free_label(&r, spare_label, |l| app.get_window(l).is_some());
-    r.insert(label.clone());
-    label
+    let avoid_set: HashSet<&str> = avoid.iter().map(String::as_str).collect();
+    r.reserve(spare_label, &avoid_set, |l| app.get_window(l).is_some())
 }
 
-/// Releases a previously reserved `doc-<n>` label when opening the window failed or was cancelled.
+/// Releases a previously reserved `doc-<n>` label only if `token` still owns it.
 #[tauri::command]
-pub fn release_doc_label(reserved: State<'_, ReservedLabels>, label: String) {
-    lock(&reserved.0).remove(&label);
+pub fn release_doc_label(reserved: State<'_, ReservedLabels>, label: String, token: u64) {
+    lock(&reserved.0).release(&label, token);
 }
 
 /// A document window's label: `doc-<n>`, the only pop-out. Nothing else is created on the UI's request.
@@ -179,30 +207,27 @@ pub fn restore_main(app: &AppHandle, state: &App) {
 pub fn create(app: &AppHandle, loc: &Location, label: &str) -> Result<Option<WebviewWindow>, String> {
     if let Some(w) = take_spare(app, label) {
         if let Some(reserved) = app.try_state::<ReservedLabels>() {
-            lock(&reserved.0).remove(label);
+            lock(&reserved.0).active.remove(label);
         }
         reveal_later(app, label);
         prepare_spare(app);
         return Ok(Some(w));
     }
     if app.get_window(label).is_some() {
-        if let Some(reserved) = app.try_state::<ReservedLabels>() {
-            lock(&reserved.0).remove(label);
-        }
         return Ok(None);
     }
-    let built = match build(app, loc, label) {
+    // On build errors keep any reservation active until the caller finishes rolling back localStorage and calls `release_doc_label`.
+    match build(app, loc, label) {
         Ok(w) => {
+            if let Some(reserved) = app.try_state::<ReservedLabels>() {
+                lock(&reserved.0).active.remove(label);
+            }
             reveal_later(app, label);
             Ok(Some(w))
         }
         Err(tauri::Error::WindowLabelAlreadyExists(_) | tauri::Error::WebviewLabelAlreadyExists(_)) => Ok(None),
         Err(e) => Err(err(e)),
-    };
-    if let Some(reserved) = app.try_state::<ReservedLabels>() {
-        lock(&reserved.0).remove(label);
     }
-    built
 }
 
 fn build(app: &AppHandle, loc: &Location, label: &str) -> tauri::Result<WebviewWindow> {
@@ -260,7 +285,7 @@ pub fn prepare_spare(app: &AppHandle) {
             if g.is_some() {
                 return;
             }
-            let Some(label) = (1..).map(|n: u32| format!("doc-{n}")).find(|l| !r.contains(l) && app.get_window(l).is_none()) else {
+            let Some(label) = (1..).map(|n: u32| format!("doc-{n}")).find(|l| !r.active.contains_key(l) && app.get_window(l).is_none()) else {
                 return;
             };
             *g = Some((label.clone(), None));
@@ -355,7 +380,7 @@ pub async fn close_window(app: AppHandle, state: State<'_, App>, webview: Webvie
     }
     save_geometry(&state, &w);
     if let Some(reserved) = app.try_state::<ReservedLabels>() {
-        lock(&reserved.0).remove(w.label());
+        lock(&reserved.0).active.remove(w.label());
     }
     w.destroy().map_err(err)?;
     respare(&app, w.label());
@@ -518,19 +543,26 @@ mod tests {
     }
 
     #[test]
-    fn label_reservation_avoids_open_and_reserved_windows_while_reusing_the_spare() {
-        let mut reserved = HashSet::new();
+    fn label_reservation_avoids_open_stored_and_reserved_windows_and_guards_release_by_token() {
+        let mut state = ReservationState::default();
         let open: HashSet<&str> = ["doc-1", "doc-2"].into_iter().collect();
+        let avoid: HashSet<&str> = ["doc-3"].into_iter().collect();
         // doc-2 is the pre-warmed spare (it exists in Tauri's window map, hidden): reserving picks it first.
-        let first = pick_free_label(&reserved, Some("doc-2"), |l| open.contains(l));
-        assert_eq!(first, "doc-2");
-        reserved.insert(first);
-        // A concurrent second reservation skips both open doc-1 and reserved doc-2.
-        let second = pick_free_label(&reserved, Some("doc-2"), |l| open.contains(l));
-        assert_eq!(second, "doc-3");
-        reserved.insert(second);
-        // Releasing doc-2 makes it eligible again.
-        reserved.remove("doc-2");
-        assert_eq!(pick_free_label(&reserved, Some("doc-2"), |l| open.contains(l)), "doc-2");
+        let first = state.reserve(Some("doc-2"), &avoid, |l| open.contains(l));
+        assert_eq!(first.label, "doc-2");
+        // A concurrent second reservation skips open doc-1, reserved doc-2, and stored/avoid doc-3.
+        let second = state.reserve(Some("doc-2"), &avoid, |l| open.contains(l));
+        assert_eq!(second.label, "doc-4");
+        // Stale release with wrong token cannot drop another caller's reservation.
+        assert!(!state.release("doc-2", first.token + 999));
+        assert!(state.active.contains_key("doc-2"));
+        // Matching token releases doc-2, making it eligible again.
+        assert!(state.release("doc-2", first.token));
+        let third = state.reserve(Some("doc-2"), &avoid, |l| open.contains(l));
+        assert_eq!(third.label, "doc-2");
+        assert_ne!(third.token, first.token);
+        // First caller's stale token still cannot release the third caller's reservation.
+        assert!(!state.release("doc-2", first.token));
+        assert!(state.active.contains_key("doc-2"));
     }
 }
