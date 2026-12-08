@@ -2,13 +2,16 @@ import { useEffect, useState } from "react";
 import { api, type Settings } from "../api";
 import { SetRow } from "../ui/SetRow";
 import { useT } from "../i18n";
+import { useDirty } from "../lib/dirty";
 
 export function BackupSection() {
   const t = useT();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [keep, setKeep] = useState(30);
+  const [savedKeep, setSavedKeep] = useState(30);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useDirty(settings != null && keep !== savedKeep);
 
   useEffect(() => {
     api
@@ -16,6 +19,7 @@ export function BackupSection() {
       .then((s) => {
         setSettings(s);
         setKeep(s.backup_keep);
+        setSavedKeep(s.backup_keep);
       })
       .catch((e: unknown) => setError(String(e)));
   }, []);
@@ -37,6 +41,7 @@ export function BackupSection() {
     setError(null);
     try {
       await api.setBackupKeep(keep);
+      setSavedKeep(keep);
       setStatus(t("backupSection.keepSaved", { keep }));
     } catch (e) {
       setError(String(e));
