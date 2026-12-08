@@ -99,3 +99,27 @@ test("CommandRegistry separates declarations from execution, targets unfocused/m
   assert.equal(reg.execute("article.favorite"), false);
   unsubResolver();
 });
+
+test("CommandRegistry rejects tab.toggleSummary on unsaved Page tabs and allows it on saved Pages", () => {
+  const reg = createCommandRegistry();
+  let toggled = 0;
+  const unsavedPage = { kind: "page" as const, id: 30, key: "p1", url: "https://example.com", title: "P", saved: null, seq: 0 };
+  const savedPage = { kind: "page" as const, id: 31, key: "p2", url: "https://example.com/2", title: "P2", saved: 5, seq: 0 };
+  reg.setResolver({
+    resolveArticle: () => undefined,
+    focusedArticle: () => null,
+    resolveTab: (id) => (id === 30 ? { tab: unsavedPage, paneId: 1 } : id === 31 ? { tab: savedPage, paneId: 1 } : null),
+    focusedTab: () => ({ tab: unsavedPage, paneId: 1 }),
+  });
+  reg.register({
+    "tab.toggleSummary": () => {
+      toggled += 1;
+    },
+  });
+
+  assert.equal(reg.canExecute("tab.toggleSummary", { kind: "tab", tabId: 30 }), false);
+  assert.equal(reg.execute("tab.toggleSummary", { kind: "tab", tabId: 30 }), false);
+  assert.equal(reg.canExecute("tab.toggleSummary", { kind: "tab", tabId: 31 }), true);
+  assert.equal(reg.execute("tab.toggleSummary", { kind: "tab", tabId: 31 }), true);
+  assert.equal(toggled, 1);
+});

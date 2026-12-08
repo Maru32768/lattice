@@ -45,7 +45,7 @@ import { autoTranslates, translateOnSwitch, type LanguageMode } from "../reader/
 import { useTypography } from "../reader/typography";
 
 import { ChatPane } from "../chat/ChatPane";
-import { openDocs } from "../chat/chat";
+import { openDocs, openKey } from "../chat/chat";
 import { filterGroups, filterKey } from "../library/scopes";
 import {
   NO_FACETS,
@@ -1408,6 +1408,7 @@ export default function App() {
     setGroupPick,
     setTagPick,
     setTitleEdit,
+    setLastArticle,
   });
   useLayoutEffect(() => {
     const unsubResolver = commands.setResolver({
@@ -1526,7 +1527,7 @@ export default function App() {
         }
       },
       "tab.toggleSummary": ({ tab }) => {
-        if (tab.kind === "reader" || tab.kind === "page") {
+        if (tab.kind === "reader" || (tab.kind === "page" && tab.saved != null)) {
           companionStore.getState().toggleTab(tab.id, "summary", tab.companion);
         }
       },
@@ -1560,8 +1561,21 @@ export default function App() {
         }
       },
       "tab.ask": ({ tab }, args) => {
-        const hasArticle = tab.kind === "reader" || (tab.kind === "page" && tab.saved != null);
-        cmdCtx.current.openChat(hasArticle ? "article" : "all", args?.quote);
+        const c = cmdCtx.current;
+        const targetId = tab.kind === "reader" ? tab.articleId : tab.kind === "page" ? tab.saved : null;
+        const row = targetId != null ? c.articleOf(targetId) : undefined;
+        if (!row) {
+          c.openChat("all", args?.quote);
+          return;
+        }
+        const focusedTab = activeTab(focusedPane(workspaceStore.getState().layout));
+        const focusedId = focusedTab?.kind === "reader" ? focusedTab.articleId : focusedTab?.kind === "page" ? focusedTab.saved : null;
+        if (focusedId === row.id) {
+          c.openChat("article", args?.quote);
+        } else {
+          c.setLastArticle({ id: row.id, title: row.title ?? row.original_url });
+          c.openChat(openKey(row.id), args?.quote);
+        }
       },
     });
     return () => {

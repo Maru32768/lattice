@@ -49,7 +49,11 @@ export interface CommandDef {
   targetKind: "articles" | "tab";
   /** Linked shortcut ActionId in `src/lib/keymap.ts`, if any. */
   actionId?: ActionId;
+  /** Optional tab-level eligibility guard checked before execution and by `canExecute`. */
+  tabEligible?: (tab: Tab) => boolean;
 }
+
+const hasSavedArticle = (tab: Tab) => tab.kind === "reader" || (tab.kind === "page" && tab.saved != null);
 
 /** Static command catalog (readable without mounting execution handlers). */
 export const COMMAND_DEFS = {
@@ -67,12 +71,12 @@ export const COMMAND_DEFS = {
   "article.openPage": { id: "article.openPage", targetKind: "articles" },
   "article.openNewTab": { id: "article.openNewTab", targetKind: "articles" },
   "article.popOut": { id: "article.popOut", targetKind: "articles" },
-  "tab.toggleSummary": { id: "tab.toggleSummary", targetKind: "tab", actionId: "summary" },
+  "tab.toggleSummary": { id: "tab.toggleSummary", targetKind: "tab", actionId: "summary", tabEligible: hasSavedArticle },
   "tab.toggleFocusMode": { id: "tab.toggleFocusMode", targetKind: "tab", actionId: "focus" },
   "tab.close": { id: "tab.close", targetKind: "tab", actionId: "closeTab" },
   "tab.popOut": { id: "tab.popOut", targetKind: "tab", actionId: "popOut" },
-  "tab.saveWord": { id: "tab.saveWord", targetKind: "tab", actionId: "saveWord" },
-  "tab.toggleView": { id: "tab.toggleView", targetKind: "tab", actionId: "view" },
+  "tab.saveWord": { id: "tab.saveWord", targetKind: "tab", actionId: "saveWord", tabEligible: (tab) => tab.kind === "reader" },
+  "tab.toggleView": { id: "tab.toggleView", targetKind: "tab", actionId: "view", tabEligible: hasSavedArticle },
   "tab.ask": { id: "tab.ask", targetKind: "tab" },
 } as const satisfies Record<CommandId, CommandDef>;
 
@@ -136,7 +140,14 @@ export function createCommandRegistry(): CommandRegistry {
       return (focused ? [focused] : null) as ResolvedTargetFor<K> | null;
     }
     const tab = target && target.kind === "tab" ? resolver.resolveTab(target.tabId) : resolver.focusedTab();
-    return tab as ResolvedTargetFor<K> | null;
+    if (!tab) {
+      return null;
+    }
+    const tabEligible = (def as CommandDef).tabEligible;
+    if (tabEligible && !tabEligible(tab.tab)) {
+      return null;
+    }
+    return tab as ResolvedTargetFor<K>;
   }
 
   return {

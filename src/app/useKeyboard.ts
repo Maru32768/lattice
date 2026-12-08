@@ -287,8 +287,11 @@ export function useShortcuts({
     const inField = !!t.closest("input, textarea, select, [contenteditable='true'], [data-lattice-field]");
     // A pop-out has no list for the keys to mean, and under the zoom none is on screen.
     const scope = scopeOf(focus.keyPane()?.dataset.pane ?? (IS_MAIN && layout.zoomed == null && drawer ? "list" : "doc"));
-    const focusedTabKind = activeTab(focusedPane(layout))?.kind ?? null;
-    const step = stepKeys(getBindings(), seq, key, { scope, inField, now: Date.now(), drawerOpen: drawer, searching: !!searching, focusedTabKind });
+    const active = activeTab(focusedPane(layout));
+    const focusedTabKind = active?.kind ?? null;
+    const hasArticle = active?.kind === "reader" || (active?.kind === "page" && active.saved != null);
+    const keyCtx = { scope, inField, now: Date.now(), drawerOpen: drawer, searching: !!searching, focusedTabKind, hasArticle };
+    const step = stepKeys(getBindings(), seq, key, keyCtx);
     // An open popover, menu or the palette owns the keys (j / k move inside it); the palette's own key still toggles it.
     if (!seq.first && openOverlays() && !(step.kind === "run" && step.action.id === "palette")) {
       return;
@@ -362,12 +365,13 @@ export function useShortcuts({
     const paneEl = paneById(pane);
     setLayout((l) => focusLayout(l, pane));
     focus.setLastPane(paneEl);
+    const pageCtx = { scope: "doc" as const, drawerOpen: drawer, searching: !!searching, focusedTabKind: "page", hasArticle: page.saved != null };
     // A page under the hint hides, and the backend refuses a hidden page's keys: from then on the app reads the second key.
-    if (chordFrom(getBindings(), key, "doc")) {
+    if (chordFrom(getBindings(), key, "doc", pageCtx)) {
       return keySeq.track({ ...IDLE, first: key }, "doc", () => void focusApp());
     }
     keySeq.track(IDLE);
-    const action = actionFor(getBindings(), key, "doc");
+    const action = actionFor(getBindings(), key, "doc", pageCtx);
     // A chord skips the check: the hint for its first key counts as an open overlay itself.
     if (!action || (!key.includes(" ") && openOverlays() && action.id !== "palette")) {
       return;

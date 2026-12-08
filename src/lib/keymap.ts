@@ -111,6 +111,7 @@ export type KeyGroup = (typeof KEY_GROUPS)[number];
 export interface KeyWhen {
   drawerOpen?: boolean;
   tabKinds?: readonly string[];
+  hasArticle?: boolean;
 }
 
 export interface KeyContext {
@@ -120,6 +121,7 @@ export interface KeyContext {
   drawerOpen?: boolean;
   searching?: boolean;
   focusedTabKind?: string | null;
+  hasArticle?: boolean;
 }
 
 export interface ActionDef {
@@ -190,7 +192,7 @@ export const ACTIONS: ActionDef[] = [
   { id: "favorite", group: "article", keys: ["S"], when: { tabKinds: ["reader", "page"] } },
   { id: "read", group: "article", keys: ["M"], when: { tabKinds: ["reader", "page"] } },
   { id: "view", group: "article", keys: ["G V"], when: { tabKinds: ["reader", "page"] } },
-  { id: "summary", group: "article", keys: ["G Y"], when: { tabKinds: ["reader", "page"] } },
+  { id: "summary", group: "article", keys: ["G Y"], when: { tabKinds: ["reader", "page"], hasArticle: true } },
   { id: "less", group: "article", keys: ["-"], when: { tabKinds: ["reader", "page"] } },
   { id: "more", group: "article", keys: ["="], when: { tabKinds: ["reader", "page"] } },
   { id: "saveWord", group: "article", keys: ["W"], when: { tabKinds: ["reader"] } },
@@ -266,7 +268,7 @@ export const EX_ALIASES: Record<string, ActionId> = {
 /** The keyboard's scope in pane `pane` (a `data-pane`): documents and the chat log are read, everything else is a list. */
 export const scopeOf = (pane: string | null | undefined): KeyScope => (pane === "doc" || pane === "chat" ? "doc" : "list");
 
-type KeyWhenContext = Pick<KeyContext, "drawerOpen" | "searching" | "focusedTabKind">;
+type KeyWhenContext = Pick<KeyContext, "drawerOpen" | "searching" | "focusedTabKind" | "hasArticle">;
 
 function matchesWhen(when: KeyWhen | undefined, ctx?: KeyWhenContext): boolean {
   if (!when || !ctx) {
@@ -276,6 +278,9 @@ function matchesWhen(when: KeyWhen | undefined, ctx?: KeyWhenContext): boolean {
     return false;
   }
   if (when.tabKinds !== undefined && ctx.focusedTabKind !== undefined && (ctx.focusedTabKind === null || !when.tabKinds.includes(ctx.focusedTabKind))) {
+    return false;
+  }
+  if (when.hasArticle !== undefined && ctx.hasArticle !== undefined && ctx.hasArticle !== when.hasArticle) {
     return false;
   }
   return true;
