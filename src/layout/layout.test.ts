@@ -726,8 +726,11 @@ test("tab contracts: runtime, transfer, and persisted shapes round-trip their in
   const withHandoff = applyTransferHandoff(roundTripped, readerTransfer);
   const handoffTab = allTabs(withHandoff)[0];
   assert.equal(handoffTab?.kind === "reader" && handoffTab.companion?.tab, "summary");
-  const desk = parseDesk(serialize(l), () => "freshkey");
+  const desk = parseDesk(serialize(l), () => "freshkey", l.askSeq);
   assert.deepEqual(webviewKeys(desk), ["freshkey"]);
+  assert.equal(desk.askSeq, l.askSeq, "desk switch keeps askSeq monotonic so reused tab ids do not drop later asks");
+  const nextTool = activeTab(focusedPane(openTool(desk, { kind: "settings", section: "ai" })))!;
+  assert.ok(nextTool.kind === "settings" && nextTool.ask! > l.askSeq);
 });
 
 test("parse rejects invalid split sizes, duplicate ids, and broken active or focused references", () => {

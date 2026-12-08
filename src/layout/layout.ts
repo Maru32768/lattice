@@ -1091,11 +1091,17 @@ export function parse(json: string, createKey: () => string = newKey): Workspace
 
 /**
  * A workbench's stored layout, to show in place of the window's: its pages get webviews of their own, as a key stored with
- * it may name one another window holds now (a tab dragged out since).
+ * it may name one another window holds now (a tab dragged out since). `minAskSeq` keeps `askSeq` monotonic across desk
+ * switches so per-tab seq caches in mounted/remembered panes never drop a newly issued jump or ask.
  */
-export function parseDesk(json: string | null, createKey: () => string = newKey): Workspace {
-  const l = (json && parse(json, createKey)) || single();
-  return { ...l, root: mapPanes(l.root, (p) => ({ ...p, tabs: p.tabs.map((t) => (t.kind === "page" ? { ...t, key: createKey() } : t)) })) };
+export function parseDesk(json: string | null, createKey: () => string = newKey, minAskSeq = 0): Workspace {
+  const base = (json && parse(json, createKey)) || single();
+  const askSeq = Math.max(base.askSeq, minAskSeq);
+  return {
+    ...base,
+    askSeq,
+    root: mapPanes(base.root, (p) => ({ ...p, tabs: p.tabs.map((t) => (t.kind === "page" ? { ...t, key: createKey() } : t)) })),
+  };
 }
 
 export function load(key = LAYOUT_KEY): Workspace {

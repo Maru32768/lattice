@@ -88,7 +88,7 @@ export function useWorkbench({
       if (current != null && latest !== stored) {
         commitMutation(api.setWorkbenchLayout(current, latest)).catch(fail);
       }
-      setLayout(parseDesk(desk.layout_json));
+      setLayout(parseDesk(desk.layout_json, undefined, layoutRef.current.askSeq));
       setChosen(next);
     }
   }
