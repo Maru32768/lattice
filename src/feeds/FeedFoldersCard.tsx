@@ -11,7 +11,17 @@ import { Icon } from "../ui/Icon";
 import { useT } from "../i18n";
 
 /** The Feeds screen's folder list (H25): create, rename, reorder and delete feed folders. */
-export function FeedFoldersCard({ folders, onChanged, onError }: { folders: FolderRow[]; onChanged: () => void; onError: (e: unknown) => void }) {
+export function FeedFoldersCard({
+  folders,
+  loaded,
+  onChanged,
+  onError,
+}: {
+  folders: FolderRow[];
+  loaded: boolean;
+  onChanged: () => void;
+  onError: (e: unknown) => void;
+}) {
   const t = useT();
   const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
@@ -77,7 +87,7 @@ export function FeedFoldersCard({ folders, onChanged, onError }: { folders: Fold
           {t("feedsView.newFolder")}
         </button>
       </form>
-      {folders.length === 0 && <p className="muted">{t("feedsView.noFolders")}</p>}
+      {loaded && folders.length === 0 && <p className="muted">{t("feedsView.noFolders")}</p>}
       {folders.length > 0 && (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={drop} accessibility={rowDndText(t)}>
           <SortableContext items={folders.map((f) => f.id)} strategy={verticalListSortingStrategy}>

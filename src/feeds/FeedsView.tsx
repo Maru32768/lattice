@@ -147,6 +147,7 @@ export function FeedsView({
   const feedsQuery = useQuery(feedListQueryOptions());
   const foldersQuery = useQuery(feedFoldersQueryOptions());
   const feedsLoaded = feedsQuery.data !== undefined;
+  const foldersLoaded = foldersQuery.data !== undefined;
   const feeds = feedsQuery.data ?? EMPTY_FEEDS;
   const folders = foldersQuery.data ?? EMPTY_FOLDERS;
   /** The folder new subscriptions go into. */
@@ -452,7 +453,7 @@ export function FeedsView({
             {status}
           </p>
         )}
-        <FeedFoldersCard folders={folders} onChanged={onChanged} onError={(e) => setError(String(e))} />
+        <FeedFoldersCard folders={folders} loaded={foldersLoaded} onChanged={onChanged} onError={(e) => setError(String(e))} />
         {shownError && (
           <p role="alert" className="msg error-text">
             {t.msg(shownError)}
