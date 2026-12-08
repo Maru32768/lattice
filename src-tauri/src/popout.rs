@@ -55,11 +55,7 @@ impl ReservationState {
     fn reserve(&mut self, spare: Option<&str>, avoid: &HashSet<&str>, is_open: impl Fn(&str) -> bool) -> LabelReservation {
         let label = (1u32..)
             .map(|n| format!("doc-{n}"))
-            .find(|label| {
-                !self.active.contains_key(label)
-                    && !avoid.contains(label.as_str())
-                    && (spare == Some(label.as_str()) || !is_open(label))
-            })
+            .find(|label| !self.active.contains_key(label) && !avoid.contains(label.as_str()) && (spare == Some(label.as_str()) || !is_open(label)))
             .expect("unbounded doc label sequence");
         self.next_token += 1;
         let token = self.next_token;
