@@ -3024,9 +3024,9 @@ mod tests {
         assert_eq!(sv.change.changes, vec![DataChange::StudySites]);
 
         // Article job changes across phases.
-        let classify_job = JobRow {
+        let make_job = |job_type: &str| JobRow {
             id: 1,
-            job_type: classify::JOB_TYPE.into(),
+            job_type: job_type.into(),
             article_id: Some(a1),
             params: None,
             status: "running".into(),
@@ -3034,18 +3034,19 @@ mod tests {
             last_error: None,
             next_run_at: None,
         };
+        let classify_job = make_job(classify::JOB_TYPE);
         assert_eq!(job_data_changes(&classify_job, jobs::JobPhase::Claimed), vec![DataChange::Article { id: a1 }]);
         assert_eq!(job_data_changes(&classify_job, jobs::JobPhase::Finished), vec![DataChange::Article { id: a1 }, DataChange::Tags]);
 
-        let rel_job = JobRow { job_type: relevance::JOB_TYPE.into(), ..classify_job.clone() };
+        let rel_job = make_job(relevance::JOB_TYPE);
         assert_eq!(job_data_changes(&rel_job, jobs::JobPhase::Claimed), vec![DataChange::Article { id: a1 }]);
         assert_eq!(job_data_changes(&rel_job, jobs::JobPhase::Finished), vec![DataChange::Article { id: a1 }, DataChange::Relevance]);
 
-        let ingest_job = JobRow { job_type: ingest::JOB_TYPE.into(), ..classify_job.clone() };
+        let ingest_job = make_job(ingest::JOB_TYPE);
         assert_eq!(job_data_changes(&ingest_job, jobs::JobPhase::Claimed), vec![DataChange::Article { id: a1 }]);
         assert_eq!(job_data_changes(&ingest_job, jobs::JobPhase::Finished), vec![DataChange::Article { id: a1 }, DataChange::Relevance]);
 
-        let reextract_job = JobRow { job_type: ingest::REEXTRACT_JOB.into(), ..classify_job };
+        let reextract_job = make_job(ingest::REEXTRACT_JOB);
         assert_eq!(job_data_changes(&reextract_job, jobs::JobPhase::Finished), vec![DataChange::Article { id: a1 }, DataChange::Relevance]);
     }
 }
