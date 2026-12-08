@@ -89,7 +89,7 @@ dialog.m-sheet::backdrop { background: rgb(0 0 0 / .4); }
 .m-toast { position: fixed; left: 16px; right: 16px; bottom: 72px; z-index: 4; margin: 0; padding: 10px 12px; background: var(--err-soft); color: var(--err-ink); border-radius: 6px; font-size: 14px; }
 .m-more { width: 100%; margin-top: 12px; }
 
-.m-article { padding: 12px 16px 150px; font-size: 17px; line-height: 1.8; color: var(--prose-ink); }
+.m-article { padding: 12px 16px 64px; font-size: 17px; line-height: 1.8; color: var(--prose-ink); }
 .m-article h1 { margin: 8px 0 4px; font-size: 22px; line-height: 1.4; }
 .m-summary { margin: 12px 0; padding: 8px 12px; background: var(--panel); border-radius: 6px; font-size: 15px; }
 .m-summary p { margin: 8px 0 0; white-space: pre-wrap; }
@@ -109,12 +109,16 @@ html:has(.m-paged) { overscroll-behavior-y: none; }
 .m-paged .blk .image img { max-height: var(--page); object-fit: contain; }
 .m-paged .blk.image { break-inside: avoid; }
 .m-paged .blk.heading { break-after: avoid; }
+/* Over the page, so that showing it does not move the text. */
+.m-bar.m-over { position: fixed; left: 0; right: 0; padding-top: max(8px, env(safe-area-inset-top)); }
 .m-bar[hidden] { display: none; }
 /* Paged, the page shown sits in the padding below the text, and a tap on it shows the bars; the bottom one turns to any page. */
 /* min-height: the rule for every button would make it 40px, over the text's last line. */
 .m-folio { position: fixed; left: 50%; bottom: env(safe-area-inset-bottom); z-index: 2; min-width: 120px; height: 24px; min-height: 0; padding: 0 12px; transform: translateX(-50%); border: 0; background: transparent; color: var(--ink3); font-size: 11px; }
-.m-seek { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 13px; color: var(--ink3); }
+.m-seek { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 10px 16px max(10px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); font-size: 13px; color: var(--ink3); }
 .m-seek input { flex: 1; min-width: 0; height: 32px; }
+/* Above the bottom bar: its padding, slider and border, and the home indicator's inset. */
+.m-seek ~ .m-word { bottom: calc(51px + max(10px, env(safe-area-inset-bottom)) + 8px); }
 
 .blk { margin: 0 0 14px; }
 .blk p, .blk blockquote, .blk h2, .blk h3, .blk h4, .blk h5, .blk h6, .blk figure { margin: 0; }
@@ -155,16 +159,10 @@ html:has(.m-paged) { overscroll-behavior-y: none; }
 .m-bar, .m-list, .m-article, .m-chat { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
 .m-bar.m-find { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
 
-/* The article's controls sit at the bottom, where the thumb reaches; paged, over the page, so that showing them moves no text. */
-.m-foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; }
-.m-bar.m-dock { position: static; gap: 6px; padding-bottom: max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-bottom: 0; }
-.m-dock .m-menu { top: auto; bottom: 120px; }
+/* The article's controls: 学習 after the reading choices. */
 .m-learn { position: relative; order: 2; }
 .m-learn .m-badge { top: -4px; right: -6px; }
 .m-share .btn[aria-pressed="true"] { border-color: var(--acc); background: var(--acc-soft); color: var(--acc-ink); }
-.m-foot:has(.m-bar:not([hidden])) ~ .m-word { bottom: 124px; }
-.m-foot:has(.m-seek) ~ .m-word { bottom: 180px; }
-body:has(.m-foot) .m-toast { bottom: 140px; }
 /* 対訳 on a phone: the translation under its original. */
 .blk.bi { display: flex; flex-direction: column; gap: 4px; }
 .bi-tr { padding-left: 12px; border-left: 2px solid var(--line2); color: var(--prose-dim); font-size: .94em; }

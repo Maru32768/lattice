@@ -1278,7 +1278,7 @@ test("paged, a tap in the middle of a sentence still shows its other language, w
   await expect(page.getByText(/^Paragraph 4 has a sentence/), "turned instead").toHaveCount(0);
 });
 
-test("paged, a tap at the top shows the bar over the bottom of the page, and a second tap or a turn hides it", async ({ page }) => {
+test("paged, a tap at the top shows the bar over the page, and a second tap or a turn hides it", async ({ page }) => {
   await openPaged(page);
   const bar = page.getByRole("link", { name: "一覧" });
   const before = await firstOnPage(page);
@@ -1289,9 +1289,10 @@ test("paged, a tap at the top shows the bar over the bottom of the page, and a s
   await expect(bar).toBeVisible();
   expect(await firstOnPage(page), "the page does not move under it").toBe(before);
   expect(await text(), "nor down").toEqual({ top: 0, scrolls: false });
-  expect(await page.locator("header").evaluate((e) => Math.round(e.getBoundingClientRect().bottom)), "at the bottom, where the thumb is").toBe(844);
-  const above = await page.locator(".m-foot").evaluate((e) => e.getBoundingClientRect().top - 10);
-  await page.mouse.click(195, above);
+  expect(await page.locator("header").evaluate((e) => Math.round(e.getBoundingClientRect().top)), "at the top").toBe(0);
+  const below = await page.locator("header").evaluate((e) => e.getBoundingClientRect().bottom + 10);
+  expect(below, "still in the top band").toBeLessThan(844 / 8);
+  await page.mouse.click(195, below);
   await expect(bar).toBeHidden();
   await tapTop(page);
   await page.locator("header").dispatchEvent("click");
@@ -2611,7 +2612,7 @@ test("a row pulled right goes into the library and one pulled left is archived; 
     ]);
 });
 
-test("the article's controls are at the bottom; Smart Mix keeps a word being learnt in English, and what is due is reviewed in one tap", async ({ page }) => {
+test("the article's controls are at the top; Smart Mix keeps a word being learnt in English, and what is due is reviewed in one tap", async ({ page }) => {
   const second = {
     id: 40,
     headword: "second",
@@ -2625,7 +2626,7 @@ test("the article's controls are at the bottom; Smart Mix keeps a word being lea
   const seen = await start(page, { index: triageIndex({ concepts: [concept(30, "sentence", "文のこと")], vocab: [second] }) });
   await page.getByRole("link", { name: /First article/ }).click();
   await expect(page.getByRole("link", { name: "一覧" })).toBeVisible();
-  await expect.poll(() => page.locator(".m-dock").evaluate((e) => Math.round(e.getBoundingClientRect().bottom)), "where the thumb is").toBe(844);
+  await expect.poll(() => page.locator("header").evaluate((e) => Math.round(e.getBoundingClientRect().top)), "at the top").toBe(0);
   await page.getByRole("button", { name: "混在" }).click();
   await expect(page.getByRole("button", { name: "Smart Mix" })).toHaveAttribute("aria-pressed", "true");
   const text = page.locator("[data-block='11']");

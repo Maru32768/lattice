@@ -412,10 +412,10 @@ export function ArticlePage({
   const reading = paged && typeof doc === "object" && doc != null;
   const toolbar = (
     <header
-      className="m-bar m-dock"
+      className={reading ? "m-bar m-over" : "m-bar"}
       hidden={reading && !bar}
       onClick={(e) => {
-        // Paged, the bar covers the bottom of the screen that showed it: a tap there that is no button hides it again.
+        // Paged, the bar covers the top of the screen that showed it: a tap there that is no button hides it again.
         if (reading && e.target === e.currentTarget) {
           setBar(false);
         }
@@ -788,6 +788,7 @@ export function ArticlePage({
   if (typeof doc === "string" || doc == null) {
     return (
       <>
+        {toolbar}
         <main className="m-empty">
           {doc === "loading" && <p>{t("mobile.loading")}</p>}
           {doc === "no-token" && <p>{t("mobile.noToken")}</p>}
@@ -801,7 +802,6 @@ export function ArticlePage({
             </>
           )}
         </main>
-        <div className="m-foot">{toolbar}</div>
       </>
     );
   }
@@ -837,6 +837,7 @@ export function ArticlePage({
 
   return (
     <>
+      {toolbar}
       <main
         ref={mainRef}
         className={paged ? "m-article m-paged" : "m-article"}
@@ -852,7 +853,7 @@ export function ArticlePage({
           const to = e.changedTouches[0];
           flick.current = null;
           const up = from && to ? from.y - to.clientY : 0;
-          // Up shows the bars and down hides them, as a sheet from the bottom. Not a selection's handle dragged.
+          // Up shows the bars and down hides them. Not a selection's handle dragged.
           if (from && to && Math.abs(up) > 48 && Math.abs(to.clientX - from.x) * 2 < Math.abs(up) && window.getSelection()?.isCollapsed !== false) {
             setBar(up > 0);
           }
@@ -911,9 +912,9 @@ export function ArticlePage({
         </div>
         <div ref={marksRef} className="m-pages" aria-hidden="true" />
       </main>
-      {/* At the bottom, where the thumb is; paged, the page slider sits on the bar. */}
-      <div className="m-foot">
-        {paged && folio && bar && (
+      {paged &&
+        folio &&
+        (bar ? (
           <div className="m-seek">
             <input
               type="range"
@@ -927,14 +928,11 @@ export function ArticlePage({
               {folio.at + 1} / {folio.of}
             </span>
           </div>
-        )}
-        {toolbar}
-      </div>
-      {paged && folio && !bar && (
-        <button className="m-folio mono" aria-label={`${folio.at + 1} / ${folio.of}, ${t("mobile.showBar")}`} onClick={() => setBar(true)}>
-          {folio.at + 1} / {folio.of}
-        </button>
-      )}
+        ) : (
+          <button className="m-folio mono" aria-label={`${folio.at + 1} / ${folio.of}, ${t("mobile.showBar")}`} onClick={() => setBar(true)}>
+            {folio.at + 1} / {folio.of}
+          </button>
+        ))}
       {learning && (
         <LearnSheet
           open
