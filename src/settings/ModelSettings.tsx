@@ -145,7 +145,13 @@ export function ModelSettings() {
   }
 
   const chain: ChainEntry[] = slots.flatMap((s) => (s.kind ? [toEntry({ ...s, kind: s.kind })] : []));
-  useDirty((llm != null && JSON.stringify(chain) !== JSON.stringify(llm.chain)) || Object.values(keys).some((v) => v.trim() !== ""));
+  const chainChanged =
+    llm != null &&
+    (chain.length !== llm.chain.length ||
+      chain.some(
+        (c, i) => c.kind !== llm.chain[i]!.kind || (c.model ?? null) !== (llm.chain[i]!.model ?? null) || (c.effort ?? null) !== (llm.chain[i]!.effort ?? null),
+      ));
+  useDirty(chainChanged || Object.values(keys).some((v) => v.trim() !== ""));
 
   return (
     <>
