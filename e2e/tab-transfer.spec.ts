@@ -121,7 +121,7 @@ test("failed transfer keeps the source tab intact (rejected ack and failed open_
   expect(await main.evaluate(() => localStorage.getItem("lattice.window.doc-2"))).toBeNull();
 });
 
-test("popping out to a new document window preserves readerLang and open companion via one-shot handoff", async ({ rig }) => {
+test("popping out to a new document window holds the source tab until the new frontend mounts and acknowledges", async ({ rig }) => {
   const main = await rig.openWindow("main");
   await row(main, a.title!).click();
   await expect(main.locator(".art-title")).toHaveText(a.title!);
@@ -130,7 +130,9 @@ test("popping out to a new document window preserves readerLang and open compani
   await sidePanel(main, "情報");
 
   await tabMenu(main, 0, "別ウィンドウで開く");
-  await expect(main.locator(".dpane").first().getByRole("tab")).toHaveCount(0);
+  await expect.poll(() => main.evaluate(() => localStorage.getItem("lattice.transfer.doc-1"))).not.toBeNull();
+  // Before the new window mounts and acknowledges, the source window still keeps its tab.
+  await expect(titles(main)).toHaveText([a.title!]);
   const storedLayout = await main.evaluate(() => localStorage.getItem("lattice.window.doc-1"));
   const storedHandoff = await main.evaluate(() => localStorage.getItem("lattice.transfer.doc-1"));
   expect(storedLayout).toBeTruthy();
@@ -142,10 +144,12 @@ test("popping out to a new document window preserves readerLang and open compani
       "lattice.transfer.doc-1": storedHandoff!,
     },
   });
+  await rig.settle();
   await expect(doc.locator(".art-title")).toHaveText(a.title!);
   await expect(doc.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "原文", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(doc.getByRole("complementary", { name: "サイドパネル" }).getByRole("tab", { name: "情報" })).toHaveAttribute("aria-selected", "true");
   expect(await doc.evaluate(() => localStorage.getItem("lattice.transfer.doc-1")), "one-shot handoff removed after boot").toBeNull();
+  await expect(main.locator(".dpane").first().getByRole("tab"), "source closes once new window acks").toHaveCount(0);
 });
 
 test("moving a conversation tab while a chat send is in flight carries the pending question and settles in the destination window", async ({ rig }) => {
@@ -218,5 +222,42 @@ test("switching Reader -> Page -> Reader -> Page keeps the hidden webview until 
   await main.getByRole("button", { name: "Reader", exact: true }).click();
   await expect(main.locator(".art-title")).toHaveText(a.title!);
   await tabMenu(main, 0, "別ウィンドウで開く");
+  await expect.poll(() => main.evaluate(() => localStorage.getItem("lattice.transfer.doc-1"))).not.toBeNull();
+  const handoff = JSON.parse((await main.evaluate(() => localStorage.getItem("lattice.transfer.doc-1")))!) as { transferId: string };
+  await rig.emitTo("main", "tab-transfer-ack", { transferId: handoff.transferId, ok: true });
   await expect.poll(() => callsOf(main, "browser_close")).toEqual([{ tab }]);
+});
+
+test("retrying after a lost ack reuses transferId and does not duplicate the destination tab", async ({ rig }) => {
+  const main = await rig.openWindow("main");
+  const docLayout = JSON.stringify({
+    root: {
+      kind: "pane",
+      id: 1,
+      tabs: [
+        { kind: "reader", id: 2, articleId: a.id },
+        { kind: "reader", id: 3, articleId: b.id },
+      ],
+      active: 2,
+    },
+    focused: 1,
+  });
+  const doc = await rig.openWindow("doc-1", { storage: { "lattice.window.doc-1": docLayout } });
+  await expect(doc.locator(".art-title")).toHaveText(a.title!);
+
+  // Drop the first ack so the source times out while destination already committed the tab.
+  rig.setPolicy("doc-1", "tab-transfer-ack", "drop");
+  await tabMenu(doc, 0, "メインウィンドウに戻す");
+  await rig.settle();
+  await expect(titles(main)).toHaveText([a.title!]);
+  // Wait past the 5s transfer ack timeout so source clears pendingTabs and retains the retry transferId.
+  await expect(doc.locator(".banner")).toBeVisible({ timeout: 10_000 });
+  await expect(titles(doc)).toHaveText([a.title!, b.title!]);
+
+  // Re-enable acks and retry: destination sees the same transferId, opens no duplicate, and acks so source closes cleanly.
+  rig.clearPolicy("doc-1", "tab-transfer-ack");
+  await tabMenu(doc, 0, "メインウィンドウに戻す");
+  await rig.settle();
+  await expect(titles(main), "retried transferId never creates a duplicate tab").toHaveText([a.title!]);
+  await expect(titles(doc)).toHaveText([b.title!]);
 });

@@ -149,6 +149,9 @@ test("torn off, the tab leaves for a new document window that the backend create
   await openTwo(app);
   await dragSecond(app);
   await emit(app, "tab-drag-tear");
+  await expect.poll(() => app.evaluate(() => localStorage.getItem("lattice.transfer.doc-1"))).not.toBeNull();
+  const handoff = JSON.parse((await app.evaluate(() => localStorage.getItem("lattice.transfer.doc-1")))!) as { transferId: string };
+  await emit(app, "tab-transfer-ack", { transferId: handoff.transferId, ok: true });
   await expect(titles(app)).toHaveText([a.title!]);
   expect(await callsOf(app, "tab_drag_float")).toEqual([{ label: "doc-1" }]);
   expect(await callsOf(app, "open_window")).toEqual([]);

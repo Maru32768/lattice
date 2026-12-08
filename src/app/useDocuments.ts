@@ -35,7 +35,7 @@ function loadInitialLayout(): Workspace {
     return loaded;
   }
   const handoff = consumeWindowHandoff(HOST.label);
-  return handoff ? applyTransferHandoff(loaded, handoff) : loaded;
+  return handoff ? applyTransferHandoff(loaded, handoff.transfer) : loaded;
 }
 
 /** The documents: the pane tree with its tabs, the article views its Reader and saved Page tabs show, and the pages' webviews. */

@@ -27,27 +27,50 @@ export const windowKey = (label: string) => PREFIX + label;
 /** One-shot transfer handoff key carrying transient state (`companion`, `pending`) to a newly opened pop-out. */
 export const windowHandoffKey = (label: string) => HANDOFF_PREFIX + label;
 
+/** One-shot transfer handoff payload written for a newly opened pop-out window. */
+export interface WindowHandoff {
+  transfer: TabTransfer;
+  transferId?: string;
+  from?: string;
+}
+
 /** Cached per-window boot handoff so React StrictMode double-init reads the exact same payload after removal. */
-const consumedHandoffs = new Map<string, TabTransfer | null>();
+const consumedHandoffs = new Map<string, WindowHandoff | null>();
 
 /** Reads and removes the one-shot transfer handoff for `label`, caching the result for the lifetime of this page. */
-export function consumeWindowHandoff(label: string): TabTransfer | null {
+export function consumeWindowHandoff(label: string): WindowHandoff | null {
   if (consumedHandoffs.has(label)) {
     return consumedHandoffs.get(label) ?? null;
   }
-  let transfer: TabTransfer | null = null;
+  let handoff: WindowHandoff | null = null;
   const key = windowHandoffKey(label);
   try {
     const raw = localStorage.getItem(key);
     localStorage.removeItem(key);
     if (raw) {
-      transfer = parseTransfer(JSON.parse(raw));
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === "object" && parsed !== null && "transfer" in parsed) {
+        const obj = parsed as { transfer?: unknown; transferId?: unknown; from?: unknown };
+        const transfer = parseTransfer(obj.transfer);
+        if (transfer) {
+          handoff = {
+            transfer,
+            ...(typeof obj.transferId === "string" && obj.transferId ? { transferId: obj.transferId } : {}),
+            ...(typeof obj.from === "string" && obj.from ? { from: obj.from } : {}),
+          };
+        }
+      } else {
+        const transfer = parseTransfer(parsed);
+        if (transfer) {
+          handoff = { transfer };
+        }
+      }
     }
   } catch {
-    transfer = null;
+    handoff = null;
   }
-  consumedHandoffs.set(label, transfer);
-  return transfer;
+  consumedHandoffs.set(label, handoff);
+  return handoff;
 }
 
 /**

@@ -25,9 +25,22 @@ import { TAB_DRAG_END, TAB_DRAG_TAKE, type Take } from "../layout/tabDrag";
 import { HOST, IS_MAIN, STORAGE } from "./host";
 import { draftOf, pendingOf } from "../chat/ChatPane";
 import { companionOf, forgetCompanion } from "../reader/sidePanel";
-import { MAIN, TRANSFER_ACK, newTransferId, openWindows, storageKeys, toMain, toWindow, windowHandoffKey, windowKey, type TransferAck } from "./windows";
+import {
+  MAIN,
+  TRANSFER_ACK,
+  newTransferId,
+  openWindows,
+  storageKeys,
+  toMain,
+  toWindow,
+  windowHandoffKey,
+  windowKey,
+  type TransferAck,
+  type WindowHandoff,
+} from "./windows";
 
 const TRANSFER_ACK_TIMEOUT_MS = 5000;
+const POPOUT_ACK_TIMEOUT_MS = 10000;
 
 /** The tab as a cross-window transfer payload: includes draft, pending chat, open companion, and Reader language. */
 function outgoing(t: Tab): TabTransfer {
@@ -38,21 +51,11 @@ function outgoing(t: Tab): TabTransfer {
   });
 }
 
-function hasHandoffState(transfer: TabTransfer): boolean {
-  if (transfer.kind === "reader" || transfer.kind === "page") {
-    return transfer.companion != null;
-  }
-  if (transfer.kind === "research") {
-    return transfer.pending != null;
-  }
-  return false;
-}
-
 /** Stores a new document window's initial layout and optional one-shot transfer handoff; returns the serialized layout. */
-function writeDocWindow(label: string, doc: Doc, handoff?: TabTransfer): string {
+function writeDocWindow(label: string, doc: Doc, handoff?: WindowHandoff): string {
   const serialized = serialize(open(single(), doc, "new"));
   localStorage.setItem(windowKey(label), serialized);
-  if (handoff && hasHandoffState(handoff)) {
+  if (handoff) {
     localStorage.setItem(windowHandoffKey(label), JSON.stringify(handoff));
   }
   return serialized;
@@ -73,15 +76,31 @@ function clearDocWindow(label: string, expected?: string) {
   }
 }
 
+interface AckWaiter {
+  resolve: (result: "ok" | "rejected" | "timeout") => void;
+  timer: number;
+}
+
+interface LateTransfer {
+  tab: Id;
+  snapshot: string;
+  retryKey: string;
+  drag: boolean;
+}
+
 /** Reserves a label, stores the layout + optional handoff, and opens or floats the new document window; rolls back on error. */
-async function openNewDocWindow(doc: Doc, handoff: TabTransfer | undefined, drag: boolean): Promise<{ ok: true } | { ok: false; error: unknown }> {
+async function openNewDocWindow(
+  doc: Doc,
+  handoff: WindowHandoff | undefined,
+  drag: boolean,
+): Promise<{ ok: true; label: string; token: number; writtenLayout: string } | { ok: false; error: unknown }> {
   let reservation: { label: string; token: number } | null = null;
   let writtenLayout: string | undefined;
   try {
     reservation = await windows.reserveLabel(openWindows(storageKeys()));
     writtenLayout = writeDocWindow(reservation.label, doc, handoff);
     await (drag ? tabDrag.float(reservation.label) : windows.open(reservation.label));
-    return { ok: true };
+    return { ok: true, label: reservation.label, token: reservation.token, writtenLayout };
   } catch (error) {
     if (reservation) {
       if (writtenLayout !== undefined) {
@@ -93,33 +112,34 @@ async function openNewDocWindow(doc: Doc, handoff: TabTransfer | undefined, drag
   }
 }
 
-/** Sends a cross-window event and waits for its `TRANSFER_ACK`, clearing the waiter on error or timeout. */
+/** Sends a cross-window event and waits for its `TRANSFER_ACK`, distinguishing explicit rejection from timeout. */
 async function sendWithAck(
-  map: Map<string, { resolve: (ok: boolean) => void; timer: number }>,
+  map: Map<string, AckWaiter>,
   transferId: string,
+  timeoutMs: number,
   send: () => Promise<unknown>,
-): Promise<{ ok: boolean; error: unknown }> {
-  let resolveAck!: (ok: boolean) => void;
-  const ackPromise = new Promise<boolean>((resolve) => {
+): Promise<{ status: "ok" | "rejected" | "timeout" | "send-error"; error: unknown }> {
+  let resolveAck!: (result: "ok" | "rejected" | "timeout") => void;
+  const ackPromise = new Promise<"ok" | "rejected" | "timeout">((resolve) => {
     resolveAck = resolve;
   });
   const timer = window.setTimeout(() => {
     if (map.delete(transferId)) {
-      resolveAck(false);
+      resolveAck("timeout");
     }
-  }, TRANSFER_ACK_TIMEOUT_MS);
+  }, timeoutMs);
   map.set(transferId, { resolve: resolveAck, timer });
   try {
     await send();
   } catch (error) {
     if (map.delete(transferId)) {
       window.clearTimeout(timer);
-      resolveAck(false);
+      resolveAck("rejected");
     }
-    return { ok: false, error };
+    return { status: "send-error", error };
   }
-  const ok = await ackPromise;
-  return { ok, error: ok ? null : new Error("tab transfer was not acknowledged") };
+  const status = await ackPromise;
+  return { status, error: status === "ok" ? null : new Error("tab transfer was not acknowledged") };
 }
 
 /** This pop-out is done: its storage key goes first, so it is not restored at the next start. */
@@ -160,27 +180,65 @@ export function useWindows({
   /** Tabs currently awaiting destination acknowledgement or new-window creation: guards against duplicate transfers. */
   const pendingTabs = useRef(new Set<Id>());
   /** Outstanding transfer acknowledgements keyed by `transferId`. */
-  const awaitingAcks = useRef(new Map<string, { resolve: (ok: boolean) => void; timer: number }>());
+  const awaitingAcks = useRef(new Map<string, AckWaiter>());
+  /** Timed-out transfers still eligible to close the source tab cleanly if a late ack arrives. */
+  const lateAcks = useRef(new Map<string, LateTransfer>());
+  /** Stable transferId per `(tab, target, snapshot)` reused when retrying after a lost ack so destination dedup prevents duplicates. */
+  const retryIds = useRef(new Map<string, string>());
   const me = getCurrentWindow().label;
+
+  function finishAccepted(tab: Id, snapshot: string, retryKey: string, markKept: boolean) {
+    retryIds.current.delete(retryKey);
+    const current = tabById(layoutRef.current, tab)?.tab;
+    if (!current) {
+      return;
+    }
+    // Keep post-send edits (e.g. typed draft or navigation while waiting for ack) rather than silently discarding them.
+    if (JSON.stringify(outgoing(current)) !== snapshot) {
+      return;
+    }
+    forgetPage(current);
+    forgetCompanion(tab);
+    setLayout((l) => close(l, tab));
+    if (markKept) {
+      setKept(true);
+    }
+  }
+
+  const onLateAck = useEffectEvent((transferId: string, ok: boolean) => {
+    const late = lateAcks.current.get(transferId);
+    if (!late) {
+      return;
+    }
+    lateAcks.current.delete(transferId);
+    if (ok) {
+      finishAccepted(late.tab, late.snapshot, late.retryKey, late.drag);
+    } else {
+      retryIds.current.delete(late.retryKey);
+    }
+  });
 
   useEffect(() => {
     const map = awaitingAcks.current;
+    const late = lateAcks.current;
     const sub = getCurrentWindow().listen<TransferAck>(TRANSFER_ACK, (e) => {
       const waiter = map.get(e.payload.transferId);
-      if (!waiter) {
+      if (waiter) {
+        map.delete(e.payload.transferId);
+        window.clearTimeout(waiter.timer);
+        waiter.resolve(e.payload.ok ? "ok" : "rejected");
         return;
       }
-      map.delete(e.payload.transferId);
-      window.clearTimeout(waiter.timer);
-      waiter.resolve(e.payload.ok);
+      onLateAck(e.payload.transferId, e.payload.ok);
     });
     return () => {
       void sub.then((f) => f());
       for (const [, waiter] of map) {
         window.clearTimeout(waiter.timer);
-        waiter.resolve(false);
+        waiter.resolve("rejected");
       }
       map.clear();
+      late.clear();
     };
   }, []);
 
@@ -194,7 +252,7 @@ export function useWindows({
     return true;
   }
 
-  /** The tab moves to a new document window; `drag`: torn off a strip, so the drag creates and places the window (design-review §26). */
+  /** The tab moves to a new document window; waits for the new frontend's acknowledgement before dropping the source tab. */
   async function popOutTab(tab: Id, drag = false) {
     const hit = tabById(layoutRef.current, tab);
     if (!hit || pendingTabs.current.has(tab)) {
@@ -202,17 +260,24 @@ export function useWindows({
     }
     pendingTabs.current.add(tab);
     const transfer = outgoing(hit.tab);
-    const res = await openNewDocWindow(docFromTransfer(transfer), transfer, drag);
+    const snapshot = JSON.stringify(transfer);
+    const retryKey = `${tab}:popout:${snapshot}`;
+    const transferId = newTransferId();
+    const opened = await sendWithAck(awaitingAcks.current, transferId, POPOUT_ACK_TIMEOUT_MS, async () => {
+      const res = await openNewDocWindow(docFromTransfer(transfer), { transfer, transferId, from: me }, drag);
+      if (!res.ok) {
+        throw res.error;
+      }
+    });
     pendingTabs.current.delete(tab);
-    if (!res.ok) {
-      fail(res.error);
+    if (opened.status === "ok") {
+      finishAccepted(tab, snapshot, retryKey, drag);
       return;
     }
-    const current = tabById(layoutRef.current, tab)?.tab ?? hit.tab;
-    forgetPage(current);
-    forgetCompanion(tab);
-    setLayout((l) => close(l, tab));
-    setKept(drag);
+    if (opened.status === "timeout") {
+      lateAcks.current.set(transferId, { tab, snapshot, retryKey, drag });
+    }
+    fail(opened.error);
   }
 
   /** During a drag the tab goes to window `label`, which opens it and acknowledges before this window drops it (design-review §26). */
@@ -222,18 +287,23 @@ export function useWindows({
       return;
     }
     pendingTabs.current.add(tab);
-    const transferId = newTransferId();
-    const take: Take = { doc: outgoing(hit.tab), at, transferId, from: me };
-    const result = await sendWithAck(awaitingAcks.current, transferId, () => emitTo(label, TAB_DRAG_TAKE, take));
+    const transfer = outgoing(hit.tab);
+    const snapshot = JSON.stringify(transfer);
+    const retryKey = `${tab}:drag:${label}:${snapshot}`;
+    const transferId = retryIds.current.get(retryKey) ?? newTransferId();
+    retryIds.current.set(retryKey, transferId);
+    const take: Take = { doc: transfer, at, transferId, from: me };
+    const result = await sendWithAck(awaitingAcks.current, transferId, TRANSFER_ACK_TIMEOUT_MS, () => emitTo(label, TAB_DRAG_TAKE, take));
     pendingTabs.current.delete(tab);
-    if (!result.ok) {
+    if (result.status === "ok") {
+      finishAccepted(tab, snapshot, retryKey, true);
       return;
     }
-    const current = tabById(layoutRef.current, tab)?.tab ?? hit.tab;
-    forgetPage(current);
-    forgetCompanion(tab);
-    setLayout((l) => close(l, tab));
-    setKept(true);
+    if (result.status === "timeout") {
+      lateAcks.current.set(transferId, { tab, snapshot, retryKey, drag: true });
+    } else {
+      retryIds.current.delete(retryKey);
+    }
   }
 
   /** The tab goes to window `label`: its focused pane, or the slot `at` it was dropped on; dropped here only after acknowledgement. */
@@ -243,18 +313,25 @@ export function useWindows({
       return;
     }
     pendingTabs.current.add(tab);
-    const transferId = newTransferId();
-    const doc = outgoing(hit.tab);
-    const result = await sendWithAck(awaitingAcks.current, transferId, () => toWindow(label, { kind: "open", docs: [doc], at, transferId, from: me }));
+    const transfer = outgoing(hit.tab);
+    const snapshot = JSON.stringify(transfer);
+    const retryKey = `${tab}:send:${label}:${snapshot}`;
+    const transferId = retryIds.current.get(retryKey) ?? newTransferId();
+    retryIds.current.set(retryKey, transferId);
+    const result = await sendWithAck(awaitingAcks.current, transferId, TRANSFER_ACK_TIMEOUT_MS, () =>
+      toWindow(label, { kind: "open", docs: [transfer], at, transferId, from: me }),
+    );
     pendingTabs.current.delete(tab);
-    if (!result.ok) {
-      fail(result.error);
+    if (result.status === "ok") {
+      finishAccepted(tab, snapshot, retryKey, false);
       return;
     }
-    const current = tabById(layoutRef.current, tab)?.tab ?? hit.tab;
-    forgetPage(current);
-    forgetCompanion(tab);
-    setLayout((l) => close(l, tab));
+    if (result.status === "timeout") {
+      lateAcks.current.set(transferId, { tab, snapshot, retryKey, drag: false });
+    } else {
+      retryIds.current.delete(retryKey);
+    }
+    fail(result.error);
   }
 
   /** Document window: the tab goes back to the main window's focused pane. */

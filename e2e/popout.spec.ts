@@ -21,6 +21,13 @@ async function tabMenu(page: Page, tab: Locator, item: string) {
   await tab.click({ button: "right" });
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
+/** Simulates the newly created document window acknowledging receipt of its handoff. */
+async function ackPopout(page: Page, label: string) {
+  const key = `lattice.transfer.${label}`;
+  await expect.poll(() => stored(page, key)).not.toBeNull();
+  const handoff = JSON.parse((await stored(page, key))!) as { transferId: string };
+  await page.evaluate((id) => window.__e2e.emit("tab-transfer-ack", { transferId: id, ok: true }), handoff.transferId);
+}
 /** The payloads of the `main-request` events this window sent to the main window. */
 const requests = async (page: Page) =>
   ((await callsOf(page, "plugin:event|emit_to")) as { target: { label: string }; event: string; payload: unknown }[])
@@ -32,11 +39,13 @@ test("別ウィンドウで開く moves the tab to a new document window whose l
   await row(app, b.title!).click({ modifiers: ["Control"] });
   await app.locator(".dpane").first().getByRole("tab").nth(1).click();
   await tabMenu(app, app.locator(".dpane").first().getByRole("tab").nth(1), "別ウィンドウで開く");
+  await ackPopout(app, "doc-1");
   await expect(titles(app)).toHaveText([a.title!]);
   expect(await callsOf(app, "open_window")).toEqual([{ label: "doc-1" }]);
   expect(JSON.parse((await stored(app, DOC))!)).toMatchObject({ root: { kind: "pane", tabs: [{ kind: "reader", articleId: b.id }] } });
 
   await app.keyboard.press("Control+Shift+N");
+  await ackPopout(app, "doc-2");
   await expect(app.locator(".dpane").first().getByRole("tab")).toHaveCount(0);
   expect((await callsOf(app, "open_window")).map((c) => (c as { label: string }).label)).toEqual(["doc-1", "doc-2"]);
 });
@@ -49,6 +58,7 @@ test("a Reader moved to another window closes the webview it kept for the tab's 
   await app.getByRole("button", { name: "Reader", exact: true }).click();
   await expect(app.locator(".art-title")).toHaveText(a.title!);
   await tabMenu(app, app.getByRole("tab").first(), "別ウィンドウで開く");
+  await ackPopout(app, "doc-1");
   // The new window opens the Reader alone; no window would ever show that webview again.
   expect(JSON.parse((await stored(app, DOC))!)).toMatchObject({ root: { kind: "pane", tabs: [{ kind: "reader", articleId: a.id }] } });
   await expect.poll(() => callsOf(app, "browser_close")).toEqual([{ tab }]);
@@ -190,6 +200,7 @@ test("a conversation is a tab: it moves to a document window like any other, wit
   await app.getByRole("menuitemradio", { name: "MVCCとVACUUMの関係" }).click();
   await pickScope(app, "全記事");
   await tabMenu(app, app.getByRole("tab", { name: "対話" }), "別ウィンドウで開く");
+  await ackPopout(app, "doc-1");
   await expect(app.locator(".chat")).toHaveCount(0);
   expect(await callsOf(app, "open_window")).toEqual([{ label: "doc-1" }]);
   const thread = CHAT_THREADS.find((t) => t.title === "MVCCとVACUUMの関係")!;
@@ -202,6 +213,7 @@ test("a conversation takes its unsent question to the window it moves to, and ba
   await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   await app.getByLabel("質問", { exact: true }).fill("書きかけの質問");
   await tabMenu(app, app.getByRole("tab", { name: "対話" }), "別ウィンドウで開く");
+  await ackPopout(app, "doc-1");
   const layout: unknown = JSON.parse((await stored(app, DOC))!);
   expect(layout).toMatchObject({ root: { kind: "pane", tabs: [{ kind: "research", draft: "書きかけの質問" }] } });
 

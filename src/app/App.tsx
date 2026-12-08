@@ -138,7 +138,7 @@ import {
   type ToolTab,
 } from "../layout/layout";
 import type { TabLabel } from "../layout/TabStrip";
-import { MAIN_REQUEST, ackTransfer, createTransferDedup, openWindows, storageKeys, toMain, type MainRequest } from "./windows";
+import { MAIN_REQUEST, ackTransfer, consumeWindowHandoff, createTransferDedup, openWindows, storageKeys, toMain, type MainRequest } from "./windows";
 import { displayLang, isLang, setDisplayLang, useT, type PlainKey } from "../i18n";
 import { placeDoc, type Place } from "./history";
 import { DEFAULT_PREFIX, type DocActionId } from "../lib/keymap";
@@ -1061,6 +1061,12 @@ export default function App() {
       }
     } else {
       fireAndForget(windows.ready());
+      if (HOST.kind === "doc") {
+        const handoff = consumeWindowHandoff(HOST.label);
+        if (handoff?.transferId && handoff.from) {
+          fireAndForget(ackTransfer(handoff.from, { transferId: handoff.transferId, ok: true }));
+        }
+      }
     }
     return () => void sub.then((f) => f());
   }, []);
