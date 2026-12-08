@@ -1737,7 +1737,10 @@ export default function App() {
   const renderPane = (pane: Pane) => {
     const tab = activeTab(pane);
     if (!tab) {
-      if (!IS_MAIN || !loaded) {
+      if (!IS_MAIN) {
+        return <p className="doc-empty muted">{t("app.pickArticle")}</p>;
+      }
+      if (!loaded) {
         return null;
       }
       if (articles.length || layout.root.kind === "split") {
