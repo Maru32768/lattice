@@ -467,7 +467,7 @@ Once you have written [About you](#write-about-you), the AI provider rates each 
 
 A study site is documentation or an exercise site that you read page by page, like a book on the web. Register it once, and Lattice keeps the pages you open under it.
 
-- **Register a site** under **Study Sites** in the list drawer takes a name and a URL prefix. Each page you open in the Page view under that prefix is kept automatically, from what the browser shows and without another download. Kept pages stay out of **Inbox** and **Library** and are listed under their site. Stickies, notes, search, chat citations, offline reading and the phone work on them as on saved articles.
+- **Register a study site** under **Study Sites** in the list drawer takes a name and a URL prefix. Each page you open in the Page view under that prefix is kept automatically, from what the browser shows and without another download. Kept pages stay out of **Inbox** and **Library** and are listed under their site. Stickies, notes, search, chat citations, offline reading and the phone work on them as on saved articles.
 - **Continue** opens the page you chose to continue from, and **Last visited** lists the pages you opened recently. Choose the page with **Continue from here** in the Page view, so looking something up in a glossary does not move it.
 - The drawer's **Path** view shows the site's or the article's chapters, marking what you have read, the page you are on, where to continue, stickies and detours.
 - **Site settings** sets the site's **Translation** (**As the app is set** or **Never translate**), **Needs a login** and **Guard the exercise's keys**. With the guard on, every key goes to the exercise's editor, and only the prefix chord and `Ctrl+P` reach Lattice.

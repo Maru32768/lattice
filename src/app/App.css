@@ -92,6 +92,8 @@
 /* A flex column shrinks its children before it overflows: without this the rows squeeze to 20px once the list scrolls. */
 .drawer > .nav > * { flex-shrink: 0; }
 .nav .sec .ib.sm { margin-left: 2px; }
+/* A section with a + and no 管理 link: the + takes the right end the link would. */
+.nav .sec > .ib.sm:first-child { margin-left: auto; }
 .nav-sub { display: flex; flex-direction: column; padding-left: 16px; }
 .ni.sub { height: 26px; font-size: 12px; }
 .ni.mono-ni { font-family: var(--mono); font-size: 12px; }

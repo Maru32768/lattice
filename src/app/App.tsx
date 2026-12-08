@@ -52,7 +52,7 @@ import { runReextract } from "../lib/pdfProgress";
 import { MATCH_LABEL, SearchPane } from "../search/SearchPane";
 import { Reader, WordMarksContext, type DocActions, type Focus } from "../reader/Reader";
 import { IconRail, type AddActions, type RailEntry } from "../library/IconRail";
-import { DrawerRoot, ListDrawer, StudySites, loadPinned, savePinned, type DrawerLevel } from "../library/ListDrawer";
+import { DrawerRoot, ListDrawer, StudySites, loadPinned, savePinned, type DrawerLevel, type SiteFocus } from "../library/ListDrawer";
 import { ListPane, type Grouping } from "../library/ListPane";
 import { PathView, type PathOf } from "../library/PathView";
 import { NEW_SITE_PROFILE, studySiteOf } from "../library/studySites";
@@ -294,6 +294,7 @@ export default function App() {
   const [pinned, setPinned] = useState(loadPinned);
   const [drawerOpen, setDrawerOpen] = useState(pinned);
   const [level, setLevel] = useState<DrawerLevel>("items");
+  const [siteFocus, setSiteFocus] = useState<SiteFocus>(null);
   /** The drawer shows the path of the document open rather than the lists. */
   const [pathShown, setPathShown] = useState(false);
   const overlay = drawerOpen && !pinned;
@@ -302,6 +303,10 @@ export default function App() {
     if (l) {
       setLevel(l);
     }
+  };
+  const showSite = (f: SiteFocus) => {
+    setSiteFocus(f);
+    showDrawer("sites");
   };
   /** An article opened from the drawer over the documents closes it: the article is what was wanted. */
   const leaveOverlay = () => {
@@ -1256,7 +1261,7 @@ export default function App() {
   function onRail(e: RailEntry) {
     exitSearch();
     if (e === "sites") {
-      return showDrawer("sites");
+      return showSite(null);
     }
     if (e === "desks") {
       showDrawer("root");
@@ -1339,7 +1344,7 @@ export default function App() {
       desks={desks}
       sites={sites}
       onScope={setScope}
-      onSites={() => setLevel("sites")}
+      onSite={showSite}
       onManageFeeds={() => openView({ kind: "feeds" })}
       onOrganize={(group) => openView({ kind: "organize", describing: group ?? null })}
       onCreateGroup={(name) =>
@@ -1361,7 +1366,9 @@ export default function App() {
     />
   ) : level === "sites" ? (
     <StudySites
+      key={String(siteFocus)}
       sites={sites}
+      focus={siteFocus}
       onUp={drawerUp}
       onScope={setScope}
       onOpenUrl={(url) => {
@@ -1370,7 +1377,12 @@ export default function App() {
       }}
       onCreate={(name, prefix) => api.createStudySite(name, prefix, NEW_SITE_PROFILE).then(refresh)}
       onUpdate={(id, update) => api.updateStudySite(id, update).then(refresh)}
-      onDelete={(id) => void api.deleteStudySite(id).then(refresh, fail)}
+      onDelete={(id) => {
+        if (siteFocus === id) {
+          drawerUp();
+        }
+        void api.deleteStudySite(id).then(refresh, fail);
+      }}
     />
   ) : (
     <ListPane

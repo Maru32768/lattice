@@ -147,12 +147,38 @@ test("Study Sites lists the registered sites and registers another", async ({ ap
   await rail(app).getByRole("button", { name: "学習サイト" }).click();
   const sites = drawer(app).getByRole("region", { name: "学習サイト" });
   await expect(sites.getByText("登録したサイトはまだありません。", { exact: false })).toBeVisible();
-  await sites.getByRole("button", { name: "サイトを登録" }).click();
+  await sites.getByRole("button", { name: "学習サイトを登録" }).click();
   await sites.getByRole("textbox", { name: "サイト名" }).fill("Kernel Internals");
   await sites.getByRole("textbox", { name: "URLプレフィックス" }).fill("https://kernel-internals.org/");
   await sites.getByRole("button", { name: "登録", exact: true }).click();
   await expect(sites.locator(".site .t")).toHaveText(["Kernel Internals"]);
   await expect(sites.locator(".site-prefix")).toHaveText("https://kernel-internals.org/");
+});
+
+test("the drawer's Study Sites section lists each site, which opens on its own, and + registers another", async ({ app }) => {
+  await toRoot(app);
+  const nav = drawer(app).locator("[data-pane='nav']");
+  await expect(nav.getByRole("button", { name: "登録したサイト" }), "no row standing for the sites").toHaveCount(0);
+  const empty = nav.locator(".ni", { hasText: "学習サイトを登録" });
+  await expect(empty, "with none, the one row to register a site").toHaveCount(1);
+  await nav.getByRole("button", { name: "学習サイトを登録" }).first().click();
+  const sites = drawer(app).getByRole("region", { name: "学習サイト" });
+  await sites.getByRole("textbox", { name: "サイト名" }).fill("Kernel Internals");
+  await sites.getByRole("textbox", { name: "URLプレフィックス" }).fill("https://kernel-internals.org/");
+  await sites.getByRole("button", { name: "登録", exact: true }).click();
+  await expect(sites.locator(".site .t")).toHaveText(["Kernel Internals"]);
+
+  await toRoot(app);
+  await expect(empty).toHaveCount(0);
+  await expect(nav.locator("[data-site]")).toHaveText([/^Kernel Internals\s*0$/]);
+  await nav.getByRole("button", { name: /Kernel Internals/ }).click();
+  await expect(sites.locator("h1")).toHaveText("Kernel Internals");
+  await expect(sites.getByRole("button", { name: "続きから" })).toHaveAttribute("title", "https://kernel-internals.org/");
+  await sites.getByRole("button", { name: "サイトの設定" }).click();
+  await sites.getByRole("button", { name: "サイトを削除" }).click();
+  await app.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  await expect(nav, "deleting the site shown goes back up").toBeVisible();
+  await expect(nav.locator("[data-site]")).toHaveCount(0);
 });
 
 test("the rail's jobs show a red dot only on failure, and retry them all from there", async ({ app }) => {

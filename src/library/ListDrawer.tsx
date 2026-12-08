@@ -29,6 +29,8 @@ export interface NavCounts {
 
 /** The drawer's upper level (lists to pick), a list of articles, or the study sites. */
 export type DrawerLevel = "root" | "items" | "sites";
+/** What the study sites level shows: one site, every site with the form to register another, or every site. */
+export type SiteFocus = number | "new" | null;
 
 const n = (v: number) => v.toLocaleString();
 
@@ -255,7 +257,7 @@ export function DrawerRoot({
   desks,
   sites,
   onScope,
-  onSites,
+  onSite,
   onManageFeeds,
   onOrganize,
   onCreateGroup,
@@ -279,7 +281,8 @@ export function DrawerRoot({
   desks: WorkbenchRow[];
   sites: StudySiteRow[];
   onScope: (s: Scope) => void;
-  onSites: () => void;
+  /** Opens a study site's page in the drawer, or the form to register one. */
+  onSite: (focus: SiteFocus) => void;
   onManageFeeds: () => void;
   /** Opens the workbench management tab; `group`: the one whose description to edit. */
   onOrganize: (group?: number) => void;
@@ -317,12 +320,25 @@ export function DrawerRoot({
       {item({ kind: "all" }, "common.allArticles", "all", counts.all)}
       {item({ kind: "kind", article_kind: "archived" }, "drawer.archive", "archive", counts.archived)}
 
-      <div className="sec">{t("drawer.studySites")}</div>
-      <button className="ni" onClick={onSites}>
-        <Icon name="site" />
-        <span className="label">{t("drawer.allSites")}</span>
-        <span className="n">{n(sites.length)}</span>
-      </button>
+      <div className="sec">
+        {t("drawer.studySites")}
+        <button className="ib sm" onClick={() => onSite("new")} aria-label={t("drawer.addSite")} title={t("drawer.addSite")}>
+          <Icon name="plus" size="sm" />
+        </button>
+      </div>
+      {sites.map((s) => (
+        <button key={s.id} className={`ni${on({ kind: "study_site", id: s.id })}`} onClick={() => onSite(s.id)} data-site={s.id} title={s.url_prefix}>
+          <Icon name="site" />
+          <span className="label">{s.name}</span>
+          <span className="n">{n(s.pages)}</span>
+        </button>
+      ))}
+      {sites.length === 0 && (
+        <button className="ni dim" onClick={() => onSite("new")}>
+          <Icon name="plus" />
+          <span className="label">{t("drawer.addSite")}</span>
+        </button>
+      )}
 
       <NavGroups
         groups={groups}
@@ -377,6 +393,7 @@ export function DrawerRoot({
 /** The study sites: where each goes on, the page last read there apart from it, their settings, and a form for another. */
 export function StudySites({
   sites,
+  focus,
   onUp,
   onScope,
   onOpenUrl,
@@ -385,6 +402,7 @@ export function StudySites({
   onDelete,
 }: {
   sites: StudySiteRow[];
+  focus: SiteFocus;
   onUp: () => void;
   /** The pages kept under a site. */
   onScope: (s: Scope) => void;
@@ -396,7 +414,9 @@ export function StudySites({
   onDelete: (id: number) => void;
 }) {
   const t = useT();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(focus === "new");
+  const one = typeof focus === "number" ? sites.find((s) => s.id === focus) : undefined;
+  const shown = one ? [one] : sites;
   const [name, setName] = useState("");
   const [prefix, setPrefix] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -418,8 +438,8 @@ export function StudySites({
       <header className="list-h">
         <div className="list-title">
           <UpButton onUp={onUp} />
-          <h1>{t("drawer.studySites")}</h1>
-          <span className="mono count">{n(sites.length)}</span>
+          <h1>{one ? one.name : t("drawer.studySites")}</h1>
+          {!one && <span className="mono count">{n(sites.length)}</span>}
           <button className="ib" onClick={() => setAdding((v) => !v)} aria-expanded={adding} aria-label={t("drawer.addSite")} title={t("drawer.addSite")}>
             <Icon name="plus" />
           </button>
@@ -457,7 +477,7 @@ export function StudySites({
             <div className="muted">{t("drawer.noSites")}</div>
           </div>
         )}
-        {sites.map((s) => (
+        {shown.map((s) => (
           <div key={s.id} className="site" data-site={s.id}>
             <span className="site-head">
               <button className="site-name" onClick={() => onScope({ kind: "study_site", id: s.id })}>
