@@ -309,23 +309,29 @@ export default function App() {
   }, []);
   const now = Math.max(clockNow, articlesQuery.dataUpdatedAt);
 
-  const queryError =
-    articlesQuery.error ??
-    feedsQuery.error ??
-    foldersQuery.error ??
-    tagsQuery.error ??
-    groupsQuery.error ??
-    desksQuery.error ??
-    sitesQuery.error ??
-    relevanceQuery.error ??
-    viewError ??
-    null;
-  const queryErrorText = queryError == null ? null : String(queryError);
-  const [dismissedQueryError, setDismissedQueryError] = useState<string | null>(null);
-  if (queryErrorText === null && dismissedQueryError !== null) {
-    setDismissedQueryError(null);
+  const queryErrors: { id: string; text: string }[] = [];
+  const pushQueryError = (id: string, err: Error | null) => {
+    if (err != null) {
+      queryErrors.push({ id, text: String(err) });
+    }
+  };
+  pushQueryError("articles", articlesQuery.error);
+  pushQueryError("feeds", feedsQuery.error);
+  pushQueryError("folders", foldersQuery.error);
+  pushQueryError("tags", tagsQuery.error);
+  pushQueryError("groups", groupsQuery.error);
+  pushQueryError("desks", desksQuery.error);
+  pushQueryError("sites", sitesQuery.error);
+  pushQueryError("relevance", relevanceQuery.error);
+  pushQueryError("view", viewError);
+
+  const [dismissedQueryErrors, setDismissedQueryErrors] = useState<Record<string, string>>({});
+  const activeErrorMap = new Map(queryErrors.map((e) => [e.id, e.text]));
+  if (Object.entries(dismissedQueryErrors).some(([id, text]) => activeErrorMap.get(id) !== text)) {
+    setDismissedQueryErrors(Object.fromEntries(Object.entries(dismissedQueryErrors).filter(([id, text]) => activeErrorMap.get(id) === text)));
   }
-  const shownError = error ?? (queryErrorText !== null && queryErrorText !== dismissedQueryError ? queryErrorText : null);
+  const activeQueryError = queryErrors.find((e) => dismissedQueryErrors[e.id] !== e.text) ?? null;
+  const shownError = error ?? activeQueryError?.text ?? null;
 
   const articlesRef = useLatest(articles);
   const { jobFailures, loadJobs } = useActivity(IS_MAIN);
@@ -1843,8 +1849,8 @@ export default function App() {
         onClick={() => {
           if (error !== null) {
             setError(null);
-          } else if (queryErrorText !== null) {
-            setDismissedQueryError(queryErrorText);
+          } else if (activeQueryError !== null) {
+            setDismissedQueryErrors((prev) => ({ ...prev, [activeQueryError.id]: activeQueryError.text }));
           }
         }}
         aria-label={t("common.close")}
