@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, type ArticleRow, type Progress } from "../api";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, type Progress } from "../api";
 import { fireAndForget } from "../lib/fireAndForget";
 import { listenBroadcast } from "../queries/events";
+import { attachUnreadBadgeSubscription } from "./unreadBadge";
+
+export { attachUnreadBadgeSubscription };
 
 const POLL_MS = 10_000;
 
@@ -67,40 +70,6 @@ export function useTranslations(enabled: boolean) {
   return progress;
 }
 
-/** Subscribes the taskbar unread badge directly to the TanStack Query articles cache (debounced 500ms). */
-export function attachUnreadBadgeSubscription(
-  queryClient: QueryClient,
-  send: (unread: number) => void = (u) => fireAndForget(api.setUnreadBadge(u)),
-): () => void {
-  let timer = 0;
-  let lastUnread: number | null = null;
-  const sync = () => {
-    const queries = queryClient.getQueriesData<ArticleRow[]>({ queryKey: ["articles"] });
-    const articles = queries.find(([, data]) => data !== undefined)?.[1];
-    if (articles === undefined) {
-      return;
-    }
-    let unread = 0;
-    for (const a of articles) {
-      if (a.kind !== "site_page" && a.read_status === "unread") {
-        unread += 1;
-      }
-    }
-    if (unread === lastUnread) {
-      return;
-    }
-    lastUnread = unread;
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => send(unread), 500);
-  };
-  sync();
-  const unsub = queryClient.getQueryCache().subscribe(() => sync());
-  return () => {
-    unsub();
-    window.clearTimeout(timer);
-  };
-}
-
 /** The taskbar badge follows the unread count via QueryCache subscription; reading through a list changes it in bursts. */
 export function useUnreadBadge(enabled: boolean) {
   const queryClient = useQueryClient();
@@ -108,6 +77,6 @@ export function useUnreadBadge(enabled: boolean) {
     if (!enabled) {
       return;
     }
-    return attachUnreadBadgeSubscription(queryClient);
+    return attachUnreadBadgeSubscription(queryClient, (u) => fireAndForget(api.setUnreadBadge(u)));
   }, [queryClient, enabled]);
 }
