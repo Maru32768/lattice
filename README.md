@@ -21,10 +21,10 @@ This way of reading is inspired by [Mazelingo](https://github.com/Yeq6X/mazeling
 ## What it does
 
 - **Collect.** Add articles in any of these ways: paste a URL, save the page you are viewing in the built-in browser, subscribe to RSS / Atom feeds, or import bookmarks, URL lists, Markdown, PDF papers and EPUB books. Pages that build their text with JavaScript are rendered before Lattice extracts it. Feeds can have filters that choose which entries get imported.
-- **Read.** The Reader shows the extracted text and the Page view opens the original page; both support the partial translation above. The AI also writes summaries. Articles open in tabs, which you can split into panes or move to their own windows.
-- **Organize.** The AI adds tags (you can change them later). It also rates how important each article is to you, given your interests. You can also gather articles into your own groups, and narrow the list by stacking conditions such as tag, source and unread.
+- **Read.** The Reader shows the extracted text and the Page view opens the original page; both support the partial translation above, and the Reader can also put each translated paragraph beside its original. The AI also writes summaries. Articles open in tabs, which you can split into panes or move to their own windows.
+- **Organize.** The AI adds tags (you can change them later). It also rates how important each article is to you, given your interests. You can also gather articles into your own workbenches, register documentation and exercise sites as study sites that keep each page you read, and narrow the list by stacking conditions such as tag, source and unread.
 - **Search and ask.** Search matches both keywords and meaning, so a Japanese query finds the matching passage in an English article. Ask a question in a chat tab and the AI answers only from your saved articles. Click a citation in the answer to jump to the paragraph it relied on.
-- **Learn.** Save unknown English words together with the sentence they came from, and export them to Anki.
+- **Learn.** Keep technical concepts and unknown English words, each with where you met it, and export the words to Anki. Each is reviewed when you meet it again in your reading, not by a daily quota. A one-question check at the end of an article and a hint ladder on exercise sites help you test what you understood.
 - **Keep your data.** All data is in one SQLite file. Lattice can back it up on your computer, back it up automatically to Cloudflare R2, and export it as JSON.
 
 ## Install

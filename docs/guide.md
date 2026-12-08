@@ -42,11 +42,14 @@ The title bar at the top has back and forward buttons (‹ ›) for the places y
 
 When the library is empty, the document area shows **Add your first article**. From there you can paste a URL, subscribe to a feed, run a bulk import or import Markdown.
 
+- **Try a sample** on the same screen shows a short English technical article with its translation built in. Switch it between **Original**, **Mixed**, **Bilingual** and **Translated**, move the **Mixed** slider and turn **Smart Mix** on or off. No AI provider is needed.
+- While no AI provider has been chosen and the `claude` or `codex` command is installed, the screen offers it: **Use Claude CLI for AI** (or **Use Codex CLI for AI**) sets it up in one click with its default model. Lattice only looks for the program on `PATH` and runs nothing.
+
 Once the library has articles, the ＋ on the rail (**Add articles**) leads to the same actions, plus importing a PDF or an EPUB.
 
 ### Set up an AI provider
 
-Translation, summaries, classification, importance, quizzes, word meanings, the LLM feed filter, chat and stickies send text to an AI provider. To use them, set up at least one provider in **Settings › AI providers**. Saving, reading and full-text search work without one.
+Translation, summaries, classification, importance, one-question checks, exercise hints, word meanings, the LLM feed filter, chat and stickies send text to an AI provider. To use them, set up at least one provider in **Settings › AI providers**. Saving, reading and full-text search work without one.
 
 These providers are supported:
 
@@ -71,7 +74,6 @@ These providers are supported:
 Write your job, interests and the knowledge you can take for granted in **Settings › About you**, and the AI tailors its output to it. It holds up to 2,000 characters. These features use it:
 
 - Chat answers
-- Quiz questions
 - Article [importance](#importance) (articles are not rated while **About you** is empty)
 - The LLM feed filter
 
@@ -228,7 +230,7 @@ An article opens where you last read it, in either view, also after Lattice star
 
 Imported Markdown and EPUBs have no original web page, so they have no Page view. The Page view of a PDF shows the saved original. This works offline, for a PDF imported from a file and for one saved from a URL. Here you can check the original layout and equations. **Mixed** and **Translated** draw the translation over the original's paragraphs, except on pages set in vertical Japanese. Formulas are not sent to the AI provider: they go into the translation as the paper sets them. Zoom with `Ctrl`+wheel. `Ctrl`+`+` zooms in and `Ctrl`+`0` zooms back. The ☰ at the top left opens the contents. When a PDF has no bookmarks, Lattice builds them from its headings. **Page layout** at the top left (below the ☰ when there are contents) chooses how the pages are shown: **Scroll**, **One page**, **Two pages**, **Two pages, first page alone**, **Two pages, right to left** or **Two pages, right to left, first page alone**. Except in **Scroll**, each page or spread fits the height of the Page view and appears alone on the screen. `←`, `→`, `Space`, similar keys and the wheel turn one page or spread at a time. Zooming in switches to **Scroll**. The right-to-left spreads lay their pages out from the right, and `←` turns forward. Clicking a link inside the PDF goes to its place, and the back button returns. With **Mixed** or **Translated** on, **Translate this page** at the top right of a page translates only that page, including a paragraph that runs on to another page. When the page is done, pointing at it shows **Translate this page again**. If that fails, the old translation stays saved, and the same button shows it again.
 
-**The toolbar.** Both views have the same buttons at the right end of the toolbar: **Favorite**, **Mark as read**, **Ask**, **Quiz**, **Side panel**, focus mode and the ⋯ menu. **Text and theme** (Aa) on the Reader toolbar sets the color theme (System, Paper, White, Sepia or Dark), the typeface, text size, line spacing and text width. The ⋯ menu has:
+**The toolbar.** Both views have the same buttons at the right end of the toolbar: **Favorite**, **Mark as read**, **Ask**, **Side panel**, focus mode and the ⋯ menu. **Text and theme** (Aa) on the Reader toolbar sets the color theme (System, Paper, White, Sepia or Dark), the typeface, text size, line spacing and text width. The ⋯ menu has:
 
 - **Re-extract**: rebuilds the article from the saved HTML, PDF, EPUB or Markdown without going online. Use it after a Lattice update improves text extraction.
 - The import-again actions (see [Pages that don't extract well](#pages-that-dont-extract-well))
@@ -236,19 +238,22 @@ Imported Markdown and EPUBs have no original web page, so they have no Page view
 
 **The built-in browser.** The Page view's toolbar has back, forward, reload and **Home (search engine)**. Click the URL to edit it, press `Enter` to open it, or `Esc` to stop editing. Text that is not a URL is searched with the search engine chosen in **Settings › Browser**. Your logins to sites are kept after you quit Lattice.
 
-### Original, translated or mixed
+### Original, translated, mixed or bilingual
 
 The switch right of **Reader** and **Page** chooses the language of the text.
 
 - **Original**: the text as written.
 - **Translated**: the translation.
 - **Mixed**: only some sentences are translated. The percentage next to it is the share shown in the app's display language (English): the original's share in an English article, the translation's in a Japanese one. Press `-` to lower it by 10% and `=` to raise it by 10%.
+- **Bilingual** (Reader only): each translated paragraph beside its original. When the text is too narrow for two columns, for example beside the side panel or the stickies, each translation goes under its original.
 
 The article's language sets the direction: Japanese articles are translated into English, and articles in any other language into Japanese. Switching the app's display language does not change this.
 
 **Mixed** picks the translated sentences the same way in the Reader and the Page view: within each paragraph, so that the two languages alternate. The choice follows the article's (page's) address and text, so the same article always mixes the same sentences. A paragraph of one sentence (a heading, say) is shown whole in whichever language its sentence gets.
 
-The Reader and the Page view remember their choice of **Original**, **Mixed** or **Translated** separately, but share the **Mixed** percentage: changing it in one changes it in the other. A choice applies to every article (every page, in the Page view) until you change it. When Lattice starts, the Reader is at **Mixed** 70% and the Page view at **Original**.
+**Smart Mix** (on by default, next to the **Mixed** slider) translates the hardest sentences first and keeps sentences with words you are learning in English. It decides on your PC without asking the AI, so the same article still mixes the same way.
+
+The Reader and the Page view remember their choice of **Original**, **Mixed**, **Bilingual** or **Translated** separately, but share the **Mixed** percentage: changing it in one changes it in the other. A choice applies to every article (every page, in the Page view) until you change it. When Lattice starts, the Reader is at **Mixed** 70% and the Page view at **Original**.
 
 ### Switch one paragraph
 
@@ -260,7 +265,7 @@ The Reader's toolbar shows how far translation has gone (for example, **Translat
 
 - **Starting automatically.** With **Translate when I switch the view** on (the default), switching to **Mixed** or **Translated** starts translating an article that is not translated yet.
 - **Turning it off for one article.** **Turn automatic translation off** in the ⋯ menu stops what is queued or running for that article. After that, importing, switching the view and scrolling in the Page view start no translation for it. **Translate** and the other commands still work, and a PDF is translated page by page in its Page view. **Turn automatic translation back on** undoes it. For a new Markdown file, PDF or EPUB, check **Don't translate automatically** on the import screen. Lattice keeps your choice for the next import.
-- **The article on screen goes first.** Translation, the summary and the quiz of the articles you are looking at (the front tab of each pane) start right away, even while jobs for other articles are queued or running.
+- **The article on screen goes first.** Translation and the summary of the articles you are looking at (the front tab of each pane) start right away, even while jobs for other articles are queued or running.
 - **Starting by hand.** Click **Translate**. On a partly translated article, **Translate the rest** translates the remaining paragraphs. Hold the pointer over the button to see which language it translates into.
 - **Translating again.** **Translate again** drops this article's translations and translates it again with the current provider and settings. It is in the ⋯ menu once any paragraph is translated, and also in the toolbar once all of them are. Articles with more than 50 translated paragraphs ask you to confirm. It is unavailable while this article's translation is running.
 - **When it fails.** The toolbar shows **Failed**, the time of the next automatic retry and a **Retry** button, and a note above the text gives the error. Paragraphs that were already translated are kept, so a retry sends only the rest.
@@ -434,23 +439,14 @@ Window positions and sizes are saved, and the windows that were open when you qu
 
 ## Organize your library
 
-### Genres, tags and difficulty
+### Tags
 
-When you save an article, the AI provider assigns it a genre, tags (up to three) and a difficulty.
+When you save an article, the AI provider gives it up to three tags. Pages kept from a study site are not tagged.
 
-- A **genre** is a broad category such as Database, Security or Web. Lattice prefers existing genres and creates a new one only when none fits.
-- **Difficulty** has five levels: **Introductory**, **Beginner**, **Intermediate**, **Advanced** and **Expert**. It describes how hard the article is for a working software engineer who is not a specialist in its field.
+Classification groups up to 20 untagged articles into one call. To stop it, turn off **Tag saved articles with the LLM** in **Settings › Auto-classification** (it is on by default). **Classify all unclassified** on the same screen queues every article that has no tag.
 
-Classification groups up to 20 unclassified articles into one call. To stop it, turn off **Sort saved articles into genres and tag them with the LLM** in **Settings › Auto-classification** (it is on by default). **Classify all unclassified** on the same screen queues every article that has no genre or no difficulty.
-
-**Change them by hand** in the line under the title in the Reader.
-
-- For the genre, type in the field or pick a suggestion. Typing a new name creates that genre. Pick the difficulty from its menu.
-- A genre or difficulty you chose yourself is pinned, and auto-classification does not overwrite it. Setting the difficulty back to **Not rated** has it estimated again.
-- **+ Tag** adds a tag, and a tag's × removes it. Auto-classification only adds tags; it never removes tags you added.
-- **Auto-classify** in the ⋯ menu unpins the genre and difficulty and classifies the article again.
-
-**Manage genres.** **Manage** next to **Genres** in the navigation opens the **Genres** tab of **Organize**, which lists every genre with its article count. You can rename a genre; giving it the name of another genre merges the two. A genre with no articles can be deleted. Add a genre in the field at the top, and auto classification can choose it from then on.
+- **+ Tag** in the line under the title in the Reader adds a tag, and a tag's × removes it. Auto-classification only adds tags; it never removes tags you added.
+- **Auto-classify** in the ⋯ menu has the AI tag the article again.
 
 ### Importance
 
@@ -465,6 +461,15 @@ Once you have written [About you](#write-about-you), the AI provider rates each 
 
 - **Rate again** in **Settings › Importance** rates every unrated article and every article rated by earlier criteria.
 - **Rate again** while selecting in the article list rates the selected articles. It works in any list.
+
+### Study sites
+
+A study site is documentation or an exercise site that you read page by page, like a book on the web. Register it once, and Lattice keeps the pages you open under it.
+
+- **Register a site** under **Study Sites** in the list drawer takes a name and a URL prefix. Each page you open in the Page view under that prefix is kept automatically, from what the browser shows and without another download. Kept pages stay out of **Inbox** and **Library** and are listed under their site. Stickies, notes, search, chat citations, offline reading and the phone work on them as on saved articles.
+- **Continue** opens the page you chose to continue from, and **Last visited** lists the pages you opened recently. Choose the page with **Continue from here** in the Page view, so looking something up in a glossary does not move it.
+- The drawer's **Path** view shows the site's or the article's chapters, marking what you have read, the page you are on, where to continue, stickies and detours.
+- **Site settings** sets the site's **Translation** (**As the app is set** or **Never translate**), **Needs a login** and **Guard the exercise's keys**. With the guard on, every key goes to the exercise's editor, and only the prefix chord and `Ctrl+P` reach Lattice.
 
 ### Groups
 
@@ -514,13 +519,13 @@ Each list keeps its own filters on this computer. When you choose a list, the fi
 
 Right-click an article in the list, or a Reader or Page tab, to open a menu of actions for that article. With the keyboard, press the menu key or `Shift+F10`.
 
-The menu has **Favorite**, **Mark as read**, **Add to group…**, **Edit tags…**, **Rename…**, **Importance**, **Difficulty**, **Genre**, **Open in a new tab**, **Open in a new window**, **Open in Page**, **Copy URL**, **Copy for agent** and **Remove from library…**. **Importance**, **Difficulty** and **Genre** open a list of values with the current one marked. For the tab of a page you have not saved, only the items that apply to it appear. A title you give with **Rename…** stays when the article is imported again. To go back to the title Lattice gave it, save an empty title or press **Reset**.
+The menu has **Favorite**, **Mark as read**, **Add to group…**, **Edit tags…**, **Rename…**, **Importance**, **Open in a new tab**, **Open in a new window**, **Open in Page**, **Copy URL**, **Copy for agent** and **Remove from library…**. **Importance** opens a list of values with the current one marked. For the tab of a page you have not saved, only the items that apply to it appear. A title you give with **Rename…** stays when the article is imported again. To go back to the title Lattice gave it, save an empty title or press **Reset**.
 
 ### Act on several articles
 
 1. Click **Select** above the list.
 2. Click articles to select them. `Shift`+click selects a range. To start selecting without clicking **Select** first, `Shift`+click an article. **Select all** selects every article in the list, including those scrolled out of view.
-3. Right-click the selection for actions that apply to every selected article: favorite, read and unread, **Add to group…**, **Edit tags…**, importance, difficulty, genre and **Remove from library…**. **Add to group** and **Delete…** above the list also add the selection to a group or delete it. If you have written **About you**, **Rate again** rates the selected articles again.
+3. Right-click the selection for actions that apply to every selected article: favorite, read and unread, **Add to group…**, **Edit tags…**, importance and **Remove from library…**. **Add to group** and **Delete…** above the list also add the selection to a group or delete it. If you have written **About you**, **Rate again** rates the selected articles again.
 
 **Done** or `Esc` ends the selection.
 
@@ -548,19 +553,18 @@ Press `/` to search your saved articles. Lattice's search is a hybrid of full-te
 
 ### The command palette
 
-Press `Ctrl+P` or click the box in the title bar to open the palette. `:` or `;` opens it with `>` already typed. Type to search article titles, tags, sources, genres and commands together. Start with one of these to search only one kind:
+Press `Ctrl+P` or click the box in the title bar to open the palette. `:` or `;` opens it with `>` already typed. Type to search article titles, tags, sources and commands together. Start with one of these to search only one kind:
 
 | Prefix | Searches |
 |---|---|
 | `#` | Tags |
 | `@` | Sources (feeds and folders) |
-| `g:` | Genres |
 | `t:` | Open tabs |
 | `>` | Commands only |
 | `?` | The text of your saved articles (search) |
 
 - `Enter` runs the selected item. `Ctrl`+click an article to open it in a new tab.
-- `Tab` adds the selected tag, source or genre to the list's filters. The palette stays open, so you can add several in a row.
+- `Tab` adds the selected tag or source to the list's filters. The palette stays open, so you can add several in a row.
 - `Ctrl+Enter` searches for what you typed.
 - Pasting a URL offers **Open in Page**, **Save to library (import)** and **Find and add its feed** (see [Save a URL](#save-a-url)).
 
@@ -568,7 +572,7 @@ Besides switching lists, the commands include:
 
 - **Language shown: mixed** (add a number such as `70` to set the share too), **Language shown: original** and **Language shown: translated**
 - **Translate this article (queues a job)**
-- **Open today's review**, **Open vocabulary**, **Open jobs**, **Open chat**, **Manage feeds** and **Open settings**
+- **Open vocabulary**, **Open jobs**, **Open chat**, **Manage feeds** and **Open settings**
 - **Bulk import**, **Import Markdown** and **Import a PDF or EPUB**
 - **Retry all failed jobs**
 - The actions keys perform (**Split pane right** and so on). Vim names such as `split` `vsplit` `tabnew` `tabnext` `tabprev` `close` `zoom` `only` `tabclose` find them too.
@@ -581,7 +585,7 @@ Open a chat tab with **Chat** on the rail (beside the article, when one is open)
 
 - **This article**: the article last shown in that window
 - **All open articles**: the saved articles open in tabs in every window (you can also pick them one by one under it)
-- **All articles**, the current list, a group, a genre, a feed, a folder or a tag
+- **All articles**, the current list, a group, a feed, a folder or a tag
 
 **How much is sent.** When the full text of the articles in scope fits, all of it goes to the AI. When it does not fit, Lattice uses search to pick the passages most related to the question. It first takes up to 4 passages per article, from as many articles as possible, and then adds more passages from the same articles while there is room. The answer shows whether it was based on the full text or on excerpts.
 
@@ -606,19 +610,15 @@ Choose the limit per question in **Context per question** in **Settings › Summ
 
 ## Learn from what you read
 
-### Quiz yourself
+### The Learn tab
 
-Click **Quiz** in the Reader or Page view toolbar to open a panel next to the article. **Generate a quiz** has the AI write 3 to 8 questions that check the article's main points. Questions are either short-answer or multiple choice.
+The side panel's **Learn** tab (open the panel with **Side panel** on the Reader or Page toolbar) gathers what helps you learn from the article on screen. A count on the tab says something is waiting there.
 
-1. For multiple choice, pick an option. For short answer, think of your answer and click **Show answer**. You can type it in **Your answer** if you like (it is not saved).
-2. Read the answer, the explanation and the source. Click the source to jump to that place in the text.
-3. Rate yourself: **Again**, **Hard**, **Good** or **Easy**. The `1`–`4` keys work too. For multiple choice, the rating that matches your answer is preselected, and you can change it.
-
-When you have answered every question, **Add to review** puts them in [Today's review](#todays-review). Your ratings from this round count as the first review.
-
-- **Try again** starts over.
-- When the article's text or **About you** has changed, **Regenerate** writes new questions.
-- The panel keeps its state when you move to another screen or tab and come back. It is cleared when you quit Lattice.
+- **Concepts and words met on this page.** A [concept](#concepts) or a [saved word](#vocabulary) that appears in the article after its interval has passed is shown here once. Click **Show answer**, then **Recalled** or **Forgot**. Recalling it lengthens the interval (1, 3, 7, 14, 30, 60, 120, then 365 days), and forgetting starts it again at 1 day. There is no daily quota: you review what you meet while reading. In the Reader, the first place each one appears is underlined, and clicking it asks you to recall it there. The Page view never marks the web page itself, so the site's scripts cannot read your concepts and words. Its concepts and words are listed only on this tab.
+- **Concepts you know on this page** lists the concepts the article mentions that are not due.
+- **Your earlier notes** shows your stickies, notes and concepts that are close to the article. Lattice finds them with the search index on your computer, without the AI provider.
+- **One-question check.** When you reach the end of an article, or read a study site, the tab suggests a pause. **Try a one-question check** has the AI ask one question about the article; check **Add a design edge-case thought experiment** for a second, harder prompt. Write your answer as if explaining to a colleague and click **Evaluate**. The feedback marks **Points missed** and what is **Beyond the article**, and drafts **What to keep in the concept**: **Create concept** or **Append to concept** keeps it.
+- **Hint ladder.** On a study site with **Guard the exercise's keys** on, the tab offers hints one level at a time: **Direction (Lv.1)**, **Concepts (Lv.2)** and **Pseudocode (Lv.3)**. Say **Where you are stuck (optional)** to aim them. The memo of **Guess**, **Measured** and **Next step** goes into the article's note with **Add to article note**.
 
 ### Stickies
 
@@ -648,7 +648,6 @@ Click **Side panel** on the Reader or Page toolbar to open the side panel beside
 
 - An article with a note (in the Page view, also one with stickies) has a mark on **Side panel** on its toolbar.
 - With [Vim key bindings](#vim-key-bindings) on, the note takes Vim keys.
-- The note and the quiz open in the same place. Opening one closes the other.
 - An article open in two windows has one note. A window loads the note immediately when another window saves it. If what you typed in a window is not saved yet, the window keeps it and tells you that another window saved the note. Click **Save mine over it** or **Load the saved note**.
 - Notes are in the JSON export and in backups. Clearing a note deletes it.
 
@@ -666,37 +665,20 @@ You can save up to 64 characters that contain a Latin letter and do not span a l
 
 **Vocabulary** in **Knowledge** on the rail lists your saved words.
 
-- **Search words and meanings** narrows the list. Sort by **Recently added** or **Due soonest**.
+- **Search words and meanings** narrows the list. Each word shows its interval and how many times you have met it.
+- A word you flipped to the translation while reading is added on its own, marked **Auto-added**. A word you read three times in a row without flipping is marked **Graduated** and is no longer reviewed.
 - Each word's ⋯ menu has **Edit meaning**, **Go to source**, **Regenerate meaning and example**, **Suspend** (**Resume** when suspended) and **Delete**. A word whose lookup failed shows **Look up again**.
 - **Underline saved words in articles** turns the underlines in the text on or off.
 - **Export CSV** writes a CSV that Anki can import (front, back and tags) to the `exports` folder.
 
-### Today's review
+### Concepts
 
-Quiz questions and saved words are asked one card at a time. The intervals follow SM-2, the same method as Anki. Each correct answer makes the interval longer (1 day, then 6 days, then about 2.5 times the previous interval), and **Again** sends the card back to the shortest interval.
+**Concepts** in **Knowledge** on the rail keeps the technical concepts you have learned, apart from words. Each concept has a **Name**, **Aliases (comma-separated)**, a **Definition**, **Edge cases** and your notes, with the articles it came from.
 
-**Today's review** in the navigation shows how many cards are due today. Opening it first shows today's count, split into questions and words, with the number of new cards. Click **Start review** to see the first card.
-
-- **Word cards.** The front shows the headword, IPA and part of speech, and the headword is read aloud. The back has the English meaning, example, Japanese meaning, the sentence you saved and **Go to source**. **Hear the word**, **Hear the example** or `r` play them again. Reading aloud starts only after you click **Start review**; opening the screen alone plays no sound.
-- **Rating.** Each rating button shows when the card would come back if you chose it. Rate with the buttons or `1`–`4`.
-- **Taking cards out.** A card's ⋯ menu takes that card, or all cards from its article, out of review. A word card can be stopped with **Suspend this word (resume it in Vocabulary)**.
-- **When you finish**, Lattice shows how many cards you reviewed and when the next card is due. You can also take articles out of review there, from the list of articles under review.
-
-The day changes at midnight by your computer's clock.
-
-Words are read aloud with the English voices installed in Windows, so it works offline. On a computer without an English voice, the speaker buttons do not appear.
-
-**Review settings** are in **Settings › Review**.
-
-| Setting | Default |
-|---|---|
-| **New cards per day** | 20 |
-| **Reviews per day** | 200 |
-| **Shortest interval** | 1 day. Below 1 day, a card comes back again the same day (like Anki's learning steps). |
-| **Longest interval** | 365 days |
-| **Say word cards aloud** | On. |
-
-The daily limits count quiz cards and word cards together.
+- **Add concept** adds one, and each concept's ⋯ menu edits or deletes it. **Search names, aliases and definitions** narrows the list.
+- A [one-question check](#the-learn-tab) can create a concept or add to one.
+- A concept is reviewed the same way as a saved word: when an article you read mentions it (by its name or an alias) after its interval has passed. See [The Learn tab](#the-learn-tab).
+- Concepts are found by search (**Search in** › **Concepts**), and agents read them with `concepts` and `get_concept`.
 
 ## Background jobs
 
@@ -713,9 +695,8 @@ These are the kinds of jobs. The **Jobs** screen shows each kind by name; hold t
 | **Search index** (`embed`) | Turns an article's paragraphs into vectors for semantic search. Runs on your computer. |
 | **Translation** (`translate`) | Translates an article's paragraphs with the AI provider. |
 | **Summary** (`summarize`) | Writes an article's summary. |
-| **Quiz** (`quiz`) | Writes quiz questions. |
 | **Word meanings** (`vocab`) | Adds meanings, definitions, pronunciation and examples to saved words. |
-| **Classification** (`classify`) | Assigns a genre, tags and a difficulty. Handles up to 20 articles per call. |
+| **Classification** (`classify`) | Gives an article tags. Handles up to 20 articles per call. |
 | **Importance** (`relevance`) | Rates articles against **About you**. Handles up to 20 articles per call. |
 | **Import filter** (`feed_filter`) | Has the AI decide whether to import new feed entries. Handles up to 20 entries per call. |
 
@@ -730,27 +711,26 @@ Jobs that use the AI provider, jobs that run on your computer (the search index)
 
 ## Settings
 
-Open **Settings** at the bottom of the rail. Settings are grouped into **AI**, **Collect**, **Read**, **Sorting**, **Learn**, **App** and **Data**. **AI** holds only what every AI feature uses; the rest are grouped by what you are doing. Settings that belong to a feature are explained with that feature.
+Open **Settings** at the bottom of the rail. Settings are grouped into five sections: **General**, **AI & translation**, **Collecting & sorting**, **Keyboard** and **Data & connections**. Settings that belong to a feature are explained with that feature.
 
-| Group | Section | Explained in |
+| Section | Setting | Explained in |
 |---|---|---|
-| AI | **AI providers** | [Set up an AI provider](#set-up-an-ai-provider) |
-| | **About you** | [Write About you](#write-about-you) |
-| Collect | **Import & JS rendering** | [Pages that don't extract well](#pages-that-dont-extract-well) |
-| | **Import filters** | [Import filters](#import-filters) |
-| | **Images** | [Images](#images) |
-| Read | **Translation** | [Translate an article](#translate-an-article) |
-| | **Summaries & chat** | [Summaries](#summaries), [Chat with your articles](#chat-with-your-articles) |
-| | **Browser** | [Browser](#browser) |
-| Sorting | **Auto-classification** | [Genres, tags and difficulty](#genres-tags-and-difficulty) |
-| | **Importance** | [Importance](#importance) |
-| Learn | **Review** | [Today's review](#todays-review) |
-| App | **Display language** | [Display language](#display-language) |
-| | **Shortcuts** | [Keyboard shortcuts](#keyboard-shortcuts) |
-| | **Vim** | [Vim key bindings](#vim-key-bindings) |
+| General | **Display language** | [Display language](#display-language) |
 | | **Startup & taskbar** | [Startup and taskbar](#startup-and-taskbar) |
 | | **Updates** | [Updates](#updates) |
-| Data | **Backup**, **Cloud backup (R2)**, **Export**, **Logs & storage** | [Data and backups](#data-and-backups) |
+| AI & translation | **AI providers** | [Set up an AI provider](#set-up-an-ai-provider) |
+| | **About you** | [Write About you](#write-about-you) |
+| | **Translation** | [Translate an article](#translate-an-article) |
+| | **Summaries & chat** | [Summaries](#summaries), [Chat with your articles](#chat-with-your-articles) |
+| Collecting & sorting | **Import & JS rendering** | [Pages that don't extract well](#pages-that-dont-extract-well) |
+| | **Images** | [Images](#images) |
+| | **Import filters** | [Import filters](#import-filters) |
+| | **Auto-classification** | [Tags](#tags) |
+| | **Importance** | [Importance](#importance) |
+| | **Browser** | [Browser](#browser) |
+| Keyboard | **Shortcuts** | [Keyboard shortcuts](#keyboard-shortcuts) |
+| | **Vim** | [Vim key bindings](#vim-key-bindings) |
+| Data & connections | **Backup**, **Cloud backup (R2)**, **Export**, **Logs & storage** | [Data and backups](#data-and-backups) |
 | | **Read on a phone** | [Read on a phone](#read-on-a-phone) |
 | | **AI agents (MCP)** | [CLI and MCP](#cli-and-mcp) |
 
@@ -870,7 +850,6 @@ These keys cannot be changed in **Settings › Shortcuts**.
 |---|---|---|
 | The prefix twice (`Ctrl+A Ctrl+A` by default) | Anywhere | Send the prefix. As tmux's send-prefix does, Lattice passes the second prefix on to the field or page that has the focus. With the default `Ctrl+A`, that selects all. Outside text fields and web pages, if the prefix is also a single key of an action, that action runs |
 | `Enter` | A focused paragraph in the Reader | Switch between original and translation |
-| `1`–`4` | Quiz and review cards | Rate |
 | `Ctrl+Enter` | The chat box | Send the question. **Send key** in **Settings › Summaries & chat** can make `Enter` send too |
 | `Tab` | The palette | Add the selected item to the filters |
 | `Ctrl+Enter` | The palette | Search for what you typed, or save a pasted URL |
@@ -912,13 +891,17 @@ Turn on **Vim key bindings in the chat input and notes** in **Settings › Vim**
 
 ## Read on a phone
 
-While the PC is on, Lattice can serve your library to a phone's browser. The phone shows the article list, and each article as **Original**, **Mixed** or **Translated**. This is off by default.
+While the PC is on, Lattice can serve your library to a phone's browser. The phone is made for sorting what came in and reading in spare moments. This is off by default.
 
 1. In **Settings › Read on a phone**, set **Serve from this PC** to **To this network**, then press **Save**.
 2. Scan the QR code with the phone's camera. The phone must be on the same network as the PC. Windows may ask whether to let Lattice through the firewall. Allow it on private networks.
 3. To open the page again quickly, add it to the phone's home screen. On an iPhone the page added there keeps its data apart from the browser's: open it from the icon and tap **Scan the QR code**, or paste the link from the QR code.
 
-The search field at the top finds articles by title or site. Its filter button opens the same filters as the PC's list: what to show (Unread, Recently added, Favorites, All articles or a group), genre, tag, source, difficulty, importance and status. Tap a translated sentence to see it in the other language. Images the PC has stored show in the text while the phone reads from the PC. Read from the snapshot, they appear as links, and the phone does not load them.
+**Lists.** The bar at the bottom switches between **Inbox**, **Library** and **Study Sites**. A row shows the article's one-line summary and its importance. Swipe a row right to move it to the library (**To Library**) or left to archive it (**Archive**); its menu does the same. This works offline too, and goes to the PC later. **Study Sites** lists your sites with their kept pages and where to continue, and its **Concept notes** shows your concepts.
+
+The search field at the top finds articles by title or site. Its filter button opens the same filters as the PC's list: what to show (Unread, Recently added, Favorites, All articles or a group), tag, source, importance and status. Images the PC has stored show in the text while the phone reads from the PC. Read from the snapshot, they appear as links, and the phone does not load them.
+
+**Reading.** The controls are in a bar at the bottom, in reach of your thumb: **Original**, **Mixed**, **Bilingual** and **Translated**, with **Smart Mix**, which keeps the words you are learning in English as on the PC. Tap a translated sentence to see it in the other language. **Learn** shows the concepts and words this article mentions; those that are due are asked once, and **Show answer**, then **Recalled** or **Forgot**, records the review as on the PC.
 
 Opening an article from the list marks it read, as on the PC. On the phone you can also add favorites, mark articles unread, have the PC translate the article and copy its URL from the article's **Menu** (⋯), save a URL, and select an English word to send it to the word book with its sentence. If the PC cannot be reached, these wait on the phone and go the next time it can, and they are given up on after 60 days.
 
@@ -1004,7 +987,7 @@ The bucket and Cloudflare can read what is in it. The articles and the list are 
 | `create-study-site NAME URL`, `update-study-site ID`, `set-study-site-resume ID` | Register a study site by its URL prefix, change it, and set where to continue (`--url`; without it, forget it). Need write permission. |
 | `add-feed URL` | Subscribes to an RSS or Atom feed, fetching it once to check it. `--folder NAME` puts it in that folder, made if missing. Needs write permission. |
 | `rename-feed ID [NAME]`, `move-feed ID [FOLDER]`, `rename-folder ID NAME` | Rename a feed (without a name, back to its own title), move it into a folder by name (without one, out of any folder) and rename a folder. Need write permission. |
-| `delete-article ID` | Deletes an article with its summary, translation, note, stickies and quiz. Needs delete permission. |
+| `delete-article ID` | Deletes an article with its summary, translation, note and stickies. Needs delete permission. |
 | `delete-workbench ID`, `delete-concept ID`, `delete-study-site ID`, `remove-feed ID`, `delete-folder ID` | Delete a workbench, a concept or a study site, unsubscribe from a feed and delete a folder. Articles, pages kept from a study site and feeds stay. Need delete permission. |
 
 Options for every command:
@@ -1099,7 +1082,7 @@ Lattice starts every tool result with a notice that the content is untrusted out
 
 ### Where your data is
 
-All of Lattice's data is in one SQLite database file: articles, the fetched HTML, translations, summaries, images, search data, chats, stickies, quizzes, words and settings. For an installed copy, the default locations are:
+All of Lattice's data is in one SQLite database file: articles, the fetched HTML, translations, summaries, images, search data, chats, stickies, notes, workbenches, study sites, concepts, words and settings. For an installed copy, the default locations are:
 
 | What | Where |
 |---|---|
@@ -1173,7 +1156,7 @@ To go back to the database from before the restore, first close every process th
 
 **Settings › Export** writes the library's contents as gzip-compressed JSON Lines to the `exports` folder, for using your data in other tools. **What to export** chooses the whole library or one group.
 
-- **Included:** articles, paragraphs, translations, summaries, notes, stickies, tags, genres, feeds and folders, groups, quizzes and chats (an export of one group leaves the chats out)
+- **Included:** articles, paragraphs, translations, summaries, notes, stickies, tags, feeds and folders, workbenches with their pads, study sites, concepts, words and chats (an export of one group leaves the chats out)
 - **Not included:** API keys and other settings, saved words, the fetched HTML, images and search vectors
 
 To keep what is not included, use a [backup](#backup). Saved words can also be exported with **Export CSV** in Vocabulary.
@@ -1205,7 +1188,8 @@ Lattice sends text to the AI provider you set up only when you use these feature
 | Summaries | The article's title and text, and your summary instructions |
 | Classification | The title, the domain, and the summary or the start of the text |
 | Importance | The title, the domain, the summary, the headings, excerpts from the beginning, middle and end of the text, and **About you** |
-| Quizzes | The article text and **About you** |
+| One-question checks | The article text, the question and your answer |
+| Hint ladder | The exercise page's text and what you say you are stuck on |
 | Word meanings | The word and the sentence you saved it with |
 | LLM feed filter | The new entry's title, URL and excerpt, **About you**, and **What to import** |
 | Chat | Your question, the text of the articles in scope, the last three exchanges, **About you** and your chat instructions |

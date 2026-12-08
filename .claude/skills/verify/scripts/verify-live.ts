@@ -20,13 +20,14 @@ interface VerifyStepResult {
   error?: string;
 }
 
-interface GroupItem {
+interface WorkbenchItem {
   id?: number;
   name?: string;
 }
 
+/** The phone's index names the workbenches as `groups`, for its filter. */
 interface IndexPayload {
-  groups?: GroupItem[];
+  groups?: WorkbenchItem[];
 }
 
 const VALID_MODES = new Set(["doctor", "cli-library", "mobile-server", "pdf-assets", "all"]);
@@ -147,34 +148,35 @@ function runCli(dataDir: string, extraArgs: string[]): { rc: number; stdout: str
 function runCliLibrary(): VerifyStepResult {
   const dataDir = makeIsolatedDataDir();
   try {
-    const denied = runCli(dataDir, ["create-group", "denied-group"]);
+    const denied = runCli(dataDir, ["create-workbench", "denied-workbench"]);
     const readOnlyBlocked = denied.rc !== 0 && denied.stderr.includes("--allow-write");
 
-    const created = runCli(dataDir, ["--allow-write", "create-group", "verify-live-group"]);
-    const listed = runCli(dataDir, ["groups"]);
-    let groupsJson: GroupItem[] = [];
+    const created = runCli(dataDir, ["--allow-write", "create-workbench", "verify-live-workbench"]);
+    const listed = runCli(dataDir, ["workbenches"]);
+    let workbenchesJson: WorkbenchItem[] = [];
     try {
       const parsed: unknown = JSON.parse(listed.stdout);
       if (Array.isArray(parsed)) {
-        groupsJson = parsed as GroupItem[];
+        workbenchesJson = parsed as WorkbenchItem[];
       }
     } catch {
-      groupsJson = [];
+      workbenchesJson = [];
     }
-    const matched = groupsJson.find((g) => g.name === "verify-live-group");
-    const foundGroup = matched !== undefined;
+    const matched = workbenchesJson.find((g) => g.name === "verify-live-workbench");
+    const foundWorkbench = matched !== undefined;
 
-    const delDenied = matched?.id !== undefined ? runCli(dataDir, ["--allow-write", "delete-group", String(matched.id)]) : { rc: -1, stdout: "", stderr: "" };
+    const delDenied =
+      matched?.id !== undefined ? runCli(dataDir, ["--allow-write", "delete-workbench", String(matched.id)]) : { rc: -1, stdout: "", stderr: "" };
     const deleteGuardOk = matched?.id !== undefined && delDenied.rc !== 0 && delDenied.stderr.includes("--allow-delete");
 
     return {
       name: "cli-library",
-      ok: readOnlyBlocked && created.rc === 0 && listed.rc === 0 && foundGroup && deleteGuardOk,
+      ok: readOnlyBlocked && created.rc === 0 && listed.rc === 0 && foundWorkbench && deleteGuardOk,
       details: {
         readOnlyBlocked,
         readOnlyStderr: denied.stderr.slice(0, 200),
         createdRc: created.rc,
-        foundGroup,
+        foundWorkbench,
         deleteGuardOk,
         deleteStderr: delDenied.stderr.slice(0, 200),
       },
@@ -212,7 +214,7 @@ async function runMobileServer(evidenceDir: string): Promise<VerifyStepResult> {
   let stderrLog = "";
   let stepResult: VerifyStepResult = { name: "mobile-server", ok: false, error: "did not finish" };
   try {
-    const seeded = runCli(dataDir, ["--allow-write", "create-group", "mobile-verify-group"]);
+    const seeded = runCli(dataDir, ["--allow-write", "create-workbench", "mobile-verify-workbench"]);
     if (seeded.rc !== 0) {
       stderrLog = seeded.stderr;
       stepResult = { name: "mobile-server", ok: false, error: `seed failed: ${seeded.stderr}` };
@@ -271,11 +273,11 @@ async function runMobileServer(evidenceDir: string): Promise<VerifyStepResult> {
     const idxRes = await fetch(`${base}/api/index`, { headers: authHeaders });
     const idxJson = (await idxRes.json()) as IndexPayload;
     const noStoreOk = idxRes.headers.get("cache-control") === "no-store";
-    const groupVisible = Array.isArray(idxJson.groups) && idxJson.groups.some((g) => g.name === "mobile-verify-group");
+    const workbenchVisible = Array.isArray(idxJson.groups) && idxJson.groups.some((g) => g.name === "mobile-verify-workbench");
 
     stepResult = {
       name: "mobile-server",
-      ok: Boolean(token) && htmlOk && unauthBlocked && pingOk && idxRes.status === 200 && noStoreOk && groupVisible,
+      ok: Boolean(token) && htmlOk && unauthBlocked && pingOk && idxRes.status === 200 && noStoreOk && workbenchVisible,
       details: {
         base,
         tokenPresent: Boolean(token),
@@ -284,7 +286,7 @@ async function runMobileServer(evidenceDir: string): Promise<VerifyStepResult> {
         pingStatus: pingRes.status,
         indexStatus: idxRes.status,
         noStoreOk,
-        groupVisible,
+        workbenchVisible,
       },
     };
   } catch (err: unknown) {
