@@ -7,6 +7,7 @@ import { forgetOpened } from "../browser/BrowserView";
 import {
   activeTab,
   allTabs,
+  applyTransferHandoff,
   closeWhere,
   load as loadLayout,
   navigated,
@@ -25,11 +26,21 @@ import {
 import { useLatest } from "../lib/useLatest";
 import { articleViewQueryOptions } from "../queries/library";
 import { forgetTabPlace, readingPlaces } from "../reader/useReadingPlace";
-import { STORAGE } from "./host";
+import { HOST, STORAGE } from "./host";
+import { consumeWindowHandoff } from "./windows";
+
+function loadInitialLayout(): Workspace {
+  const loaded = loadLayout(STORAGE);
+  if (HOST.kind !== "doc") {
+    return loaded;
+  }
+  const handoff = consumeWindowHandoff(HOST.label);
+  return handoff ? applyTransferHandoff(loaded, handoff) : loaded;
+}
 
 /** The documents: the pane tree with its tabs, the article views its Reader and saved Page tabs show, and the pages' webviews. */
 export function useDocuments() {
-  const [layout, setLayout] = useState<Workspace>(() => loadLayout(STORAGE));
+  const [layout, setLayout] = useState<Workspace>(loadInitialLayout);
   useEffect(() => {
     saveLayout(layout, STORAGE);
   }, [layout]);

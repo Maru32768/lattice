@@ -195,7 +195,7 @@ export function BrowserView({
   // Open app overlays (palette, popover, menu): the native webview would hide any it overlaps, so a still of it stands in.
   const covered = useCovered(host);
   const [still, setStill] = useState<string | null>(null);
-  const companion = useCompanion(tab.id, PAGE_TABS);
+  const companion = useCompanion(tab.id, PAGE_TABS, tab.companion);
   const seenSummary = useRef(summaryRequest);
   const onSummaryKey = useEffectEvent(() => companion.toggleTab("summary"));
   useEffect(() => {

@@ -100,10 +100,12 @@ import {
   activate,
   activeTab,
   allTabs,
+  askTab,
   close,
   closePane,
   closeWhere,
   cycle,
+  docFromTransfer,
   dropOn,
   even,
   focus as focusLayout,
@@ -111,9 +113,9 @@ import {
   grow,
   isManageTab,
   open,
-  nextAsk,
   openTool,
   panes,
+  parseTransfer,
   pickReaderLang,
   replaceTab,
   split,
@@ -130,12 +132,13 @@ import {
   type ReaderLang,
   type Side,
   type Tab,
+  type TabTransfer,
   type ToolDoc,
   type ToolKind,
   type ToolTab,
 } from "../layout/layout";
 import type { TabLabel } from "../layout/TabStrip";
-import { MAIN_REQUEST, openWindows, storageKeys, toMain, type MainRequest } from "./windows";
+import { MAIN_REQUEST, ackTransfer, createTransferDedup, openWindows, storageKeys, toMain, type MainRequest } from "./windows";
 import { displayLang, isLang, setDisplayLang, useT, type PlainKey } from "../i18n";
 import { placeDoc, type Place } from "./history";
 import { DEFAULT_PREFIX, type DocActionId } from "../lib/keymap";
@@ -530,9 +533,11 @@ export default function App() {
     setLastArticle(shownArticle);
   }
   const chatArticle = lastArticle && ownOpen.some((d) => d.id === lastArticle.id) ? lastArticle : ownOpen.length === 1 ? (ownOpen[0] ?? null) : null;
-  const win = useWindows({ layout, setLayout, forgetPage, fail });
+  const win = useWindows({ layout, layoutRef, setLayout, forgetPage, fail });
   /** Moves a tab to another window: out of main, or back to it. */
-  const windowAction = IS_MAIN ? { label: t("tabStrip.popOut"), onSelect: win.popOutTab } : { label: t("tabStrip.popIn"), onSelect: win.returnTab };
+  const windowAction = IS_MAIN
+    ? { label: t("tabStrip.popOut"), onSelect: (tab: Id) => void win.popOutTab(tab) }
+    : { label: t("tabStrip.popIn"), onSelect: win.returnTab };
 
   // Opening an article reads it; a row it had in the list stays there (kept) until the view changes.
   const listView = viewKey(scope, facets);
@@ -917,7 +922,7 @@ export default function App() {
     setLayout((l) => {
       const have = fresh ? undefined : allTabs(l).find((t) => t.kind === "research");
       if (have) {
-        const asked = key ? replaceTab(l, { ...have, scopeKey: key, quote, ask: nextAsk() }) : l;
+        const asked = key ? askTab(l, have.id, { scopeKey: key, quote }) : l;
         return activate(unzoom(asked), have.id);
       }
       return openTool(unzoom(l), { kind: "research", scopeKey: key, quote }, fresh ? undefined : "row");
@@ -975,15 +980,50 @@ export default function App() {
   }
 
   // ---- windows (G52) ------------------------------------------------------------------------
+  const transferDedup = useRef(createTransferDedup());
+  const pendingTransferAcks = useRef<{ transferId: string; from: string }[]>([]);
+  const [ackTick, setAckTick] = useState(0);
+  useEffect(() => {
+    if (ackTick === 0 || pendingTransferAcks.current.length === 0) {
+      return;
+    }
+    const acks = pendingTransferAcks.current.splice(0);
+    for (const ack of acks) {
+      fireAndForget(ackTransfer(ack.from, { transferId: ack.transferId, ok: true }));
+    }
+  }, [ackTick]);
+
   /** What another window asked this one to do (only `open` reaches a document window); it comes to the front for it. */
   function onRequest(r: MainRequest) {
     if (!IS_MAIN && r.kind !== "open") {
       return;
     }
     switch (r.kind) {
-      case "open":
-        setLayout((l) => r.docs.reduce((acc, d, i) => open(acc, d, "new", r.at?.pane, r.at && r.at.index + i), l));
+      case "open": {
+        const parsed: TabTransfer[] = [];
+        for (const raw of r.docs) {
+          const valid = parseTransfer(raw);
+          if (!valid) {
+            if (r.transferId && r.from) {
+              fireAndForget(ackTransfer(r.from, { transferId: r.transferId, ok: false }));
+            }
+            return;
+          }
+          parsed.push(valid);
+        }
+        if (r.transferId && !transferDedup.current.accept(r.transferId)) {
+          if (r.from) {
+            fireAndForget(ackTransfer(r.from, { transferId: r.transferId, ok: true }));
+          }
+          return;
+        }
+        if (r.transferId && r.from) {
+          pendingTransferAcks.current.push({ transferId: r.transferId, from: r.from });
+          setAckTick((n) => n + 1);
+        }
+        setLayout((l) => parsed.reduce((acc, d, i) => open(acc, docFromTransfer(d), "new", r.at?.pane, r.at && r.at.index + i), l));
         break;
+      }
       case "docsWanted":
         chat.resend();
         return;
@@ -1300,7 +1340,11 @@ export default function App() {
     popOut: () => {
       const t = activeTab(focusedPane(layout));
       if (t) {
-        (IS_MAIN ? win.popOutTab : win.returnTab)(t.id);
+        if (IS_MAIN) {
+          void win.popOutTab(t.id);
+        } else {
+          win.returnTab(t.id);
+        }
       }
     },
     back: () => history.step(-1),
@@ -1653,12 +1697,14 @@ export default function App() {
         return (
           <ChatPane
             tab={tab.id}
-            saved={{ threadId: tab.threadId ?? null, scopeKey: tab.scopeKey, draft: tab.draft }}
+            saved={{ threadId: tab.threadId ?? null, scopeKey: tab.scopeKey, draft: tab.draft, pending: tab.pending }}
             onSaved={(saved) =>
               setLayout((l) => {
                 const now = tabById(l, tab.id)?.tab;
                 // The pane has taken what it was asked by now: neither it nor the tab moved to another window takes it again.
-                return now?.kind === "research" ? replaceTab(l, { ...now, ...saved, quote: undefined, ask: undefined, draft: undefined }) : l;
+                return now?.kind === "research"
+                  ? replaceTab(l, { ...now, ...saved, quote: undefined, ask: undefined, draft: undefined, pending: undefined })
+                  : l;
               })
             }
             article={chatArticle}
@@ -1681,7 +1727,7 @@ export default function App() {
         return (
           <SettingsView
             section={tab.section ?? "general"}
-            onSection={(section, block) => change({ section, block, ask: nextAsk() })}
+            onSection={(section, block) => setLayout((l) => askTab(l, tab.id, { section, block }))}
             block={tab.block}
             ask={tab.ask}
             onFeeds={() => openView({ kind: "feeds" })}
@@ -1836,6 +1882,7 @@ export default function App() {
         onTag={(name, add) => act(() => commitMutation(add ? api.addTag(a.id, name) : api.removeTag(a.id, name)))}
         onRelevance={(score) => act(() => commitMutation(api.setRelevance(a.id, score)))}
         saveWordSeq={saveWordSeq}
+        initialCompanion={tab.companion}
         groups={groupRows}
         onGroup={(id, add) => groupMembers(id, [a.id], add)}
         onCreateGroup={createGroup}
@@ -1912,8 +1959,8 @@ export default function App() {
                 renderPane={renderPane}
                 onNew={(pane) => openPage(homeOf(getEngine()), undefined, undefined, "new", pane, true)}
                 movable={HOST.kind === "doc"}
-                onSend={win.passTab}
-                onTear={(tab) => win.popOutTab(tab, true)}
+                onSend={(tab, label, at) => void win.passTab(tab, label, at)}
+                onTear={(tab) => void win.popOutTab(tab, true)}
               />
             </div>
             {palette != null && (

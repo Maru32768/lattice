@@ -2,7 +2,8 @@
 // where each window keeps its layout, and the requests a pop-out sends the main window.
 import { emitTo } from "@tauri-apps/api/event";
 import type { OpenDoc } from "../chat/chat";
-import type { Doc, Id } from "../layout/layout";
+import { parseTransfer, type Id, type TabTransfer } from "../layout/layout.ts";
+import { TRANSFER_ACK, ackTransfer, createTransferDedup, newTransferId, type TransferAck } from "../layout/tabDrag.ts";
 import type { Facets, Scope } from "../library/library";
 
 export const MAIN = "main";
@@ -18,9 +19,36 @@ export function hostOf(label: string): Host {
 }
 
 const PREFIX = "lattice.window.";
+const HANDOFF_PREFIX = "lattice.transfer.";
 
 /** A pop-out's storage key (its layout). The key's presence means the window is open, so main restores it at startup. */
 export const windowKey = (label: string) => PREFIX + label;
+
+/** One-shot transfer handoff key carrying transient state (`companion`, `pending`) to a newly opened pop-out. */
+export const windowHandoffKey = (label: string) => HANDOFF_PREFIX + label;
+
+/** Cached per-window boot handoff so React StrictMode double-init reads the exact same payload after removal. */
+const consumedHandoffs = new Map<string, TabTransfer | null>();
+
+/** Reads and removes the one-shot transfer handoff for `label`, caching the result for the lifetime of this page. */
+export function consumeWindowHandoff(label: string): TabTransfer | null {
+  if (consumedHandoffs.has(label)) {
+    return consumedHandoffs.get(label) ?? null;
+  }
+  let transfer: TabTransfer | null = null;
+  const key = windowHandoffKey(label);
+  try {
+    const raw = localStorage.getItem(key);
+    localStorage.removeItem(key);
+    if (raw) {
+      transfer = parseTransfer(JSON.parse(raw));
+    }
+  } catch {
+    transfer = null;
+  }
+  consumedHandoffs.set(label, transfer);
+  return transfer;
+}
 
 /**
  * What a window does with the Page language when it starts. The overlay config in the backend is
@@ -53,12 +81,14 @@ export function storageKeys(): string[] {
   }
 }
 
+export { TRANSFER_ACK, ackTransfer, createTransferDedup, newTransferId, type TransferAck };
+
 /**
  * What a pop-out asks the main window to do: it has no sidebar or list of its own. `open` also goes
  * to a document window (a tab dragged onto its strip lands in slot `at`).
  */
 export type MainRequest =
-  | { kind: "open"; docs: Doc[]; at?: { pane: Id; index: number } }
+  | { kind: "open"; docs: TabTransfer[]; at?: { pane: Id; index: number }; transferId?: string; from?: string }
   /** A document window's saved articles in tabs, for the chat's 開いている記事 (empty as it closes). */
   | { kind: "openDocs"; label: string; docs: OpenDoc[] }
   /** A document window started: send it every window's open articles (`open-docs`). */

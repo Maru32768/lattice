@@ -697,10 +697,14 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn same_window(owner_window: &str, caller_window: &str) -> bool {
+    owner_window == caller_window
+}
+
 /// Whether page webview `wv` is in `window`. A tab that moved to another window brings its
 /// webview along when that window opens it (`attach`).
 fn in_window(wv: &Webview, window: &Window) -> bool {
-    wv.window().label() == window.label()
+    same_window(wv.window().label(), window.label())
 }
 
 /// Moves page webview `wv` into `window`, whose UI shows its tab now: the page keeps its history
@@ -921,9 +925,11 @@ pub fn browser_set_bounds(app: AppHandle, browser: State<'_, Browser>, webview: 
 }
 
 #[tauri::command]
-pub fn browser_hide(app: AppHandle, browser: State<'_, Browser>, tab: String, covered: bool) -> Result<(), String> {
+pub fn browser_hide(app: AppHandle, browser: State<'_, Browser>, webview: Webview, tab: String, covered: bool) -> Result<(), String> {
     let label = label(&tab)?;
     match app.get_webview(&label) {
+        // Moved to another window: a late hide from the old window must not hide the destination's page.
+        Some(wv) if !in_window(&wv, &webview.window()) => Ok(()),
         Some(wv) => update_visibility(&wv, &browser, |v| v.hide(covered)).map_err(|e| e.to_string()),
         // Creating a webview pumps the main thread, so this can run in the middle of `browser_open`, which
         // would then show the page over whatever the user has switched to.
@@ -936,15 +942,22 @@ pub fn browser_hide(app: AppHandle, browser: State<'_, Browser>, tab: String, co
     }
 }
 
-/// The tab was closed: its webview goes with it.
+/// The tab was closed: its webview goes with it, only when the calling window still owns it.
 #[tauri::command]
-pub async fn browser_close(app: AppHandle, browser: State<'_, Browser>, tab: String) -> Result<(), String> {
+pub async fn browser_close(app: AppHandle, browser: State<'_, Browser>, webview: Webview, tab: String) -> Result<(), String> {
     let label = label(&tab)?;
     let _opening = browser.opening.lock().await;
-    lock(&browser.tabs).remove(&label);
     match app.get_webview(&label) {
-        Some(wv) => wv.close().map_err(|e| e.to_string()),
-        None => Ok(()),
+        // Another window already attached this webview: a delayed close from the old window leaves it intact.
+        Some(wv) if !in_window(&wv, &webview.window()) => Ok(()),
+        Some(wv) => {
+            lock(&browser.tabs).remove(&label);
+            wv.close().map_err(|e| e.to_string())
+        }
+        None => {
+            lock(&browser.tabs).remove(&label);
+            Ok(())
+        }
     }
 }
 
@@ -1773,5 +1786,13 @@ mod tests {
         for ui in ["main", "doc-1", "chat", RENDER_LABEL] {
             assert!(!is_stray(ui, &[]), "{ui} is not a page webview");
         }
+    }
+
+    #[test]
+    fn only_the_owning_window_may_hide_or_close_a_page_webview() {
+        assert!(same_window("main", "main"));
+        assert!(same_window("doc-1", "doc-1"));
+        assert!(!same_window("doc-1", "main"), "a late close from main must not kill a webview attached to doc-1");
+        assert!(!same_window("main", "doc-1"));
     }
 }

@@ -1,5 +1,8 @@
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import { emit, listen } from "@tauri-apps/api/event";
 import { api, type ChatMessage, type ChatThread, type Citation } from "../api";
+import { fireAndForget } from "../lib/fireAndForget";
+import { newKey, type PendingChat } from "../layout/layout";
 import { toChoice, toEntry } from "../settings/providers";
 import { OPEN_ALL, type OpenDoc, openKey, scopeOf, scopeSections, splitCitations, withQuote } from "./chat";
 import { ScopePicker } from "./ScopePicker";
@@ -80,17 +83,31 @@ interface Kept {
   picked: boolean;
   question: string;
   pending: string | null;
+  sendId: string | null;
   unsent: string | null;
   error: string | null;
   requestSeq: number | undefined;
 }
-// Per tab of this window, until the app restarts; a tab moved to another window starts there from its thread and draft.
+/** Cross-window completion notice for an in-flight `chat_ask` call whose tab moved to another window. */
+interface ChatSettled {
+  sendId: string;
+  threadId?: number;
+  message?: ChatMessage;
+  error?: string;
+}
+// Per tab of this window, until the app restarts; a tab moved to another window starts there from its thread, draft, and pending send.
 const keptByTab = new Map<number, Kept>();
 /** The mounted pane of each tab, taking what an answer that came back while it was out of view left in its `kept`. */
 const resyncs = new Map<number, () => void>();
 
 /** The unsent input of conversation tab `tab`, for the tab to take to another window. */
 export const draftOf = (tab: number) => keptByTab.get(tab)?.question;
+
+/** The in-flight question of conversation tab `tab`, for the tab to take to another window. */
+export function pendingOf(tab: number): PendingChat | undefined {
+  const k = keptByTab.get(tab);
+  return k?.pending && k.sendId ? { id: k.sendId, question: k.pending } : undefined;
+}
 
 /** Updates the tab's `kept` as soon as `q` settles so an unmount racing with React's commit cannot strand `pending`. */
 function settle(tab: number, q: string, patch: Partial<Kept>, notify: boolean) {
@@ -119,8 +136,8 @@ export function ChatPane({
 }: {
   /** The tab's id: what it keeps while out of view. */
   tab: number;
-  /** The tab's thread and scope as stored with the layout, and the draft it brought from another window. */
-  saved: { threadId: number | null; scopeKey?: string; draft?: string };
+  /** The tab's thread and scope as stored with the layout, and any draft or in-flight send brought from another window. */
+  saved: { threadId: number | null; scopeKey?: string; draft?: string; pending?: PendingChat };
   /** The thread or the scope picked changed: stored with the tab. */
   onSaved: (s: { threadId: number | null; scopeKey?: string }) => void;
   article: { id: number; title: string } | null;
@@ -149,7 +166,8 @@ export function ChatPane({
   const [scopeKey, setScopeKey] = useState(kept?.picked ? kept.scopeKey : (request?.key ?? saved.scopeKey ?? (article ? "article" : "all")));
   const [picked, setPicked] = useState(kept ? kept.picked : request != null || saved.scopeKey != null);
   const [question, setQuestion] = useState(kept ? kept.question : request?.quote ? withQuote(saved.draft ?? "", request.quote) : (saved.draft ?? ""));
-  const [pending, setPending] = useState<string | null>(kept?.pending ?? null);
+  const [pending, setPending] = useState<string | null>(kept ? kept.pending : (saved.pending?.question ?? null));
+  const [sendId, setSendId] = useState<string | null>(kept ? kept.sendId : (saved.pending?.id ?? null));
   /** The question of a failed send that found a new draft in the input: the log keeps it to copy from. */
   const [unsent, setUnsent] = useState<string | null>(kept?.unsent ?? null);
   const [error, setError] = useState<string | null>(kept?.error ?? null);
@@ -160,6 +178,7 @@ export function ChatPane({
   /** `seq` grows when the question is set from here: the Vim editor starts over on the new text, in insert mode. `focus`: it takes the keyboard. */
   const [editor, setEditor] = useState({ seq: 0, focus: request != null });
   const latestQuestion = useLatest(question);
+  const latestPending = useLatest(pending);
   const log = useRef<HTMLDivElement>(null);
   /** False once the pane unmounted: a send still out then reports to `kept` and the pane mounted since. */
   const alive = useRef(true);
@@ -179,8 +198,8 @@ export function ChatPane({
   // A request the unmounted pane already took is not taken again; one made since is.
   const [requestSeq, setRequestSeq] = useState(kept ? kept.requestSeq : request?.seq);
   useEffect(() => {
-    keptByTab.set(tab, { threadId, choice, scopeKey, picked, question, pending, unsent, error, requestSeq });
-  }, [tab, threadId, choice, scopeKey, picked, question, pending, unsent, error, requestSeq]);
+    keptByTab.set(tab, { threadId, choice, scopeKey, picked, question, pending, sendId, unsent, error, requestSeq });
+  }, [tab, threadId, choice, scopeKey, picked, question, pending, sendId, unsent, error, requestSeq]);
   const onSavedEvent = useEffectEvent(onSaved);
   const savedScope = picked ? scopeKey : undefined;
   useEffect(() => {
@@ -227,8 +246,48 @@ export function ChatPane({
           });
     if (seq === openSeq.current) {
       setMessages(ms);
+      if (latestPending.current && ms.length > 0 && ms[ms.length - 1]?.question === latestPending.current) {
+        setPending(null);
+        setSendId(null);
+      }
     }
   }
+  const onSettled = useEffectEvent((ev: ChatSettled) => {
+    if (!sendId || ev.sendId !== sendId || !pending) {
+      return;
+    }
+    const q = pending;
+    setPending(null);
+    setSendId(null);
+    if (ev.error) {
+      setError(ev.error);
+      if (latestQuestion.current.trim()) {
+        setUnsent(q);
+      } else {
+        setQuestion(q);
+        const inInput = document.activeElement?.id === inputId;
+        setEditor((ed) => ({ seq: ed.seq + 1, focus: inInput }));
+      }
+      return;
+    }
+    if (ev.threadId != null) {
+      setThreadId(ev.threadId);
+    }
+    if (ev.message) {
+      const m = ev.message;
+      setMessages((ms) => (ms.some((x) => x.id === m.id) ? ms : [...ms, m]));
+    } else if (ev.threadId != null) {
+      void showMessages(ev.threadId);
+    }
+    void loadThreads();
+  });
+  useEffect(() => {
+    if (!sendId) {
+      return;
+    }
+    const sub = listen<ChatSettled>("chat-settled", (e) => onSettled(e.payload));
+    return () => void sub.then((f) => f());
+  }, [sendId]);
   async function openThread(id: number | null) {
     setError(null);
     setUnsent(null);
@@ -239,28 +298,30 @@ export function ChatPane({
     await showMessages(id);
   }
   const firstThread = useRef(threadId);
+  const showMessagesEvent = useEffectEvent(showMessages);
+  const loadThreadsEvent = useEffectEvent(loadThreads);
   useEffect(() => {
     alive.current = true;
-    void showMessages(firstThread.current);
+    void showMessagesEvent(firstThread.current);
     const resync = () => {
       const k = keptByTab.get(tab)!;
       setThreadId(k.threadId);
       setPending(k.pending);
+      setSendId(k.sendId);
       setUnsent(k.unsent);
       setError(k.error);
       if (k.question !== latestQuestion.current) {
         setQuestion(k.question);
         setEditor((ed) => ({ seq: ed.seq + 1, focus: document.activeElement?.id === inputId }));
       }
-      void showMessages(k.threadId);
-      void loadThreads();
+      void showMessagesEvent(k.threadId);
+      void loadThreadsEvent();
     };
     resyncs.set(tab, resync);
     return () => {
       alive.current = false;
       resyncs.delete(tab);
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- once per mount: the thread `kept` names, and the hook for a send that outlives the pane
   }, [inputId, latestQuestion, tab]);
 
   async function removeThread() {
@@ -283,24 +344,42 @@ export function ChatPane({
     if (!q || !s || pending) {
       return;
     }
+    const id = newKey();
     setPending(q);
+    setSendId(id);
+    const prevKept = keptByTab.get(tab);
+    keptByTab.set(tab, {
+      threadId,
+      choice,
+      scopeKey,
+      picked,
+      question: "",
+      pending: q,
+      sendId: id,
+      unsent: null,
+      error: null,
+      requestSeq: prevKept?.requestSeq ?? requestSeq,
+    });
     setQuestion("");
     setEditor((e) => ({ seq: e.seq + 1, focus: true }));
     setError(null);
     setUnsent(null);
     const llm = choice && toEntry(choice);
     try {
-      const m = await api.chatAsk(threadId, q, s, llm);
-      settle(tab, q, { threadId: m.thread_id, pending: null }, !alive.current);
+      const m = await api.chatAsk(threadId, q, s, llm, id);
+      settle(tab, q, { threadId: m.thread_id, pending: null, sendId: null }, !alive.current);
+      fireAndForget(emit("chat-settled", { sendId: id, threadId: m.thread_id, message: m } satisfies ChatSettled));
       if (!alive.current) {
         return;
       }
       setThreadId(m.thread_id);
-      setMessages((ms) => [...ms, m]);
+      setMessages((ms) => (ms.some((x) => x.id === m.id) ? ms : [...ms, m]));
       void loadThreads();
     } catch (e) {
       const hasDraft = (alive.current ? latestQuestion.current : (keptByTab.get(tab)?.question ?? "")).trim().length > 0;
-      settle(tab, q, { error: String(e), pending: null, ...(hasDraft ? { unsent: q } : { question: q }) }, !alive.current);
+      const errText = String(e);
+      settle(tab, q, { error: errText, pending: null, sendId: null, ...(hasDraft ? { unsent: q } : { question: q }) }, !alive.current);
+      fireAndForget(emit("chat-settled", { sendId: id, error: errText } satisfies ChatSettled));
       if (!alive.current) {
         return;
       }
@@ -315,6 +394,7 @@ export function ChatPane({
       }
     }
     setPending(null);
+    setSendId(null);
   }
 
   const title = threads.find((t) => t.id === threadId)?.title ?? t("chatPane.newChat");

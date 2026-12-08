@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reserve-doc-label"
+description = "Enables the reserve_doc_label command without any pre-configured scope."
+commands.allow = ["reserve_doc_label"]
+
+[[permission]]
+identifier = "deny-reserve-doc-label"
+description = "Denies the reserve_doc_label command without any pre-configured scope."
+commands.deny = ["reserve_doc_label"]

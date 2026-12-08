@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hostOf, nextDocLabel, openWindows, pageLangOnStart, windowKey } from "./windows.ts";
+import { createTransferDedup, hostOf, nextDocLabel, openWindows, pageLangOnStart, windowHandoffKey, windowKey } from "./windows.ts";
 
 test("a window's label says what it shows; anything unexpected is the main shell", () => {
   assert.deepEqual(hostOf("main"), { kind: "main" });
@@ -20,4 +20,14 @@ test("open pop-outs are the window keys in storage; the next document window tak
 test("only the main window sends the shared overlay config; a document window takes main's Page language", () => {
   assert.equal(pageLangOnStart(hostOf("main")), "send");
   assert.equal(pageLangOnStart(hostOf("doc-1")), "ask");
+});
+
+test("transfer deduplication accepts each id once and stays bounded", () => {
+  const dedup = createTransferDedup(2);
+  assert.equal(dedup.accept("tr-1"), true);
+  assert.equal(dedup.accept("tr-1"), false, "duplicate transfer id is rejected");
+  assert.equal(dedup.accept("tr-2"), true);
+  assert.equal(dedup.accept("tr-3"), true);
+  assert.equal(dedup.accept("tr-1"), true, "oldest entry evicted once limit exceeded");
+  assert.equal(windowHandoffKey("doc-1"), "lattice.transfer.doc-1");
 });

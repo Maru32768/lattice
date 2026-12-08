@@ -226,6 +226,8 @@ const COMMANDS: &[&str] = &[
     "overlay_vocab",
     "overlay_ask",
     "overlay_print",
+    "reserve_doc_label",
+    "release_doc_label",
     "open_window",
     "close_window",
     "window_ready",

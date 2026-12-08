@@ -8,6 +8,7 @@
 //! or popped out goes to it and shows at once. A new window takes 2-3 s to start WebView2 and load
 //! the frontend, which is how long a torn-off tab took to appear.
 
+use std::collections::HashSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -33,6 +34,36 @@ const SPARE_AFTER: Duration = Duration::from_secs(3);
 /// what wakes it.
 #[derive(Default)]
 pub struct Spare(Mutex<Option<(String, Option<oneshot::Sender<()>>)>>);
+
+/// Labels handed out to windows about to open a pop-out before `open_window` or `tab_drag_float` creates it.
+#[derive(Default)]
+pub struct ReservedLabels(Mutex<HashSet<String>>);
+
+/// Picks the lowest `doc-<n>` not already reserved and not open as a live non-spare window.
+/// Allowing the spare's own label lets the caller hit the warm-window path in `take_spare`.
+fn pick_free_label(reserved: &HashSet<String>, spare: Option<&str>, is_open: impl Fn(&str) -> bool) -> String {
+    (1u32..)
+        .map(|n| format!("doc-{n}"))
+        .find(|label| !reserved.contains(label) && (spare == Some(label.as_str()) || !is_open(label)))
+        .expect("unbounded doc label sequence")
+}
+
+/// Reserves the next free `doc-<n>` label atomically across windows so concurrent pop-outs never collide.
+#[tauri::command]
+pub fn reserve_doc_label(app: AppHandle, reserved: State<'_, ReservedLabels>, spare: State<'_, Spare>) -> String {
+    let mut r = lock(&reserved.0);
+    let s = lock(&spare.0);
+    let spare_label = s.as_ref().map(|(l, _)| l.as_str());
+    let label = pick_free_label(&r, spare_label, |l| app.get_window(l).is_some());
+    r.insert(label.clone());
+    label
+}
+
+/// Releases a previously reserved `doc-<n>` label when opening the window failed or was cancelled.
+#[tauri::command]
+pub fn release_doc_label(reserved: State<'_, ReservedLabels>, label: String) {
+    lock(&reserved.0).remove(&label);
+}
 
 /// A document window's label: `doc-<n>`, the only pop-out. Nothing else is created on the UI's request.
 pub fn is_doc(label: &str) -> bool {
@@ -147,21 +178,31 @@ pub fn restore_main(app: &AppHandle, state: &App) {
 /// first one wins).
 pub fn create(app: &AppHandle, loc: &Location, label: &str) -> Result<Option<WebviewWindow>, String> {
     if let Some(w) = take_spare(app, label) {
+        if let Some(reserved) = app.try_state::<ReservedLabels>() {
+            lock(&reserved.0).remove(label);
+        }
         reveal_later(app, label);
         prepare_spare(app);
         return Ok(Some(w));
     }
     if app.get_window(label).is_some() {
+        if let Some(reserved) = app.try_state::<ReservedLabels>() {
+            lock(&reserved.0).remove(label);
+        }
         return Ok(None);
     }
-    match build(app, loc, label) {
+    let built = match build(app, loc, label) {
         Ok(w) => {
             reveal_later(app, label);
             Ok(Some(w))
         }
         Err(tauri::Error::WindowLabelAlreadyExists(_) | tauri::Error::WebviewLabelAlreadyExists(_)) => Ok(None),
         Err(e) => Err(err(e)),
+    };
+    if let Some(reserved) = app.try_state::<ReservedLabels>() {
+        lock(&reserved.0).remove(label);
     }
+    built
 }
 
 fn build(app: &AppHandle, loc: &Location, label: &str) -> tauri::Result<WebviewWindow> {
@@ -212,12 +253,14 @@ pub fn prepare_spare(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(SPARE_AFTER).await;
         let label = {
+            let reserved = app.state::<ReservedLabels>();
+            let r = lock(&reserved.0);
             let spare = app.state::<Spare>();
             let mut g = lock(&spare.0);
             if g.is_some() {
                 return;
             }
-            let Some(label) = (1..).map(|n: u32| format!("doc-{n}")).find(|l| app.get_window(l).is_none()) else {
+            let Some(label) = (1..).map(|n: u32| format!("doc-{n}")).find(|l| !r.contains(l) && app.get_window(l).is_none()) else {
                 return;
             };
             *g = Some((label.clone(), None));
@@ -311,6 +354,9 @@ pub async fn close_window(app: AppHandle, state: State<'_, App>, webview: Webvie
         browser::park_all(&app, &w, &main).await;
     }
     save_geometry(&state, &w);
+    if let Some(reserved) = app.try_state::<ReservedLabels>() {
+        lock(&reserved.0).remove(w.label());
+    }
     w.destroy().map_err(err)?;
     respare(&app, w.label());
     Ok(())
@@ -469,5 +515,22 @@ mod tests {
         assert!(!on_a_monitor(&Geometry { x: 0, y: 0, width: 1, height: 1 }, &[]));
         let g: Geometry = serde_json::from_str(r#"{"x":-1800,"y":300,"width":900,"height":700}"#).unwrap();
         assert_eq!(g, on_left, "stored as plain JSON in the settings table");
+    }
+
+    #[test]
+    fn label_reservation_avoids_open_and_reserved_windows_while_reusing_the_spare() {
+        let mut reserved = HashSet::new();
+        let open: HashSet<&str> = ["doc-1", "doc-2"].into_iter().collect();
+        // doc-2 is the pre-warmed spare (it exists in Tauri's window map, hidden): reserving picks it first.
+        let first = pick_free_label(&reserved, Some("doc-2"), |l| open.contains(l));
+        assert_eq!(first, "doc-2");
+        reserved.insert(first);
+        // A concurrent second reservation skips both open doc-1 and reserved doc-2.
+        let second = pick_free_label(&reserved, Some("doc-2"), |l| open.contains(l));
+        assert_eq!(second, "doc-3");
+        reserved.insert(second);
+        // Releasing doc-2 makes it eligible again.
+        reserved.remove("doc-2");
+        assert_eq!(pick_free_label(&reserved, Some("doc-2"), |l| open.contains(l)), "doc-2");
     }
 }

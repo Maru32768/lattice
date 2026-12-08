@@ -255,6 +255,8 @@ export function createMockBackend(env: MockEnv = {}) {
   let unusedTranslations = 12;
   /** What a Page view translated since: a test sets `window.__moreUnused`. */
   const moreUnused = () => globals.__moreUnused ?? 0;
+  const reservedDocLabels = new Set<string>();
+  const openDocLabels = new Set<string>();
   let snapshotPublishReady = false;
   const store = {
     autoRender: true,
@@ -1624,13 +1626,43 @@ export function createMockBackend(env: MockEnv = {}) {
     browser_focus: none,
     browser_run_doc: none,
     browser_repeat_keys: none,
-    open_window: none,
+    reserve_doc_label: (): string => {
+      const stored = new Set<string>();
+      if (typeof localStorage !== "undefined") {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k?.startsWith("lattice.window.")) {
+            stored.add(k.slice("lattice.window.".length));
+          }
+        }
+      }
+      for (let n = 1; ; n++) {
+        const label = `doc-${n}`;
+        if (!reservedDocLabels.has(label) && !openDocLabels.has(label) && !stored.has(label)) {
+          reservedDocLabels.add(label);
+          return label;
+        }
+      }
+    },
+    release_doc_label: ({ label }: { label: string }): null => {
+      reservedDocLabels.delete(label);
+      return null;
+    },
+    open_window: ({ label }: { label: string }): null => {
+      reservedDocLabels.delete(label);
+      openDocLabels.add(label);
+      return null;
+    },
     close_window: none,
     window_ready: none,
     window_adopted: none,
     tab_drag_start: none,
     tab_drag_strips: none,
-    tab_drag_float: none,
+    tab_drag_float: ({ label }: { label: string }): null => {
+      reservedDocLabels.delete(label);
+      openDocLabels.add(label);
+      return null;
+    },
     tab_drag_held: none,
     tab_drag_release: none,
     r2_status: (): R2Status => store.r2,
@@ -1847,6 +1879,18 @@ export function createMockBackend(env: MockEnv = {}) {
     return emitDataChange([{ kind: "feeds" }]);
   }
 
+  function setWindowOpen(label: string, open: boolean) {
+    if (!/^doc-\d+$/.test(label)) {
+      return;
+    }
+    reservedDocLabels.delete(label);
+    if (open) {
+      openDocLabels.add(label);
+    } else {
+      openDocLabels.delete(label);
+    }
+  }
+
   return {
     handlers,
     pluginHandlers,
@@ -1858,6 +1902,7 @@ export function createMockBackend(env: MockEnv = {}) {
     completeVocabJob,
     overlayVocabCapture,
     completeFeedPoll,
+    setWindowOpen,
   };
 }
 

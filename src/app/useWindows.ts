@@ -1,30 +1,131 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { browser, tabDrag, windows } from "../api";
 import { fireAndForget } from "../lib/fireAndForget";
-import { allTabs, close, docOf, open, serialize, single, tabById, webviewKeys, type Doc, type Id, type Workspace, type Tab } from "../layout/layout";
+import {
+  allTabs,
+  close,
+  docFromTransfer,
+  forgetSaved,
+  open,
+  serialize,
+  single,
+  tabById,
+  transferOf,
+  webviewKeys,
+  type Doc,
+  type Id,
+  type Tab,
+  type TabTransfer,
+  type Workspace,
+} from "../layout/layout";
 import type { DropTarget } from "../layout/TabStrip";
 import { TAB_DRAG_END, TAB_DRAG_TAKE, type Take } from "../layout/tabDrag";
 import { HOST, IS_MAIN, STORAGE } from "./host";
-import { draftOf } from "../chat/ChatPane";
-import { MAIN, nextDocLabel, openWindows, storageKeys, toMain, toWindow, windowKey } from "./windows";
+import { draftOf, pendingOf } from "../chat/ChatPane";
+import { companionOf, forgetCompanion } from "../reader/sidePanel";
+import { MAIN, TRANSFER_ACK, newTransferId, toMain, toWindow, windowHandoffKey, windowKey, type TransferAck } from "./windows";
 
-/** The tab as a `Doc` for another window: a conversation takes its unsent input along. */
-function outgoing(t: Tab): Doc {
-  const doc = docOf(t);
-  return doc.kind === "research" ? { ...doc, draft: draftOf(t.id) || undefined } : doc;
+const TRANSFER_ACK_TIMEOUT_MS = 5000;
+
+/** The tab as a cross-window transfer payload: includes draft, pending chat, open companion, and Reader language. */
+function outgoing(t: Tab): TabTransfer {
+  return transferOf(t, {
+    draft: t.kind === "research" ? draftOf(t.id) || undefined : undefined,
+    pending: t.kind === "research" ? pendingOf(t.id) : undefined,
+    companion: t.kind === "reader" || t.kind === "page" ? companionOf(t.id) : undefined,
+  });
+}
+
+function hasHandoffState(transfer: TabTransfer): boolean {
+  if (transfer.kind === "reader" || transfer.kind === "page") {
+    return transfer.companion != null;
+  }
+  if (transfer.kind === "research") {
+    return transfer.pending != null;
+  }
+  return false;
+}
+
+/** Stores a new document window's initial layout and optional one-shot transfer handoff. */
+function writeDocWindow(label: string, doc: Doc, handoff?: TabTransfer) {
+  localStorage.setItem(windowKey(label), serialize(open(single(), doc, "new")));
+  if (handoff && hasHandoffState(handoff)) {
+    localStorage.setItem(windowHandoffKey(label), JSON.stringify(handoff));
+  }
+}
+
+/** Removes a failed or closed document window's storage entries. */
+function clearDocWindow(label: string) {
+  const key = windowKey(label);
+  forgetSaved(key);
+  try {
+    localStorage.removeItem(key);
+    localStorage.removeItem(windowHandoffKey(label));
+  } catch {
+    // Blocked storage: nothing to clean up.
+  }
+}
+
+/** Reserves a label, stores the layout + optional handoff, and opens or floats the new document window; rolls back on error. */
+async function openNewDocWindow(doc: Doc, handoff: TabTransfer | undefined, drag: boolean): Promise<{ ok: true } | { ok: false; error: unknown }> {
+  let label: string | null = null;
+  try {
+    label = await windows.reserveLabel();
+    writeDocWindow(label, doc, handoff);
+    await (drag ? tabDrag.float(label) : windows.open(label));
+    return { ok: true };
+  } catch (error) {
+    if (label) {
+      clearDocWindow(label);
+      fireAndForget(windows.releaseLabel(label));
+    }
+    return { ok: false, error };
+  }
+}
+
+/** Sends a cross-window event and waits for its `TRANSFER_ACK`, clearing the waiter on error or timeout. */
+async function sendWithAck(
+  map: Map<string, { resolve: (ok: boolean) => void; timer: number }>,
+  transferId: string,
+  send: () => Promise<unknown>,
+): Promise<{ ok: boolean; error: unknown }> {
+  let resolveAck!: (ok: boolean) => void;
+  const ackPromise = new Promise<boolean>((resolve) => {
+    resolveAck = resolve;
+  });
+  const timer = window.setTimeout(() => {
+    if (map.delete(transferId)) {
+      resolveAck(false);
+    }
+  }, TRANSFER_ACK_TIMEOUT_MS);
+  map.set(transferId, { resolve: resolveAck, timer });
+  try {
+    await send();
+  } catch (error) {
+    if (map.delete(transferId)) {
+      window.clearTimeout(timer);
+      resolveAck(false);
+    }
+    return { ok: false, error };
+  }
+  const ok = await ackPromise;
+  return { ok, error: ok ? null : new Error("tab transfer was not acknowledged") };
 }
 
 /** This pop-out is done: its storage key goes first, so it is not restored at the next start. */
 function closeWindow() {
   if (HOST.kind === "doc") {
     void toMain({ kind: "openDocs", label: HOST.label, docs: [] });
-  }
-  try {
-    localStorage.removeItem(STORAGE);
-  } catch {
-    // Then it comes back at the next start, which is the lesser harm.
+    clearDocWindow(HOST.label);
+  } else {
+    forgetSaved(STORAGE);
+    try {
+      localStorage.removeItem(STORAGE);
+    } catch {
+      // Then it comes back at the next start, which is the lesser harm.
+    }
   }
   fireAndForget(windows.close());
 }
@@ -35,83 +136,126 @@ function closeWindow() {
  */
 export function useWindows({
   layout,
+  layoutRef,
   setLayout,
   forgetPage,
   fail,
 }: {
   layout: Workspace;
+  layoutRef: { current: Workspace };
   setLayout: (f: (l: Workspace) => Workspace) => void;
   forgetPage: (t: Tab) => void;
   fail: (e: unknown) => void;
 }) {
   /** This window gave a dragged tab away: it stays open, even empty, until the drag ends, since the tab may come back. */
   const [kept, setKept] = useState(false);
+  /** Tabs currently awaiting destination acknowledgement or new-window creation: guards against duplicate transfers. */
+  const pendingTabs = useRef(new Set<Id>());
+  /** Outstanding transfer acknowledgements keyed by `transferId`. */
+  const awaitingAcks = useRef(new Map<string, { resolve: (ok: boolean) => void; timer: number }>());
+  const me = getCurrentWindow().label;
 
-  /** A new document window's label, its layout showing `doc` stored for it to load; null if it could not be stored. */
-  function storeDocWindow(doc: Doc): string | null {
-    const label = nextDocLabel(openWindows(storageKeys()));
-    try {
-      localStorage.setItem(windowKey(label), serialize(open(single(), doc, "new")));
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-    return label;
-  }
+  useEffect(() => {
+    const map = awaitingAcks.current;
+    const sub = getCurrentWindow().listen<TransferAck>(TRANSFER_ACK, (e) => {
+      const waiter = map.get(e.payload.transferId);
+      if (!waiter) {
+        return;
+      }
+      map.delete(e.payload.transferId);
+      window.clearTimeout(waiter.timer);
+      waiter.resolve(e.payload.ok);
+    });
+    return () => {
+      void sub.then((f) => f());
+      for (const [, waiter] of map) {
+        window.clearTimeout(waiter.timer);
+        waiter.resolve(false);
+      }
+      map.clear();
+    };
+  }, []);
 
-  /** A new document window showing `doc`. False if it could not be stored. */
-  function popOutDoc(doc: Doc): boolean {
-    const label = storeDocWindow(doc);
-    if (label) {
-      windows.open(label).catch(fail);
+  /** A new document window showing `doc`. Resolves false if reserving, storing, or opening failed. */
+  async function popOutDoc(doc: Doc): Promise<boolean> {
+    const res = await openNewDocWindow(doc, undefined, false);
+    if (!res.ok) {
+      fail(res.error);
+      return false;
     }
-    return label != null;
+    return true;
   }
 
   /** The tab moves to a new document window; `drag`: torn off a strip, so the drag creates and places the window (design-review §26). */
-  function popOutTab(tab: Id, drag = false) {
-    const hit = tabById(layout, tab);
-    const label = hit && storeDocWindow(outgoing(hit.tab));
-    if (!hit || !label) {
+  async function popOutTab(tab: Id, drag = false) {
+    const hit = tabById(layoutRef.current, tab);
+    if (!hit || pendingTabs.current.has(tab)) {
       return;
     }
-    (drag ? tabDrag.float(label) : windows.open(label)).catch(fail);
-    forgetPage(hit.tab);
+    pendingTabs.current.add(tab);
+    const transfer = outgoing(hit.tab);
+    const res = await openNewDocWindow(docFromTransfer(transfer), transfer, drag);
+    pendingTabs.current.delete(tab);
+    if (!res.ok) {
+      fail(res.error);
+      return;
+    }
+    const current = tabById(layoutRef.current, tab)?.tab ?? hit.tab;
+    forgetPage(current);
+    forgetCompanion(tab);
     setLayout((l) => close(l, tab));
     setKept(drag);
   }
 
-  /** During a drag the tab goes to window `label`, which opens it at once (design-review §26). */
-  function passTab(tab: Id, label: string, at?: DropTarget) {
-    const hit = tabById(layout, tab);
-    if (!hit) {
+  /** During a drag the tab goes to window `label`, which opens it and acknowledges before this window drops it (design-review §26). */
+  async function passTab(tab: Id, label: string, at?: DropTarget) {
+    const hit = tabById(layoutRef.current, tab);
+    if (!hit || pendingTabs.current.has(tab)) {
       return;
     }
-    forgetPage(hit.tab);
+    pendingTabs.current.add(tab);
+    const transferId = newTransferId();
+    const take: Take = { doc: outgoing(hit.tab), at, transferId, from: me };
+    const result = await sendWithAck(awaitingAcks.current, transferId, () => emitTo(label, TAB_DRAG_TAKE, take));
+    pendingTabs.current.delete(tab);
+    if (!result.ok) {
+      return;
+    }
+    const current = tabById(layoutRef.current, tab)?.tab ?? hit.tab;
+    forgetPage(current);
+    forgetCompanion(tab);
     setLayout((l) => close(l, tab));
     setKept(true);
-    const take: Take = { doc: outgoing(hit.tab), at };
-    void emitTo(label, TAB_DRAG_TAKE, take);
   }
 
-  /** The tab goes to window `label`: its focused pane, or the slot `at` it was dropped on. */
-  function sendTab(tab: Id, label: string, at?: { pane: Id; index: number }) {
-    const hit = tabById(layout, tab);
-    if (!hit) {
+  /** The tab goes to window `label`: its focused pane, or the slot `at` it was dropped on; dropped here only after acknowledgement. */
+  async function sendTab(tab: Id, label: string, at?: { pane: Id; index: number }) {
+    const hit = tabById(layoutRef.current, tab);
+    if (!hit || pendingTabs.current.has(tab)) {
       return;
     }
-    forgetPage(hit.tab);
+    pendingTabs.current.add(tab);
+    const transferId = newTransferId();
+    const doc = outgoing(hit.tab);
+    const result = await sendWithAck(awaitingAcks.current, transferId, () => toWindow(label, { kind: "open", docs: [doc], at, transferId, from: me }));
+    pendingTabs.current.delete(tab);
+    if (!result.ok) {
+      fail(result.error);
+      return;
+    }
+    const current = tabById(layoutRef.current, tab)?.tab ?? hit.tab;
+    forgetPage(current);
+    forgetCompanion(tab);
     setLayout((l) => close(l, tab));
-    void toWindow(label, { kind: "open", docs: [outgoing(hit.tab)], at });
   }
 
   /** Document window: the tab goes back to the main window's focused pane. */
-  const returnTab = (tab: Id) => sendTab(tab, MAIN);
+  const returnTab = (tab: Id) => void sendTab(tab, MAIN);
 
   /** × or Alt+F4 on a pop-out: a document window's tabs close with it (メインウィンドウに戻す hands them back). */
   async function closeRequested() {
     // Closed before close_window, which would otherwise park them in main with no tab to show them.
-    await Promise.all(webviewKeys(layout).map((k) => browser.close(k).catch(() => {})));
+    await Promise.all(webviewKeys(layoutRef.current).map((k) => browser.close(k).catch(() => {})));
     closeWindow();
   }
 

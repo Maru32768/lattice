@@ -2,7 +2,8 @@
 // (`src-tauri/src/tabdrag.rs`): it follows the cursor, decides where the tab is, and tells the
 // window holding the tab where it goes, one window at a time. Windows report their strips and
 // pane bodies, measured here, and say when a tab sent to them has arrived.
-import type { Doc, Id, Zone } from "./layout";
+import { emitTo } from "@tauri-apps/api/event";
+import type { Id, TabTransfer, Zone } from "./layout";
 import type { DropTarget } from "./TabStrip";
 
 interface Rect {
@@ -60,8 +61,10 @@ export type Slot = ((DropTarget | ZoneTarget) & { label: string }) | { label: st
 
 /** A tab sent to this window during a drag, for slot `at` (else the focused pane). */
 export interface Take {
-  doc: Doc;
+  doc: TabTransfer;
   at?: DropTarget;
+  transferId?: string;
+  from?: string;
 }
 
 /** Broadcast: a drag began; every window reports its strips until `TAB_DRAG_END`. */
@@ -84,6 +87,38 @@ export const TAB_DRAG_TEAR = "tab-drag-tear";
 export const TAB_DRAG_DROP = "tab-drag-drop";
 /** From the window holding the tab to the one it sends it to: the `Take`. */
 export const TAB_DRAG_TAKE = "tab-drag-take";
+/** Acknowledgement returned to the sending window once a tab transfer is accepted or rejected. */
+export const TRANSFER_ACK = "tab-transfer-ack";
+
+export interface TransferAck {
+  transferId: string;
+  ok: boolean;
+}
+
+/** Unique identifier for one cross-window tab transfer attempt. */
+export const newTransferId = () => `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** Bounded set tracking accepted transfer ids so duplicate deliveries open at most one tab. */
+export function createTransferDedup(limit = 256) {
+  const seen = new Set<string>();
+  return {
+    accept(id: string): boolean {
+      if (seen.has(id)) {
+        return false;
+      }
+      seen.add(id);
+      if (seen.size > limit) {
+        const oldest = seen.values().next().value;
+        if (oldest !== undefined) {
+          seen.delete(oldest);
+        }
+      }
+      return true;
+    },
+  };
+}
+
+export const ackTransfer = (label: string, ack: TransferAck) => emitTo(label, TRANSFER_ACK, ack);
 
 let reports = 0;
 

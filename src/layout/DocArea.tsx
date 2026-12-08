@@ -7,14 +7,16 @@ import {
   activate,
   close,
   closePane,
+  docFromTransfer,
   dropOn,
   focusedPane,
   move,
   open,
+  openOf,
   paneById,
   panes,
+  parseTransfer,
   resize,
-  openOf,
   tabById,
   type Dir,
   type Id,
@@ -32,6 +34,8 @@ import {
   TAB_DRAG_START,
   TAB_DRAG_TAKE,
   TAB_DRAG_TEAR,
+  ackTransfer,
+  createTransferDedup,
   measure,
   type DragStart,
   type Over,
@@ -316,6 +320,9 @@ export function DocArea({
   const holding = own && !own.alone ? own.tab : taken;
   /** It was sent here and the backend hears so once the layout has it (`tab_drag_held`). */
   const taking = useRef(false);
+  /** Pending acknowledgement to send back once the dragged tab has committed into this window's layout. */
+  const pendingAck = useRef<{ transferId: string; from: string } | null>(null);
+  const transferDedup = useRef(createTransferDedup());
   /** Some window is dragging a tab: this one reports its strips, again whenever its tabs change. */
   const [reporting, setReporting] = useState(false);
   const cover = useContext(CoverContext);
@@ -373,17 +380,37 @@ export function DocArea({
   }
 
   /** Another window sent the dragged tab here: it opens at the slot, its content shown at once. */
-  function take({ doc, at }: Take) {
+  function take({ doc, at, transferId, from }: Take) {
+    const parsed = parseTransfer(doc);
+    if (!parsed) {
+      if (transferId && from) {
+        fireAndForget(ackTransfer(from, { transferId, ok: false }));
+      }
+      return;
+    }
+    if (transferId && !transferDedup.current.accept(transferId)) {
+      if (from) {
+        fireAndForget(ackTransfer(from, { transferId, ok: true }));
+      }
+      return;
+    }
+    const nextDoc = docFromTransfer(parsed);
     // `open` gives the new tab the layout's next id, or shows the one of a kind the window holds once.
-    setTaken(openOf(layout, doc)?.id ?? layout.next);
-    onLayout((l) => open(l, doc, "new", at?.pane, at?.index));
+    setTaken(openOf(layout, nextDoc)?.id ?? layout.next);
+    onLayout((l) => open(l, nextDoc, "new", at?.pane, at?.index));
     taking.current = true;
+    pendingAck.current = transferId && from ? { transferId, from } : null;
   }
 
   useEffect(() => {
     if (taking.current && held.current != null && tabById(layout, held.current)) {
       taking.current = false;
       fireAndForget(tabDrag.held());
+      const ack = pendingAck.current;
+      if (ack) {
+        pendingAck.current = null;
+        fireAndForget(ackTransfer(ack.from, { transferId: ack.transferId, ok: true }));
+      }
     }
   }, [layout]);
 

@@ -215,8 +215,8 @@ export const api = {
     invoke<ComprehensionFeedback>("comprehension_evaluate", { articleId, question, answer, edgeCasePrompt }),
   /** `level` 1 to 3: the direction, the concepts, pseudocode. */
   exerciseHint: (articleId: number, level: number, stuckNote: string | null) => invoke<ExerciseHint>("exercise_hint", { articleId, level, stuckNote }),
-  chatAsk: (threadId: number | null, question: string, scope: ChatScope, llm: ChainEntry | null) =>
-    invoke<ChatMessage>("chat_ask", { threadId, question, scope, llm }),
+  chatAsk: (threadId: number | null, question: string, scope: ChatScope, llm: ChainEntry | null, requestId?: string) =>
+    invoke<ChatMessage>("chat_ask", { threadId, question, scope, llm, ...(requestId && { requestId }) }),
   chatThreads: () => invoke<ChatThread[]>("chat_threads"),
   chatMessages: (threadId: number) => invoke<ChatMessage[]>("chat_messages", { threadId }),
   chatDeleteThread: (threadId: number) => invoke<void>("chat_delete_thread", { threadId }),
@@ -416,6 +416,8 @@ export const browser = {
  * pop-out. A pop-out is created hidden and shown once it says `ready` (its UI has mounted).
  */
 export const windows = {
+  reserveLabel: () => invoke<string>("reserve_doc_label"),
+  releaseLabel: (label: string) => invoke<void>("release_doc_label", { label }),
   open: (label: string) => invoke<void>("open_window", { label }),
   close: () => invoke<void>("close_window"),
   ready: () => invoke<void>("window_ready"),

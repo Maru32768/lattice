@@ -169,9 +169,21 @@ test("the window holding the tab moves it in its own strips or hands it to the s
 
   await dragSecond(app);
   await emit(app, "tab-drag-drop", { label: "doc-1", pane: 1, index: 0 });
+  const sent = (await sentTabs(app)) as [string, { doc: unknown; at?: unknown; transferId: string; from: string }][];
+  expect(sent).toEqual([
+    [
+      "doc-1",
+      expect.objectContaining({
+        doc: { kind: "reader", articleId: a.id },
+        at: { pane: 1, index: 0 },
+        from: "main",
+        transferId: expect.any(String),
+      }),
+    ],
+  ]);
+  await emit(app, "tab-transfer-ack", { transferId: sent[0][1].transferId, ok: true });
   await expect(titles(app)).toHaveText([b.title!]);
   await expect(app.locator(".tab.held"), "the tab is no longer here").toHaveCount(0);
-  expect(await sentTabs(app)).toEqual([["doc-1", { doc: { kind: "reader", articleId: a.id }, at: { pane: 1, index: 0 } }]]);
   await app.mouse.up();
   await emit(app, "tab-drag-end");
 });
@@ -188,8 +200,10 @@ test("a tab handed to this window during a drag opens at its slot at once, and t
   await emit(app, "tab-drag-drop", { label: "main", pane: 1, index: 3 });
   await expect(titles(app), "later moves are of that tab").toHaveText([a.title!, b.title!, c.title!]);
   await emit(app, "tab-drag-drop", { label: "doc-2" });
+  const sent = (await sentTabs(app)) as [string, { doc: unknown; transferId: string; from: string }][];
+  expect(sent).toEqual([["doc-2", expect.objectContaining({ doc: { kind: "reader", articleId: c.id }, from: "main", transferId: expect.any(String) })]]);
+  await emit(app, "tab-transfer-ack", { transferId: sent[0][1].transferId, ok: true });
   await expect(titles(app)).toHaveText([a.title!, b.title!]);
-  expect(await sentTabs(app)).toEqual([["doc-2", { doc: { kind: "reader", articleId: c.id } }]]);
   await emit(app, "tab-drag-end");
 });
 
@@ -355,12 +369,26 @@ test("a document window dragged by its only tab follows the cursor itself; a tor
 
   // A torn-off window has no drag of its own: told where the tab goes, it sends its only tab.
   await emit(shell, "tab-drag-drop", { label: "main", pane: 1, index: 2 });
-  expect(await sentTabs(shell)).toEqual([["main", { doc: { kind: "reader", articleId: a.id }, at: { pane: 1, index: 2 } }]]);
+  const firstSent = (await sentTabs(shell)) as [string, { doc: unknown; at?: unknown; transferId: string; from: string }][];
+  expect(firstSent).toEqual([
+    [
+      "main",
+      expect.objectContaining({
+        doc: { kind: "reader", articleId: a.id },
+        at: { pane: 1, index: 2 },
+        from: "doc-1",
+        transferId: expect.any(String),
+      }),
+    ],
+  ]);
+  await emit(shell, "tab-transfer-ack", { transferId: firstSent[0][1].transferId, ok: true });
   await shell.waitForTimeout(300);
   expect(await callsOf(shell, "close_window"), "kept while the drag may bring the tab back").toHaveLength(0);
   await emit(shell, "tab-drag-take", { doc: { kind: "reader", articleId: a.id } });
   await expect(titles(shell), "back in its window").toHaveText([a.title!]);
   await emit(shell, "tab-drag-drop", { label: "main", pane: 1, index: 2 });
+  const secondSent = (await sentTabs(shell)) as [string, { transferId: string }][];
+  await emit(shell, "tab-transfer-ack", { transferId: secondSent[1][1].transferId, ok: true });
   await emit(shell, "tab-drag-end");
   await expect.poll(() => callsOf(shell, "close_window"), "empty when the drag ended").toHaveLength(1);
 });

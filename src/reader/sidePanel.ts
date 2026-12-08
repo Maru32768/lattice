@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import type { CompanionState, CompanionTab } from "../layout/layout";
 
-/** The tabs of the right companion beside a document. */
-export type CompanionTab = "note" | "summary" | "learn" | "info" | "stickies";
+export type { CompanionTab };
+export type CompanionSnapshot = CompanionState;
 
 /** `seq`: the last jump to a summary's source that opened the summary, so a remount does not open it again. */
 interface Companion {
@@ -14,9 +15,22 @@ interface Companion {
 // by layout tab, so each pane keeps its own until the app restarts.
 const companions = new Map<number, Companion>();
 
+/** Returns the open companion panel of `tabId` for cross-window transfer; undefined when closed. */
+export function companionOf(tabId: number): CompanionSnapshot | undefined {
+  const c = companions.get(tabId);
+  return c?.open ? { open: true, tab: c.tab } : undefined;
+}
+
+/** Drops remembered companion state for a closed or transferred tab. */
+export function forgetCompanion(tabId: number) {
+  companions.delete(tabId);
+}
+
 /** The companion of layout tab `tabId`, showing one of `tabs` (the first when its own is not among them). */
-export function useCompanion(tabId: number, tabs: readonly CompanionTab[]) {
-  const [c, setC] = useState<Companion>(() => companions.get(tabId) ?? { open: false, tab: "note", seq: 0 });
+export function useCompanion(tabId: number, tabs: readonly CompanionTab[], initial?: CompanionSnapshot) {
+  const [c, setC] = useState<Companion>(
+    () => companions.get(tabId) ?? (initial ? { open: initial.open, tab: initial.tab, seq: 0 } : { open: false, tab: "note", seq: 0 }),
+  );
   useEffect(() => {
     companions.set(tabId, c);
   }, [tabId, c]);

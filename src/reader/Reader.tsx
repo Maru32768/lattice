@@ -33,7 +33,7 @@ import { Menu, type MenuItem } from "../ui/Popover";
 import { ActionKey, Icon, Kbd, useKeyTitle } from "../ui/Icon";
 import { Favicon } from "../ui/Favicon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { useCompanion, type CompanionTab } from "./sidePanel";
+import { useCompanion, type CompanionSnapshot, type CompanionTab } from "./sidePanel";
 import { CompanionPanel, InfoPane, SummaryPane, TldrCard, busy } from "./CompanionPanel";
 import { TypographyButton } from "./TypographyPopover";
 import { NotePanel, addToNote, useHasNote } from "./NotePanel";
@@ -670,6 +670,7 @@ export function Reader({
   groupRequest,
   summaryRequest,
   site,
+  initialCompanion,
 }: {
   /** Whose place this Reader keeps across a remount. */
   tabId: number;
@@ -700,6 +701,8 @@ export function Reader({
   summaryRequest: number;
   /** The study site the article was kept from, if any. */
   site: StudySiteRow | null;
+  /** Companion panel state seeded when this tab arrives from another window. */
+  initialCompanion?: CompanionSnapshot;
 }) {
   const t = useT();
   const vocabQuery = useQuery(vocabListQueryOptions());
@@ -713,7 +716,7 @@ export function Reader({
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
   /** The sentence whose other language is shown under its block. */
   const [pop, setPop] = useState<{ block: number; piece: number } | null>(null);
-  const companion = useCompanion(tabId, READER_TABS);
+  const companion = useCompanion(tabId, READER_TABS, initialCompanion);
   const learnPane = useLearning(view);
   /** Read near the end: a place to stop and check what was understood. */
   const [atEnd, setAtEnd] = useState(false);

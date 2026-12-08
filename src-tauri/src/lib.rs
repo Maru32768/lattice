@@ -1849,9 +1849,37 @@ async fn exercise_hint(app: State<'_, App>, article_id: i64, level: u8, stuck_no
     learning::exercise_hint(&app.store, &app.providers.llm, &app.chat_llm, article_id, level, stuck_note.as_deref()).await
 }
 
+#[derive(Clone, serde::Serialize)]
+struct ChatSettledEvent {
+    #[serde(rename = "sendId")]
+    send_id: String,
+    #[serde(rename = "threadId", skip_serializing_if = "Option::is_none")]
+    thread_id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<ChatMessage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
 #[tauri::command]
-async fn chat_ask(app: State<'_, App>, thread_id: Option<i64>, question: String, scope: Scope, llm: Option<ChainEntry>) -> Result<ChatMessage, String> {
-    app.chat(thread_id, &question, scope, llm).await
+async fn chat_ask(
+    handle: tauri::AppHandle,
+    app: State<'_, App>,
+    thread_id: Option<i64>,
+    question: String,
+    scope: Scope,
+    llm: Option<ChainEntry>,
+    request_id: Option<String>,
+) -> Result<ChatMessage, String> {
+    let res = app.chat(thread_id, &question, scope, llm).await;
+    if let Some(send_id) = request_id {
+        let payload = match &res {
+            Ok(m) => ChatSettledEvent { send_id, thread_id: Some(m.thread_id), message: Some(m.clone()), error: None },
+            Err(e) => ChatSettledEvent { send_id, thread_id: None, message: None, error: Some(e.clone()) },
+        };
+        let _ = handle.emit("chat-settled", payload);
+    }
+    res
 }
 
 #[tauri::command(async)]
@@ -2555,6 +2583,7 @@ pub fn run() {
         .manage(badge::Badge::default())
         .manage(tabdrag::TabDrag::default())
         .manage(popout::Spare::default())
+        .manage(popout::ReservedLabels::default())
         .manage(mobile::MobileServer::default())
         .manage(mcp::McpServer::default())
         .register_asynchronous_uri_scheme_protocol(browser::PDF_SCHEME, |ctx, request, responder| {
@@ -2802,6 +2831,8 @@ pub fn run() {
             browser::overlay_key,
             browser::overlay_ask,
             browser::overlay_print,
+            popout::reserve_doc_label,
+            popout::release_doc_label,
             popout::open_window,
             popout::close_window,
             popout::window_ready,

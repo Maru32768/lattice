@@ -5,10 +5,13 @@ import {
   activate,
   activeTab,
   allTabs,
+  applyTransferHandoff,
+  askTab,
   close,
   closePane,
   closeWhere,
   cycle,
+  docFromTransfer,
   docOf,
   dropOn,
   even,
@@ -24,14 +27,17 @@ import {
   panes,
   parse,
   parseDesk,
+  parseTransfer,
   pickReaderLang,
   resize,
   serialize,
   single,
   split,
+  stripTab,
   swap,
   tabById,
   toggleZoom,
+  transferOf,
   unzoom,
   webviewKeys,
   type PageTab,
@@ -476,10 +482,17 @@ test("serialize round-trips the tree, drops runtime page state, and rejects othe
     "a layout saved before keys gets a fresh one",
   );
   assert.equal(parse("nonsense"), null);
-  assert.equal(parse(JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ kind: "video", id: 2 }] }, focused: 1 })), null);
-  const fixed = parse(JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ kind: "reader", id: 2, articleId: 5 }], active: 99 }, focused: 42 }))!;
-  assert.equal(fixed.focused, 1, "an unknown focused pane falls back to the first");
-  assert.equal(panes(fixed.root)[0].active, 2, "an unknown active tab falls back to the first");
+  assert.equal(parse(JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ kind: "video", id: 2 }], active: 2 }, focused: 1 })), null);
+  assert.equal(
+    parse(JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ kind: "reader", id: 2, articleId: 5 }], active: 99 }, focused: 1 })),
+    null,
+    "an unknown active tab is rejected",
+  );
+  assert.equal(
+    parse(JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ kind: "reader", id: 2, articleId: 5 }], active: 2 }, focused: 42 })),
+    null,
+    "an unknown focused pane is rejected",
+  );
 });
 
 test("a page keeps its webview key when replaced in place, and docOf carries it to another pane or window", () => {
@@ -570,7 +583,7 @@ test("serialize keeps what the view tabs show, not what they were last asked, an
       { kind: "jobs" },
     ],
   );
-  const stored = (tab: object) => JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ id: 2, ...tab }] }, focused: 1 });
+  const stored = (tab: object) => JSON.stringify({ root: { kind: "pane", id: 1, tabs: [{ id: 2, ...tab }], active: 2 }, focused: 1 });
   assert.deepEqual(docOf(allTabs(parse(stored({ kind: "settings", section: "provider" }))!)[0]), { kind: "settings" }, "an old section id");
   assert.deepEqual(
     docOf(allTabs(parse(serialize(openTool(single(), { kind: "research", threadId: 4, draft: "unsent" })))!)[0]),
@@ -625,4 +638,139 @@ test("pad: one tab per workbench, opened again it comes to the front; it round-t
   assert.deepEqual(picture(desk), picture(back));
   assert.notEqual(webviewKeys(desk)[0], key);
   assert.deepEqual(picture(parseDesk(null)), [""]);
+});
+
+test("transitions are pure when given a deterministic key generator (no hidden module counters)", () => {
+  let a = 0;
+  let b = 0;
+  const keyA = () => `k${++a}`;
+  const keyB = () => `k${++b}`;
+  const run = (createKey: () => string) => {
+    let l = single();
+    l = open(l, { kind: "reader", articleId: 1, focus: { block: 2, label: "cite", terms: ["x"], tone: "cite" } }, "active", undefined, undefined, createKey);
+    l = open(l, page("https://a.example/"), "new", undefined, undefined, createKey);
+    l = openBehind(l, page("https://b.example/"), 2, createKey);
+    l = openTool(l, { kind: "settings", section: "ai" }, undefined, createKey);
+    l = askTab(l, activeTab(focusedPane(l))!.id, { section: "data", block: "backup" });
+    return l;
+  };
+  assert.deepEqual(run(keyA), run(keyB));
+});
+
+test("tab contracts: runtime, transfer, and persisted shapes round-trip their intended fields", () => {
+  let l = single();
+  const key = () => "pagekey1";
+  l = open(l, reader(10), "active", undefined, undefined, key);
+  l = open(l, { kind: "page", url: "https://example.com/p", title: "P", saved: 10 }, "new", undefined, undefined, key);
+  l = pickReaderLang(l, 2, { mode: "translated", percent: 80 }, { mode: "mixed", percent: 70 });
+  l = openTool(l, { kind: "research", threadId: 5, scopeKey: "all", quote: "ignored on transfer" }, undefined, key);
+
+  const readerTab = tabById(l, 2)!.tab;
+  const pageTab = tabById(l, 3)!.tab;
+  const chatTab = tabById(l, 4)!.tab;
+
+  // Transfer carries readerLang, open companion, draft, pending, and page webview key; strips runtime ids and quotes.
+  const readerTransfer = transferOf(readerTab, { companion: { open: true, tab: "summary" } });
+  assert.deepEqual(readerTransfer, {
+    kind: "reader",
+    articleId: 10,
+    readerLang: { mode: "translated", percent: 80 },
+    companion: { open: true, tab: "summary" },
+  });
+  const parsedReaderTransfer = parseTransfer({ ...readerTransfer, domNode: {}, onClick: () => {} })!;
+  assert.deepEqual(parsedReaderTransfer, readerTransfer, "parseTransfer strips non-contract fields");
+  const openedReader = activeTab(focusedPane(open(single(), docFromTransfer(parsedReaderTransfer), "new")))!;
+  assert.equal(openedReader.kind, "reader");
+  if (openedReader.kind === "reader") {
+    assert.deepEqual(openedReader.readerLang, { mode: "translated", percent: 80 });
+    assert.deepEqual(openedReader.companion, { open: true, tab: "summary" });
+  }
+
+  const pageTransfer = transferOf(pageTab, { companion: { open: true, tab: "note" } });
+  assert.deepEqual(pageTransfer, {
+    kind: "page",
+    url: "https://example.com/p",
+    title: "P",
+    saved: 10,
+    key: "pagekey1",
+    readerLang: { mode: "mixed", percent: 70 },
+    companion: { open: true, tab: "note" },
+  });
+  assert.deepEqual(parseTransfer(pageTransfer), pageTransfer);
+
+  const chatTransfer = transferOf(chatTab, { draft: "unsent", pending: { id: "s1", question: "still running" } });
+  assert.deepEqual(chatTransfer, {
+    kind: "research",
+    threadId: 5,
+    scopeKey: "all",
+    draft: "unsent",
+    pending: { id: "s1", question: "still running" },
+  });
+  assert.deepEqual(parseTransfer(chatTransfer), chatTransfer);
+  assert.equal(parseTransfer({ kind: "reader", articleId: "bad" }), null);
+  assert.equal(parseTransfer({ kind: "reader", articleId: 1, readerLang: { mode: "invalid", percent: 50 } }), null);
+  assert.equal(parseTransfer({ kind: "reader", articleId: 1, companion: { open: true, tab: "bogus" } }), null);
+
+  // Persisted shape keeps readerLang and drops transient companion/pending/quote/ask.
+  const persistedReader = stripTab(openedReader);
+  assert.deepEqual(persistedReader, { kind: "reader", id: 2, articleId: 10, readerLang: { mode: "translated", percent: 80 } });
+  const roundTripped = parse(serialize(open(single(), docFromTransfer(parsedReaderTransfer), "new")))!;
+  const restoredReader = allTabs(roundTripped)[0];
+  assert.equal(restoredReader?.kind, "reader");
+  if (restoredReader?.kind === "reader") {
+    assert.deepEqual(restoredReader.readerLang, { mode: "translated", percent: 80 });
+    assert.equal(restoredReader.companion, undefined, "companion panel is transfer-only, not persisted across restarts");
+  }
+
+  // One-shot handoff merges companion / pending onto a new document window's restored layout.
+  const withHandoff = applyTransferHandoff(roundTripped, readerTransfer);
+  const handoffTab = allTabs(withHandoff)[0];
+  assert.equal(handoffTab?.kind === "reader" && handoffTab.companion?.tab, "summary");
+  const desk = parseDesk(serialize(l), () => "freshkey");
+  assert.deepEqual(webviewKeys(desk), ["freshkey"]);
+});
+
+test("parse rejects invalid split sizes, duplicate ids, and broken active or focused references", () => {
+  const pane = (id: number, tabs: object[], active: number | null) => ({ kind: "pane", id, tabs, active });
+  const splitNode = (id: number, sizes: unknown[], children: object[]) => ({ kind: "split", id, dir: "row", sizes, children });
+
+  // Non-positive split sizes (including [0, 0] which previously normalized to NaN).
+  for (const sizes of [
+    [0, 0],
+    [0, 1],
+    [-0.2, 1.2],
+    [Number.NaN, 1],
+  ]) {
+    const raw = JSON.stringify({ root: splitNode(1, sizes, [pane(2, [], null), pane(3, [], null)]), focused: 2 });
+    assert.equal(parse(raw), null, `sizes ${JSON.stringify(sizes)} must be rejected`);
+  }
+
+  // Duplicate ids across panes, splits, or tabs.
+  assert.equal(parse(JSON.stringify({ root: splitNode(1, [0.5, 0.5], [pane(2, [], null), pane(2, [], null)]), focused: 2 })), null, "duplicate pane id");
+  assert.equal(
+    parse(
+      JSON.stringify({
+        root: pane(
+          1,
+          [
+            { kind: "reader", id: 2, articleId: 1 },
+            { kind: "reader", id: 2, articleId: 2 },
+          ],
+          2,
+        ),
+        focused: 1,
+      }),
+    ),
+    null,
+    "duplicate tab id",
+  );
+  assert.equal(parse(JSON.stringify({ root: pane(1, [{ kind: "reader", id: 1, articleId: 1 }], 1), focused: 1 })), null, "tab id colliding with pane id");
+  assert.equal(
+    parse(JSON.stringify({ root: splitNode(1, [0.5, 0.5], [pane(2, [], null), pane(3, [], null)]), focused: 1 })),
+    null,
+    "focused pointing at a split instead of a pane",
+  );
+  assert.equal(parse(JSON.stringify({ root: pane(1, [], 2), focused: 1 })), null, "non-null active on an empty pane");
+  assert.equal(parse(JSON.stringify({ root: pane(1, [{ kind: "reader", id: 2, articleId: 1 }], null), focused: 1 })), null, "null active on a non-empty pane");
+  assert.equal(parse(JSON.stringify({ root: pane(0, [], null), focused: 0 })), null, "non-positive id");
 });

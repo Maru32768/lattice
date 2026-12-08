@@ -248,6 +248,7 @@ export class MultiWindowRig {
     // Reserve the label synchronously before any await so concurrent openWindow calls with the same label cannot race.
     const entry: WindowEntry = { label, page: null, errors: [], ready: false };
     this.windows.set(label, entry);
+    this.backend.setWindowOpen(label, true);
 
     let page: Page | null = null;
     try {
@@ -265,6 +266,7 @@ export class MultiWindowRig {
         }
         if (this.windows.get(label) === entry) {
           this.windows.delete(label);
+          this.backend.setWindowOpen(label, false);
           this.dropPending(label);
         }
       });
@@ -305,6 +307,7 @@ export class MultiWindowRig {
     } catch (e) {
       if (this.windows.get(label) === entry) {
         this.windows.delete(label);
+        this.backend.setWindowOpen(label, false);
         this.dropPending(label);
       }
       if (page && !page.isClosed()) {

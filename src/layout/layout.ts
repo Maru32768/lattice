@@ -13,10 +13,25 @@ export type Dir = "row" | "column";
 export type Zone = "center" | "left" | "right" | "top" | "bottom";
 export type Side = "left" | "right" | "up" | "down";
 
+/** The tabs of the right companion beside a document. */
+export type CompanionTab = "note" | "summary" | "learn" | "info" | "stickies";
+
 /** The Reader's 原文 / 混在 NN% / 訳文. */
 export interface ReaderLang {
   mode: LanguageMode;
   percent: number;
+}
+
+/** Companion panel state transferred with a Reader or Page tab across windows. */
+export interface CompanionState {
+  open: boolean;
+  tab: CompanionTab;
+}
+
+/** In-flight chat question transferred with a conversation tab across windows. */
+export interface PendingChat {
+  id: string;
+  question: string;
 }
 
 export interface ReaderTab {
@@ -26,6 +41,8 @@ export interface ReaderTab {
   focus?: Focus;
   /** This tab's Reader language; none follows the last one picked. */
   readerLang?: ReaderLang;
+  /** Initial companion panel state seeded when a tab arrives from another window. */
+  companion?: CompanionState;
   /** The webview of the Page this Reader replaced, hidden meanwhile: the tab's Page comes back in it without being created and loaded again. */
   page?: Pick<PageTab, "key" | "seq" | "url" | "saved">;
   /** The tab this one was opened behind (`openBehind`): its later ones go after this, in click order. */
@@ -60,14 +77,16 @@ export interface PageTab {
   opener?: Id;
   /** The Reader language of the tab, kept while it shows a page. */
   readerLang?: ReaderLang;
+  /** Initial companion panel state seeded when a tab arrives from another window. */
+  companion?: CompanionState;
 }
 
 export type KnowledgeTab = "concepts" | "vocab";
 
 /** The tabs that are no document: the app's own views, opened as tabs like any other (design-review §43). */
 export type ToolDoc =
-  /** A conversation over the library; `quote` goes into its input. `draft`: the unsent input of a tab moved from another window. */
-  | { kind: "research"; threadId?: number | null; scopeKey?: string; quote?: string; draft?: string }
+  /** A conversation over the library; `quote` goes into its input. `draft` and `pending`: unsent or in-flight input of a tab moved from another window. */
+  | { kind: "research"; threadId?: number | null; scopeKey?: string; quote?: string; draft?: string; pending?: PendingChat }
   /** `concept`: the name the concepts are filtered by as it opens. */
   | { kind: "knowledge"; tab?: KnowledgeTab; concept?: string }
   /** `block`: the setting within the section to scroll to. */
@@ -91,9 +110,65 @@ export type Where = "active" | "new" | "behind";
 
 /** What to open: a Reader of an article, or a Page of a URL (`key`: the webview of a tab moved from another window). */
 export type Doc =
-  | { kind: "reader"; articleId: number; focus?: Omit<Focus, "seq"> }
-  | { kind: "page"; url: string; focus?: string; title?: string; saved?: number | null; key?: string; edit?: boolean }
+  | { kind: "reader"; articleId: number; focus?: Omit<Focus, "seq">; readerLang?: ReaderLang; companion?: CompanionState }
+  | {
+      kind: "page";
+      url: string;
+      focus?: string;
+      title?: string;
+      saved?: number | null;
+      key?: string;
+      edit?: boolean;
+      readerLang?: ReaderLang;
+      companion?: CompanionState;
+    }
   | ToolDoc;
+
+/** Cross-window transfer payload: serializable tab state only (no DOM nodes, callbacks, or window-local ids). */
+export type TabTransfer =
+  | { kind: "reader"; articleId: number; readerLang?: ReaderLang; companion?: CompanionState }
+  | { kind: "page"; url: string; title: string; saved: number | null; key: string; readerLang?: ReaderLang; companion?: CompanionState }
+  | { kind: "research"; threadId?: number | null; scopeKey?: string; draft?: string; pending?: PendingChat }
+  | { kind: "knowledge"; tab?: KnowledgeTab; concept?: string }
+  | { kind: "settings"; section?: SettingsSection }
+  | { kind: "feeds" }
+  | { kind: "import"; tab?: ImportTab }
+  | { kind: "organize" }
+  | { kind: "jobs" }
+  | { kind: "pad"; workbenchId: number };
+
+/** Persisted tab schema stored in localStorage and workbench layouts (transient requests and in-flight state dropped). */
+export type PersistedTab =
+  | { kind: "reader"; id: Id; articleId: number; readerLang?: ReaderLang }
+  | { kind: "page"; id: Id; key: string; url: string; title: string; saved: number | null; readerLang?: ReaderLang }
+  | { kind: "research"; id: Id; threadId: number | null; scopeKey?: string; draft?: string }
+  | { kind: "knowledge"; id: Id; tab?: KnowledgeTab }
+  | { kind: "import"; id: Id; tab?: ImportTab }
+  | { kind: "settings"; id: Id; section?: SettingsSection }
+  | { kind: "pad"; id: Id; workbenchId: number }
+  | { kind: "feeds" | "organize" | "jobs"; id: Id };
+
+export interface PersistedPane {
+  kind: "pane";
+  id: Id;
+  active: Id | null;
+  tabs: PersistedTab[];
+}
+
+export interface PersistedSplit {
+  kind: "split";
+  id: Id;
+  dir: Dir;
+  children: PersistedNode[];
+  sizes: number[];
+}
+
+export type PersistedNode = PersistedPane | PersistedSplit;
+
+export interface PersistedWorkspace {
+  root: PersistedNode;
+  focused: Id;
+}
 
 /** A fresh webview key: time plus a random tail, in the characters a webview label allows. */
 export const newKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -101,18 +176,72 @@ export const newKey = () => Date.now().toString(36) + Math.random().toString(36)
 /** The tab as a `Doc` to open elsewhere (another pane or window); a page keeps its webview. */
 export function docOf(t: Tab): Doc {
   if (t.kind === "reader") {
-    return { kind: "reader", articleId: t.articleId };
+    return { kind: "reader", articleId: t.articleId, ...(t.readerLang && { readerLang: t.readerLang }) };
   }
   if (t.kind === "page") {
-    return { kind: "page", url: t.url, title: t.title, saved: t.saved, key: t.key };
+    return { kind: "page", url: t.url, title: t.title, saved: t.saved, key: t.key, ...(t.readerLang && { readerLang: t.readerLang }) };
   }
   const { id: _id, opener: _opener, ask: _ask, ...doc } = t;
   if (doc.kind === "research") {
     // What it was asked went into its input here.
-    const { quote: _quote, ...rest } = doc;
+    const { quote: _quote, pending: _pending, ...rest } = doc;
     return rest;
   }
   return doc;
+}
+
+/** Builds the cross-window transfer payload for `t`, merging window-local draft, pending chat, and companion panel state. */
+export function transferOf(t: Tab, extras?: { draft?: string; pending?: PendingChat; companion?: CompanionState }): TabTransfer {
+  if (t.kind === "reader") {
+    const companion = extras?.companion ?? t.companion;
+    return {
+      kind: "reader",
+      articleId: t.articleId,
+      ...(t.readerLang && { readerLang: { mode: t.readerLang.mode, percent: t.readerLang.percent } }),
+      ...(companion && { companion: { open: companion.open, tab: companion.tab } }),
+    };
+  }
+  if (t.kind === "page") {
+    const companion = extras?.companion ?? t.companion;
+    return {
+      kind: "page",
+      url: t.url,
+      title: t.title,
+      saved: t.saved,
+      key: t.key,
+      ...(t.readerLang && { readerLang: { mode: t.readerLang.mode, percent: t.readerLang.percent } }),
+      ...(companion && { companion: { open: companion.open, tab: companion.tab } }),
+    };
+  }
+  if (t.kind === "research") {
+    const draft = extras?.draft || t.draft;
+    const pending = extras?.pending ?? t.pending;
+    return {
+      kind: "research",
+      ...(t.threadId !== undefined && { threadId: t.threadId }),
+      ...(t.scopeKey !== undefined && { scopeKey: t.scopeKey }),
+      ...(draft ? { draft } : {}),
+      ...(pending ? { pending: { id: pending.id, question: pending.question } } : {}),
+    };
+  }
+  if (t.kind === "knowledge") {
+    return { kind: "knowledge", ...(t.tab && { tab: t.tab }), ...(t.concept && { concept: t.concept }) };
+  }
+  if (t.kind === "settings") {
+    return { kind: "settings", ...(t.section && { section: t.section }) };
+  }
+  if (t.kind === "import") {
+    return { kind: "import", ...(t.tab && { tab: t.tab }) };
+  }
+  if (t.kind === "pad") {
+    return { kind: "pad", workbenchId: t.workbenchId };
+  }
+  return { kind: t.kind };
+}
+
+/** Converts a validated cross-window transfer payload into a `Doc` that `open()` can materialize. */
+export function docFromTransfer(t: TabTransfer): Doc {
+  return t;
 }
 
 export interface Pane {
@@ -142,6 +271,8 @@ export interface Workspace {
   focused: Id;
   /** Next pane or tab id. */
   next: Id;
+  /** Monotonic request counter for Reader focus jumps and tool tab asks. Not saved. */
+  askSeq: number;
   /** The pane alone on screen (tmux's zoom), always the focused one. Not saved. */
   zoomed?: Id;
   /** The pane focused before this one. Not saved. */
@@ -151,7 +282,7 @@ export interface Workspace {
 /** A child of a split is never thinner than this fraction of it. */
 export const MIN_SIZE = 0.15;
 
-export const single = (): Workspace => ({ root: { kind: "pane", id: 1, tabs: [], active: null }, focused: 1, next: 2 });
+export const single = (): Workspace => ({ root: { kind: "pane", id: 1, tabs: [], active: null }, focused: 1, next: 2, askSeq: 0 });
 
 // ---- queries ------------------------------------------------------------------------------------
 
@@ -244,19 +375,22 @@ export const toggleZoom = (l: Workspace): Workspace => ({ ...l, zoomed: l.zoomed
 
 export const unzoom = (l: Workspace): Workspace => (l.zoomed == null ? l : { ...l, zoomed: undefined });
 
-/**
- * Numbers the Reader's jump requests across this window. A tab's Reader keeps its place under the seq it was asked for
- * (useReadingPlace) and goes back there for an equal one, and a tab that was a page in between no longer has the seq its
- * Reader had. A focus is not saved, so a window's own count never meets one from before a restart.
- */
-let jumps = 0;
+type ToolPatch = ToolTab extends infer T ? (T extends ToolTab ? Partial<Omit<T, "kind" | "id">> : never) : never;
 
-/** A new `ask` for a tool tab. */
-export const nextAsk = () => ++jumps;
+/** Updates tool tab `tab` with `patch` and bumps the workspace's monotonic `ask` sequence. */
+export function askTab(l: Workspace, tab: Id, patch: ToolPatch): Workspace {
+  const hit = tabById(l, tab);
+  if (!hit || hit.tab.kind === "reader" || hit.tab.kind === "page") {
+    return l;
+  }
+  const askSeq = l.askSeq + 1;
+  return { ...replaceTab(l, { ...hit.tab, ...patch, ask: askSeq } as Tab), askSeq };
+}
 
-function tabFor(doc: Doc, id: Id, prev?: Tab): Tab {
+function tabFor(doc: Doc, id: Id, askSeq: number, prev?: Tab, createKey: () => string = newKey): { tab: Tab; askSeq: number } {
   if (doc.kind !== "reader" && doc.kind !== "page") {
-    return { ...doc, id, ask: nextAsk() };
+    const nextSeq = askSeq + 1;
+    return { tab: { ...doc, id, ask: nextSeq }, askSeq: nextSeq };
   }
   // A page still loading may yet turn out to be another page (a redirect, a link followed before its first load ended).
   const kept =
@@ -265,30 +399,47 @@ function tabFor(doc: Doc, id: Id, prev?: Tab): Tab {
       : prev?.kind === "reader"
         ? prev.page
         : undefined;
-  const readerLang = prev?.kind === "reader" || prev?.kind === "page" ? prev.readerLang : undefined;
+  const readerLang = doc.readerLang ?? (prev?.kind === "reader" || prev?.kind === "page" ? prev.readerLang : undefined);
+  const companion = doc.companion;
   if (doc.kind === "reader") {
-    return { kind: "reader", id, articleId: doc.articleId, focus: doc.focus && { ...doc.focus, seq: ++jumps }, page: kept, readerLang };
+    const nextSeq = doc.focus ? askSeq + 1 : askSeq;
+    return {
+      tab: {
+        kind: "reader",
+        id,
+        articleId: doc.articleId,
+        focus: doc.focus && { ...doc.focus, seq: nextSeq },
+        page: kept,
+        readerLang,
+        ...(companion && { companion }),
+      },
+      askSeq: nextSeq,
+    };
   }
   // A page replacing a page, or a Reader that replaced one, keeps the webview; one arriving from another window brings its own.
   const own = doc.key && prev?.kind !== "page" ? undefined : kept;
-  const key = own?.key ?? doc.key ?? newKey();
+  const key = own?.key ?? doc.key ?? createKey();
   const seq = (own?.seq ?? 0) + 1;
   // That page comes back at the URL it had moved on to (a redirect, an anchor), which the webview shows unless the page moved
   // again while hidden. Another article loads in its webview, as does a PDF's saved original in place of the PDF's own URL.
   const fromReader = prev?.kind === "reader" && own !== undefined && samePage(own, doc) && isPdfPage(own.url) === isPdfPage(doc.url);
   return {
-    kind: "page",
-    id,
-    key,
-    url: fromReader ? own.url : doc.url,
-    title: doc.title ?? "",
-    seq,
-    fromReader,
-    focus: doc.focus,
-    edit: doc.edit,
-    loading: true,
-    saved: doc.saved ?? null,
-    readerLang,
+    tab: {
+      kind: "page",
+      id,
+      key,
+      url: fromReader ? own.url : doc.url,
+      title: doc.title ?? "",
+      seq,
+      fromReader,
+      focus: doc.focus,
+      edit: doc.edit,
+      loading: true,
+      saved: doc.saved ?? null,
+      readerLang,
+      ...(companion && { companion }),
+    },
+    askSeq,
   };
 }
 
@@ -321,43 +472,46 @@ export const isManageTab = (t: Tab | undefined): t is ToolTab => t != null && SI
  * A work view (conversation, workbench pad) is not replaced by a document: that goes to another pane's
  * document, else to the pane's tab already showing it, else to a new tab after the view.
  */
-export function open(l: Workspace, doc: Doc, where: Where = "active", pane = l.focused, index?: number): Workspace {
+export function open(l: Workspace, doc: Doc, where: Where = "active", pane = l.focused, index?: number, createKey: () => string = newKey): Workspace {
   const have = openOf(l, doc);
   if (have) {
     // Feeds with no URL to find has nothing to ask: the tab comes as it is, what is typed in it kept.
-    const asked = doc.kind === "feeds" && !doc.initialUrl ? { initialUrl: undefined } : { ask: nextAsk() };
-    return activate(replaceTab(l, { ...have, ...doc, id: have.id, ...asked } as Tab), have.id);
+    if (doc.kind === "feeds" && !doc.initialUrl) {
+      return activate(replaceTab(l, { ...have, ...doc, id: have.id, initialUrl: undefined }), have.id);
+    }
+    const askSeq = l.askSeq + 1;
+    return activate({ ...replaceTab(l, { ...have, ...doc, id: have.id, ask: askSeq } as Tab), askSeq }, have.id);
   }
   const p = paneById(l, pane) ?? focusedPane(l);
   const cur = activeTab(p);
   if (where === "active" && isWorkTab(cur) && (doc.kind === "reader" || doc.kind === "page")) {
     const other = panes(l.root).find((x) => x.id !== p.id && !isTool(activeTab(x)));
     if (other) {
-      return open(l, doc, "active", other.id);
+      return open(l, doc, "active", other.id, undefined, createKey);
     }
     const there = p.tabs.find((t) => shows(t, doc));
-    return there ? focus(activate(l, there.id), p.id) : open(l, doc, "new", p.id);
+    return there ? focus(activate(l, there.id), p.id) : open(l, doc, "new", p.id, undefined, createKey);
   }
   if (cur && where === "behind") {
-    return openBehind(l, doc, cur.id);
+    return openBehind(l, doc, cur.id, createKey);
   }
   if (cur && where === "active") {
     if (shows(cur, doc)) {
       return focus(l, p.id);
     }
-    const tab = tabFor(doc, cur.id, cur);
-    return focus(replacePane(l, { ...p, tabs: p.tabs.map((t) => (t.id === cur.id ? tab : t)) }), p.id);
+    const { tab, askSeq } = tabFor(doc, cur.id, l.askSeq, cur, createKey);
+    return focus({ ...replacePane(l, { ...p, tabs: p.tabs.map((t) => (t.id === cur.id ? tab : t)) }), askSeq }, p.id);
   }
-  const tab = tabFor(doc, l.next);
+  const { tab, askSeq } = tabFor(doc, l.next, l.askSeq, undefined, createKey);
   const at = index ?? (cur ? p.tabs.indexOf(cur) + 1 : p.tabs.length);
-  return focus({ ...replacePane(l, { ...p, tabs: p.tabs.toSpliced(at, 0, tab), active: tab.id }), next: l.next + 1 }, p.id);
+  return focus({ ...replacePane(l, { ...p, tabs: p.tabs.toSpliced(at, 0, tab), active: tab.id }), next: l.next + 1, askSeq }, p.id);
 }
 
 /**
  * A document opened from tab `source` without leaving it (a middle-clicked link or row): after `source` and the tabs
  * opened behind it before, so several line up in the order they were clicked. Neither the active tab nor focus moves.
  */
-export function openBehind(l: Workspace, doc: Doc, source: Id): Workspace {
+export function openBehind(l: Workspace, doc: Doc, source: Id, createKey: () => string = newKey): Workspace {
   const hit = tabById(l, source);
   if (!hit) {
     return l;
@@ -367,8 +521,9 @@ export function openBehind(l: Workspace, doc: Doc, source: Id): Workspace {
   while (at < pane.tabs.length && pane.tabs[at]?.opener === source) {
     at++;
   }
-  const tab: Tab = { ...tabFor(doc, l.next), opener: source };
-  return { ...replacePane(l, { ...pane, tabs: pane.tabs.toSpliced(at, 0, tab) }), next: l.next + 1 };
+  const { tab: created, askSeq } = tabFor(doc, l.next, l.askSeq, undefined, createKey);
+  const tab: Tab = { ...created, opener: source };
+  return { ...replacePane(l, { ...pane, tabs: pane.tabs.toSpliced(at, 0, tab) }), next: l.next + 1, askSeq };
 }
 
 export function activate(l: Workspace, tab: Id): Workspace {
@@ -544,13 +699,13 @@ export function replaceTab(l: Workspace, tab: Tab): Workspace {
  * Shows the tab of `doc`'s kind, updated to `doc` and asked again, when this window has one and the kind is a singleton;
  * else opens `doc` in a new tab of the focused pane, or in a pane split off beside the document it shows (`beside`).
  */
-export function openTool(l: Workspace, doc: ToolDoc, beside?: Dir): Workspace {
+export function openTool(l: Workspace, doc: ToolDoc, beside?: Dir, createKey: () => string = newKey): Workspace {
   const cur = activeTab(focusedPane(l));
   if (beside && cur && !isTool(cur) && !singletonOf(l, doc.kind)) {
     const s = split(l, l.focused, beside);
-    return open(s, doc, "new", s.focused);
+    return open(s, doc, "new", s.focused, undefined, createKey);
   }
-  return open(l, doc, "new");
+  return open(l, doc, "new", l.focused, undefined, createKey);
 }
 
 /** Changes a page tab (a navigation, a title, the Index state); nothing when the tab is gone or a Reader now. */
@@ -596,9 +751,7 @@ export function navigated(l: Workspace, tab: Id, e: { url: string; loading: bool
 /** The main window's layout; a pop-out's lives under its own key (`windows.ts`). */
 export const LAYOUT_KEY = "lattice.layout";
 
-type Stored = { root: unknown; focused: unknown };
-
-function strip(n: Node): unknown {
+function strip(n: Node): PersistedNode {
   if (n.kind === "split") {
     return { kind: "split", id: n.id, dir: n.dir, children: n.children.map(strip), sizes: n.sizes };
   }
@@ -610,20 +763,35 @@ function strip(n: Node): unknown {
   };
 }
 
-/** What of a tab lasts: what it shows, not what it was last asked to do. */
-function stripTab(t: Tab): unknown {
+/** What of a tab lasts across restarts: what it shows and its Reader language, not transient requests or in-flight state. */
+export function stripTab(t: Tab): PersistedTab {
   switch (t.kind) {
     case "reader":
-      return { kind: "reader", id: t.id, articleId: t.articleId };
+      return { kind: "reader", id: t.id, articleId: t.articleId, ...(t.readerLang && { readerLang: t.readerLang }) };
     case "page":
-      return { kind: "page", id: t.id, key: t.key, url: t.url, title: t.title, saved: t.saved };
+      return {
+        kind: "page",
+        id: t.id,
+        key: t.key,
+        url: t.url,
+        title: t.title,
+        saved: t.saved,
+        ...(t.readerLang && { readerLang: t.readerLang }),
+      };
     case "research":
-      return { kind: t.kind, id: t.id, threadId: t.threadId ?? null, scopeKey: t.scopeKey, draft: t.draft };
+      return {
+        kind: t.kind,
+        id: t.id,
+        threadId: t.threadId ?? null,
+        ...(t.scopeKey !== undefined && { scopeKey: t.scopeKey }),
+        ...(t.draft !== undefined && { draft: t.draft }),
+      };
     case "knowledge":
+      return { kind: "knowledge", id: t.id, ...(t.tab !== undefined && { tab: t.tab }) };
     case "import":
-      return { kind: t.kind, id: t.id, tab: t.tab };
+      return { kind: "import", id: t.id, ...(t.tab !== undefined && { tab: t.tab }) };
     case "settings":
-      return { kind: t.kind, id: t.id, section: t.section };
+      return { kind: t.kind, id: t.id, ...(t.section !== undefined && { section: t.section }) };
     case "pad":
       return { kind: t.kind, id: t.id, workbenchId: t.workbenchId };
     case "feeds":
@@ -635,6 +803,134 @@ function stripTab(t: Tab): unknown {
 
 const SECTION_IDS: readonly string[] = ["general", "ai", "collect", "keyboard", "data"] satisfies SettingsSection[];
 const IMPORT_TABS: readonly string[] = ["urls", "markdown", "pdf"] satisfies ImportTab[];
+const LANG_MODES: readonly string[] = ["original", "mixed", "translated"] satisfies LanguageMode[];
+const COMPANION_TABS: readonly string[] = ["note", "summary", "learn", "info", "stickies"] satisfies CompanionTab[];
+
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isId = (v: unknown): v is Id => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+const isStr = (v: unknown): v is string => typeof v === "string";
+
+function parseReaderLang(v: unknown): ReaderLang | null {
+  if (typeof v !== "object" || v === null) {
+    return null;
+  }
+  const o = v as Record<string, unknown>;
+  if (!isStr(o.mode) || !LANG_MODES.includes(o.mode) || !isNum(o.percent)) {
+    return null;
+  }
+  return { mode: o.mode as LanguageMode, percent: Math.max(0, Math.min(100, Math.round(o.percent))) };
+}
+
+function parseCompanion(v: unknown): CompanionState | null {
+  if (typeof v !== "object" || v === null) {
+    return null;
+  }
+  const o = v as Record<string, unknown>;
+  if (typeof o.open !== "boolean" || !isStr(o.tab) || !COMPANION_TABS.includes(o.tab)) {
+    return null;
+  }
+  return { open: o.open, tab: o.tab as CompanionTab };
+}
+
+function parsePendingChat(v: unknown): PendingChat | null {
+  if (typeof v !== "object" || v === null) {
+    return null;
+  }
+  const o = v as Record<string, unknown>;
+  if (!isStr(o.id) || !o.id || !isStr(o.question) || !o.question) {
+    return null;
+  }
+  return { id: o.id, question: o.question };
+}
+
+/** Validates an incoming cross-window tab transfer payload, dropping any unknown or non-serializable fields. */
+export function parseTransfer(v: unknown): TabTransfer | null {
+  if (typeof v !== "object" || v === null) {
+    return null;
+  }
+  const o = v as Record<string, unknown>;
+  switch (o.kind) {
+    case "reader": {
+      if (!isNum(o.articleId)) {
+        return null;
+      }
+      const readerLang = o.readerLang === undefined ? undefined : parseReaderLang(o.readerLang);
+      const companion = o.companion === undefined ? undefined : parseCompanion(o.companion);
+      if (readerLang === null || companion === null) {
+        return null;
+      }
+      return { kind: "reader", articleId: o.articleId, ...(readerLang && { readerLang }), ...(companion && { companion }) };
+    }
+    case "page": {
+      if (!isStr(o.url)) {
+        return null;
+      }
+      const readerLang = o.readerLang === undefined ? undefined : parseReaderLang(o.readerLang);
+      const companion = o.companion === undefined ? undefined : parseCompanion(o.companion);
+      if (readerLang === null || companion === null) {
+        return null;
+      }
+      return {
+        kind: "page",
+        url: o.url,
+        title: isStr(o.title) ? o.title : "",
+        saved: isNum(o.saved) ? o.saved : null,
+        key: isStr(o.key) ? o.key : "",
+        ...(readerLang && { readerLang }),
+        ...(companion && { companion }),
+      };
+    }
+    case "research": {
+      const pending = o.pending === undefined ? undefined : parsePendingChat(o.pending);
+      if (pending === null) {
+        return null;
+      }
+      return {
+        kind: "research",
+        ...(o.threadId === null || isNum(o.threadId) ? { threadId: o.threadId } : {}),
+        ...(isStr(o.scopeKey) && { scopeKey: o.scopeKey }),
+        ...(isStr(o.draft) && o.draft ? { draft: o.draft } : {}),
+        ...(pending && { pending }),
+      };
+    }
+    case "knowledge":
+      return {
+        kind: "knowledge",
+        ...(o.tab === "concepts" || o.tab === "vocab" ? { tab: o.tab } : {}),
+        ...(isStr(o.concept) && { concept: o.concept }),
+      };
+    case "settings":
+      return { kind: "settings", ...(isStr(o.section) && SECTION_IDS.includes(o.section) ? { section: o.section as SettingsSection } : {}) };
+    case "import":
+      return { kind: "import", ...(isStr(o.tab) && IMPORT_TABS.includes(o.tab) ? { tab: o.tab as ImportTab } : {}) };
+    case "pad":
+      return isNum(o.workbenchId) ? { kind: "pad", workbenchId: o.workbenchId } : null;
+    case "feeds":
+    case "organize":
+    case "jobs":
+      return { kind: o.kind };
+    default:
+      return null;
+  }
+}
+
+/** Merges one-shot transfer-only fields (`companion`, `pending`) onto the matching tab of a newly opened pop-out layout. */
+export function applyTransferHandoff(l: Workspace, transfer: TabTransfer): Workspace {
+  const first = allTabs(l)[0];
+  if (!first || first.kind !== transfer.kind) {
+    return l;
+  }
+  if (first.kind === "reader" && transfer.kind === "reader" && first.articleId === transfer.articleId && transfer.companion) {
+    return replaceTab(l, { ...first, companion: transfer.companion });
+  }
+  if (first.kind === "page" && transfer.kind === "page" && first.url === transfer.url && transfer.companion) {
+    return replaceTab(l, { ...first, companion: transfer.companion });
+  }
+  if (first.kind === "research" && transfer.kind === "research" && transfer.pending) {
+    return replaceTab(l, { ...first, pending: transfer.pending });
+  }
+  return l;
+}
 
 /** A stored tab other than a Reader or Page; null when it is none this version writes. */
 function parseTool(t: Record<string, unknown>, id: Id): ToolTab | null {
@@ -664,60 +960,83 @@ function parseTool(t: Record<string, unknown>, id: Id): ToolTab | null {
   }
 }
 
-export const serialize = (l: Workspace): string => JSON.stringify({ root: strip(l.root), focused: l.focused } satisfies Stored);
+export const serialize = (l: Workspace): string => JSON.stringify({ root: strip(l.root), focused: l.focused } satisfies PersistedWorkspace);
 
-const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const isStr = (v: unknown): v is string => typeof v === "string";
-
-/** `ids` collects every id seen, for the counter. Null when the shape is not one this version wrote. */
-function parseNode(v: unknown, ids: number[]): Node | null {
+/** `seen` enforces unique positive integer ids across nodes and tabs. Null when any invariant is broken. */
+function parseNode(v: unknown, seen: Set<number>, createKey: () => string): Node | null {
   if (typeof v !== "object" || v === null) {
     return null;
   }
   const o = v as Record<string, unknown>;
-  if (!isNum(o.id)) {
+  if (!isId(o.id) || seen.has(o.id)) {
     return null;
   }
-  ids.push(o.id);
+  seen.add(o.id);
   if (o.kind === "split") {
     if (!Array.isArray(o.children) || !Array.isArray(o.sizes) || o.children.length < 2 || o.sizes.length !== o.children.length) {
       return null;
     }
-    const sizes = o.sizes.filter(isNum);
-    if ((o.dir !== "row" && o.dir !== "column") || sizes.length !== o.children.length) {
+    const sizes: number[] = [];
+    for (const raw of o.sizes) {
+      if (!isNum(raw) || raw <= 0) {
+        return null;
+      }
+      sizes.push(raw);
+    }
+    if (o.dir !== "row" && o.dir !== "column") {
       return null;
     }
-    const children = o.children.map((c) => parseNode(c, ids)).filter((c) => c != null);
-    if (children.length !== o.children.length) {
-      return null;
+    const children: Node[] = [];
+    for (const raw of o.children) {
+      const child = parseNode(raw, seen, createKey);
+      if (!child) {
+        return null;
+      }
+      children.push(child);
     }
     const total = sizes.reduce((s, x) => s + x, 0);
+    if (!Number.isFinite(total) || total <= 0) {
+      return null;
+    }
     return { kind: "split", id: o.id, dir: o.dir, children, sizes: sizes.map((x) => x / total) };
   }
   if (o.kind !== "pane" || !Array.isArray(o.tabs)) {
     return null;
   }
   const tabs: Tab[] = [];
-  for (const t of o.tabs as Record<string, unknown>[]) {
-    if (!isNum(t?.id)) {
+  for (const raw of o.tabs) {
+    if (typeof raw !== "object" || raw === null) {
       return null;
     }
-    ids.push(t.id);
+    const t = raw as Record<string, unknown>;
+    if (!isId(t.id) || seen.has(t.id)) {
+      return null;
+    }
+    seen.add(t.id);
     if (t.kind === "reader" && isNum(t.articleId)) {
-      tabs.push({ kind: "reader", id: t.id, articleId: t.articleId });
+      const readerLang = t.readerLang === undefined ? undefined : parseReaderLang(t.readerLang);
+      if (readerLang === null) {
+        return null;
+      }
+      tabs.push({ kind: "reader", id: t.id, articleId: t.articleId, ...(readerLang && { readerLang }) });
     }
     // Layouts written before G52 have no key: the tab gets a fresh webview, as a restored tab does anyway.
     else if (t.kind === "page" && isStr(t.url)) {
+      const readerLang = t.readerLang === undefined ? undefined : parseReaderLang(t.readerLang);
+      if (readerLang === null) {
+        return null;
+      }
       tabs.push({
         kind: "page",
         id: t.id,
-        key: isStr(t.key) ? t.key : newKey(),
+        key: isStr(t.key) && t.key.length > 0 ? t.key : createKey(),
         url: t.url,
         title: isStr(t.title) ? t.title : "",
         seq: 0,
         loading: false,
         // Known before the page loads, so that it opens where its article was left; the load checks it again.
         saved: isNum(t.saved) ? t.saved : null,
+        ...(readerLang && { readerLang }),
       });
     } else {
       const tool = parseTool(t, t.id);
@@ -727,22 +1046,44 @@ function parseNode(v: unknown, ids: number[]): Node | null {
       tabs.push(tool);
     }
   }
-  const active = isNum(o.active) && tabs.some((t) => t.id === o.active) ? o.active : (tabs[0]?.id ?? null);
+  let active: Id | null;
+  if (tabs.length === 0) {
+    if (o.active !== null && o.active !== undefined) {
+      return null;
+    }
+    active = null;
+  } else {
+    if (!isId(o.active) || !tabs.some((t) => t.id === o.active)) {
+      return null;
+    }
+    active = o.active;
+  }
   return { kind: "pane", id: o.id, tabs, active };
 }
 
-export function parse(json: string): Workspace | null {
+export function parse(json: string, createKey: () => string = newKey): Workspace | null {
   try {
-    const s = JSON.parse(json) as Stored;
-    const ids: number[] = [];
-    const root = parseNode(s.root, ids);
+    const raw: unknown = JSON.parse(json);
+    if (typeof raw !== "object" || raw === null) {
+      return null;
+    }
+    const s = raw as { root?: unknown; focused?: unknown };
+    const seen = new Set<number>();
+    const root = parseNode(s.root, seen, createKey);
     if (!root) {
       return null;
     }
     const all = panes(root);
-    const f = s.focused;
-    const focused = isNum(f) && all.some((p) => p.id === f) ? f : firstPane(root).id;
-    return { root, focused, next: Math.max(0, ...ids) + 1 };
+    if (!isId(s.focused) || !all.some((p) => p.id === s.focused)) {
+      return null;
+    }
+    let maxId = 0;
+    for (const id of seen) {
+      if (id > maxId) {
+        maxId = id;
+      }
+    }
+    return { root, focused: s.focused, next: maxId + 1, askSeq: 0 };
   } catch {
     return null;
   }
@@ -752,9 +1093,9 @@ export function parse(json: string): Workspace | null {
  * A workbench's stored layout, to show in place of the window's: its pages get webviews of their own, as a key stored with
  * it may name one another window holds now (a tab dragged out since).
  */
-export function parseDesk(json: string | null): Workspace {
-  const l = (json && parse(json)) || single();
-  return { ...l, root: mapPanes(l.root, (p) => ({ ...p, tabs: p.tabs.map((t) => (t.kind === "page" ? { ...t, key: newKey() } : t)) })) };
+export function parseDesk(json: string | null, createKey: () => string = newKey): Workspace {
+  const l = (json && parse(json, createKey)) || single();
+  return { ...l, root: mapPanes(l.root, (p) => ({ ...p, tabs: p.tabs.map((t) => (t.kind === "page" ? { ...t, key: createKey() } : t)) })) };
 }
 
 export function load(key = LAYOUT_KEY): Workspace {
@@ -767,6 +1108,11 @@ export function load(key = LAYOUT_KEY): Workspace {
 
 /** What each key last held: transient page state (loading, translating progress) changes the layout, not what is saved. */
 const written = new Map<string, string>();
+
+/** Clears the write-dedup cache for `key` when a window's storage entry is removed. */
+export function forgetSaved(key = LAYOUT_KEY) {
+  written.delete(key);
+}
 
 export function save(l: Workspace, key = LAYOUT_KEY) {
   const s = serialize(l);

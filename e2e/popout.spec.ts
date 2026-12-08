@@ -79,9 +79,18 @@ test("a document window shows only its tabs, hands one back to the main window, 
   await shell.getByRole("tab").first().click({ button: "right" });
   await expect(shell.getByRole("menuitem", { name: "別ウィンドウで開く" })).toHaveCount(0);
   await shell.getByRole("menuitem", { name: "メインウィンドウに戻す" }).click();
-  expect((await requests(shell)).filter((r) => !["pageLang", "openDocs", "docsWanted"].includes((r as { kind: string }).kind))).toEqual([
-    { kind: "open", docs: [{ kind: "reader", articleId: a.id }] },
+  const openReqs = (await requests(shell)).filter((r) => !["pageLang", "openDocs", "docsWanted"].includes((r as { kind: string }).kind)) as {
+    kind: string;
+    docs: unknown[];
+    transferId: string;
+    from: string;
+  }[];
+  expect(openReqs).toEqual([
+    expect.objectContaining({ kind: "open", docs: [{ kind: "reader", articleId: a.id }], from: "doc-1", transferId: expect.any(String) }),
   ]);
+  // Source keeps the tab until the destination window acknowledges receipt.
+  await expect(titles(shell)).toHaveText([a.title!, "P"]);
+  await shell.evaluate((id) => window.__e2e.emit("tab-transfer-ack", { transferId: id, ok: true }), openReqs[0].transferId);
   await expect(titles(shell)).toHaveText(["P"]);
   // The page's webview is attached here, not reloaded: the window asked to open it by its key.
   // A tab restored from storage is no Reader's page: its webview, if still there, keeps its scroll.
@@ -204,9 +213,21 @@ test("a conversation takes its unsent question to the window it moves to, and ba
   await input.fill("書き足した質問");
   await doc.getByRole("tab", { name: "対話" }).click({ button: "right" });
   await doc.getByRole("menuitem", { name: "メインウィンドウに戻す" }).click();
-  expect((await requests(doc)).filter((r) => (r as { kind: string }).kind === "open")).toEqual([
-    { kind: "open", docs: [expect.objectContaining({ kind: "research", draft: "書き足した質問" })] },
+  const openReqs = (await requests(doc)).filter((r) => (r as { kind: string }).kind === "open") as {
+    kind: string;
+    docs: unknown[];
+    transferId: string;
+    from: string;
+  }[];
+  expect(openReqs).toEqual([
+    expect.objectContaining({
+      kind: "open",
+      docs: [expect.objectContaining({ kind: "research", draft: "書き足した質問" })],
+      from: "doc-1",
+      transferId: expect.any(String),
+    }),
   ]);
+  await doc.evaluate((id) => window.__e2e.emit("tab-transfer-ack", { transferId: id, ok: true }), openReqs[0].transferId);
 });
 
 test("a conversation in a document window asks over its own articles and those of the other windows, and cites into its window", async ({ shell }) => {
