@@ -362,12 +362,44 @@ test("stepKeys: inapplicable when conditions do not swallow the key and fall thr
   assert.equal(stepKeys(DEFAULT_BINDINGS, IDLE, "W", { scope: "doc", inField: false, now: NOW, focusedTabKind: "settings" }).kind, "none");
   assert.deepEqual(ran(stepKeys(DEFAULT_BINDINGS, IDLE, "W", { scope: "doc", inField: false, now: NOW, focusedTabKind: "reader" })), ["saveWord", 1, "W"]);
 
-  // When two actions share a key, a false when condition falls through to the next matching action.
-  const shared = merge({ saveWord: ["S"], favorite: ["S"] });
+  // When an earlier action's `when` is false, stepKeys falls through to a later matching action in ACTIONS order.
+  const shared = merge({ favorite: ["S"], back: ["S"] });
   assert.deepEqual(
-    ran(stepKeys(shared, IDLE, "S", { scope: "doc", inField: false, now: NOW, focusedTabKind: "page" })),
+    ran(stepKeys(shared, IDLE, "S", { scope: "doc", inField: false, now: NOW, focusedTabKind: "reader" })),
     ["favorite", 1, "S"],
-    "falls through from reader-only saveWord to page-capable favorite",
+    "earlier favorite runs when its tabKinds condition matches",
+  );
+  assert.deepEqual(
+    ran(stepKeys(shared, IDLE, "S", { scope: "doc", inField: false, now: NOW, focusedTabKind: "settings" })),
+    ["back", 1, "S"],
+    "falls through past inapplicable earlier favorite to later back",
+  );
+
+  // Chords whose only completions are gated by false `when` do not start a wait or swallow the final key.
+  assert.equal(stepKeys(DEFAULT_BINDINGS, IDLE, "Y", { scope: "doc", inField: false, now: NOW, focusedTabKind: "chat" }).kind, "none");
+  const gSettings = stepKeys(DEFAULT_BINDINGS, IDLE, "G", { scope: "doc", inField: false, now: NOW, focusedTabKind: "settings", hasArticle: false });
+  assert.equal(gSettings.kind, "wait");
+  assert.equal(
+    stepKeys(DEFAULT_BINDINGS, gSettings.seq, "Y", { scope: "doc", inField: false, now: NOW, focusedTabKind: "settings", hasArticle: false }).kind,
+    "none",
+    "inapplicable G Y on settings does not swallow Y",
+  );
+  const withStandaloneY = merge({ back: ["Y"] });
+  assert.deepEqual(
+    ran(stepKeys(withStandaloneY, gSettings.seq, "Y", { scope: "doc", inField: false, now: NOW, focusedTabKind: "settings", hasArticle: false })),
+    ["back", 1, "Y"],
+    "inapplicable G Y falls through to eligible standalone Y binding",
+  );
+
+  // summary requires a saved article on Page tabs: on an unsaved page G Y skips summary and falls through to Y (copyUrl chord).
+  const gPage = stepKeys(DEFAULT_BINDINGS, IDLE, "G", { scope: "doc", inField: false, now: NOW, focusedTabKind: "page", hasArticle: false });
+  const gyUnsaved = stepKeys(DEFAULT_BINDINGS, gPage.seq, "Y", { scope: "doc", inField: false, now: NOW, focusedTabKind: "page", hasArticle: false });
+  assert.equal(gyUnsaved.kind, "wait", "unsaved page skips summary and falls through to Y Y chord");
+  assert.equal(gyUnsaved.seq.first, "Y");
+  assert.deepEqual(
+    ran(stepKeys(DEFAULT_BINDINGS, gPage.seq, "Y", { scope: "doc", inField: false, now: NOW, focusedTabKind: "page", hasArticle: true })),
+    ["summary", 1, "G Y"],
+    "saved page runs summary",
   );
 
   // List drawer actions require drawerOpen when context specifies it.

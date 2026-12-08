@@ -313,7 +313,7 @@ export function useShortcuts({
     // The key goes on to what has the focus, as tmux's send-prefix passes it. The page the hint took the keyboard from cannot get it: the action runs it there.
     if (passesOn(step) && !backTo) {
       // Outside a field the key would reach only the app's own list or document, which do what the prefix does there alone (Ctrl+B pages up).
-      const own = inField ? undefined : actionFor(getBindings(), key, scope);
+      const own = inField ? undefined : actionFor(getBindings(), key, scope, keyCtx);
       if (own) {
         e.preventDefault();
         // Send-prefix takes no count, so the one typed before the prefix is still the sequence's.

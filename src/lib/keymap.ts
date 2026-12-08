@@ -452,9 +452,20 @@ export function stepKeys(b: Bindings, seq: KeySeq, key: string, ctx: KeyContext)
   const allowed = (a: ActionDef) => !inField || a.inFields;
 
   if (seq.first) {
+    if (key === "Escape") {
+      return cancel;
+    }
     const sequence = `${seq.first} ${key}`;
-    const a = key === "Escape" ? undefined : actionFor(b, sequence, scope, ctx);
-    return a && allowed(a) ? running(a, sequence, seq.first, seq.count, now) : cancel;
+    const a = actionFor(b, sequence, scope, ctx);
+    if (a) {
+      return allowed(a) ? running(a, sequence, seq.first, seq.count, now) : cancel;
+    }
+    // If the chord exists in this scope only behind a false `when` condition, do not swallow `key`:
+    // re-evaluate `key` from idle so an eligible standalone binding or default behavior can proceed.
+    if (actionFor(b, sequence, scope)) {
+      return stepKeys(b, IDLE, key, ctx);
+    }
+    return cancel;
   }
   if (seq.repeat && now < seq.repeat.until) {
     const sequence = `${seq.repeat.first} ${key}`;
