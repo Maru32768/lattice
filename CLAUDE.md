@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Lattice is a local-first Windows desktop app (Tauri 2 + React 19) for collecting, reading, translating, searching and learning from technical content — including standalone articles and papers, multi-page technical documentation/books (e.g., `kernel-internals.org`), and interactive coding/learning sites (e.g., `builddistributedsystem.com`). User docs: `README.md`, `docs/guide.md`. Developer docs: `docs/development.md`. Design decisions per feature (Japanese): `docs/design-review.md`; planned work: `docs/roadmap.md`.
+Lattice is a local-first Windows desktop app (Tauri 2 + React 19) for collecting, reading, translating, searching and learning from technical content — including standalone articles and papers, multi-page technical documentation/books (e.g., `kernel-internals.org`), and interactive coding/learning sites (e.g., `builddistributedsystem.com`). User docs: `README.md`, `docs/guide.md`. Developer docs: `docs/development.md`. Design decisions per feature (Japanese): `docs/design-review.md` is the index, with one file per numbered section in `docs/design-review/`; planned work: `docs/roadmap.md`.
 
 ## Product Scope
 
@@ -70,5 +70,5 @@ A command touches several places, and tests catch the misses:
   - Keep spaces that are not between Japanese and alphanumerics: inside English names and phrases (`Google Cloud`), around separators like `·`, `/`, `›`, after a URL, and leading/trailing spaces that sit next to markup. Code spans, identifiers, paths, commands, URLs and Markdown syntax are unchanged; leave kanji numerals (`一部`, `一度`) alone.
   - Not covered: English prose quoting a Japanese label (code comments, test titles keep English spacing: `returns the article to 未分類`), article and other external data, `Intl` output, migrations, and the dated audit records under `docs/` (`*-audit-*`, `review-*`, `audits/`).
   - `src/i18n/i18n.test.ts` checks the catalog. UI labels quoted in the docs match the catalog exactly.
-- Comments explain *why* (constraints, past bugs), often citing roadmap ids like `F3`, `G51` or numbered sections in `docs/design-review.md`. A deliberate deferral is marked `// shortcut: …`.
+- Comments explain *why* (constraints, past bugs), often citing roadmap ids like `F3`, `G51` or numbered sections of the design review (`design-review §43` is `docs/design-review/43-*.md`). A deliberate deferral is marked `// shortcut: …`.
 - The app version is shared by `package.json` and the workspace `Cargo.toml`; bump with `npm run bump -- <x.y.z>`. Releases: `docs/release.md`.
