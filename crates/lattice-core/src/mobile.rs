@@ -408,9 +408,14 @@ pub fn apply(store: &Store, op: &MobileOp) -> Result<Outcome, String> {
             Effects { article: Some(*article_id), llm: true, ..Effects::default() }
         }
         OpKind::SetKind { article_id, article_kind } => {
-            // A study site's page belongs to a site, which the phone does not choose.
-            if *article_kind == ArticleKind::SitePage {
+            // Triage only: a study site's page belongs to its site, and an old operation must not take it out of there.
+            if !matches!(article_kind, ArticleKind::Library | ArticleKind::Archived) {
                 return Ok(Outcome::Rejected(msg!("mobile.badOp")));
+            }
+            match store.article_row(*article_id).map_err(err)? {
+                None => return Ok(Outcome::Rejected(msg!("mobile.noArticle"))),
+                Some(a) if a.kind == ArticleKind::SitePage => return Ok(Outcome::Rejected(msg!("mobile.badOp"))),
+                Some(_) => {}
             }
             if !store.set_article_kind(*article_id, *article_kind).map_err(err)? {
                 return Ok(Outcome::Rejected(msg!("mobile.noArticle")));
@@ -953,6 +958,21 @@ Second line.",
         let applied: MobileOp =
             serde_json::from_str(r#"{"id":"a","op":{"kind":"set_kind","article_id":1,"article_kind":"library"}}"#).unwrap_or_else(|e| panic!("{e}"));
         assert!(matches!(applied.op, OpKind::SetKind { article_kind: ArticleKind::Library, .. }));
+    }
+
+    #[test]
+    fn triage_never_moves_a_site_page_nor_into_the_inbox() {
+        let s = store();
+        let id = saved_article(&s);
+        let (page, _) = s.upsert_pending_as("https://a.dev/book/ch1", "https://a.dev/book/ch1", "a.dev", ArticleKind::SitePage).unwrap();
+        for (n, k) in [ArticleKind::Archived, ArticleKind::Library].into_iter().enumerate() {
+            let o = op(&format!("p{n}"), OpKind::SetKind { article_id: page, article_kind: k });
+            assert_eq!(apply(&s, &o).unwrap(), Outcome::Rejected(msg!("mobile.badOp")));
+        }
+        assert_eq!(s.article_row(page).unwrap().unwrap().kind, ArticleKind::SitePage);
+        let inbox = op("i", OpKind::SetKind { article_id: id, article_kind: ArticleKind::FeedInbox });
+        assert_eq!(apply(&s, &inbox).unwrap(), Outcome::Rejected(msg!("mobile.badOp")));
+        assert_ne!(s.article_row(id).unwrap().unwrap().kind, ArticleKind::FeedInbox);
     }
 
     #[test]
