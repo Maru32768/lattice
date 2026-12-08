@@ -135,7 +135,10 @@ test("reopening a closed article after marking it unread marks it read again des
   await expect(row).toHaveClass(/\bread\b/);
 
   // 2. Close its tab (leaving cached ArticleView inside gcTime), then mark it unread.
-  await main.getByRole("button", { name: /を閉じる$/ }).click();
+  await main
+    .locator(".dpane")
+    .getByRole("button", { name: /を閉じる$/ })
+    .click();
   await rig.settle();
   rig.backend.handle("set_read", { id: SNAPSHOT_ID, read: false });
   await rig.settle();
