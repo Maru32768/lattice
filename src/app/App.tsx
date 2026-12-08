@@ -28,6 +28,7 @@ import { ChatPane } from "../chat/ChatPane";
 import { openDocs } from "../chat/chat";
 import { filterGroups, filterKey } from "../library/scopes";
 import {
+  DEFAULT_PLACE,
   NO_FACETS,
   NO_KEPT,
   activeDims,
@@ -36,6 +37,9 @@ import {
   groupName,
   isFacets,
   keep,
+  loadDrawerPlace,
+  placeGone,
+  saveDrawerPlace,
   scopeKey,
   scopeLabel,
   toFilter,
@@ -251,7 +255,9 @@ export default function App() {
   /** The summary shortcut, for the focused Reader or Page tab. */
   const [summaryRequest, setSummaryRequest] = useState<{ tab: Id; seq: number } | null>(null);
   const [group, setGroup] = useState<Grouping>("none");
-  const [scopeState, setScopeState] = useState<Scope>({ kind: "all" });
+  // Only the main window's drawer is remembered: a pop-out's scope goes to the main window.
+  const [savedPlace] = useState(() => (IS_MAIN ? loadDrawerPlace() : null) ?? DEFAULT_PLACE);
+  const [scopeState, setScopeState] = useState<Scope>(savedPlace.scope);
   const importantMin = importantMinOf(relevance);
   // 重要 always uses the current threshold, also when it was picked under an earlier one.
   const scope: Scope =
@@ -293,8 +299,30 @@ export default function App() {
   // The list drawer (design-review §43): pinned beside the documents (per window), or opened over them when asked.
   const [pinned, setPinned] = useState(loadPinned);
   const [drawerOpen, setDrawerOpen] = useState(pinned);
-  const [level, setLevel] = useState<DrawerLevel>("items");
-  const [siteFocus, setSiteFocus] = useState<SiteFocus>(null);
+  const [level, setLevel] = useState<DrawerLevel>(savedPlace.level);
+  const [siteFocus, setSiteFocus] = useState<SiteFocus>(savedPlace.site);
+  // The lists name what the place points at only once they are read: checked then, not on the first (empty) render.
+  const [placeChecked, setPlaceChecked] = useState(!IS_MAIN);
+  if (settled && !placeChecked) {
+    setPlaceChecked(true);
+    const live = {
+      group: new Set([...groupRows, ...desks].map((g) => g.id)),
+      feed: new Set(feeds.map((f) => f.id)),
+      folder: new Set(folders.map((f) => f.id)),
+      site: new Set(sites.map((s) => s.id)),
+    };
+    if (placeGone({ scope: scopeState, level, site: typeof siteFocus === "number" ? siteFocus : null }, live)) {
+      setScopeState(DEFAULT_PLACE.scope);
+      setFacets(facetsOf(DEFAULT_PLACE.scope));
+      setLevel(DEFAULT_PLACE.level);
+      setSiteFocus(DEFAULT_PLACE.site);
+    }
+  }
+  useEffect(() => {
+    if (IS_MAIN) {
+      saveDrawerPlace({ scope: scopeState, level, site: siteFocus === "new" ? null : siteFocus });
+    }
+  }, [scopeState, level, siteFocus]);
   /** The drawer shows the path of the document open rather than the lists. */
   const [pathShown, setPathShown] = useState(false);
   const overlay = drawerOpen && !pinned;

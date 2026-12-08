@@ -14,6 +14,7 @@ import {
   keep,
   listed,
   matches,
+  placeGone,
   scopeKey,
   scopeLabel,
   tagSections,
@@ -22,7 +23,9 @@ import {
   valueLabel,
   viewKey,
   withoutGone,
+  type DrawerPlace,
   type Facets,
+  type Scope,
 } from "./library.ts";
 
 const NOW = Date.parse("2026-10-17T12:00:00Z");
@@ -230,4 +233,20 @@ test("the 重要 chip's range follows the threshold; other importance filters st
   const picked = { ...NO_FACETS, relevance: [2, null] };
   assert.equal(followThreshold(picked, 5), picked);
   assert.equal(followThreshold(chip, null), chip);
+});
+
+test("placeGone finds a place whose list or study site was deleted, and leaves the rest", () => {
+  const live = { group: new Set([1]), feed: new Set([2]), folder: new Set([3]), site: new Set([4]) };
+  const at = (scope: Scope, level: DrawerPlace["level"] = "items", site: number | null = null): DrawerPlace => ({ scope, level, site });
+  assert.equal(placeGone(at({ kind: "all" }), live), false);
+  assert.equal(placeGone(at({ kind: "kind", article_kind: "feed_inbox" }), live), false);
+  assert.equal(placeGone(at({ kind: "feed", id: null }), live), false, "手動追加 is no feed row");
+  assert.equal(placeGone(at({ kind: "group", id: 1 }), live), false);
+  assert.equal(placeGone(at({ kind: "group", id: 9 }), live), true);
+  assert.equal(placeGone(at({ kind: "feed", id: 9 }), live), true);
+  assert.equal(placeGone(at({ kind: "folder", id: 9 }), live), true);
+  assert.equal(placeGone(at({ kind: "study_site", id: 9 }), live), true);
+  assert.equal(placeGone(at({ kind: "all" }, "sites", 4), live), false);
+  assert.equal(placeGone(at({ kind: "all" }, "sites", 9), live), true);
+  assert.equal(placeGone(at({ kind: "all" }, "sites"), live), false, "every site");
 });

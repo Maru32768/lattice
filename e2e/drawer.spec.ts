@@ -181,6 +181,42 @@ test("the drawer's Study Sites section lists each site, which opens on its own, 
   await expect(nav.locator("[data-site]")).toHaveCount(0);
 });
 
+test("the drawer opens where it was at the last start, and on all articles when what it showed is gone", async ({ app }) => {
+  await expect(listTitle(app), "with nothing kept, all articles").toHaveText("すべての記事");
+  await rail(app).getByRole("button", { name: "届いたもの" }).click();
+  await expect(listTitle(app)).toHaveText("届いたもの");
+  await app.reload();
+  await expect(listTitle(app)).toHaveText("届いたもの");
+
+  await toRoot(app);
+  await drawer(app).getByRole("button", { name: "Rust勉強会" }).click();
+  await app.reload();
+  await expect(listTitle(app)).toHaveText("Rust勉強会");
+
+  await toRoot(app);
+  await app.reload();
+  await expect(drawer(app).locator("[data-pane='nav']"), "the upper level too").toBeVisible();
+
+  // The mock forgets what it was given at a reload, so the site registered here is gone at the next start.
+  await drawer(app).locator("[data-pane='nav']").getByRole("button", { name: "学習サイトを登録" }).first().click();
+  const sites = drawer(app).getByRole("region", { name: "学習サイト" });
+  await sites.getByRole("textbox", { name: "サイト名" }).fill("Kernel Internals");
+  await sites.getByRole("textbox", { name: "URLプレフィックス" }).fill("https://kernel-internals.org/");
+  await sites.getByRole("button", { name: "登録", exact: true }).click();
+  await toRoot(app);
+  await drawer(app)
+    .getByRole("button", { name: /Kernel Internals/ })
+    .click();
+  await expect(sites.locator("h1")).toHaveText("Kernel Internals");
+  await app.reload();
+  await expect(listTitle(app)).toHaveText("すべての記事");
+  await expect(sites).toHaveCount(0);
+
+  await app.evaluate(() => localStorage.setItem("lattice.drawer.place", JSON.stringify({ scope: { kind: "group", id: 999 }, level: "items", site: null })));
+  await app.reload();
+  await expect(listTitle(app), "a workspace deleted since").toHaveText("すべての記事");
+});
+
 test("the rail's jobs show a red dot only on failure, and retry them all from there", async ({ app }) => {
   const jobs = rail(app).getByRole("button", { name: "処理の失敗2件" });
   await jobs.click();

@@ -335,3 +335,43 @@ export function toFilter(s: Scope): ArticleFilter {
 }
 
 export const sameScope = (a: Scope, b: Scope) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Where the drawer was: the list picked, the level shown, and the study site it showed on its own. */
+export interface DrawerPlace {
+  scope: Scope;
+  level: "root" | "items" | "sites";
+  site: number | null;
+}
+export const DEFAULT_PLACE: DrawerPlace = { scope: { kind: "all" }, level: "items", site: null };
+const PLACE_KEY = "lattice.drawer.place";
+const LEVELS: readonly string[] = ["root", "items", "sites"];
+
+/** The drawer's place at the last close, per device; null when none was kept or it does not read as one. */
+export function loadDrawerPlace(): DrawerPlace | null {
+  try {
+    const p = JSON.parse(localStorage.getItem(PLACE_KEY) ?? "null") as Partial<DrawerPlace> | null;
+    return p && typeof p.scope?.kind === "string" && LEVELS.includes(p.level ?? "") && (p.site === null || typeof p.site === "number")
+      ? (p as DrawerPlace)
+      : null;
+  } catch {
+    return null;
+  }
+}
+export function saveDrawerPlace(p: DrawerPlace) {
+  try {
+    localStorage.setItem(PLACE_KEY, JSON.stringify(p));
+  } catch {
+    /* the next start shows the default */
+  }
+}
+
+/** Whether the place names a group, feed, folder or study site no longer in the lists. */
+export function placeGone(p: DrawerPlace, live: Gone & { site: ReadonlySet<number> }): boolean {
+  const s = p.scope;
+  const scopeGone =
+    (s.kind === "group" && !live.group.has(s.id)) ||
+    (s.kind === "feed" && s.id !== null && !live.feed.has(s.id)) ||
+    (s.kind === "folder" && !live.folder.has(s.id)) ||
+    (s.kind === "study_site" && !live.site.has(s.id));
+  return scopeGone || (p.level === "sites" && p.site !== null && !live.site.has(p.site));
+}
