@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { api, type ChainEntry, type Effort, type KeySource, type LlmSettings, type ProviderHealth, type ProviderKind } from "../api";
-import { llmHealthQueryOptions, llmSettingsQueryOptions } from "../queries/settings";
+import { llmHealthQueryOptions, llmSettingsQueryOptions, settingsKeys } from "../queries/settings";
 import { useCommitMutation } from "../queries/provider";
 import { SetRow } from "../ui/SetRow";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -85,6 +85,7 @@ function KeyPill({ kind, llm }: { kind: ProviderKind; llm: LlmSettings | null })
 
 export function ModelSettings() {
   const t = useT();
+  const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const llmQuery = useQuery(llmSettingsQueryOptions());
   const healthQuery = useQuery(llmHealthQueryOptions());
@@ -240,8 +241,10 @@ export function ModelSettings() {
           disabled={!llm}
           onClick={() => {
             const sent = draftSlots;
+            const savedChain = chain;
             void run(async () => {
-              await commitMutation(api.setLlmChain(chain));
+              await commitMutation(api.setLlmChain(savedChain));
+              queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) => (prev ? { ...prev, chain: savedChain, configured: true } : prev));
               setDraftSlots((cur) => (cur === sent ? null : cur));
             }, t("modelSettings.saved"));
           }}
@@ -278,15 +281,14 @@ export function ModelSettings() {
                 <button
                   className="btn"
                   disabled={!keys[kind].trim()}
-                  onClick={() =>
-                    run(
-                      async () => {
-                        await commitMutation(api.setApiKey(kind, keys[kind]));
-                        setKeys((k) => ({ ...k, [kind]: "" }));
-                      },
-                      t("modelSettings.keySaved", { label }),
-                    )
-                  }
+                  onClick={() => {
+                    const sentKey = keys[kind];
+                    void run(async () => {
+                      await commitMutation(api.setApiKey(kind, sentKey));
+                      queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) => (prev ? { ...prev, [`${kind}_key`]: "stored" as KeySource } : prev));
+                      setKeys((k) => (k[kind] === sentKey ? { ...k, [kind]: "" } : k));
+                    }, t("modelSettings.keySaved", { label }));
+                  }}
                 >
                   {t("common.save")}
                 </button>
@@ -329,7 +331,10 @@ export function ModelSettings() {
           onConfirm={() => {
             const kind = deletingKey;
             setDeletingKey(null);
-            void run(() => commitMutation(api.setApiKey(kind, null)), t("modelSettings.keyDeleted", { label: KEYS[kind][0] }));
+            void run(async () => {
+              await commitMutation(api.setApiKey(kind, null));
+              queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) => (prev ? { ...prev, [`${kind}_key`]: null } : prev));
+            }, t("modelSettings.keyDeleted", { label: KEYS[kind][0] }));
           }}
           onCancel={() => setDeletingKey(null)}
         >

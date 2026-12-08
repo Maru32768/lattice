@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "../api";
-import { appSettingsQueryOptions } from "../queries/settings";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type Settings } from "../api";
+import { appSettingsQueryOptions, settingsKeys } from "../queries/settings";
 import { useCommitMutation } from "../queries/provider";
 import { SetRow } from "../ui/SetRow";
 import { useT } from "../i18n";
@@ -9,6 +9,7 @@ import { useDirty } from "../lib/dirty";
 
 export function BackupSection() {
   const t = useT();
+  const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const settingsQuery = useQuery(appSettingsQueryOptions());
   const settings = settingsQuery.data ?? null;
@@ -39,10 +40,12 @@ export function BackupSection() {
     }
     setError(null);
     const sent = keepDraft;
+    const nextKeep = keep;
     try {
-      await commitMutation(api.setBackupKeep(keep));
+      await commitMutation(api.setBackupKeep(nextKeep));
+      queryClient.setQueryData<Settings>(settingsKeys.app(), (prev) => (prev ? { ...prev, backup_keep: nextKeep } : prev));
       setKeepDraft((cur) => (cur === sent ? null : cur));
-      setStatus(t("backupSection.keepSaved", { keep }));
+      setStatus(t("backupSection.keepSaved", { keep: nextKeep }));
     } catch (e) {
       setError(String(e));
     }

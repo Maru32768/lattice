@@ -43,8 +43,23 @@ export function R2BackupSection() {
     }
     setError(null);
     const sent = formDraft;
+    const savedForm = form;
     try {
-      await commitMutation(r2.save(form));
+      await commitMutation(r2.save(savedForm));
+      queryClient.setQueryData<R2Status>(settingsKeys.r2(), (prev) =>
+        prev
+          ? {
+              ...prev,
+              enabled: savedForm.enabled,
+              account_id: savedForm.account_id.trim(),
+              bucket: savedForm.bucket.trim(),
+              access_key_id: savedForm.access_key_id.trim(),
+              interval_hours: savedForm.interval_hours,
+              keep_generations: savedForm.keep_generations,
+              has_secret: prev.has_secret || Boolean(savedForm.secret_access_key?.trim()),
+            }
+          : prev,
+      );
       setFormDraft((cur) => (cur === sent ? null : cur));
       setMessage(t("r2BackupSection.saved"));
     } catch (e) {
@@ -54,10 +69,11 @@ export function R2BackupSection() {
 
   async function clearSecret() {
     setError(null);
-    const sent = formDraft;
     try {
       await commitMutation(r2.clearSecret());
-      setFormDraft((cur) => (cur === sent ? null : cur));
+      queryClient.setQueryData<R2Status>(settingsKeys.r2(), (prev) => (prev ? { ...prev, has_secret: false, enabled: false } : prev));
+      // Keep unrelated unsaved form edits (e.g. bucket or account ID) intact when deleting only the stored secret.
+      setFormDraft((cur) => (cur ? { ...cur, enabled: false } : null));
       setMessage(t("r2BackupSection.secretDeleted"));
     } catch (e) {
       setError(String(e));

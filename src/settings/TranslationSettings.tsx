@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SetRow, Switch } from "../ui/SetRow";
-import { api, type EngineKind, type Form } from "../api";
+import { api, type EngineKind, type EngineSettings, type Form } from "../api";
 import {
   autoTranslateOwnLanguageQueryOptions,
   autoTranslateQueryOptions,
   pageTranslateSkipSitesQueryOptions,
+  settingsKeys,
   translateEngineQueryOptions,
   translateFormQueryOptions,
   translateInstructionsQueryOptions,
@@ -28,6 +29,7 @@ type Connection = { ok: boolean; text: string } | null;
 
 export function TranslationSettings() {
   const t = useT();
+  const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const engineQuery = useQuery(translateEngineQueryOptions());
   const keepTermsQuery = useQuery(translateKeepTermsQueryOptions());
@@ -131,6 +133,7 @@ export function TranslationSettings() {
     const sent = urlDraft;
     try {
       const stored = await commitMutation(api.setTranslateEngine(engine, url));
+      queryClient.setQueryData<EngineSettings>(settingsKeys.translateEngine(), { engine, local_url: stored });
       setUrlDraft((cur) => (cur === sent ? null : cur));
       checkServer(stored);
     } catch (e) {
@@ -187,8 +190,10 @@ export function TranslationSettings() {
     setError(null);
     setStatus(null);
     const sent = instructionsDraft;
+    const trimmed = instructions.trim();
     try {
       await commitMutation(api.setTranslateInstructions(instructions));
+      queryClient.setQueryData(settingsKeys.translateInstructions(), trimmed);
       setInstructionsDraft((cur) => (cur === sent ? null : cur));
       setStatus(t("common.saved"));
     } catch (e) {
@@ -200,7 +205,8 @@ export function TranslationSettings() {
     setError(null);
     const sent = sitesDraft;
     try {
-      await commitMutation(api.setPageTranslateSkipSites(sites));
+      const stored = await commitMutation(api.setPageTranslateSkipSites(sites));
+      queryClient.setQueryData(settingsKeys.pageTranslateSkipSites(), stored);
       setSitesDraft((cur) => (cur === sent ? null : cur));
       setSitesStatus(t("common.saved"));
     } catch (e) {
