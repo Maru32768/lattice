@@ -84,6 +84,8 @@ export class ChangeCoordinator {
       for (const [keyHash, prefix] of this.pendingAfterFetch) {
         if (matchesPrefix(queryKey, prefix) && this.queryClient.isFetching({ queryKey: prefix }) === 0) {
           this.pendingAfterFetch.delete(keyHash);
+          // Re-invalidate after the in-flight read settled so inactive queries also refetch on their next mount.
+          void this.queryClient.invalidateQueries({ queryKey: prefix, refetchType: "none" });
           this.refetchActive(prefix);
         }
       }
@@ -107,9 +109,7 @@ export class ChangeCoordinator {
    * so an older out-of-order token with a smaller `seq` never rewinds `maxToken`.
    */
   seedToken(token: SyncToken): void {
-    if (this.maxToken === null || token.seq > this.maxToken.seq || (token.seq === this.maxToken.seq && token.data_version !== this.maxToken.data_version)) {
-      this.maxToken = token;
-    }
+    this.updateMaxToken(token);
     if (this.contiguousSeq === null) {
       this.contiguousSeq = token.seq;
       this.drainSeenAbove();
@@ -261,6 +261,12 @@ export class ChangeCoordinator {
     }
   }
 
+  private updateMaxToken(token: SyncToken): void {
+    if (this.maxToken === null || token.seq > this.maxToken.seq || (token.seq === this.maxToken.seq && token.data_version !== this.maxToken.data_version)) {
+      this.maxToken = token;
+    }
+  }
+
   private rememberToken(key: string, token: SyncToken): void {
     this.seenTokens.add(key);
     if (this.seenTokens.size > MAX_SEEN_TOKENS) {
@@ -269,14 +275,24 @@ export class ChangeCoordinator {
         this.seenTokens.delete(oldest);
       }
     }
-    this.seedToken(token);
+    this.updateMaxToken(token);
     this.advanceContiguous(token.seq);
+  }
+
+  private rememberSeqAbove(seq: number): void {
+    this.seenSeqsAbove.add(seq);
+    if (this.seenSeqsAbove.size > MAX_SEEN_TOKENS) {
+      const oldest = this.seenSeqsAbove.values().next().value;
+      if (oldest !== undefined) {
+        this.seenSeqsAbove.delete(oldest);
+      }
+    }
   }
 
   private advanceContiguous(seq: number): void {
     if (this.contiguousSeq === null) {
-      this.contiguousSeq = seq;
-      this.drainSeenAbove();
+      // No baseline yet (e.g. startup `sync_token` failed): do not claim contiguous coverage up to `seq`.
+      this.rememberSeqAbove(seq);
       return;
     }
     if (seq <= this.contiguousSeq) {
@@ -287,13 +303,7 @@ export class ChangeCoordinator {
       this.drainSeenAbove();
       return;
     }
-    this.seenSeqsAbove.add(seq);
-    if (this.seenSeqsAbove.size > MAX_SEEN_TOKENS) {
-      const oldest = this.seenSeqsAbove.values().next().value;
-      if (oldest !== undefined) {
-        this.seenSeqsAbove.delete(oldest);
-      }
-    }
+    this.rememberSeqAbove(seq);
   }
 
   private drainSeenAbove(): void {

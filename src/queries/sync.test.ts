@@ -338,3 +338,86 @@ test("reconcile catches a dropped cross-domain seq gap while ignoring resolved o
   u1();
   u2();
 });
+
+test("change arriving during an in-flight read leaves an unmounted query stale after settle", async () => {
+  const qc = createQueryClient();
+  let fetches = 0;
+  let releaseFirst!: () => void;
+  const firstPending = new Promise<void>((r) => {
+    releaseFirst = r;
+  });
+  const queryFn = async () => {
+    fetches += 1;
+    if (fetches === 1) {
+      await firstPending;
+      return ["old"];
+    }
+    return ["fresh"];
+  };
+
+  const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
+  const unsub1 = new QueryObserver(qc, { queryKey: feedKeys.filter(1), queryFn }).subscribe(() => {});
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(qc.isFetching({ queryKey: feedKeys.filter(1) }), 1);
+
+  // Change arrives mid-fetch, then user closes the editor (observer unsubscribes) before the read completes.
+  coord.applyChange(envelope(1, [{ kind: "feeds" }]), { immediate: true });
+  unsub1();
+  releaseFirst();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(fetches, 1);
+  assert.equal(qc.getQueryState(feedKeys.filter(1))?.isInvalidated, true);
+
+  // Reopening the editor must refetch because the cached value is marked invalidated.
+  const unsub2 = new QueryObserver(qc, { queryKey: feedKeys.filter(1), queryFn }).subscribe(() => {});
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(fetches, 2);
+  assert.deepEqual(qc.getQueryData(feedKeys.filter(1)), ["fresh"]);
+
+  coord.dispose();
+  unsub2();
+});
+
+test("reconcile catches missed events when an isolated event arrives without a startup seed", async () => {
+  const qc = createQueryClient();
+  let folderFetches = 0;
+  let feedFetches = 0;
+  const u1 = new QueryObserver(qc, {
+    queryKey: feedKeys.folders(),
+    queryFn: () => {
+      folderFetches += 1;
+      return Promise.resolve([`d${folderFetches}`]);
+    },
+  }).subscribe(() => {});
+  const u2 = new QueryObserver(qc, {
+    queryKey: feedKeys.list(),
+    queryFn: () => {
+      feedFetches += 1;
+      return Promise.resolve([`f${feedFetches}`]);
+    },
+  }).subscribe(() => {});
+  await Promise.all([
+    qc.query({ queryKey: feedKeys.folders(), queryFn: () => Promise.resolve(["d0"]) }),
+    qc.query({ queryKey: feedKeys.list(), queryFn: () => Promise.resolve(["f0"]) }),
+  ]);
+  folderFetches = 0;
+  feedFetches = 0;
+
+  // Startup seedToken failed (never called); seq=1 (feed_folders) was missed; seq=2 (feeds) arrives.
+  const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
+  coord.applyChange(envelope(2, [{ kind: "feeds" }]));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual({ folderFetches, feedFetches }, { folderFetches: 0, feedFetches: 1 });
+
+  // Focus reconcile sees latest seq=2 while contiguousSeq is still unestablished -> must invalidate all managed keys.
+  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 1, seq: 2 })), true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual({ folderFetches, feedFetches }, { folderFetches: 1, feedFetches: 2 });
+
+  // Subsequent reconcile with no further changes is a no-op.
+  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 1, seq: 2 })), false);
+
+  coord.dispose();
+  u1();
+  u2();
+});
