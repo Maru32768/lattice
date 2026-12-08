@@ -39,10 +39,26 @@ test("HandleRegistry registers, invokes, and safely cleans up Reader, UrlBar, an
 
   // DrawerSearch focus requested before mount runs once as soon as the drawer search mounts.
   handles.focusDrawerSearch();
-  const unsubSearch = handles.registerDrawerSearch({ focusAndSelect: () => events.push("search") });
-  assert.equal(events.at(-1), "search");
+  let visible = false;
+  const unsubSearch = handles.registerDrawerSearch({
+    focusAndSelect: () => {
+      if (!visible) {
+        return false;
+      }
+      events.push("search");
+      return true;
+    },
+  });
+  assert.notEqual(events.at(-1), "search", "hidden drawer leaves focus pending");
 
-  // Once mounted, focusDrawerSearch runs immediately.
+  // Once unzoomed / visible, flushing focuses and clears the pending flag.
+  visible = true;
+  handles.flushDrawerSearchFocus();
+  assert.equal(events.at(-1), "search");
+  handles.flushDrawerSearchFocus();
+  assert.equal(events.filter((e) => e === "search").length, 1, "flushing again after focus landed is a no-op");
+
+  // Once mounted and visible, focusDrawerSearch runs immediately.
   handles.focusDrawerSearch();
   assert.deepEqual(events.slice(-2), ["search", "search"]);
   unsubSearch();

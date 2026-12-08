@@ -1597,6 +1597,11 @@ export default function App() {
     }
     drawerWas.current = drawerOpen;
   }, [drawerOpen]);
+  useEffect(() => {
+    if (layout.zoomed == null && drawerOpen) {
+      tabHandles.flushDrawerSearchFocus();
+    }
+  }, [layout.zoomed, drawerOpen]);
 
   // What the focused pane comes to show takes the keyboard, so the keys go on working: a tab, a split, `J`, an overlay closing.
   const overlaid = palette != null || keyHelp || paneNumbers;

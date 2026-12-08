@@ -137,8 +137,16 @@ export function ListDrawer({
     () =>
       tabHandles.registerDrawerSearch({
         focusAndSelect: () => {
-          input.current?.focus();
-          input.current?.select();
+          const el = input.current;
+          if (!el) {
+            return false;
+          }
+          el.focus();
+          if (document.activeElement !== el) {
+            return false;
+          }
+          el.select();
+          return true;
         },
       }),
     [],

@@ -13,7 +13,8 @@ export interface UrlBarHandle {
 }
 
 export interface DrawerSearchHandle {
-  focusAndSelect: () => void;
+  /** Attempts to focus and select the search input; returns false if hidden (e.g. under zoom) so focus retries after commit. */
+  focusAndSelect: () => boolean;
 }
 
 export interface HandleRegistry {
@@ -23,6 +24,7 @@ export interface HandleRegistry {
   urlBar: (tabId: Id) => UrlBarHandle | undefined;
   registerDrawerSearch: (handle: DrawerSearchHandle) => () => void;
   focusDrawerSearch: () => void;
+  flushDrawerSearchFocus: () => void;
 }
 
 export function createHandleRegistry(): HandleRegistry {
@@ -54,9 +56,8 @@ export function createHandleRegistry(): HandleRegistry {
 
     registerDrawerSearch: (handle) => {
       drawerSearch = handle;
-      if (pendingDrawerFocus) {
+      if (pendingDrawerFocus && handle.focusAndSelect()) {
         pendingDrawerFocus = false;
-        handle.focusAndSelect();
       }
       return () => {
         if (drawerSearch === handle) {
@@ -65,11 +66,15 @@ export function createHandleRegistry(): HandleRegistry {
       };
     },
     focusDrawerSearch: () => {
-      if (drawerSearch) {
+      if (drawerSearch?.focusAndSelect()) {
         pendingDrawerFocus = false;
-        drawerSearch.focusAndSelect();
       } else {
         pendingDrawerFocus = true;
+      }
+    },
+    flushDrawerSearchFocus: () => {
+      if (pendingDrawerFocus && drawerSearch?.focusAndSelect()) {
+        pendingDrawerFocus = false;
       }
     },
   };
