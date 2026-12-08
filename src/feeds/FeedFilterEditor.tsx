@@ -1,5 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type FeedFilter, type FeedRow, type FilterRule, type RejectedEntry } from "../api";
+import { feedFilterQueryOptions, feedKeys, feedRejectedQueryOptions } from "../queries/feeds";
+import { useCommitMutation } from "../queries/provider";
 import { EMPTY_FILTER, FIELDS, newRule, reasonText, reevaluatedText, withoutRule } from "./feedFilter";
 import { Icon } from "../ui/Icon";
 import { useT } from "../i18n";
@@ -21,25 +24,21 @@ function ruleKey(r: FilterRule) {
 /** The rules, length and LLM settings of one import filter: a feed's own (`feedId`) or the global defaults (null). */
 export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSaved: () => void }) {
   const t = useT();
-  const [f, setF] = useState<FeedFilter>(EMPTY_FILTER);
-  const [saved, setSaved] = useState<FeedFilter>(EMPTY_FILTER);
+  const queryClient = useQueryClient();
+  const commitMutation = useCommitMutation();
+  const filterQuery = useQuery(feedFilterQueryOptions(feedId));
+  const saved = filterQuery.data ?? EMPTY_FILTER;
+  const [draft, setDraft] = useState<FeedFilter | null>(null);
+  const f = draft ?? saved;
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [offerReevaluate, setOfferReevaluate] = useState(false);
   const id = feedId ?? "global";
+  const shownError = error ?? (filterQuery.isError ? String(filterQuery.error) : null);
 
-  useEffect(() => {
-    api
-      .feedFilter(feedId)
-      .then((v) => {
-        setF(v);
-        setSaved(v);
-      })
-      .catch((e: unknown) => setError(String(e)));
-  }, [feedId]);
-
+  const edit = (fn: (cur: FeedFilter) => FeedFilter) => setDraft((cur) => fn(cur ?? saved));
   const setRule = (i: number, r: Partial<FilterRule>) =>
-    setF((x) => ({
+    edit((x) => ({
       ...x,
       rules: x.rules.map((old, j) => {
         if (j !== i) {
@@ -50,7 +49,7 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
         return next;
       }),
     }));
-  const changed = JSON.stringify(f) !== JSON.stringify(saved);
+  const changed = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
   useDirty(changed);
 
   async function run(task: () => Promise<string | null>) {
@@ -64,17 +63,16 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
   }
   const save = () =>
     run(async () => {
-      await api.setFeedFilter(feedId, f);
-      const v = await api.feedFilter(feedId);
-      setF(v);
-      setSaved(v);
+      await commitMutation(api.setFeedFilter(feedId, f));
+      await queryClient.refetchQueries({ queryKey: feedKeys.filter(feedId) });
+      setDraft(null);
       setOfferReevaluate(true);
       onSaved();
       return t("common.saved");
     });
   const reevaluate = () =>
     run(async () => {
-      const r = await api.reevaluateRejected(feedId);
+      const r = await commitMutation(api.reevaluateRejected(feedId));
       setOfferReevaluate(false);
       onSaved();
       return reevaluatedText(r, t);
@@ -126,14 +124,14 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
             type="button"
             className="ib"
             aria-label={t("feedFilter.removeRule", { n: i + 1 })}
-            onClick={() => setF((x) => ({ ...x, rules: x.rules.filter((_, j) => j !== i) }))}
+            onClick={() => edit((x) => ({ ...x, rules: x.rules.filter((_, j) => j !== i) }))}
           >
             <Icon name="x" size="sm" />
           </button>
         </div>
       ))}
       <div>
-        <button type="button" className="btn sm" onClick={() => setF((x) => ({ ...x, rules: [...x.rules, newRule()] }))}>
+        <button type="button" className="btn sm" onClick={() => edit((x) => ({ ...x, rules: [...x.rules, newRule()] }))}>
           {t("feedFilter.addRule")}
         </button>
       </div>
@@ -146,12 +144,12 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
           min={0}
           max={100000}
           value={f.min_chars ?? ""}
-          onChange={(e) => setF((x) => ({ ...x, min_chars: e.target.value ? Number(e.target.value) : null }))}
+          onChange={(e) => edit((x) => ({ ...x, min_chars: e.target.value ? Number(e.target.value) : null }))}
         />
         <span className="muted">{t("feedFilter.minCharsHint")}</span>
       </label>
       <label className="ff-line">
-        <input type="checkbox" role="switch" className="tg" checked={f.llm} onChange={(e) => setF((x) => ({ ...x, llm: e.target.checked }))} />
+        <input type="checkbox" role="switch" className="tg" checked={f.llm} onChange={(e) => edit((x) => ({ ...x, llm: e.target.checked }))} />
         {t("feedFilter.llm")}
       </label>
       <div className="muted">{t("feedFilter.llmHint")}</div>
@@ -166,7 +164,7 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
             maxLength={1000}
             value={f.instruction}
             placeholder={t("feedFilter.instructionPlaceholder")}
-            onChange={(e) => setF((x) => ({ ...x, instruction: e.target.value }))}
+            onChange={(e) => edit((x) => ({ ...x, instruction: e.target.value }))}
           />
           <label className="ff-line" htmlFor={`ff-rel-${id}`}>
             {t("feedFilter.minRelevance")}
@@ -174,7 +172,7 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
               id={`ff-rel-${id}`}
               className="select"
               value={f.min_relevance ?? ""}
-              onChange={(e) => setF((x) => ({ ...x, min_relevance: e.target.value ? Number(e.target.value) : null }))}
+              onChange={(e) => edit((x) => ({ ...x, min_relevance: e.target.value ? Number(e.target.value) : null }))}
             >
               <option value="">{t("feedFilter.minRelevanceOff")}</option>
               {THRESHOLDS.map((n) => (
@@ -201,9 +199,9 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
           </span>
         )}
       </div>
-      {error && (
+      {shownError && (
         <p role="alert" className="error-text">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
     </section>
@@ -213,22 +211,12 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
 /** 「除外された記事」: what a feed's filters kept out, with 取り込む and, for a rule, このルールを外す. */
 export function RejectedList({ feed, onChanged }: { feed: FeedRow; onChanged: () => void }) {
   const t = useT();
-  const [rows, setRows] = useState<RejectedEntry[] | null>(null);
+  const commitMutation = useCommitMutation();
+  const rejectedQuery = useQuery(feedRejectedQueryOptions(feed.id));
+  const rows = rejectedQuery.data ?? null;
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const load = () =>
-    api
-      .feedRejected(feed.id)
-      .then(setRows)
-      .catch((e: unknown) => setError(String(e)));
-  useEffect(() => {
-    api
-      .feedRejected(feed.id)
-      .then(setRows)
-      .catch((e: unknown) => setError(String(e)));
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a new count (a poll, a re-evaluation) means a new list
-  }, [feed.id, feed.rejected]);
+  const shownError = error ?? (rejectedQuery.isError ? String(rejectedQuery.error) : null);
 
   async function run(task: () => Promise<string | null>) {
     setError(null);
@@ -237,12 +225,11 @@ export function RejectedList({ feed, onChanged }: { feed: FeedRow; onChanged: ()
     } catch (e) {
       setError(String(e));
     }
-    void load();
     onChanged();
   }
   const importOne = (r: RejectedEntry) =>
     run(async () => {
-      await api.importRejected(feed.id, r.url);
+      await commitMutation(api.importRejected(feed.id, r.url));
       return t("feedFilter.imported", { title: r.title ?? r.url });
     });
   const dropRule = (r: RejectedEntry) =>
@@ -251,14 +238,14 @@ export function RejectedList({ feed, onChanged }: { feed: FeedRow; onChanged: ()
         return null;
       }
       const scope = r.reason.scope === "global" ? null : feed.id;
-      await api.setFeedFilter(scope, withoutRule(await api.feedFilter(scope), r.reason.rule));
-      return reevaluatedText(await api.reevaluateRejected(feed.id), t);
+      await commitMutation(api.setFeedFilter(scope, withoutRule(await api.feedFilter(scope), r.reason.rule)));
+      return reevaluatedText(await commitMutation(api.reevaluateRejected(feed.id)), t);
     });
 
   if (!rows) {
-    return error ? (
+    return shownError ? (
       <p role="alert" className="error-text">
-        {t.msg(error)}
+        {t.msg(shownError)}
       </p>
     ) : null;
   }
@@ -293,9 +280,9 @@ export function RejectedList({ feed, onChanged }: { feed: FeedRow; onChanged: ()
           {status}
         </p>
       )}
-      {error && (
+      {shownError && (
         <p role="alert" className="error-text">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
     </section>

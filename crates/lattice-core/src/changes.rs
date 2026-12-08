@@ -9,12 +9,14 @@ use ts_rs::TS;
 pub const DATA_CHANGED_EVENT: &str = "data-changed";
 
 /// Semantic domain change carried in responses and events.
-/// Future slices (1b–1d) extend this enum with feeds, articles, settings, etc.
+/// Future slices (1c–1d) extend this enum with articles, settings, etc.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export)]
 pub enum DataChange {
     Vocab,
+    Feeds,
+    FeedFolders,
 }
 
 /// Monotonic version token for missed-event recovery (design-review §44 D2).
@@ -88,8 +90,9 @@ mod tests {
     }
 
     #[test]
-    fn effects_maps_vocab_flag_to_data_change() {
+    fn effects_maps_migrated_flags_to_data_changes() {
         assert_eq!(Effects::default().to_data_changes(), vec![]);
         assert_eq!(Effects { vocab: true, ..Effects::default() }.to_data_changes(), vec![DataChange::Vocab]);
+        assert_eq!(Effects { feeds: true, ..Effects::default() }.to_data_changes(), vec![DataChange::Feeds, DataChange::FeedFolders]);
     }
 }

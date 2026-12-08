@@ -1,21 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import {
-  api,
-  type ArticleRow,
-  type ArticleSort,
-  type FeedRow,
-  type FolderRow,
-  type GroupRow,
-  type RelevanceStatus,
-  type StudySiteRow,
-  type WorkbenchRow,
-} from "../api";
+import { api, type ArticleRow, type ArticleSort, type GroupRow, type RelevanceStatus, type StudySiteRow, type WorkbenchRow } from "../api";
+import { listenBroadcast } from "../queries/events";
 
 type Count = { name: string; count: number };
 
 /**
- * The library as the backend has it: articles, feeds and their folders, tags, groups, relevance.
+ * The library domains not yet migrated to TanStack Query: articles, tags, groups, workbenches, sites, relevance.
  */
 export function useLibrary(fail: (e: unknown) => void) {
   const [articles, setArticles] = useState<ArticleRow[]>([]);
@@ -23,10 +14,7 @@ export function useLibrary(fail: (e: unknown) => void) {
   /** Every read of a refresh has settled: the chat's scopes wait for the tags, groups, feeds and folders. */
   const [settled, setSettled] = useState(false);
   /** Which list reads have succeeded at least once: a failed read must not look like an empty list. */
-  const [ready, setReady] = useState({ feeds: false, folders: false, groups: false, desks: false, sites: false });
-  const [feeds, setFeeds] = useState<FeedRow[]>([]);
-  /** Feed folders (H25), in the user's order. */
-  const [folders, setFolders] = useState<FolderRow[]>([]);
+  const [ready, setReady] = useState({ groups: false, desks: false, sites: false });
   const [tags, setTags] = useState<Count[]>([]);
   /** The user's groups (G53). */
   const [groupRows, setGroupRows] = useState<GroupRow[]>([]);
@@ -52,14 +40,6 @@ export function useLibrary(fail: (e: unknown) => void) {
         setNow(Date.now());
         setArticles(a);
         setLoaded(true);
-      }),
-      api.listFeeds().then((v) => {
-        setFeeds(v);
-        setReady((r) => (r.feeds ? r : { ...r, feeds: true }));
-      }),
-      api.listFeedFolders().then((v) => {
-        setFolders(v);
-        setReady((r) => (r.folders ? r : { ...r, folders: true }));
       }),
       api.listTags().then(setTags),
       api.listGroups().then((v) => {
@@ -103,7 +83,16 @@ export function useLibrary(fail: (e: unknown) => void) {
   useEffect(() => {
     onStart();
     const sub = listen<number>("article-changed", () => onArticleChanged());
-    return () => void sub.then((f) => f());
+    // Feed and folder changes affect `ArticleRow` (`feed_title`, `folder_id`, imported entries) until articles move to TanStack Query.
+    const dataSub = listenBroadcast("data-changed", (env) => {
+      if (env.changes.some((c) => c.kind === "feeds" || c.kind === "feed_folders")) {
+        onArticleChanged();
+      }
+    });
+    return () => {
+      void sub.then((f) => f());
+      void dataSub.then((f) => f());
+    };
   }, []);
 
   return {
@@ -111,10 +100,6 @@ export function useLibrary(fail: (e: unknown) => void) {
     loaded,
     settled,
     ready,
-    feeds,
-    setFeeds,
-    folders,
-    setFolders,
     tags,
     groupRows,
     desks,

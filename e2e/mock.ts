@@ -137,7 +137,8 @@ export function createMockBackend(env: MockEnv = {}) {
     emit("data-changed", envelope);
     return envelope;
   };
-  const mutatedVocab = <T>(value: T): Mutated<T> => ({ value, change: emitDataChange([{ kind: "vocab" }]) });
+  const mutated = <T>(value: T, changes: DataChange[]): Mutated<T> => ({ value, change: emitDataChange(changes) });
+  const mutatedVocab = <T>(value: T): Mutated<T> => mutated(value, [{ kind: "vocab" }]);
   const addVocabEntry = (c: VocabCapture): VocabAdded => {
     if (!/[A-Za-z]/.test(c.surface)) {
       reject("vocab.notEnglish");
@@ -853,9 +854,13 @@ export function createMockBackend(env: MockEnv = {}) {
     delete_articles: ({ ids }: { ids: number[] }): number => {
       const before = articles.length;
       const deletedIds = new Set<number>();
+      let touchedFeeds = false;
       for (const id of ids) {
         const i = articles.findIndex((a) => a.id === id);
         if (i >= 0) {
+          if (articles[i].feed_id !== null) {
+            touchedFeeds = true;
+          }
           articles.splice(i, 1);
           notes.delete(id);
           deletedIds.add(id);
@@ -872,8 +877,15 @@ export function createMockBackend(env: MockEnv = {}) {
             }
           }
         }
+        const changes: DataChange[] = [];
         if (touchedVocab) {
-          emitDataChange([{ kind: "vocab" }]);
+          changes.push({ kind: "vocab" });
+        }
+        if (touchedFeeds) {
+          changes.push({ kind: "feeds" });
+        }
+        if (changes.length > 0) {
+          emitDataChange(changes);
         }
       }
       return before - articles.length;
@@ -1246,7 +1258,7 @@ export function createMockBackend(env: MockEnv = {}) {
       const tree = folderTree(feeds, folders, new Map());
       return [...tree.folders.flatMap((n) => n.feeds), ...tree.loose];
     },
-    add_feed: ({ url, folder: into }: { url: string; folder: number | null }): number => {
+    add_feed: ({ url, folder: into }: { url: string; folder: number | null }): Mutated<number> => {
       if (into != null) {
         folder(into);
       }
@@ -1255,9 +1267,9 @@ export function createMockBackend(env: MockEnv = {}) {
         if (into != null) {
           toEnd([known.id], into);
         }
-        return known.id;
+        return mutated(known.id, [{ kind: "feeds" }, { kind: "feed_folders" }]);
       }
-      const id = Math.max(...feeds.map((f) => f.id)) + 1;
+      const id = Math.max(0, ...feeds.map((f) => f.id)) + 1;
       feeds.push({
         id,
         url,
@@ -1275,15 +1287,16 @@ export function createMockBackend(env: MockEnv = {}) {
         folder: null,
       });
       syncFolders();
-      return id;
+      return mutated(id, [{ kind: "feeds" }, { kind: "feed_folders" }]);
     },
     list_feed_folders: (): FolderRow[] => folders.map((x) => ({ ...x, feeds: feeds.filter((f) => f.folder_id === x.id).length })),
-    create_feed_folder: ({ name }: { name: string }): number => createFolder(name),
-    rename_feed_folder: ({ id, name }: { id: number; name: string }) => {
+    create_feed_folder: ({ name }: { name: string }): Mutated<number> => mutated(createFolder(name), [{ kind: "feed_folders" }]),
+    rename_feed_folder: ({ id, name }: { id: number; name: string }): Mutated<null> => {
       folder(id).name = folderName(name, id);
       syncFolders();
+      return mutated(null, [{ kind: "feed_folders" }, { kind: "feeds" }]);
     },
-    delete_feed_folder: ({ id }: { id: number }) => {
+    delete_feed_folder: ({ id }: { id: number }): Mutated<null> => {
       folders.splice(
         folders.findIndex((x) => x.id === id),
         1,
@@ -1294,25 +1307,29 @@ export function createMockBackend(env: MockEnv = {}) {
         }
       }
       syncFolders();
+      return mutated(null, [{ kind: "feed_folders" }, { kind: "feeds" }]);
     },
-    reorder_feed_folders: ({ ids }: { ids: number[] }) => {
+    reorder_feed_folders: ({ ids }: { ids: number[] }): Mutated<null> => {
       folders.sort((a, b) => (ids.indexOf(a.id) + 1 || Infinity) - (ids.indexOf(b.id) + 1 || Infinity));
+      return mutated(null, [{ kind: "feed_folders" }, { kind: "feeds" }]);
     },
-    move_feeds_to_folder: ({ feeds: ids, folder: into }: { feeds: number[]; folder: number | null }) => {
+    move_feeds_to_folder: ({ feeds: ids, folder: into }: { feeds: number[]; folder: number | null }): Mutated<null> => {
       if (into != null) {
         folder(into);
       }
       toEnd(ids, into);
+      return mutated(null, [{ kind: "feeds" }, { kind: "feed_folders" }]);
     },
-    reorder_feeds: ({ folder: into, ids }: { folder: number | null; ids: number[] }) => {
+    reorder_feeds: ({ folder: into, ids }: { folder: number | null; ids: number[] }): Mutated<null> => {
       if (into != null) {
         folder(into);
       }
       feeds.splice(0, feeds.length, ...placeFeeds(feeds, { folder: into, ids }));
       syncFolders();
+      return mutated(null, [{ kind: "feeds" }, { kind: "feed_folders" }]);
     },
     // Outlines with xmlUrl are feeds; their innermost enclosing outline without one is the folder.
-    import_opml: ({ xml }: { xml: string }): OpmlFeed[] => {
+    import_opml: ({ xml }: { xml: string }): Mutated<OpmlFeed[]> => {
       const doc = new DOMParser().parseFromString(xml, "application/xml");
       if (doc.querySelector("parsererror")) {
         reject("feeds.badOpml", { error: "parse error" });
@@ -1331,26 +1348,28 @@ export function createMockBackend(env: MockEnv = {}) {
         const known = name ? folders.find((x) => x.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
         out.push({ url, folder: name ? (known?.id ?? createFolder(name)) : null });
       }
-      return out;
+      return mutated(out, [{ kind: "feed_folders" }, { kind: "feeds" }]);
     },
     export_opml: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\exports\\lattice-feeds-20261020T030000Z.opml",
     discover_feeds: ({ url }: { url: string }): FeedCandidate[] => [{ url: new URL("/feed.xml", url).href, title: "Discovered feed" }],
-    remove_feed: ({ id }: { id: number }) => {
+    remove_feed: ({ id }: { id: number }): Mutated<null> => {
       feeds.splice(
         feeds.findIndex((f) => f.id === id),
         1,
       );
+      return mutated(null, [{ kind: "feeds" }, { kind: "feed_folders" }]);
     },
-    refresh_feeds: (): number => feeds.length,
-    rename_feed: ({ id, name }: { id: number; name: string | null }) => {
+    refresh_feeds: (): Mutated<number> => mutated(feeds.length, [{ kind: "feeds" }]),
+    rename_feed: ({ id, name }: { id: number; name: string | null }): Mutated<null> => {
       const f = feeds.find((x) => x.id === id);
       if (f) {
         f.custom_title = name?.trim() || null;
       }
+      return mutated(null, [{ kind: "feeds" }]);
     },
-    set_feed_icon: none,
+    set_feed_icon: (): Mutated<null> => mutated(null, [{ kind: "feeds" }]),
     get_feed_filter: ({ feedId }: { feedId: number | null }): FeedFilter => filters.get(feedId ?? 0) ?? NO_FILTER,
-    set_feed_filter: ({ feedId, filter }: { feedId: number | null; filter: FeedFilter }) => {
+    set_feed_filter: ({ feedId, filter }: { feedId: number | null; filter: FeedFilter }): Mutated<null> => {
       for (const r of filter.rules.filter((x) => x.regex)) {
         try {
           RegExp(r.pattern);
@@ -1363,9 +1382,10 @@ export function createMockBackend(env: MockEnv = {}) {
       if (f) {
         f.filtered = true;
       }
+      return mutated(null, [{ kind: "feeds" }]);
     },
     feed_rejected: ({ feedId }: { feedId: number }): RejectedEntry[] => rejected.get(feedId) ?? [],
-    import_rejected: ({ feedId, url }: { feedId: number; url: string }): number => {
+    import_rejected: ({ feedId, url }: { feedId: number; url: string }): Mutated<number> => {
       const list = rejected.get(feedId) ?? [];
       const r = list.find((x) => x.url === url);
       if (!r) {
@@ -1377,10 +1397,10 @@ export function createMockBackend(env: MockEnv = {}) {
       );
       feeds.find((x) => x.id === feedId)!.rejected -= 1;
       addArticle(url, r.title, { feed_id: feedId });
-      return 1;
+      return mutated(1, [{ kind: "feeds" }]);
     },
     // An exclusion whose rule is gone imports; everything else stays rejected.
-    reevaluate_rejected: ({ feedId }: { feedId: number | null }): Reevaluated => {
+    reevaluate_rejected: ({ feedId }: { feedId: number | null }): Mutated<Reevaluated> => {
       const out = { imported: 0, asked: 0, rejected: 0 };
       for (const [id, list] of rejected) {
         if (feedId != null && id !== feedId) {
@@ -1401,7 +1421,7 @@ export function createMockBackend(env: MockEnv = {}) {
         rejected.set(id, keep);
         feeds.find((x) => x.id === id)!.rejected = keep.length;
       }
-      return out;
+      return mutated(out, [{ kind: "feeds" }]);
     },
     feed_icon: none,
     job_overview: () => jobs,
@@ -1617,7 +1637,29 @@ export function createMockBackend(env: MockEnv = {}) {
     return added;
   }
 
-  return { handlers, pluginHandlers, mcpActivity, mcpAgentError, mcpApprovals, handle, completeVocabJob, overlayVocabCapture };
+  /** Simulates a background feed poll or feed_filter job updating a feed row and broadcasting `data-changed`. */
+  function completeFeedPoll(id: number, patch: Partial<FeedRow>, options: { externalProcess?: boolean; silent?: boolean } = {}): ChangeEnvelope {
+    const f = feeds.find((x) => x.id === id);
+    if (!f) {
+      throw new Error(`no feed ${id}`);
+    }
+    Object.assign(f, patch);
+    if (options.externalProcess) {
+      dataVersion += 1;
+      const envelope: ChangeEnvelope = { token: currentSyncToken(), changes: [{ kind: "feeds" }] };
+      if (!options.silent) {
+        emit("data-changed", envelope);
+      }
+      return envelope;
+    }
+    if (options.silent) {
+      changeSeq += 1;
+      return { token: currentSyncToken(), changes: [{ kind: "feeds" }] };
+    }
+    return emitDataChange([{ kind: "feeds" }]);
+  }
+
+  return { handlers, pluginHandlers, mcpActivity, mcpAgentError, mcpApprovals, handle, completeVocabJob, overlayVocabCapture, completeFeedPoll };
 }
 
 export type MockBackend = ReturnType<typeof createMockBackend>;

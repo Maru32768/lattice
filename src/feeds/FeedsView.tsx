@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { api, type ArticleRow, type FeedCandidate, type FeedRow, type FolderRow } from "../api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type ArticleRow, type FeedCandidate, type FeedRow } from "../api";
+import { EMPTY_FEEDS, EMPTY_FOLDERS, feedFoldersQueryOptions, feedKeys, feedListQueryOptions } from "../queries/feeds";
+import { useCommitMutation } from "../queries/provider";
 import { relTime } from "../lib/time";
 import { Favicon, feedIconChanged, hostOf } from "../ui/Favicon";
 import { FilterEditor, RejectedList } from "./FeedFilterEditor";
@@ -29,13 +31,14 @@ const OPML_TYPES = ".opml,.xml";
 /** Display name and icon of one feed, below its row in the table. */
 function FeedEditor({ feed: f, onSaved }: { feed: FeedRow; onSaved: () => void }) {
   const t = useT();
+  const commitMutation = useCommitMutation();
   const own = f.title ?? bare(f.url);
   // The field starts with the name shown now, to edit rather than retype; the feed's own name (or
   // an empty field) saves as no custom name.
   const [name, setName] = useState(f.custom_title ?? own);
   const [error, setError] = useState<string | null>(null);
 
-  async function act(task: () => Promise<void>) {
+  async function act(task: () => Promise<unknown>) {
     setError(null);
     try {
       await task();
@@ -44,11 +47,11 @@ function FeedEditor({ feed: f, onSaved }: { feed: FeedRow; onSaved: () => void }
       setError(String(e));
     }
   }
-  const rename = (n: string | null) => act(() => api.renameFeed(f.id, n));
+  const rename = (n: string | null) => act(() => commitMutation(api.renameFeed(f.id, n)));
   // Reading the file happens inside act, so a failed read shows like a failed save.
   const setIcon = (bytes: () => Promise<number[] | null>) =>
     act(async () => {
-      await api.setFeedIcon(f.id, await bytes());
+      await commitMutation(api.setFeedIcon(f.id, await bytes()));
       feedIconChanged(f.id);
     });
   const pick = (file: File | undefined) => {
@@ -129,21 +132,23 @@ function FeedEditor({ feed: f, onSaved }: { feed: FeedRow; onSaved: () => void }
 /** RSS / Atom subscriptions. Polling runs in the background every 30 minutes and at startup. */
 export function FeedsView({
   articles,
-  navFeeds,
   onChanged,
   onShowFeed,
   initialUrl,
 }: {
   articles: ArticleRow[];
-  /** The sidebar's copy: when a move there (H26) changes it, this screen loads the feeds again. */
-  navFeeds: FeedRow[];
   onChanged: () => void;
   onShowFeed: (id: number) => void;
   initialUrl?: string;
 }) {
   const t = useT();
-  const [feeds, setFeeds] = useState<FeedRow[]>([]);
-  const [folders, setFolders] = useState<FolderRow[]>([]);
+  const queryClient = useQueryClient();
+  const commitMutation = useCommitMutation();
+  const feedsQuery = useQuery(feedListQueryOptions());
+  const foldersQuery = useQuery(feedFoldersQueryOptions());
+  const feedsLoaded = feedsQuery.data !== undefined;
+  const feeds = feedsQuery.data ?? EMPTY_FEEDS;
+  const folders = foldersQuery.data ?? EMPTY_FOLDERS;
   /** The folder new subscriptions go into. */
   const [addFolder, setAddFolder] = useState<number | null>(null);
   /** Feeds ticked for 「フォルダへ移動」. */
@@ -161,8 +166,7 @@ export function FeedsView({
   const [query, setQuery] = useState("");
   const [confirming, setConfirming] = useState<FeedRow | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
-
-  const load = () => Promise.all([api.listFeeds().then(setFeeds), api.listFeedFolders().then(setFolders)]).catch((e: unknown) => setError(String(e)));
+  const shownError = error ?? (feedsQuery.isError ? String(feedsQuery.error) : foldersQuery.isError ? String(foldersQuery.error) : null);
 
   async function run(task: () => Promise<string | null>, fail = setError) {
     setBusy(true);
@@ -175,7 +179,6 @@ export function FeedsView({
       fail(e instanceof Error ? e.message : String(e));
     }
     setBusy(false);
-    void load();
     onChanged();
   }
 
@@ -198,27 +201,16 @@ export function FeedsView({
       void detect(initialUrl);
     }
   });
-  const onFeedsChanged = useEffectEvent(() => {
-    void load();
-    onChanged();
-  });
-  const reload = useEffectEvent(() => void load());
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- the opener's URL (the palette's discover) is found as if Find were pressed
     onMount();
-    const sub = listen("feeds-changed", () => onFeedsChanged());
-    return () => {
-      void sub.then((f) => f());
-    };
   }, []);
-  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the sidebar's copy changing is the trigger (and mount)
-  useEffect(() => reload(), [navFeeds]);
 
   const subscribe = () => {
     const c = candidates.find((x) => x.url === picked);
     if (c) {
       void run(async () => {
-        await api.addFeed(c.url, addFolder);
+        await commitMutation(api.addFeed(c.url, addFolder));
         const rest = candidates.filter((x) => x.url !== c.url);
         setCandidates(rest);
         setPicked(rest[0]?.url ?? null);
@@ -241,7 +233,7 @@ export function FeedsView({
     const worker = async () => {
       for (const [i, f] of queue) {
         setStatus(t("feedsView.adding", { x: i + 1, length: list.length }));
-        await api.addFeed(f.url, f.folder).catch(() => failed.push(f.url));
+        await commitMutation(api.addFeed(f.url, f.folder)).catch(() => failed.push(f.url));
       }
     };
     await Promise.all(Array.from({ length: Math.min(ADD_CONCURRENCY, list.length) }, worker));
@@ -252,7 +244,7 @@ export function FeedsView({
   }
 
   // OPML: the backend reads the feeds and makes their outline folders; each is then subscribed.
-  const importOpml = (file: File) => run(async () => addAll(await api.importOpml(await file.text())));
+  const importOpml = (file: File) => run(async () => addAll(await commitMutation(api.importOpml(await file.text()))));
   const { dragging, zone } = useFileDrop({
     accept: OPML_TYPES,
     onFiles: ([file]) => void importOpml(file),
@@ -276,7 +268,7 @@ export function FeedsView({
     }, setAddError);
   const move = (ids: number[], folder: number | null) =>
     run(async () => {
-      await api.moveFeedsToFolder(ids, folder);
+      await commitMutation(api.moveFeedsToFolder(ids, folder));
       setSelected(new Set());
       const name = folders.find((f) => f.id === folder)?.name;
       return name == null ? t("feedsView.movedOut", { n: ids.length }) : t("feedsView.moved", { n: ids.length, folder: name });
@@ -289,16 +281,15 @@ export function FeedsView({
   ));
   const pickFolder = (v: string) => (v === "" ? null : Number(v));
 
-  const refreshAll = () => run(async () => t("feedsView.refreshed", { x: await api.refreshFeeds() }));
+  const refreshAll = () => run(async () => t("feedsView.refreshed", { x: await commitMutation(api.refreshFeeds()) }));
 
   async function remove(f: FeedRow) {
     setConfirming(null);
     try {
-      await api.removeFeed(f.id);
+      await commitMutation(api.removeFeed(f.id));
     } catch (e) {
       setError(String(e));
     }
-    void load();
     onChanged();
   }
 
@@ -324,9 +315,14 @@ export function FeedsView({
     const ids = shown.map((f) => f.id);
     const order = over && feedDrop(rows, feedGroups(folderTree(feeds, folders, new Map())), ids.indexOf(Number(active.id)), ids.indexOf(Number(over.id)));
     if (order) {
-      setFeeds(placeFeeds(feeds, order));
+      queryClient.setQueryData<FeedRow[]>(feedKeys.list(), (cur) => (cur ? placeFeeds(cur, order) : cur));
       void run(async () => {
-        await api.reorderFeeds(order.folder, order.ids);
+        try {
+          await commitMutation(api.reorderFeeds(order.folder, order.ids));
+        } catch (e) {
+          void queryClient.invalidateQueries({ queryKey: feedKeys.list() });
+          throw e;
+        }
         return null;
       });
     }
@@ -338,7 +334,7 @@ export function FeedsView({
         <header className="head">
           <div>
             <h1>{t("nav.manageFeeds")}</h1>
-            <p className="sub">{t("feedsView.sub", { length: feeds.length, relTime: relTime(newest, t) })}</p>
+            {feedsLoaded && <p className="sub">{t("feedsView.sub", { length: feeds.length, relTime: relTime(newest, t) })}</p>}
           </div>
           <div className="acts">
             <label className="btn lg" title={t("common.dropOrPaste")}>
@@ -456,17 +452,10 @@ export function FeedsView({
             {status}
           </p>
         )}
-        <FeedFoldersCard
-          folders={folders}
-          onChanged={() => {
-            void load();
-            onChanged();
-          }}
-          onError={(e) => setError(String(e))}
-        />
-        {error && (
+        <FeedFoldersCard folders={folders} onChanged={onChanged} onError={(e) => setError(String(e))} />
+        {shownError && (
           <p role="alert" className="msg error-text">
-            {t.msg(error)}
+            {t.msg(shownError)}
           </p>
         )}
 
@@ -537,7 +526,7 @@ export function FeedsView({
               </thead>
               <SortableContext items={shown.map((f) => f.id)} strategy={verticalListSortingStrategy}>
                 <tbody>
-                  {shown.length === 0 && (
+                  {feedsLoaded && shown.length === 0 && (
                     <tr>
                       <td colSpan={7} className="muted">
                         {feeds.length === 0 ? t("feedsView.empty") : t("feedsView.noMatch")}
@@ -657,27 +646,9 @@ export function FeedsView({
                         <tr key={`${f.id}-edit`} className="edit">
                           <td colSpan={7}>
                             <div className="feed-edit">
-                              <FeedEditor
-                                feed={f}
-                                onSaved={() => {
-                                  void load();
-                                  onChanged();
-                                }}
-                              />
-                              <FilterEditor
-                                feedId={f.id}
-                                onSaved={() => {
-                                  void load();
-                                  onChanged();
-                                }}
-                              />
-                              <RejectedList
-                                feed={f}
-                                onChanged={() => {
-                                  void load();
-                                  onChanged();
-                                }}
-                              />
+                              <FeedEditor feed={f} onSaved={onChanged} />
+                              <FilterEditor feedId={f.id} onSaved={onChanged} />
+                              <RejectedList feed={f} onChanged={onChanged} />
                               <div>
                                 <button type="button" className="btn sm" onClick={() => setEditing(null)}>
                                   {t("common.close")}

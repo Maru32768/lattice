@@ -179,11 +179,12 @@ pub struct Store {
     last_data_version: AtomicI64,
 }
 
-/// Result of deleting an article, including cross-domain side effects (e.g. `vocab_contexts` `ON DELETE SET NULL`).
+/// Result of deleting an article, including cross-domain side effects (`vocab_contexts` `ON DELETE SET NULL`, `feeds.article_count`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeletedArticle {
     pub deleted: bool,
     pub touched_vocab: bool,
+    pub touched_feeds: bool,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -1246,11 +1247,12 @@ impl Store {
         Ok(self.delete_article_with_impact(id)?.deleted)
     }
 
-    /// Deletes an article and reports whether any `vocab_contexts` rows referenced it (`ON DELETE SET NULL`).
+    /// Deletes an article and reports cross-domain impacts (`vocab_contexts` `ON DELETE SET NULL`, `feeds.article_count`).
     pub fn delete_article_with_impact(&self, id: i64) -> Result<DeletedArticle> {
         let mut c = self.conn();
         let tx = c.transaction()?;
         let has_vocab_contexts: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM vocab_contexts WHERE article_id = ?1)", [id], |r| r.get(0))?;
+        let has_feed: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM articles WHERE id = ?1 AND feed_id IS NOT NULL)", [id], |r| r.get(0))?;
         tx.execute(
             "DELETE FROM segment_translations
              WHERE (article_id = ?1 OR (article_id IS NULL AND source_hash IN (SELECT text_hash FROM blocks WHERE article_id = ?1)))
@@ -1260,7 +1262,7 @@ impl Store {
         let n = tx.execute("DELETE FROM articles WHERE id = ?1", [id])?;
         tx.execute("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM article_tags)", [])?;
         tx.commit()?;
-        Ok(DeletedArticle { deleted: n > 0, touched_vocab: n > 0 && has_vocab_contexts })
+        Ok(DeletedArticle { deleted: n > 0, touched_vocab: n > 0 && has_vocab_contexts, touched_feeds: n > 0 && has_feed })
     }
 
     /// The user's name for the article; a blank one, or the title the app found, goes back to that title so refetches

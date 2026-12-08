@@ -108,7 +108,6 @@ pub(crate) fn on_applied(handle: &AppHandle, effects: &Effects) {
         app.wake_net.iter().for_each(|w| w.notify_one());
     }
     if effects.feeds {
-        let _ = handle.emit("feeds-changed", 0);
         // A new feed's entries may wait for the LLM filter before the fetchers see them.
         app.wake_llm.iter().for_each(|w| w.notify_one());
     }

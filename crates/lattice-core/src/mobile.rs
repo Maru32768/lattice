@@ -355,6 +355,10 @@ impl Effects {
         if self.vocab {
             out.push(crate::changes::DataChange::Vocab);
         }
+        if self.feeds {
+            out.push(crate::changes::DataChange::Feeds);
+            out.push(crate::changes::DataChange::FeedFolders);
+        }
         out
     }
 }

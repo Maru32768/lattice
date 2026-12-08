@@ -335,38 +335,38 @@ export const api = {
   rescoreRelevance: (ids: number[] | null) => invoke<number>("rescore_relevance", { ids }),
   listFeeds: () => invoke<FeedRow[]>("list_feeds"),
   /** `folder` puts the feed in it, new or already subscribed. */
-  addFeed: (url: string, folder: number | null = null) => invoke<number>("add_feed", { url, folder }),
+  addFeed: (url: string, folder: number | null = null) => invoke<Mutated<number>>("add_feed", { url, folder }),
   listFeedFolders: () => invoke<FolderRow[]>("list_feed_folders"),
-  createFeedFolder: (name: string) => invoke<number>("create_feed_folder", { name }),
-  renameFeedFolder: (id: number, name: string) => invoke<void>("rename_feed_folder", { id, name }),
+  createFeedFolder: (name: string) => invoke<Mutated<number>>("create_feed_folder", { name }),
+  renameFeedFolder: (id: number, name: string) => invoke<Mutated<null>>("rename_feed_folder", { id, name }),
   /** Its feeds stay, without a folder. */
-  deleteFeedFolder: (id: number) => invoke<void>("delete_feed_folder", { id }),
-  reorderFeedFolders: (ids: number[]) => invoke<void>("reorder_feed_folders", { ids }),
+  deleteFeedFolder: (id: number) => invoke<Mutated<null>>("delete_feed_folder", { id }),
+  reorderFeedFolders: (ids: number[]) => invoke<Mutated<null>>("reorder_feed_folders", { ids }),
   /** `ids` first in `folder` (null: the feeds in none), in this order, moved there from any other folder (H26). */
-  reorderFeeds: (folder: number | null, ids: number[]) => invoke<void>("reorder_feeds", { folder, ids }),
+  reorderFeeds: (folder: number | null, ids: number[]) => invoke<Mutated<null>>("reorder_feeds", { folder, ids }),
   /** `folder` null takes the feeds out of their folders; moved ones go last there. */
-  moveFeedsToFolder: (feeds: number[], folder: number | null) => invoke<void>("move_feeds_to_folder", { feeds, folder }),
+  moveFeedsToFolder: (feeds: number[], folder: number | null) => invoke<Mutated<null>>("move_feeds_to_folder", { feeds, folder }),
   /** The feeds of an OPML file with their folders (created by name); subscribing is `addFeed`'s. */
-  importOpml: (xml: string) => invoke<OpmlFeed[]>("import_opml", { xml }),
+  importOpml: (xml: string) => invoke<Mutated<OpmlFeed[]>>("import_opml", { xml }),
   /** Writes <data>/exports/lattice-feeds-<UTC>.opml and returns its path. */
   exportOpml: () => invoke<string>("export_opml"),
   discoverFeeds: (url: string) => invoke<FeedCandidate[]>("discover_feeds", { url }),
-  removeFeed: (id: number) => invoke<void>("remove_feed", { id }),
-  refreshFeeds: () => invoke<number>("refresh_feeds"),
+  removeFeed: (id: number) => invoke<Mutated<null>>("remove_feed", { id }),
+  refreshFeeds: () => invoke<Mutated<number>>("refresh_feeds"),
   /** null or blank goes back to the feed's own title. */
-  renameFeed: (id: number, name: string | null) => invoke<void>("rename_feed", { id, name }),
+  renameFeed: (id: number, name: string | null) => invoke<Mutated<null>>("rename_feed", { id, name }),
   /** Image bytes (PNG, JPEG, GIF, WebP, ICO or SVG, 1 MB at most), or null for the site's favicon. */
-  setFeedIcon: (id: number, bytes: number[] | null) => invoke<void>("set_feed_icon", { id, bytes }),
+  setFeedIcon: (id: number, bytes: number[] | null) => invoke<Mutated<null>>("set_feed_icon", { id, bytes }),
   /** The user's icon for a feed as a data: URL; null when it has none. */
   feedIcon: (id: number) => invoke<string | null>("feed_icon", { id }),
   /** feedId null: the global defaults. */
   feedFilter: (feedId: number | null) => invoke<FeedFilter>("get_feed_filter", { feedId }),
-  setFeedFilter: (feedId: number | null, filter: FeedFilter) => invoke<void>("set_feed_filter", { feedId, filter }),
+  setFeedFilter: (feedId: number | null, filter: FeedFilter) => invoke<Mutated<null>>("set_feed_filter", { feedId, filter }),
   feedRejected: (feedId: number) => invoke<RejectedEntry[]>("feed_rejected", { feedId }),
   /** Returns how many articles were queued (0 when it was saved already). */
-  importRejected: (feedId: number, url: string) => invoke<number>("import_rejected", { feedId, url }),
+  importRejected: (feedId: number, url: string) => invoke<Mutated<number>>("import_rejected", { feedId, url }),
   /** One feed's rejected entries, or (null) every feed's, through the current filters. */
-  reevaluateRejected: (feedId: number | null) => invoke<Reevaluated>("reevaluate_rejected", { feedId }),
+  reevaluateRejected: (feedId: number | null) => invoke<Mutated<Reevaluated>>("reevaluate_rejected", { feedId }),
   jobOverview: () => invoke<JobOverview>("job_overview"),
   retryJob: (id: number) => invoke<boolean>("retry_job", { id }),
   retryFailedJobs: (jobType: string | null) => invoke<number>("retry_failed_jobs", { jobType }),

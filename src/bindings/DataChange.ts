@@ -2,6 +2,6 @@
 
 /**
  * Semantic domain change carried in responses and events.
- * Future slices (1b–1d) extend this enum with feeds, articles, settings, etc.
+ * Future slices (1c–1d) extend this enum with articles, settings, etc.
  */
-export type DataChange = { "kind": "vocab" };
+export type DataChange = { "kind": "vocab" } | { "kind": "feeds" } | { "kind": "feed_folders" };

@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -13,11 +14,14 @@ import {
   type ArticleView,
   type Citation,
   type FeedRow,
+  type FolderRow,
   type SearchHit,
   type UserDocHit,
   type VocabContext,
   type WorkbenchRow,
 } from "../api";
+import { EMPTY_FEEDS, EMPTY_FOLDERS, feedFoldersQueryOptions, feedKeys, feedListQueryOptions } from "../queries/feeds";
+import { useCommitMutation } from "../queries/provider";
 import { BrowserView } from "../browser/BrowserView";
 import type { IconName } from "../ui/Icon";
 import { autoTranslates, translateOnSwitch, type LanguageMode } from "../reader/mixed";
@@ -220,26 +224,15 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(String(e));
 
-  const {
-    articles,
-    loaded,
-    settled,
-    ready,
-    feeds,
-    setFeeds,
-    folders,
-    setFolders,
-    tags,
-    groupRows,
-    desks,
-    sites,
-    relevance,
-    sort,
-    setSort,
-    now,
-    refresh,
-    refreshSoon,
-  } = useLibrary(fail);
+  const queryClient = useQueryClient();
+  const commitMutation = useCommitMutation();
+  const feedsQuery = useQuery(feedListQueryOptions());
+  const foldersQuery = useQuery(feedFoldersQueryOptions());
+  const feeds = feedsQuery.data ?? EMPTY_FEEDS;
+  const folders = foldersQuery.data ?? EMPTY_FOLDERS;
+
+  const { articles, loaded, settled, ready, tags, groupRows, desks, sites, relevance, sort, setSort, now, refresh, refreshSoon } = useLibrary(fail);
+  const allSettled = settled && !feedsQuery.isPending && !foldersQuery.isPending;
   const articlesRef = useLatest(articles);
   const { jobFailures, loadJobs } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
@@ -308,7 +301,15 @@ export default function App() {
   // The lists name what the place points at only once their read succeeds: a failed startup read leaves the saved place intact.
   const [placeChecked, setPlaceChecked] = useState(!IS_MAIN);
   const currentPlace = { scope: scopeState, level, site: typeof siteFocus === "number" ? siteFocus : null };
-  if (!placeChecked && placeReady(currentPlace, { group: ready.groups && ready.desks, feed: ready.feeds, folder: ready.folders, site: ready.sites })) {
+  if (
+    !placeChecked &&
+    placeReady(currentPlace, {
+      group: ready.groups && ready.desks,
+      feed: feedsQuery.data !== undefined,
+      folder: foldersQuery.data !== undefined,
+      site: ready.sites,
+    })
+  ) {
     setPlaceChecked(true);
     const live = {
       group: new Set([...groupRows, ...desks].map((g) => g.id)),
@@ -728,15 +729,25 @@ export default function App() {
   // ---- feed folders (H25) --------------------------------------------------------------------
   /** A feed or folder moved in the sidebar (H26): shown at once, then stored. */
   function reorderFeeds(order: FeedOrder) {
-    setFeeds((fs) => placeFeeds(fs, order));
-    void act(() => api.reorderFeeds(order.folder, order.ids));
+    queryClient.setQueryData<FeedRow[]>(feedKeys.list(), (cur) => (cur ? placeFeeds(cur, order) : cur));
+    void act(() =>
+      commitMutation(api.reorderFeeds(order.folder, order.ids)).catch((e: unknown) => {
+        void queryClient.invalidateQueries({ queryKey: feedKeys.list() });
+        throw e;
+      }),
+    );
   }
   function reorderFolders(ids: number[]) {
-    setFolders((fs) => ids.flatMap((id) => fs.filter((f) => f.id === id)));
-    void act(() => api.reorderFeedFolders(ids));
+    queryClient.setQueryData<FolderRow[]>(feedKeys.folders(), (cur) => (cur ? ids.flatMap((id) => cur.filter((f) => f.id === id)) : cur));
+    void act(() =>
+      commitMutation(api.reorderFeedFolders(ids)).catch((e: unknown) => {
+        void queryClient.invalidateQueries({ queryKey: feedKeys.folders() });
+        throw e;
+      }),
+    );
   }
   async function removeFeed(id: number) {
-    if ((await act(() => api.removeFeed(id))) && scope.kind === "feed" && scope.id === id) {
+    if ((await act(() => commitMutation(api.removeFeed(id)))) && scope.kind === "feed" && scope.id === id) {
       setScope({ kind: "all" });
     }
   }
@@ -747,7 +758,7 @@ export default function App() {
     setMarking({ ids, desc: t("app.markFeedReadDesc", { title: feedName(f) }) });
   }
   async function deleteFolder(id: number) {
-    if ((await act(() => api.deleteFeedFolder(id))) && scope.kind === "folder" && scope.id === id) {
+    if ((await act(() => commitMutation(api.deleteFeedFolder(id)))) && scope.kind === "folder" && scope.id === id) {
       setScope({ kind: "all" });
     }
   }
@@ -1404,9 +1415,9 @@ export default function App() {
       }
       onRenameGroup={(id, name) => act(() => api.renameGroup(id, name))}
       onDeleteGroup={(id) => void deleteGroup(id).catch(fail)}
-      onRenameFolder={(id, name) => act(() => api.renameFeedFolder(id, name))}
+      onRenameFolder={(id, name) => act(() => commitMutation(api.renameFeedFolder(id, name)))}
       onDeleteFolder={deleteFolder}
-      onRenameFeed={(id, name) => act(() => api.renameFeed(id, name))}
+      onRenameFeed={(id, name) => act(() => commitMutation(api.renameFeed(id, name)))}
       onRemoveFeed={removeFeed}
       onMarkFeedRead={markFeedRead}
       onReorderFeeds={reorderFeeds}
@@ -1569,7 +1580,7 @@ export default function App() {
             article={chatArticle}
             open={chat.docs}
             groups={chatGroups}
-            loading={!settled}
+            loading={!allSettled}
             request={tab.ask != null && tab.scopeKey ? { key: tab.scopeKey, seq: tab.ask, quote: tab.quote } : null}
             onCite={(c, newTab) => {
               // Beside the conversation, so it stays in view: in the other pane's document, else in a pane split off.
@@ -1614,7 +1625,6 @@ export default function App() {
           <FeedsView
             key={tab.ask}
             articles={articles}
-            navFeeds={feeds}
             onChanged={refreshSoon}
             initialUrl={tab.initialUrl}
             onShowFeed={(id) => setScope({ kind: "feed", id })}

@@ -1,6 +1,7 @@
 // Idempotent change application, key-level coalescing, in-flight recheck, and foreground sync-token reconciliation (design-review §44 D2).
 import { hashKey, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import type { ChangeEnvelope, DataChange, SyncToken } from "../bindings/index.ts";
+import { feedKeys } from "./feeds.ts";
 import { vocabKeys } from "./vocab.ts";
 
 export interface ChangeDispatch {
@@ -13,11 +14,15 @@ function resolveChange(change: DataChange): ChangeDispatch {
   switch (change.kind) {
     case "vocab":
       return { invalidate: [vocabKeys.all] };
+    case "feeds":
+      return { invalidate: [feedKeys.list(), feedKeys.filters(), feedKeys.rejectedAll()] };
+    case "feed_folders":
+      return { invalidate: [feedKeys.folders()] };
   }
 }
 
 /** Top-level managed query key prefixes invalidated on external-process drift or missed-event reconciliation. */
-const ALL_MANAGED_KEYS: readonly QueryKey[] = [vocabKeys.all];
+const ALL_MANAGED_KEYS: readonly QueryKey[] = [vocabKeys.all, feedKeys.all];
 const MAX_SEEN_TOKENS = 512;
 
 export interface ChangeCoordinatorOptions {
@@ -45,6 +50,8 @@ export class ChangeCoordinator {
   private unsubCache: (() => void) | null = null;
   private maxToken: SyncToken | null = null;
   private reconciledToken: SyncToken | null = null;
+  private contiguousSeq: number | null = null;
+  private readonly seenSeqsAbove = new Set<number>();
   private reconciling = false;
   private reconcilePending = false;
   private disposed = false;
@@ -103,6 +110,10 @@ export class ChangeCoordinator {
     if (this.maxToken === null || token.seq > this.maxToken.seq || (token.seq === this.maxToken.seq && token.data_version !== this.maxToken.data_version)) {
       this.maxToken = token;
     }
+    if (this.contiguousSeq === null) {
+      this.contiguousSeq = token.seq;
+      this.drainSeenAbove();
+    }
   }
 
   /** Last token observed by this coordinator, for diagnostics and tests. */
@@ -153,11 +164,8 @@ export class ChangeCoordinator {
     this.rememberToken(key, envelope.token);
 
     if (externalDrift) {
-      this.reconciledToken = envelope.token;
-      for (const queryKey of ALL_MANAGED_KEYS) {
-        this.cancelTimer(hashKey(queryKey));
-        this.triggerKey(queryKey);
-      }
+      this.markReconciled(envelope.token);
+      this.invalidateAllManaged();
       return true;
     }
 
@@ -199,22 +207,23 @@ export class ChangeCoordinator {
           return invalidatedAny;
         }
         if (this.maxToken === null) {
-          this.maxToken = latest;
+          this.seedToken(latest);
           // If the startup token fetch failed earlier while cached queries already exist,
           // invalidate once so edits made in between cannot be silently skipped.
           if (this.hasManagedCache()) {
-            this.reconciledToken = latest;
+            this.markReconciled(latest);
             this.invalidateAllManaged();
             invalidatedAny = true;
           }
           continue;
         }
-        const drifted = latest.data_version !== this.maxToken.data_version || latest.seq > this.maxToken.seq;
+        // Comparing against `contiguousSeq` catches a dropped event on another domain even if a later `seq` arrived.
+        const drifted = latest.data_version !== this.maxToken.data_version || this.contiguousSeq === null || latest.seq > this.contiguousSeq;
         if (!drifted) {
           continue;
         }
         this.seedToken(latest);
-        this.reconciledToken = latest;
+        this.markReconciled(latest);
         this.invalidateAllManaged();
         invalidatedAny = true;
       } while (this.reconcilePending && !this.disposed);
@@ -244,8 +253,10 @@ export class ChangeCoordinator {
   }
 
   private invalidateAllManaged(): void {
+    for (const keyHash of this.timers.keys()) {
+      this.cancelTimer(keyHash);
+    }
     for (const queryKey of ALL_MANAGED_KEYS) {
-      this.cancelTimer(hashKey(queryKey));
       this.triggerKey(queryKey);
     }
   }
@@ -259,6 +270,49 @@ export class ChangeCoordinator {
       }
     }
     this.seedToken(token);
+    this.advanceContiguous(token.seq);
+  }
+
+  private advanceContiguous(seq: number): void {
+    if (this.contiguousSeq === null) {
+      this.contiguousSeq = seq;
+      this.drainSeenAbove();
+      return;
+    }
+    if (seq <= this.contiguousSeq) {
+      return;
+    }
+    if (seq === this.contiguousSeq + 1) {
+      this.contiguousSeq = seq;
+      this.drainSeenAbove();
+      return;
+    }
+    this.seenSeqsAbove.add(seq);
+    if (this.seenSeqsAbove.size > MAX_SEEN_TOKENS) {
+      const oldest = this.seenSeqsAbove.values().next().value;
+      if (oldest !== undefined) {
+        this.seenSeqsAbove.delete(oldest);
+      }
+    }
+  }
+
+  private drainSeenAbove(): void {
+    while (this.contiguousSeq !== null && this.seenSeqsAbove.delete(this.contiguousSeq + 1)) {
+      this.contiguousSeq += 1;
+    }
+  }
+
+  private markReconciled(token: SyncToken): void {
+    this.reconciledToken = token;
+    if (this.contiguousSeq === null || token.seq > this.contiguousSeq) {
+      this.contiguousSeq = token.seq;
+    }
+    for (const s of this.seenSeqsAbove) {
+      if (s <= this.contiguousSeq) {
+        this.seenSeqsAbove.delete(s);
+      }
+    }
+    this.drainSeenAbove();
   }
 
   private cancelTimer(keyHash: string): void {

@@ -1,7 +1,10 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { DndContext, closestCenter, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { api, type FolderRow } from "../api";
+import { feedKeys } from "../queries/feeds";
+import { useCommitMutation } from "../queries/provider";
 import { SortableRow, rowDndText, useRowSensors } from "../ui/SortableRow";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
@@ -10,11 +13,12 @@ import { useT } from "../i18n";
 /** The Feeds screen's folder list (H25): create, rename, reorder and delete feed folders. */
 export function FeedFoldersCard({ folders, onChanged, onError }: { folders: FolderRow[]; onChanged: () => void; onError: (e: unknown) => void }) {
   const t = useT();
+  const queryClient = useQueryClient();
+  const commitMutation = useCommitMutation();
   const [name, setName] = useState("");
   const [deleting, setDeleting] = useState<FolderRow | null>(null);
   const sensors = useRowSensors();
 
-  /** Whether the task succeeded; the list reloads either way. */
   async function act(task: () => Promise<unknown>): Promise<boolean> {
     let ok = true;
     try {
@@ -28,14 +32,23 @@ export function FeedFoldersCard({ folders, onChanged, onError }: { folders: Fold
   }
   const rename = (f: FolderRow, value: string) => {
     if (value.trim() && value.trim() !== f.name) {
-      void act(() => api.renameFeedFolder(f.id, value.trim()));
+      void act(() => commitMutation(api.renameFeedFolder(f.id, value.trim())));
     }
   };
   const drop = ({ active, over }: DragEndEvent) => {
     const ids = folders.map((x) => x.id);
     const [from, to] = [ids.indexOf(Number(active.id)), over ? ids.indexOf(Number(over.id)) : -1];
     if (from >= 0 && to >= 0 && from !== to) {
-      void act(() => api.reorderFeedFolders(arrayMove(ids, from, to)));
+      const next = arrayMove(ids, from, to);
+      queryClient.setQueryData<FolderRow[]>(feedKeys.folders(), (cur) => (cur ? next.flatMap((id) => cur.filter((f) => f.id === id)) : cur));
+      void act(async () => {
+        try {
+          await commitMutation(api.reorderFeedFolders(next));
+        } catch (e) {
+          void queryClient.invalidateQueries({ queryKey: feedKeys.folders() });
+          throw e;
+        }
+      });
     }
   };
 
@@ -46,7 +59,7 @@ export function FeedFoldersCard({ folders, onChanged, onError }: { folders: Fold
         onSubmit={(e) => {
           e.preventDefault();
           if (name.trim()) {
-            void act(() => api.createFeedFolder(name.trim())).then((ok) => ok && setName(""));
+            void act(() => commitMutation(api.createFeedFolder(name.trim()))).then((ok) => ok && setName(""));
           }
         }}
       >
@@ -110,7 +123,7 @@ export function FeedFoldersCard({ folders, onChanged, onError }: { folders: Fold
           onConfirm={() => {
             const f = deleting;
             setDeleting(null);
-            void act(() => api.deleteFeedFolder(f.id));
+            void act(() => commitMutation(api.deleteFeedFolder(f.id)));
           }}
           onCancel={() => setDeleting(null)}
         >

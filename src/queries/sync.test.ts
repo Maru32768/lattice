@@ -5,11 +5,16 @@ import assert from "node:assert/strict";
 import { QueryObserver } from "@tanstack/react-query";
 import { createQueryClient } from "./client.ts";
 import { ChangeCoordinator } from "./sync.ts";
+import { feedKeys } from "./feeds.ts";
 import { vocabKeys } from "./vocab.ts";
-import type { ChangeEnvelope, SyncToken } from "../bindings/index.ts";
+import type { ChangeEnvelope, DataChange, SyncToken } from "../bindings/index.ts";
 
 function vocabChange(seq: number, data_version = 1): ChangeEnvelope {
   return { token: { data_version, seq }, changes: [{ kind: "vocab" }] };
+}
+
+function envelope(seq: number, changes: DataChange[], data_version = 1): ChangeEnvelope {
+  return { token: { data_version, seq }, changes };
 }
 
 /** Keeps one real active QueryObserver on `vocabKeys.list()` so active refetches fire. */
@@ -236,4 +241,100 @@ test("reconcile detects drift, queues concurrent calls, and recovers when startu
 
   coord.dispose();
   unsub();
+});
+
+test("multi-domain dispatch invalidates only the affected domain keys", async () => {
+  const qc = createQueryClient();
+  let vocabFetches = 0;
+  let feedFetches = 0;
+  let folderFetches = 0;
+  const u1 = observeVocab(qc, () => {
+    vocabFetches += 1;
+    return Promise.resolve([`v${vocabFetches}`]);
+  });
+  const u2 = new QueryObserver(qc, {
+    queryKey: feedKeys.list(),
+    queryFn: () => {
+      feedFetches += 1;
+      return Promise.resolve([`f${feedFetches}`]);
+    },
+  }).subscribe(() => {});
+  const u3 = new QueryObserver(qc, {
+    queryKey: feedKeys.folders(),
+    queryFn: () => {
+      folderFetches += 1;
+      return Promise.resolve([`d${folderFetches}`]);
+    },
+  }).subscribe(() => {});
+  await Promise.all([
+    qc.query({ queryKey: vocabKeys.list(), queryFn: () => Promise.resolve(["v0"]) }),
+    qc.query({ queryKey: feedKeys.list(), queryFn: () => Promise.resolve(["f0"]) }),
+    qc.query({ queryKey: feedKeys.folders(), queryFn: () => Promise.resolve(["d0"]) }),
+  ]);
+  vocabFetches = 0;
+  feedFetches = 0;
+  folderFetches = 0;
+
+  const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
+  coord.applyChange(envelope(1, [{ kind: "feed_folders" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual({ vocabFetches, feedFetches, folderFetches }, { vocabFetches: 0, feedFetches: 0, folderFetches: 1 });
+
+  coord.applyChange(envelope(2, [{ kind: "feeds" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual({ vocabFetches, feedFetches, folderFetches }, { vocabFetches: 0, feedFetches: 1, folderFetches: 1 });
+
+  coord.applyChange(envelope(3, [{ kind: "feeds" }, { kind: "feed_folders" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual({ vocabFetches, feedFetches, folderFetches }, { vocabFetches: 0, feedFetches: 2, folderFetches: 2 });
+
+  coord.dispose();
+  u1();
+  u2();
+  u3();
+});
+
+test("reconcile catches a dropped cross-domain seq gap while ignoring resolved out-of-order delivery", async () => {
+  const qc = createQueryClient();
+  let vocabFetches = 0;
+  let feedFetches = 0;
+  const u1 = observeVocab(qc, () => {
+    vocabFetches += 1;
+    return Promise.resolve([`v${vocabFetches}`]);
+  });
+  const u2 = new QueryObserver(qc, {
+    queryKey: feedKeys.list(),
+    queryFn: () => {
+      feedFetches += 1;
+      return Promise.resolve([`f${feedFetches}`]);
+    },
+  }).subscribe(() => {});
+  await Promise.all([
+    qc.query({ queryKey: vocabKeys.list(), queryFn: () => Promise.resolve(["v0"]) }),
+    qc.query({ queryKey: feedKeys.list(), queryFn: () => Promise.resolve(["f0"]) }),
+  ]);
+  vocabFetches = 0;
+  feedFetches = 0;
+
+  const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
+  coord.seedToken({ data_version: 1, seq: 10 });
+
+  // Out-of-order: seq 12 (feeds) arrives before seq 11 (vocab), then seq 11 arrives -> contiguous up to 12.
+  coord.applyChange(envelope(12, [{ kind: "feeds" }]));
+  coord.applyChange(envelope(11, [{ kind: "vocab" }]));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual({ vocabFetches, feedFetches }, { vocabFetches: 1, feedFetches: 1 });
+  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 1, seq: 12 })), false);
+
+  // Drop: seq 13 (vocab) is dropped, seq 14 (feeds) arrives -> gap at 13 must be caught by reconcile.
+  coord.applyChange(envelope(14, [{ kind: "feeds" }]));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual({ vocabFetches, feedFetches }, { vocabFetches: 1, feedFetches: 2 });
+  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 1, seq: 14 })), true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual({ vocabFetches, feedFetches }, { vocabFetches: 2, feedFetches: 3 });
+
+  coord.dispose();
+  u1();
+  u2();
 });

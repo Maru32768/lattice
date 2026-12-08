@@ -604,30 +604,109 @@ async fn discover_feeds(app: State<'_, App>, url: String) -> Result<Vec<feeds::C
     feeds::discover(&app.providers.http, &url).await
 }
 
+fn finish_mutation_with<T>(store: &Store, value: T, changes: Vec<DataChange>, emit: impl FnOnce(&ChangeEnvelope)) -> Mutated<T> {
+    let change = store.record_change(changes);
+    emit(&change);
+    Mutated { value, change }
+}
+
+fn exec_remove_feed(store: &Store, id: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    feeds::remove(store, id)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::FeedFolders], emit))
+}
+
+fn exec_rename_feed(store: &Store, id: i64, name: Option<&str>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    feeds::rename(store, id, name)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds], emit))
+}
+
+fn exec_set_feed_icon(store: &Store, id: i64, bytes: Option<&[u8]>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    feeds::set_icon(store, id, bytes)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds], emit))
+}
+
+fn exec_set_feed_filter(store: &Store, feed_id: Option<i64>, filter: feed_filter::Filter, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    feed_filter::save(store, feed_id, filter)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds], emit))
+}
+
+fn exec_import_rejected(store: &Store, feed_id: i64, url: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<usize>, String> {
+    let n = feed_filter::import_rejected(store, feed_id, url)?;
+    Ok(finish_mutation_with(store, n, vec![DataChange::Feeds], emit))
+}
+
+fn exec_reevaluate_rejected(store: &Store, feed_id: Option<i64>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<feed_filter::Reevaluated>, String> {
+    let r = feed_filter::reevaluate(store, feed_id)?;
+    Ok(finish_mutation_with(store, r, vec![DataChange::Feeds], emit))
+}
+
+fn exec_create_feed_folder(store: &Store, name: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<i64>, String> {
+    let id = feed_folders::create(store, name)?;
+    Ok(finish_mutation_with(store, id, vec![DataChange::FeedFolders], emit))
+}
+
+fn exec_rename_feed_folder(store: &Store, id: i64, name: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    feed_folders::rename(store, id, name)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::FeedFolders, DataChange::Feeds], emit))
+}
+
+fn exec_delete_feed_folder(store: &Store, id: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    feed_folders::delete(store, id)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::FeedFolders, DataChange::Feeds], emit))
+}
+
+fn exec_reorder_feed_folders(store: &Store, ids: &[i64], emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    feed_folders::reorder(store, ids)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::FeedFolders, DataChange::Feeds], emit))
+}
+
+fn exec_reorder_feeds(store: &Store, folder: Option<i64>, ids: &[i64], emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    feed_folders::reorder_feeds(store, folder, ids)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::FeedFolders], emit))
+}
+
+fn exec_move_feeds_to_folder(store: &Store, feeds: &[i64], folder: Option<i64>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    feed_folders::move_feeds(store, feeds, folder)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::FeedFolders], emit))
+}
+
+fn exec_import_opml(store: &Store, xml: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<Vec<feed_folders::OpmlFeed>>, String> {
+    let list = feed_folders::import_opml(store, xml)?;
+    Ok(finish_mutation_with(store, list, vec![DataChange::FeedFolders, DataChange::Feeds], emit))
+}
+
 /// Subscribes and fetches right away; a new URL that is not a readable feed is not kept.
 /// `folder` puts the feed in that folder, new or already subscribed.
 #[tauri::command]
-async fn add_feed(app: State<'_, App>, url: String, folder: Option<i64>) -> Result<i64, String> {
+async fn add_feed(handle: tauri::AppHandle, app: State<'_, App>, url: String, folder: Option<i64>) -> Result<Mutated<i64>, String> {
     let id = feeds::subscribe(&app.store, &app.providers.http, &url, folder).await?;
     app.wake_net.iter().for_each(|w| w.notify_one());
-    Ok(id)
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Feeds, DataChange::FeedFolders], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[tauri::command(async)]
-fn remove_feed(app: State<'_, App>, id: i64) -> Result<(), String> {
-    feeds::remove(&app.store, id)
+fn remove_feed(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
+    exec_remove_feed(&app.store, id, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// `None` or blank goes back to the feed's own title.
 #[tauri::command(async)]
-fn rename_feed(app: State<'_, App>, id: i64, name: Option<String>) -> Result<(), String> {
-    feeds::rename(&app.store, id, name.as_deref())
+fn rename_feed(handle: tauri::AppHandle, app: State<'_, App>, id: i64, name: Option<String>) -> Result<Mutated<()>, String> {
+    exec_rename_feed(&app.store, id, name.as_deref(), |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// Image bytes picked by the user (checked and typed by content), or `None` for the site's favicon.
 #[tauri::command(async)]
-fn set_feed_icon(app: State<'_, App>, id: i64, bytes: Option<Vec<u8>>) -> Result<(), String> {
-    feeds::set_icon(&app.store, id, bytes.as_deref())
+fn set_feed_icon(handle: tauri::AppHandle, app: State<'_, App>, id: i64, bytes: Option<Vec<u8>>) -> Result<Mutated<()>, String> {
+    exec_set_feed_icon(&app.store, id, bytes.as_deref(), |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// The user's icon for a feed as a `data:` URL, or `None` (the UI then shows the site's favicon).
@@ -637,10 +716,12 @@ fn feed_icon(app: State<'_, App>, id: i64) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-async fn refresh_feeds(app: State<'_, App>) -> Result<usize, String> {
+async fn refresh_feeds(handle: tauri::AppHandle, app: State<'_, App>) -> Result<Mutated<usize>, String> {
     let n = feeds::refresh_all(&app.store, &app.providers.http).await;
     app.wake_net.iter().for_each(|w| w.notify_one());
-    Ok(n)
+    Ok(finish_mutation_with(&app.store, n, vec![DataChange::Feeds], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// `feed_id` `None`: the global defaults (Settings › 取り込みフィルタ).
@@ -650,8 +731,10 @@ fn get_feed_filter(app: State<'_, App>, feed_id: Option<i64>) -> Result<feed_fil
 }
 
 #[tauri::command(async)]
-fn set_feed_filter(app: State<'_, App>, feed_id: Option<i64>, filter: feed_filter::Filter) -> Result<(), String> {
-    feed_filter::save(&app.store, feed_id, filter)
+fn set_feed_filter(handle: tauri::AppHandle, app: State<'_, App>, feed_id: Option<i64>, filter: feed_filter::Filter) -> Result<Mutated<()>, String> {
+    exec_set_feed_filter(&app.store, feed_id, filter, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
@@ -661,19 +744,23 @@ fn feed_rejected(app: State<'_, App>, feed_id: i64) -> Result<Vec<feed_filter::R
 
 /// 「取り込む」 on an entry the filters rejected; `url` is the entry's normalized URL.
 #[tauri::command(async)]
-fn import_rejected(app: State<'_, App>, feed_id: i64, url: String) -> Result<usize, String> {
-    let n = feed_filter::import_rejected(&app.store, feed_id, &url)?;
+fn import_rejected(handle: tauri::AppHandle, app: State<'_, App>, feed_id: i64, url: String) -> Result<Mutated<usize>, String> {
+    let out = exec_import_rejected(&app.store, feed_id, &url, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })?;
     app.wake_net.iter().for_each(|w| w.notify_one());
-    Ok(n)
+    Ok(out)
 }
 
 /// 「除外分を再評価」 for one feed, or every feed (`None`).
 #[tauri::command(async)]
-fn reevaluate_rejected(app: State<'_, App>, feed_id: Option<i64>) -> Result<feed_filter::Reevaluated, String> {
-    let r = feed_filter::reevaluate(&app.store, feed_id)?;
+fn reevaluate_rejected(handle: tauri::AppHandle, app: State<'_, App>, feed_id: Option<i64>) -> Result<Mutated<feed_filter::Reevaluated>, String> {
+    let out = exec_reevaluate_rejected(&app.store, feed_id, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })?;
     app.wake_net.iter().for_each(|w| w.notify_one());
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(r)
+    Ok(out)
 }
 
 #[tauri::command(async)]
@@ -682,42 +769,56 @@ fn list_feed_folders(app: State<'_, App>) -> Result<Vec<feed_folders::FolderRow>
 }
 
 #[tauri::command(async)]
-fn create_feed_folder(app: State<'_, App>, name: String) -> Result<i64, String> {
-    feed_folders::create(&app.store, &name)
+fn create_feed_folder(handle: tauri::AppHandle, app: State<'_, App>, name: String) -> Result<Mutated<i64>, String> {
+    exec_create_feed_folder(&app.store, &name, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn rename_feed_folder(app: State<'_, App>, id: i64, name: String) -> Result<(), String> {
-    feed_folders::rename(&app.store, id, &name)
+fn rename_feed_folder(handle: tauri::AppHandle, app: State<'_, App>, id: i64, name: String) -> Result<Mutated<()>, String> {
+    exec_rename_feed_folder(&app.store, id, &name, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// Its feeds stay, without a folder.
 #[tauri::command(async)]
-fn delete_feed_folder(app: State<'_, App>, id: i64) -> Result<(), String> {
-    feed_folders::delete(&app.store, id)
+fn delete_feed_folder(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
+    exec_delete_feed_folder(&app.store, id, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn reorder_feed_folders(app: State<'_, App>, ids: Vec<i64>) -> Result<(), String> {
-    feed_folders::reorder(&app.store, &ids)
+fn reorder_feed_folders(handle: tauri::AppHandle, app: State<'_, App>, ids: Vec<i64>) -> Result<Mutated<()>, String> {
+    exec_reorder_feed_folders(&app.store, &ids, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// `ids` first in `folder` (`None`: the feeds in no folder), in this order (H26).
 #[tauri::command(async)]
-fn reorder_feeds(app: State<'_, App>, folder: Option<i64>, ids: Vec<i64>) -> Result<(), String> {
-    feed_folders::reorder_feeds(&app.store, folder, &ids)
+fn reorder_feeds(handle: tauri::AppHandle, app: State<'_, App>, folder: Option<i64>, ids: Vec<i64>) -> Result<Mutated<()>, String> {
+    exec_reorder_feeds(&app.store, folder, &ids, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// `folder` `None` takes the feeds out of their folders.
 #[tauri::command(async)]
-fn move_feeds_to_folder(app: State<'_, App>, feeds: Vec<i64>, folder: Option<i64>) -> Result<(), String> {
-    feed_folders::move_feeds(&app.store, &feeds, folder)
+fn move_feeds_to_folder(handle: tauri::AppHandle, app: State<'_, App>, feeds: Vec<i64>, folder: Option<i64>) -> Result<Mutated<()>, String> {
+    exec_move_feeds_to_folder(&app.store, &feeds, folder, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// An OPML file's feeds with their folders, created by name; the UI then subscribes to each.
 #[tauri::command(async)]
-fn import_opml(app: State<'_, App>, xml: String) -> Result<Vec<feed_folders::OpmlFeed>, String> {
-    feed_folders::import_opml(&app.store, &xml)
+fn import_opml(handle: tauri::AppHandle, app: State<'_, App>, xml: String) -> Result<Mutated<Vec<feed_folders::OpmlFeed>>, String> {
+    exec_import_opml(&app.store, &xml, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// Writes <data>/exports/lattice-feeds-<UTC>.opml and returns its path.
@@ -1019,12 +1120,14 @@ fn exec_delete_articles(
 ) -> Result<usize, String> {
     let mut deleted = 0;
     let mut touched_vocab = false;
+    let mut touched_feeds = false;
     let mut result = Ok(());
     for &id in ids {
         match store.delete_article_with_impact(id) {
             Ok(impact) => {
                 deleted += usize::from(impact.deleted);
                 touched_vocab |= impact.touched_vocab;
+                touched_feeds |= impact.touched_feeds;
                 // The other windows drop it from their lists and close its tabs.
                 emit_article(id);
             }
@@ -1034,8 +1137,15 @@ fn exec_delete_articles(
             }
         }
     }
+    let mut changes = Vec::new();
     if touched_vocab {
-        let envelope = store.record_change(vec![DataChange::Vocab]);
+        changes.push(DataChange::Vocab);
+    }
+    if touched_feeds {
+        changes.push(DataChange::Feeds);
+    }
+    if !changes.is_empty() {
+        let envelope = store.record_change(changes);
         emit_data_change(&envelope);
     }
     result.map(|()| deleted)
@@ -1184,17 +1294,19 @@ pub(crate) fn emit_change(store: &Store, handle: &tauri::AppHandle, changes: Vec
 }
 
 fn job_data_changes(job: &JobRow, phase: jobs::JobPhase) -> Vec<DataChange> {
-    // Only notify after the vocab job has written results (not when it is first claimed).
-    if phase != jobs::JobPhase::Claimed && job.article_id.is_none() && job.job_type == vocab::JOB_TYPE {
-        return vec![DataChange::Vocab];
+    // Only notify after the job has written results (not when it is first claimed).
+    if phase == jobs::JobPhase::Claimed || job.article_id.is_some() {
+        return Vec::new();
     }
-    Vec::new()
+    match job.job_type.as_str() {
+        vocab::JOB_TYPE => vec![DataChange::Vocab],
+        feed_filter::JOB_TYPE => vec![DataChange::Feeds],
+        _ => Vec::new(),
+    }
 }
 
 fn finish_vocab_mutation_with<T>(store: &Store, value: T, emit: impl FnOnce(&ChangeEnvelope)) -> Mutated<T> {
-    let change = store.record_change(vec![DataChange::Vocab]);
-    emit(&change);
-    Mutated { value, change }
+    finish_mutation_with(store, value, vec![DataChange::Vocab], emit)
 }
 
 fn exec_vocab_add(store: &Store, capture: &vocab::Capture, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<vocab::Added>, String> {
@@ -1988,14 +2100,13 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     // Favicon jobs are per domain, not per article.
                     None => match job.params.as_deref().and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok()) {
                         Some(p) if job.job_type == favicons::JOB_TYPE => handle.emit("favicon-changed", p["domain"].as_str()),
-                        // The LLM filter has queued the entries it let through.
-                        Some(_) if job.job_type == feed_filter::JOB_TYPE => {
-                            fetchers.iter().for_each(|w| w.notify_one());
-                            handle.emit("feeds-changed", 0)
-                        }
                         _ => Ok(()),
                     },
                 };
+            }
+            // The LLM filter has queued the entries it let through.
+            if phase != jobs::JobPhase::Claimed && job.job_type == feed_filter::JOB_TYPE {
+                fetchers.iter().for_each(|w| w.notify_one());
             }
             if job.job_type == ingest::REEXTRACT_JOB {
                 fetchers.iter().for_each(|w| w.notify_one()); // a re-extracted article has queued its images job
@@ -2047,12 +2158,12 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         tauri::async_runtime::spawn(r2::run_scheduler(store.clone(), path.clone(), dir.join("backups")));
     }
 
-    let (handle, fetchers) = (app.handle().clone(), wake_net.clone());
+    let (handle, poll_store, fetchers) = (app.handle().clone(), store.clone(), wake_net.clone());
     tauri::async_runtime::spawn(feeds::poll_forever(store.clone(), providers.http.clone(), move |queued| {
         if queued > 0 {
             fetchers.iter().for_each(|w| w.notify_one());
         }
-        let _ = handle.emit("feeds-changed", queued);
+        emit_change(&poll_store, &handle, vec![DataChange::Feeds]);
     }));
 
     app.manage(App {
@@ -2484,5 +2595,65 @@ mod tests {
         };
         assert!(job_data_changes(&vocab_job, jobs::JobPhase::Claimed).is_empty());
         assert_eq!(job_data_changes(&vocab_job, jobs::JobPhase::Finished), vec![DataChange::Vocab]);
+
+        let filter_job = JobRow { job_type: feed_filter::JOB_TYPE.into(), ..vocab_job };
+        assert!(job_data_changes(&filter_job, jobs::JobPhase::Claimed).is_empty());
+        assert_eq!(job_data_changes(&filter_job, jobs::JobPhase::Finished), vec![DataChange::Feeds]);
+    }
+
+    #[test]
+    fn feed_and_folder_mutations_and_article_deletes_emit_feed_data_changes() {
+        let store = Store::open_in_memory().unwrap();
+        let mut emitted: Vec<ChangeEnvelope> = Vec::new();
+
+        let f1 = exec_create_feed_folder(&store, "Tech", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(f1.change.changes, vec![DataChange::FeedFolders]);
+        assert_eq!(emitted.last(), Some(&f1.change));
+
+        let f2 = exec_create_feed_folder(&store, "News", |e| emitted.push(e.clone())).unwrap();
+        let r1 = exec_rename_feed_folder(&store, f1.value, "Engineering", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(r1.change.changes, vec![DataChange::FeedFolders, DataChange::Feeds]);
+        assert_eq!(emitted.last(), Some(&r1.change));
+
+        let ro = exec_reorder_feed_folders(&store, &[f2.value, f1.value], |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(ro.change.changes, vec![DataChange::FeedFolders, DataChange::Feeds]);
+
+        let opml = r#"<opml version="2.0"><body><outline text="DB"><outline xmlUrl="https://example.com/db.xml"/></outline></body></opml>"#;
+        let imported = exec_import_opml(&store, opml, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(imported.value.len(), 1);
+        assert_eq!(imported.change.changes, vec![DataChange::FeedFolders, DataChange::Feeds]);
+
+        // Seed a feed row and an article belonging to it to exercise feed mutations & article-delete cross-domain impact.
+        let (feed_id, _) = feeds::add(&store, "https://example.com/feed.xml", None).unwrap();
+        let rn = exec_rename_feed(&store, feed_id, Some("Renamed Feed"), |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(rn.change.changes, vec![DataChange::Feeds]);
+
+        let mv = exec_move_feeds_to_folder(&store, &[feed_id], Some(f1.value), |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(mv.change.changes, vec![DataChange::Feeds, DataChange::FeedFolders]);
+
+        let rf = exec_reorder_feeds(&store, Some(f1.value), &[feed_id], |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(rf.change.changes, vec![DataChange::Feeds, DataChange::FeedFolders]);
+
+        let icon = exec_set_feed_icon(&store, feed_id, None, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(icon.change.changes, vec![DataChange::Feeds]);
+
+        let flt = exec_set_feed_filter(&store, Some(feed_id), feed_filter::Filter::default(), |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(flt.change.changes, vec![DataChange::Feeds]);
+
+        let reev = exec_reevaluate_rejected(&store, Some(feed_id), |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(reev.change.changes, vec![DataChange::Feeds]);
+
+        feeds::import(&store, feed_id, &[feeds::Entry { url: "https://example.com/p1".into(), title: Some("Post 1".into()), ..Default::default() }]).unwrap();
+        let feed_article = store.find_article_by_url("https://example.com/p1").unwrap().unwrap();
+        let count_before = emitted.len();
+        exec_delete_articles(&store, &[feed_article], |_| {}, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(emitted.len(), count_before + 1);
+        assert_eq!(emitted.last().unwrap().changes, vec![DataChange::Feeds]);
+
+        let del_folder = exec_delete_feed_folder(&store, f1.value, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(del_folder.change.changes, vec![DataChange::FeedFolders, DataChange::Feeds]);
+
+        let rm = exec_remove_feed(&store, feed_id, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(rm.change.changes, vec![DataChange::Feeds, DataChange::FeedFolders]);
     }
 }
