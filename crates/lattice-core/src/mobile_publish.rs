@@ -795,6 +795,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_study_sites_page_and_the_readers_notes_are_read_offline_too() {
+        let (store, bucket, _) = setup();
+        let kind = crate::store::ArticleKind::SitePage;
+        let (page, _) = store.upsert_pending_as("https://a.dev/book/ch1", "https://a.dev/book/ch1", "a.dev", kind).unwrap();
+        pass(&store, &bucket).await;
+        assert_eq!(bucket.json(&format!("articles/{page}.json"))["article"]["id"], page);
+        bucket.take_puts();
+        crate::concepts::create(&store, &crate::concepts::ConceptInput { name: "Raft".into(), definition: "Consensus.".into(), ..Default::default() }).unwrap();
+        pass(&store, &bucket).await;
+        assert_eq!(bucket.take_puts(), ["index.json"], "a note changes the list alone");
+        assert_eq!(bucket.json("index.json")["concepts"][0]["definition"], "Consensus.");
+    }
+
+    #[tokio::test]
     async fn what_the_bucket_lost_goes_up_again() {
         let (store, bucket, id) = setup();
         pass(&store, &bucket).await;

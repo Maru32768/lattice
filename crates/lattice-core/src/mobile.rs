@@ -10,12 +10,15 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::chat::{ChatMessage, Scope};
+use crate::concepts::{self, ConceptRow};
 use crate::favicons;
 use crate::groups::{self, GroupRow};
 use crate::ingest;
 use crate::msg;
+use crate::relevance;
 use crate::stickies::{self, Sticky, StickyKind};
-use crate::store::{ArticleFilter, ArticleRow, ArticleSort, Store, StoredBlock, SummaryView, hex, random_hex, sha256_hex};
+use crate::store::{ArticleFilter, ArticleKind, ArticleRow, ArticleSort, Store, StoredBlock, SummaryView, hex, random_hex, sha256_hex};
+use crate::study_sites::{self, StudySiteRow};
 use crate::translate;
 use crate::url_norm::normalize;
 use crate::vocab::{self, Capture};
@@ -33,7 +36,7 @@ const AI: &str = "mobile.ai";
 pub const DEFAULT_PORT: u16 = 8787;
 /// The documents' form. A page and its documents can differ for a while, across an update: `FORMAT` in
 /// `src/mobile/client.ts` must match, and the page asks to be reloaded when it does not.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 fn err(e: impl ToString) -> String {
     e.to_string()
@@ -53,7 +56,17 @@ pub struct MobileIndex {
     pub generated_at: i64,
     /// The PC's display language; the page follows it.
     pub ui_language: Option<String>,
+    /// Every article but the archived ones: the study sites' pages too, which the page lists under their site.
     pub articles: Vec<ArticleRow>,
+    /// The first line of each article's summary, for the list.
+    pub summaries: BTreeMap<i64, String>,
+    /// The importance an inbox entry needs to count as important (Settings › 重要度).
+    pub important_min: i64,
+    pub study_sites: Vec<StudySiteRow>,
+    /// The reader's own notes, read and reviewed on the phone without a connection.
+    pub concepts: Vec<ConceptRow>,
+    /// The words being learnt: Smart Mix keeps their sentences in English, and the phone reviews those due.
+    pub vocab: Vec<MobileVocab>,
     /// The names behind `ArticleRow::groups`, for the filter. Absent from a list made before 2026-11.
     #[ts(optional)]
     pub groups: Option<Vec<GroupRow>>,
@@ -70,6 +83,55 @@ pub struct MobileIndex {
     /// When the list in the snapshot was made, in Unix seconds. A page reading the PC's list keeps showing its own
     /// operations until then: if the PC goes off, the snapshot is what it reads next.
     pub snapshot_at: Option<i64>,
+}
+
+/// A word being learnt, as the phone finds and reviews it.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct MobileVocab {
+    pub id: i64,
+    pub headword: String,
+    /// The headword and the forms it was captured in.
+    pub forms: Vec<String>,
+    pub meaning: String,
+    pub definition: String,
+    pub last_seen_at: Option<i64>,
+    pub interval_days: i64,
+    pub encounters: i64,
+}
+
+fn learning_vocab(store: &Store) -> Result<Vec<MobileVocab>, String> {
+    Ok(vocab::list(store)?
+        .into_iter()
+        .filter(|e| !e.suspended && !e.graduated && e.state == "ready")
+        .map(|e| MobileVocab {
+            id: e.id,
+            forms: std::iter::once(e.sense.headword.clone()).chain(e.contexts.into_iter().map(|c| c.surface)).collect(),
+            headword: e.sense.headword,
+            meaning: e.sense.meaning,
+            definition: e.sense.definition,
+            last_seen_at: e.last_seen_at,
+            interval_days: e.interval_days,
+            encounters: e.encounters,
+        })
+        .collect())
+}
+
+fn summary_lines(store: &Store) -> Result<BTreeMap<i64, String>, String> {
+    let c = store.conn();
+    let mut st = c
+        .prepare("SELECT article_id, text FROM summaries s WHERE type = 'normal' AND id = (SELECT max(id) FROM summaries WHERE article_id = s.article_id AND type = 'normal')")
+        .map_err(err)?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(err)?;
+    let mut out = BTreeMap::new();
+    for row in rows {
+        let (id, text) = row.map_err(err)?;
+        // A summary may begin with a blank line or a list marker the line need not show.
+        if let Some(line) = text.lines().map(|l| l.trim().trim_start_matches(['-', '*', '・']).trim()).find(|l| !l.is_empty()) {
+            out.insert(id, line.to_string());
+        }
+    }
+    Ok(out)
 }
 
 /// The sites' icons for the list, as `data:` URLs by domain: one document, as the page cannot send its token for an image.
@@ -105,7 +167,17 @@ pub fn index(store: &Store) -> Result<MobileIndex, String> {
         format: FORMAT,
         generated_at: unix_now(),
         ui_language: store.setting(translate::UI_LANGUAGE_SETTING).map_err(err)?,
-        articles: store.list_articles_sorted(&ArticleFilter::All, ArticleSort::SavedDesc).map_err(err)?,
+        articles: store
+            .list_articles_sorted(&ArticleFilter::Everything, ArticleSort::SavedDesc)
+            .map_err(err)?
+            .into_iter()
+            .filter(|a| a.kind != ArticleKind::Archived)
+            .collect(),
+        summaries: summary_lines(store)?,
+        important_min: relevance::threshold(store)?,
+        study_sites: study_sites::list(store)?,
+        concepts: concepts::list(store)?,
+        vocab: learning_vocab(store)?,
         // Without the descriptions, which the page does not show.
         groups: Some(groups::list(store)?.into_iter().map(|g| GroupRow { description: None, ..g }).collect()),
         applied_ops,
@@ -151,11 +223,37 @@ pub struct MobileOp {
 #[ts(export, rename = "MobileOpKind")]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OpKind {
-    VocabAdd { capture: Capture },
-    SetRead { article_id: i64, read: bool },
-    SetFavorite { article_id: i64, favorite: bool },
-    SaveUrl { url: String },
-    Translate { article_id: i64 },
+    VocabAdd {
+        capture: Capture,
+    },
+    SetRead {
+        article_id: i64,
+        read: bool,
+    },
+    SetFavorite {
+        article_id: i64,
+        favorite: bool,
+    },
+    SaveUrl {
+        url: String,
+    },
+    Translate {
+        article_id: i64,
+    },
+    /// Triage: into the library, or archived.
+    /// `kind` is the tag of this enum, hence the field's name.
+    SetKind {
+        article_id: i64,
+        article_kind: ArticleKind,
+    },
+    ConceptEncounter {
+        concept_id: i64,
+        recalled: bool,
+    },
+    VocabEncounter {
+        entry_id: i64,
+        recalled: bool,
+    },
 }
 
 /// A question from the phone, which only the PC's own server takes. No operation: the answer is the model's, and applying
@@ -305,6 +403,36 @@ pub fn apply(store: &Store, op: &MobileOp) -> Result<Outcome, String> {
             }
             translate::enqueue(store, *article_id, &translate::article_target(store, *article_id)?)?;
             Effects { article: Some(*article_id), llm: true, ..Effects::default() }
+        }
+        OpKind::SetKind { article_id, article_kind } => {
+            // A study site's page belongs to a site, which the phone does not choose.
+            if *article_kind == ArticleKind::SitePage {
+                return Ok(Outcome::Rejected(msg!("mobile.badOp")));
+            }
+            if !store.set_article_kind(*article_id, *article_kind).map_err(err)? {
+                return Ok(Outcome::Rejected(msg!("mobile.noArticle")));
+            }
+            Effects { article: Some(*article_id), ..Effects::default() }
+        }
+        OpKind::ConceptEncounter { concept_id, recalled } => {
+            if let Err(e) = concepts::record_encounter(store, *concept_id, *recalled, unix_now()) {
+                return if e == msg!("concepts.notFound") {
+                    Ok(Outcome::Rejected(e))
+                } else {
+                    Err(e)
+                };
+            }
+            Effects::default()
+        }
+        OpKind::VocabEncounter { entry_id, recalled } => {
+            if let Err(e) = vocab::record_encounter(store, *entry_id, *recalled, unix_now()) {
+                return if e == msg!("vocab.gone") {
+                    Ok(Outcome::Rejected(e))
+                } else {
+                    Err(e)
+                };
+            }
+            Effects { vocab: true, ..Effects::default() }
         }
     };
     record(store, &op.id)?;
@@ -732,6 +860,77 @@ mod tests {
         let word: MobileOp = serde_json::from_str(r#"{"id":"a","op":{"kind":"vocab_add","capture":{"surface":"w","sentence":"w"}}}"#).unwrap();
         assert!(matches!(word.op, OpKind::VocabAdd { .. }));
         assert!(serde_json::from_str::<MobileOp>(r#"{"id":"a","op":{"kind":"delete_everything"}}"#).is_err());
+    }
+
+    #[test]
+    fn the_index_carries_site_pages_learning_and_summaries_but_not_the_archive() {
+        let s = store();
+        let kept = saved_article(&s);
+        let (page, _) = s.upsert_pending_as("https://a.dev/book/ch1", "https://a.dev/book/ch1", "a.dev", ArticleKind::SitePage).unwrap();
+        let (gone, _) = s.upsert_pending("https://example.com/old", "https://example.com/old", "example.com").unwrap();
+        s.set_article_kind(gone, ArticleKind::Archived).unwrap();
+        s.insert_summary(
+            kept,
+            "normal",
+            "
+- First line.
+Second line.",
+            None,
+            "h",
+            "p",
+            None,
+            "v",
+        )
+        .unwrap();
+        let site = study_sites::create(&s, "Docs", "https://a.dev/", Default::default()).unwrap();
+        let concept =
+            concepts::create(&s, &concepts::ConceptInput { name: "Raft".into(), definition: "A consensus algorithm.".into(), ..Default::default() }).unwrap();
+        apply(&s, &op("w", capture(Some(kept), None, None))).unwrap();
+        s.conn().execute("UPDATE vocab_entries SET meaning = '語', state = 'ready'", []).unwrap();
+        let i = index(&s).unwrap();
+        let mut ids: Vec<i64> = i.articles.iter().map(|a| a.id).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, [kept, page]);
+        assert_eq!(i.summaries.get(&kept).map(String::as_str), Some("First line."));
+        assert_eq!(i.study_sites.iter().map(|x| x.id).collect::<Vec<_>>(), [site]);
+        assert_eq!(i.concepts.iter().map(|c| (c.id, c.definition.as_str())).collect::<Vec<_>>(), [(concept, "A consensus algorithm.")]);
+        assert_eq!(i.vocab.iter().map(|v| (v.headword.as_str(), v.meaning.as_str())).collect::<Vec<_>>(), [("word", "語")]);
+        assert!(i.vocab[0].forms.contains(&"word".to_string()));
+        s.conn().execute("UPDATE vocab_entries SET suspended = 1", []).unwrap();
+        assert!(index(&s).unwrap().vocab.is_empty(), "only the words being learnt");
+    }
+
+    #[test]
+    fn triage_and_encounters_apply_once() {
+        let s = store();
+        let id = saved_article(&s);
+        let kind = |k| op("k", OpKind::SetKind { article_id: id, article_kind: k });
+        assert_eq!(apply(&s, &kind(ArticleKind::Archived)).unwrap(), Outcome::Applied(Effects { article: Some(id), ..Effects::default() }));
+        assert_eq!(s.article_row(id).unwrap().unwrap().kind, ArticleKind::Archived);
+        s.set_article_kind(id, ArticleKind::Library).unwrap();
+        assert_eq!(apply(&s, &kind(ArticleKind::Archived)).unwrap(), Outcome::AlreadyApplied);
+        assert_eq!(s.article_row(id).unwrap().unwrap().kind, ArticleKind::Library, "sent again, it does not undo what changed since");
+        assert!(matches!(apply(&s, &op("p", OpKind::SetKind { article_id: id, article_kind: ArticleKind::SitePage })).unwrap(), Outcome::Rejected(_)));
+        assert!(matches!(apply(&s, &op("q", OpKind::SetKind { article_id: id + 1, article_kind: ArticleKind::Library })).unwrap(), Outcome::Rejected(_)));
+
+        let concept = concepts::create(&s, &concepts::ConceptInput { name: "Raft".into(), ..Default::default() }).unwrap();
+        let met = op("c", OpKind::ConceptEncounter { concept_id: concept, recalled: true });
+        assert_eq!(apply(&s, &met).unwrap(), Outcome::Applied(Effects::default()));
+        assert_eq!(apply(&s, &met).unwrap(), Outcome::AlreadyApplied);
+        let c = concepts::get(&s, concept).unwrap();
+        assert_eq!((c.encounters, c.last_seen_at.is_some()), (1, true));
+        assert!(matches!(apply(&s, &op("c2", OpKind::ConceptEncounter { concept_id: concept + 1, recalled: true })).unwrap(), Outcome::Rejected(_)));
+
+        apply(&s, &op("w", capture(Some(id), None, None))).unwrap();
+        let entry = vocab::list(&s).unwrap()[0].id;
+        let seen = op("v", OpKind::VocabEncounter { entry_id: entry, recalled: false });
+        assert_eq!(apply(&s, &seen).unwrap(), Outcome::Applied(Effects { vocab: true, ..Effects::default() }));
+        assert_eq!(apply(&s, &seen).unwrap(), Outcome::AlreadyApplied);
+        assert_eq!(vocab::list(&s).unwrap()[0].encounters, 1);
+        assert!(matches!(apply(&s, &op("v2", OpKind::VocabEncounter { entry_id: entry + 1, recalled: true })).unwrap(), Outcome::Rejected(_)));
+        let applied: MobileOp =
+            serde_json::from_str(r#"{"id":"a","op":{"kind":"set_kind","article_id":1,"article_kind":"library"}}"#).unwrap_or_else(|e| panic!("{e}"));
+        assert!(matches!(applied.op, OpKind::SetKind { article_kind: ArticleKind::Library, .. }));
     }
 
     #[test]

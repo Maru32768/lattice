@@ -78,6 +78,7 @@ export type * from "./MobileQr";
 export type * from "./MobileServerMode";
 export type * from "./MobileSettings";
 export type * from "./MobileStatus";
+export type * from "./MobileVocab";
 export type * from "./NetworkMode";
 export type * from "./NetworkSettings";
 export type * from "./Note";
