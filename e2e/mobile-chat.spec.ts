@@ -1,10 +1,12 @@
 // The chat on the phone page (N4, design-review §32), against a stand-in for the PC: crates/lattice-server tests the real one.
+import { INDEX } from "./phone.ts";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 const row = (id: number, title: string) => ({
   id,
   title,
   original_url: `https://example.com/${id}`,
+  kind: "feed_inbox",
   domain: "example.com",
   site_name: "Example",
   feed_title: null,
@@ -20,7 +22,7 @@ const ALL = { kind: "filter", filter: { kind: "all" } };
 const NO_FACETS = { tags: [], tagMode: "all", feeds: [], groups: [], relevance: [], state: [] };
 
 const article = {
-  format: 1,
+  format: 2,
   article: ROWS[0],
   target_language: "ja",
   summary: null,
@@ -60,11 +62,11 @@ async function start(
     const { pathname } = new URL(route.request().url());
     if (pathname.endsWith("/api/index")) {
       return route.fulfill({
-        json: { format: 1, generated_at: 1, ui_language: "ja", articles: ROWS, groups: GROUPS, applied_ops: [], read_only: false, ai: pc.ai ?? true },
+        json: { format: 2, ...INDEX, generated_at: 1, ui_language: "ja", articles: ROWS, groups: GROUPS, applied_ops: [], read_only: false, ai: pc.ai ?? true },
       });
     }
     if (pathname.endsWith("/api/icons")) {
-      return route.fulfill({ json: { format: 1, icons: {} } });
+      return route.fulfill({ json: { format: 2, icons: {} } });
     }
     if (pathname.endsWith("/api/articles/1")) {
       return route.fulfill({ json: article });
@@ -149,7 +151,10 @@ test("対話 from the list asks the whole library, shows the answer as text, and
 test("the chat asks over the group on screen, or the article it was opened from", async ({ page }) => {
   await page.addInitScript((NO_FACETS) => {
     if (!localStorage.getItem("lattice.mobile.view")) {
-      localStorage.setItem("lattice.mobile.view", JSON.stringify({ scope: { kind: "group", id: 5 }, facets: NO_FACETS, query: "", shown: 50 }));
+      localStorage.setItem(
+        "lattice.mobile.view",
+        JSON.stringify({ tab: "inbox", site: null, scope: { kind: "group", id: 5 }, facets: NO_FACETS, query: "", shown: 50 }),
+      );
     }
   }, NO_FACETS);
   const sent = await start(page);

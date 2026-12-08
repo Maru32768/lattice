@@ -1,5 +1,5 @@
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { ArticleDoc, ArticleRow, MobileAnswer, StickyKind, VocabCapture } from "../bindings";
+import type { ArticleDoc, ArticleRow, ConceptRow, MobileAnswer, MobileVocab, StickyKind, VocabCapture } from "../bindings";
 import { type PlainKey, useT } from "../i18n";
 import { translatedShare } from "../overlay/logic";
 import { BlockView, ImageFallback, OpenLink, Sentences, listMarkers, shownText } from "../reader/BlockView";
@@ -22,6 +22,8 @@ import {
   saveLanguage,
   savedPaged,
   savePaged,
+  savedSmart,
+  saveSmart,
   submit,
   submitAsk,
   subscribeAnswers,
@@ -35,6 +37,8 @@ import { Menu } from "./Menu";
 import { contextOf } from "../reader/passage";
 import { MAX_QUOTE, STICKY_KINDS, cardsOf } from "../reader/stickies";
 import { type Picked, StickySheet, cardsAt, markStickies, unmarkStickies, type Mark } from "./Stickies";
+import { LearnSheet } from "./LearnSheet";
+import { metIn } from "./learn";
 
 type StoredBlock = ArticleDoc["blocks"][number];
 
@@ -87,14 +91,27 @@ const MobileBlock = memo(function MobileBlock({
   pieces,
   shownKey,
   marker,
+  bilingual,
   onFlip,
 }: {
   block: StoredBlock;
   pieces: Piece[];
   shownKey: string;
   marker?: string;
+  /** 対訳: a translated block shows its translation under its original, as the PC's Reader does on a narrow window. */
+  bilingual: boolean;
   onFlip: (block: number, piece: number) => void;
 }) {
+  if (bilingual && block.translation != null) {
+    return (
+      <div className={`blk ${block.kind} bi`} data-block={block.id}>
+        <BlockView block={block} marker={marker} image={null} body={<Sentences block={block} pieces={pieces} shown={() => false} sentence={() => ({})} />} />
+        <div className="bi-tr">
+          <BlockView block={block} marker={marker} image={null} body={<Sentences block={block} pieces={pieces} shown={() => true} sentence={() => ({})} />} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`blk ${block.kind}`} data-block={block.id}>
       <BlockView
@@ -183,6 +200,8 @@ export function ArticlePage({
   unsent,
   writable,
   ai,
+  concepts,
+  vocab,
   onGone,
   onBack,
   onChat,
@@ -195,6 +214,9 @@ export function ArticlePage({
   writable: boolean;
   /** The PC takes questions now. */
   ai: boolean;
+  /** The reader's notes and the words being learnt, as this phone's encounters leave them. */
+  concepts: ConceptRow[];
+  vocab: MobileVocab[];
   /** The server no longer has it: the list should know. */
   onGone: () => void;
   onBack: (e: React.MouseEvent) => void;
@@ -206,6 +228,10 @@ export function ArticlePage({
   const doc = typeof loaded === "object" ? loaded.doc : loaded;
   const [{ mode, percent }, setLanguage] = useState(savedLanguage);
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
+  const [smart, setSmart] = useState(savedSmart);
+  const [learning, setLearning] = useState(false);
+  /** When the page opened: what is due is shown once, and one answered is no longer due after it. */
+  const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const [paged, setPaged] = useState(savedPaged);
   /** Paged, the bar is hidden until a tap that is no turn and on no sentence, or a flick up, shows it; a flick down hides it. */
   const [bar, setBar] = useState(false);
@@ -311,6 +337,20 @@ export function ArticlePage({
     saveLanguage({ mode: m, percent: p });
   };
   const shownDoc = typeof doc === "object" && doc != null ? doc : null;
+  // The word book is about English: an English article translated into Japanese.
+  const mixOpts = { smart, keepWords: shownDoc?.target_language === "ja" ? vocab.flatMap((v) => v.forms) : [] };
+  const met = shownDoc
+    ? metIn(
+        shownDoc.blocks
+          .filter((b) => TRANSLATABLE.has(b.kind))
+          .map((b) => b.text)
+          .join("\n"),
+        concepts,
+        vocab,
+        openedAt,
+      )
+    : { concepts: [], vocab: [] };
+  const due = met.concepts.filter((c) => c.due).length + met.vocab.length;
   const cards = shownDoc ? cardsOf(shownDoc.stickies, [], shownDoc.blocks) : [];
   const known = doc === null ? undefined : (row ?? (typeof doc === "object" ? doc.article : undefined));
   const article = known && withOps(known, ops);
@@ -367,10 +407,10 @@ export function ArticlePage({
   const reading = paged && typeof doc === "object" && doc != null;
   const toolbar = (
     <header
-      className={reading ? "m-bar m-over" : "m-bar"}
+      className="m-bar m-dock"
       hidden={reading && !bar}
       onClick={(e) => {
-        // Paged, the bar covers the top of the screen that showed it: a tap there that is no button hides it again.
+        // Paged, the bar covers the bottom of the screen that showed it: a tap there that is no button hides it again.
         if (reading && e.target === e.currentTarget) {
           setBar(false);
         }
@@ -386,6 +426,9 @@ export function ArticlePage({
         <button className={mode === "mixed" ? "on" : ""} aria-pressed={mode === "mixed"} onClick={() => choose("mixed", percent)}>
           {t("reader.mixed")}
         </button>
+        <button className={mode === "bilingual" ? "on" : ""} aria-pressed={mode === "bilingual"} onClick={() => choose("bilingual", percent)}>
+          {t("reader.bilingual")}
+        </button>
         <button className={mode === "translated" ? "on" : ""} aria-pressed={mode === "translated"} onClick={() => choose("translated", percent)}>
           {t("reader.translated")}
         </button>
@@ -399,7 +442,33 @@ export function ArticlePage({
           <button className="btn" aria-label={t("reader.more")} onClick={() => choose("mixed", Math.min(100, percent + 10))}>
             +
           </button>
+          <button
+            className={smart ? "btn on" : "btn"}
+            aria-pressed={smart}
+            title={t("reader.smartMixHint")}
+            onClick={() => {
+              setSmart(!smart);
+              saveSmart(!smart);
+            }}
+          >
+            {t("reader.smartMix")}
+          </button>
         </div>
+      )}
+      {shownDoc && (
+        <button
+          className="btn m-learn"
+          aria-haspopup="dialog"
+          aria-label={due > 0 ? t("mobile.learnDue", { n: due }) : t("mobile.learn")}
+          onClick={() => setLearning(true)}
+        >
+          {t("mobile.learn")}
+          {due > 0 && (
+            <span className="m-badge" aria-hidden="true">
+              {due}
+            </span>
+          )}
+        </button>
       )}
       <Menu items={menu} />
     </header>
@@ -442,6 +511,7 @@ export function ArticlePage({
       mode,
       translatedShare(percent, doc.target_language, t.lang),
       doc.article.original_url,
+      mixOpts,
     );
     const shown = (i: number) => language.has(`${block.id}:${i}`) !== flipped.has(`${block.id}:${i}`);
     const before = document.createRange();
@@ -713,7 +783,6 @@ export function ArticlePage({
   if (typeof doc === "string" || doc == null) {
     return (
       <>
-        {toolbar}
         <main className="m-empty">
           {doc === "loading" && <p>{t("mobile.loading")}</p>}
           {doc === "no-token" && <p>{t("mobile.noToken")}</p>}
@@ -727,6 +796,7 @@ export function ArticlePage({
             </>
           )}
         </main>
+        <div className="m-foot">{toolbar}</div>
       </>
     );
   }
@@ -740,6 +810,7 @@ export function ArticlePage({
     mode,
     translatedShare(percent, doc.target_language, t.lang),
     a.original_url,
+    mixOpts,
   );
   const shownKey = (b: StoredBlock) =>
     pieces
@@ -761,7 +832,6 @@ export function ArticlePage({
 
   return (
     <>
-      {toolbar}
       <main
         ref={mainRef}
         className={paged ? "m-article m-paged" : "m-article"}
@@ -822,15 +892,23 @@ export function ArticlePage({
           {blocks.length === 0 && <p className="m-note">{t("mobile.noText")}</p>}
           <OpenLink.Provider value={openLink}>
             {blocks.map((b, i) => (
-              <MobileBlock key={b.id} block={b} pieces={pieces.get(b.id)!} shownKey={shownKey(b)} marker={markers[i]} onFlip={flip} />
+              <MobileBlock
+                key={b.id}
+                block={b}
+                pieces={pieces.get(b.id)!}
+                shownKey={shownKey(b)}
+                marker={markers[i]}
+                bilingual={mode === "bilingual"}
+                onFlip={flip}
+              />
             ))}
           </OpenLink.Provider>
         </div>
         <div ref={marksRef} className="m-pages" aria-hidden="true" />
       </main>
-      {paged &&
-        folio &&
-        (bar ? (
+      {/* At the bottom, where the thumb is; paged, the page slider sits on the bar. */}
+      <div className="m-foot">
+        {paged && folio && bar && (
           <div className="m-seek">
             <input
               type="range"
@@ -844,11 +922,25 @@ export function ArticlePage({
               {folio.at + 1} / {folio.of}
             </span>
           </div>
-        ) : (
-          <button className="m-folio mono" aria-label={`${folio.at + 1} / ${folio.of}, ${t("mobile.showBar")}`} onClick={() => setBar(true)}>
-            {folio.at + 1} / {folio.of}
-          </button>
-        ))}
+        )}
+        {toolbar}
+      </div>
+      {paged && folio && !bar && (
+        <button className="m-folio mono" aria-label={`${folio.at + 1} / ${folio.of}, ${t("mobile.showBar")}`} onClick={() => setBar(true)}>
+          {folio.at + 1} / {folio.of}
+        </button>
+      )}
+      {learning && (
+        <LearnSheet
+          open
+          onClose={() => setLearning(false)}
+          concepts={met.concepts}
+          words={met.vocab}
+          writable={writable}
+          onConcept={(concept_id, recalled) => submit({ kind: "concept_encounter", concept_id, recalled })}
+          onWord={(entry_id, recalled) => submit({ kind: "vocab_encounter", entry_id, recalled })}
+        />
+      )}
       {sheet && (
         <StickySheet
           cards={sheet.all ? cards : cards.filter((c) => sheet.roots.includes(c.root))}

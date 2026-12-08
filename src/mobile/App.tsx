@@ -10,6 +10,7 @@ import { readingPlaces } from "../reader/useReadingPlace";
 import { keep, viewKey } from "../library/library";
 import { CHAT_HASH, articleInHash } from "./route";
 import { Crashed } from "./ErrorBoundary";
+import { withEncounters } from "./learn";
 import { QrScan, canScan } from "./QrScan";
 import {
   FormatMismatch,
@@ -299,6 +300,7 @@ export function App() {
     );
   }
   if (articleId != null) {
+    const learning = withEncounters(index?.concepts ?? [], index?.vocab ?? [], shownOps);
     return (
       <>
         {notice}
@@ -310,6 +312,8 @@ export function App() {
           unsent={unsent}
           writable={index != null && !index.read_only}
           ai={ai}
+          concepts={learning.concepts}
+          vocab={learning.vocab}
           onChat={toChat}
           onGone={() => void refresh()}
           onBack={(e) => {
@@ -349,6 +353,10 @@ export function App() {
       <ListPage
         articles={load.index.articles.map((a) => withOps(a, shownOps))}
         groups={load.index.groups ?? []}
+        summaries={load.index.summaries}
+        studySites={load.index.study_sites}
+        concepts={load.index.concepts}
+        importantMin={load.index.important_min}
         icons={icons}
         unsent={unsent}
         writable={!load.index.read_only}

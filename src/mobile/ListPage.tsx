@@ -1,6 +1,6 @@
-import { useState } from "react";
-import type { ArticleRow, GroupRow } from "../bindings";
-import { useT } from "../i18n";
+import { type ReactNode, useRef, useState } from "react";
+import type { ArticleKind, ArticleRow, ConceptRow, GroupRow, StudySiteRow } from "../bindings";
+import { type PlainKey, useT } from "../i18n";
 import { NO_KEPT, activeDims, facetLabel, scopeLabel } from "../library/library";
 import { relTime } from "../lib/time";
 import { Icon } from "../ui/Icon";
@@ -9,12 +9,111 @@ import { type Chat, discardUnsent, submit } from "./client";
 import { listChat } from "./chatScope";
 import { FilterSheet } from "./FilterSheet";
 import { savableUrl } from "./urls";
-import { PAGE, type ListView, isOldList, visibleArticles } from "./list";
+import { PAGE, TABS, type ListView, type Tab, importantUnread, isOldList, visibleArticles } from "./list";
 import { Menu } from "./Menu";
+import { ConceptsSheet } from "./LearnSheet";
+
+/** How far a row is pulled across before letting go acts on it. */
+const SWIPE = 80;
+
+type RowAction = { label: string; run: () => void };
+
+const TAB_LABELS: Record<Tab, PlainKey> = { inbox: "drawer.inbox", library: "drawer.library", sites: "drawer.studySites" };
+
+/**
+ * A row pulled right or left acts on its article, as mail apps triage. Only a pull mostly across counts: one up or down
+ * scrolls the list, which `touch-action: pan-y` leaves to the browser. The menu at its end does the same without a pull.
+ */
+function SwipeRow({
+  id,
+  label,
+  right,
+  left,
+  className,
+  children,
+}: {
+  id: number;
+  label: string;
+  right?: RowAction;
+  left?: RowAction;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [dx, setDx] = useState(0);
+  const drag = useRef<{ x: number; y: number; across: boolean | null } | null>(null);
+  /** A pull ends in a click on the link, which must not open the article. */
+  const pulled = useRef(false);
+  const actions = [right, left].filter((a) => a != null);
+  return (
+    <li
+      data-id={id}
+      className={className ? `m-row ${className}` : "m-row"}
+      onPointerDown={(e) => {
+        pulled.current = false;
+        drag.current = e.isPrimary && actions.length > 0 ? { x: e.clientX, y: e.clientY, across: null } : null;
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) {
+          return;
+        }
+        const [across, down] = [e.clientX - d.x, e.clientY - d.y];
+        if (d.across === null) {
+          if (Math.abs(across) > 10 && Math.abs(across) > 1.5 * Math.abs(down)) {
+            drag.current = { ...d, across: true };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } else if (Math.abs(down) > 10) {
+            drag.current = null;
+          }
+          return;
+        }
+        setDx(across > 0 ? (right ? across : 0) : left ? across : 0);
+      }}
+      onPointerUp={() => {
+        if (drag.current?.across) {
+          pulled.current = true;
+          (dx >= SWIPE ? right : dx <= -SWIPE ? left : undefined)?.run();
+        }
+        drag.current = null;
+        setDx(0);
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        setDx(0);
+      }}
+      onClickCapture={(e) => {
+        if (pulled.current) {
+          pulled.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+    >
+      {dx > 0 && right && (
+        <span className={`m-swipe r${dx >= SWIPE ? " go" : ""}`} aria-hidden="true">
+          {right.label}
+        </span>
+      )}
+      {dx < 0 && left && (
+        <span className={`m-swipe l${dx <= -SWIPE ? " go" : ""}`} aria-hidden="true">
+          {left.label}
+        </span>
+      )}
+      <div className="m-row-body" style={dx ? { transform: `translateX(${dx}px)` } : undefined}>
+        {children}
+        {actions.length > 0 && <Menu label={label} items={actions.map((a) => ({ label: a.label, onSelect: a.run }))} />}
+      </div>
+    </li>
+  );
+}
 
 export function ListPage({
   articles,
   groups,
+  summaries,
+  studySites,
+  concepts,
+  importantMin,
   icons,
   unsent,
   writable,
@@ -30,6 +129,11 @@ export function ListPage({
   /** The list as this phone's operations will leave it. */
   articles: ArticleRow[];
   groups: GroupRow[];
+  /** The first line of each article's summary. */
+  summaries: Partial<Record<number, string>>;
+  studySites: StudySiteRow[];
+  concepts: ConceptRow[];
+  importantMin: number;
   /** The sites' icons by domain, as `data:` URLs. */
   icons: Record<string, string>;
   unsent: number;
@@ -49,12 +153,29 @@ export function ListPage({
   const [refreshing, setRefreshing] = useState(false);
   const { base, rows } = visibleArticles(articles, view);
   const [filtering, setFiltering] = useState(false);
+  const [notes, setNotes] = useState(false);
+  const sites = view.tab === "sites";
+  const site = sites ? studySites.find((s) => s.id === view.site) : undefined;
+  /** Where the site's reader left off: its pinned resume page, else the last one visited. */
+  const resume = site && (site.resume_url ?? site.last_visited_url);
+  const important = importantUnread(articles, importantMin);
   const dims = activeDims(view.facets);
   const badgeOf = (a: ArticleRow) => {
     const b = badge(a, null, t);
     return b && <span className={`bd ${b[0]}`}>{b[1]}</span>;
   };
-  const summary = [scopeLabel(view.scope, articles, groups, t), ...dims.map((d) => facetLabel(view.facets, d, articles, groups, t))].join(" · ");
+  const summary = sites
+    ? (site?.name ?? t("drawer.studySites"))
+    : [scopeLabel(view.scope, articles, groups, t), ...dims.map((d) => facetLabel(view.facets, d, articles, groups, t))].join(" · ");
+  const move = (a: ArticleRow, kind: ArticleKind, label: PlainKey): RowAction => ({
+    label: t(label),
+    run: () => submit({ kind: "set_kind", article_id: a.id, article_kind: kind }),
+  });
+  /** Right into the library, left into the archive; what is in the library only goes left. */
+  const actionsOf = (a: ArticleRow): { right?: RowAction; left?: RowAction } =>
+    !writable || sites
+      ? {}
+      : { right: a.kind === "feed_inbox" ? move(a, "library", "mobile.toLibrary") : undefined, left: move(a, "archived", "mobile.archive") };
   const [url, setUrl] = useState("");
   const [saved, setSaved] = useState(false);
   const typed = url.trim();
@@ -98,14 +219,16 @@ export function ListPage({
               <Icon name="x" />
             </button>
           )}
-          <button className="m-icon" onClick={() => setFiltering(true)} aria-label={t("mobile.filter")} aria-haspopup="dialog">
-            <Icon name="filter" />
-            {dims.length > 0 && (
-              <span className="m-badge" aria-hidden="true">
-                {dims.length}
-              </span>
-            )}
-          </button>
+          {!sites && (
+            <button className="m-icon" onClick={() => setFiltering(true)} aria-label={t("mobile.filter")} aria-haspopup="dialog">
+              <Icon name="filter" />
+              {dims.length > 0 && (
+                <span className="m-badge" aria-hidden="true">
+                  {dims.length}
+                </span>
+              )}
+            </button>
+          )}
           <Menu
             items={[
               ...(onChat ? [{ label: t("common.chat"), onSelect: () => onChat({ thread: null, scope: listChat(view.scope) }) }] : []),
@@ -123,7 +246,8 @@ export function ListPage({
         </div>
         <div className="m-view">
           <p className="m-view-what">
-            {summary} · {t("mobile.count", { n: rows.length })}
+            {summary}
+            {(!sites || site) && ` · ${t("mobile.count", { n: rows.length })}`}
           </p>
           {/* On the same line: the bar takes no more of the screen than it must. */}
           {isOldList(generatedAt) && <span className="m-bar-age">{t("mobile.asOf", { time: relTime(new Date(generatedAt * 1000).toISOString(), t) })}</span>}
@@ -148,8 +272,35 @@ export function ListPage({
         groups={groups}
         count={rows.length}
       />
+      {notes && <ConceptsSheet open onClose={() => setNotes(false)} concepts={concepts} />}
       <main className="m-list">
-        {writable && (
+        {sites && !site && (
+          <>
+            <button className="btn m-wide" onClick={() => setNotes(true)} aria-haspopup="dialog">
+              {t("mobile.concepts")} ({concepts.length})
+            </button>
+            {studySites.length === 0 && <p className="m-none">{t("mobile.noSites")}</p>}
+            <ul>
+              {studySites.map((s) => (
+                <li key={s.id}>
+                  <button className="m-site-row" onClick={() => change({ ...view, site: s.id, shown: PAGE })}>
+                    <span className="m-title">{s.name}</span>
+                    <span className="m-meta">
+                      <span>{s.url_prefix}</span>
+                      <span>{t("mobile.sitePages", { n: s.pages })}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {site && (
+          <button className="btn" onClick={() => change({ ...view, site: null, shown: PAGE })}>
+            {t("mobile.allSites")}
+          </button>
+        )}
+        {writable && !sites && (
           <div className="m-save">
             <input
               className="input"
@@ -192,12 +343,20 @@ export function ListPage({
             </button>
           </p>
         )}
-        {rows.length === 0 && <p className="m-none">{t("mobile.noArticles")}</p>}
+        {rows.length === 0 && (!sites || site) && <p className="m-none">{t("mobile.noArticles")}</p>}
         <ul>
           {rows.slice(0, view.shown).map((a) => (
-            <li key={a.id} data-id={a.id}>
-              <a href={`#/a/${a.id}`} onClick={() => onOpen(a)} className={a.read_status === "unread" ? "unread" : ""}>
+            <SwipeRow
+              key={a.id}
+              id={a.id}
+              label={t("mobile.rowActions", { title: a.title ?? a.original_url })}
+              className={a.original_url === resume ? "m-resume" : undefined}
+              {...actionsOf(a)}
+            >
+              <a href={`#/a/${a.id}`} draggable={false} onClick={() => onOpen(a)} className={a.read_status === "unread" ? "unread" : ""}>
+                {a.original_url === resume && <span className="m-resume-label">{t("mobile.resume")}</span>}
                 <span className="m-title">{a.title ?? a.original_url}</span>
+                {summaries[a.id] && <span className="m-sum">{summaries[a.id]}</span>}
                 {/* As the PC's row has it (ListPane): site, date, importance, favorite, a badge, then the tags. */}
                 <span className="m-meta">
                   <span className="m-site">
@@ -211,7 +370,7 @@ export function ListPage({
                 </span>
                 {a.tags.length > 0 && <span className="m-tags">{a.tags.join(" · ")}</span>}
               </a>
-            </li>
+            </SwipeRow>
           ))}
         </ul>
         {rows.length > view.shown && (
@@ -220,6 +379,23 @@ export function ListPage({
           </button>
         )}
       </main>
+      <nav className="m-tabs" aria-label={t("mobile.tabs")}>
+        {TABS.map((tab) => (
+          <button
+            key={tab}
+            aria-pressed={view.tab === tab}
+            aria-label={tab === "inbox" && important > 0 ? `${t(TAB_LABELS[tab])} ${t("mobile.importantN", { n: important })}` : undefined}
+            onClick={() => change({ ...view, tab, site: null, shown: PAGE, kept: NO_KEPT })}
+          >
+            {t(TAB_LABELS[tab])}
+            {tab === "inbox" && important > 0 && (
+              <span className="m-badge" aria-hidden="true">
+                {important}
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
     </>
   );
 }

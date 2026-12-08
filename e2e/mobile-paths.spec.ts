@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { expectInMenu, pickInMenu, showScope } from "./phone.ts";
+import { INDEX, expectInMenu, pickInMenu, showScope } from "./phone.ts";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 // @ts-expect-error -- plain JavaScript: Terraform uploads this very file.
 import { handle } from "../infra/mobile/worker.js";
@@ -18,6 +18,7 @@ const row = (id: number, title: string) => ({
   id,
   title,
   original_url: `https://example.com/${id}`,
+  kind: "feed_inbox",
   domain: "example.com",
   site_name: "Example",
   feed_title: null,
@@ -28,7 +29,7 @@ const row = (id: number, title: string) => ({
   favorite: false,
 });
 const article = (id: number, title: string, text: string) => ({
-  format: 1,
+  format: 2,
   article: row(id, title),
   target_language: "ja",
   summary: null,
@@ -97,7 +98,8 @@ function snapshotBucket(generatedAt: number, liveOrigin: string | null) {
       "index.json",
       gzipSync(
         JSON.stringify({
-          format: 1,
+          format: 2,
+          ...INDEX,
           generated_at: generatedAt,
           ui_language: "ja",
           applied_ops: [],
@@ -107,7 +109,7 @@ function snapshotBucket(generatedAt: number, liveOrigin: string | null) {
         }),
       ),
     ],
-    ["icons.json", gzipSync(JSON.stringify({ format: 1, icons: {} }))],
+    ["icons.json", gzipSync(JSON.stringify({ format: 2, icons: {} }))],
     ["articles/1.json", gzipSync(JSON.stringify(article(1, "Snapshot one", "the snapshot's text")))],
     ["articles/2.json", gzipSync(JSON.stringify(article(2, "Snapshot two", "the second text")))],
   ]);
@@ -150,7 +152,8 @@ function livePc(workerOrigin: () => string, ops: unknown[], applied: () => strin
     if (pathname === "/api/index") {
       return Response.json(
         {
-          format: 1,
+          format: 2,
+          ...INDEX,
           generated_at: Math.floor(Date.now() / 1000),
           ui_language: "ja",
           applied_ops: applied(),

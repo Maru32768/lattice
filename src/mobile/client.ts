@@ -18,11 +18,12 @@ import type {
 import type { LanguageMode } from "../reader/mixed.ts";
 
 /** The documents this page can read. `mobile::FORMAT`: a page and its documents can differ for a while, across an update. */
-const FORMAT = 1;
+const FORMAT = 2;
 const TOKEN = "lattice.mobile.token";
 const LIBRARY = "lattice.mobile.library";
 const LANGUAGE = "lattice.mobile.language";
 const PAGED = "lattice.mobile.paged";
+const SMART = "lattice.mobile.smartMix";
 const OPS = "lattice.mobile.ops";
 const ASKS = "lattice.mobile.asks";
 const CHAT = "lattice.mobile.chat";
@@ -420,6 +421,9 @@ export function withOps(row: ArticleRow, local: LocalOp[]): ArticleRow {
     if (op.kind === "set_favorite" && op.article_id === r.id) {
       return { ...r, favorite: op.favorite };
     }
+    if (op.kind === "set_kind" && op.article_id === r.id) {
+      return { ...r, kind: op.article_kind };
+    }
     return r;
   }, row);
 }
@@ -759,7 +763,7 @@ export interface LanguageChoice {
 export function savedLanguage(): LanguageChoice {
   try {
     const v = JSON.parse(read(LANGUAGE) ?? "null") as Partial<LanguageChoice> | null;
-    if (v && (v.mode === "original" || v.mode === "mixed" || v.mode === "translated") && typeof v.percent === "number") {
+    if (v && (v.mode === "original" || v.mode === "mixed" || v.mode === "bilingual" || v.mode === "translated") && typeof v.percent === "number") {
       return { mode: v.mode, percent: v.percent };
     }
   } catch {
@@ -774,3 +778,7 @@ export const saveLanguage = (choice: LanguageChoice) => write(LANGUAGE, JSON.str
 export const savedPaged = () => read(PAGED) === "1";
 
 export const savePaged = (on: boolean) => write(PAGED, on ? "1" : "0");
+
+/** Smart Mix, on unless turned off on this phone. Not the PC's setting, which the phone cannot write. */
+export const savedSmart = () => read(SMART) !== "0";
+export const saveSmart = (on: boolean) => write(SMART, on ? "1" : "0");

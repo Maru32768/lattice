@@ -32,7 +32,15 @@ function storedScope(s: Record<string, unknown>): ListScope | undefined {
   return SCOPES.find((x) => x.kind === s.kind);
 }
 
+/** The bottom bar's lists: what arrived, the library, and the study sites with their pages. */
+export type Tab = "inbox" | "library" | "sites";
+export const TABS: Tab[] = ["inbox", "library", "sites"];
+const TAB_KIND = { inbox: "feed_inbox", library: "library" } as const;
+
 export interface ListView {
+  tab: Tab;
+  /** In `sites`, the study site whose pages are listed; null lists the sites. */
+  site: number | null;
   scope: ListScope;
   facets: Facets;
   query: string;
@@ -41,7 +49,7 @@ export interface ListView {
   /** Articles opened from this view, which stay in it after reading them (as on the PC). */
   kept: Kept;
 }
-export const FIRST_VIEW: ListView = { scope: { kind: "unread" }, facets: NO_FACETS, query: "", shown: PAGE, kept: NO_KEPT };
+export const FIRST_VIEW: ListView = { tab: "inbox", site: null, scope: { kind: "unread" }, facets: NO_FACETS, query: "", shown: PAGE, kept: NO_KEPT };
 
 const VIEW_KEY = "lattice.mobile.view";
 /** What a reload keeps. Not the articles kept in the view after reading them: as on the PC, they last until the page goes. */
@@ -51,7 +59,14 @@ function isStored(v: unknown): v is Stored {
   if (!isObj(v) || !isObj(v.scope)) {
     return false;
   }
-  return storedScope(v.scope) !== undefined && isFacets(v.facets) && typeof v.query === "string" && Number.isInteger(v.shown);
+  return (
+    TABS.includes(v.tab as Tab) &&
+    (v.site === null || Number.isInteger(v.site)) &&
+    storedScope(v.scope) !== undefined &&
+    isFacets(v.facets) &&
+    typeof v.query === "string" &&
+    Number.isInteger(v.shown)
+  );
 }
 
 /** The list last shown on this phone, which a phone that dropped the page in the background shows again; else the first. */
@@ -61,7 +76,7 @@ export function storedView(): ListView {
     if (isStored(v)) {
       // The sheet offers groups as scopes only, so a group chosen as a facet could not be taken off there.
       const facets = { ...v.facets, groups: [] };
-      return { scope: storedScope(v.scope)!, facets, query: v.query, shown: Math.max(PAGE, v.shown), kept: NO_KEPT };
+      return { tab: v.tab, site: v.site, scope: storedScope(v.scope)!, facets, query: v.query, shown: Math.max(PAGE, v.shown), kept: NO_KEPT };
     }
   } catch {
     // Blocked storage, or a view an older version wrote.
@@ -71,7 +86,8 @@ export function storedView(): ListView {
 
 export function storeView(v: ListView) {
   try {
-    localStorage.setItem(VIEW_KEY, JSON.stringify({ scope: v.scope, facets: v.facets, query: v.query, shown: v.shown } satisfies Stored));
+    const stored: Stored = { tab: v.tab, site: v.site, scope: v.scope, facets: v.facets, query: v.query, shown: v.shown };
+    localStorage.setItem(VIEW_KEY, JSON.stringify(stored));
   } catch {
     // The view lasts until the page is loaded again.
   }
@@ -130,9 +146,25 @@ export function visibleArticles(articles: ArticleRow[], view: ListView, now = Da
   const found = q
     ? articles.filter((a) => [a.title ?? a.original_url, a.feed_title, a.site_name, a.domain].some((s) => s?.toLowerCase().includes(q)))
     : articles;
-  const { scoped, shown } = listed(found, view.scope, view.facets, now, view.kept);
+  if (view.tab === "sites") {
+    // A site's pages are its own list: the scopes and filters are the library's.
+    const pages = view.site == null ? [] : found.filter((a) => a.kind === "site_page" && a.study_site_id === view.site);
+    return { base: pages, rows: pages };
+  }
+  const kind = TAB_KIND[view.tab];
+  const { scoped, shown } = listed(
+    found.filter((a) => a.kind === kind),
+    view.scope,
+    view.facets,
+    now,
+    view.kept,
+  );
   return { base: scoped, rows: shown };
 }
+
+/** The unread entries that arrived at least as important as the PC's threshold: what the inbox's tab counts. */
+export const importantUnread = (articles: ArticleRow[], min: number) =>
+  articles.filter((a) => a.kind === "feed_inbox" && a.read_status === "unread" && (a.relevance ?? 0) >= min).length;
 
 /** A dimension's values with their counts, as the PC's facet popover counts them: the chosen ones always, the rest when some article has them. */
 export function options(dim: Dim, base: ArticleRow[], all: ArticleRow[], facets: Facets): { v: DimValue<Dim>; count: number }[] {

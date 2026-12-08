@@ -4,7 +4,9 @@ import { test } from "node:test";
 import type { ArticleRow, ChatMessage, GroupRow, Sticky, StickyKind } from "../bindings";
 import { type LocalOp, answeredIn, answeredInChat, askStateOf, fragmentOf, inboxWaits, newOpId, resultOf, settled, settledByPc, withOps } from "./client.ts";
 import { savableUrl } from "./urls.ts";
-import { FIRST_VIEW, type ListView, isOldList, options, visibleArticles } from "./list.ts";
+import { FIRST_VIEW, type ListView, importantUnread, isOldList, options, visibleArticles } from "./list.ts";
+import { isDue, metIn, withEncounters } from "./learn.ts";
+import type { ConceptRow, MobileVocab } from "../bindings";
 import { NO_FACETS, NO_KEPT, keep, viewKey, type Facets } from "../library/library.ts";
 import { articleInHash } from "./route.ts";
 import { ALL, chatScopeLabel, listChat } from "./chatScope.ts";
@@ -37,6 +39,8 @@ const row = (id: number, title: string | null, more: Partial<ArticleRow> = {}) =
     groups: [],
     feed_id: null,
     relevance: null,
+    kind: "feed_inbox",
+    study_site_id: null,
     saved_at: "2026-11-01T00:00:00Z",
     ...more,
   }) as ArticleRow;
@@ -290,4 +294,110 @@ test("a chat is titled by what it asks over", () => {
   assert.equal(chatScopeLabel(ALL, articles, groups, t), t("common.allArticles"));
   assert.equal(chatScopeLabel({ kind: "filter", filter: { kind: "tag", name: "rust" } }, articles, groups, t), "rust");
   assert.equal(chatScopeLabel({ kind: "articles", ids: [1, 2] }, articles, groups, t), t("chatPane.allOpen", { n: 2 }));
+});
+
+test("the bottom bar's lists are what arrived, the library, and a study site's pages", () => {
+  const articles = [
+    row(1, "Arrived", { relevance: 5 }),
+    row(2, "Kept", { kind: "library" }),
+    row(3, "Old", { kind: "archived" }),
+    row(4, "Chapter 1", { kind: "site_page", study_site_id: 9 }),
+    row(5, "Elsewhere", { kind: "site_page", study_site_id: 8 }),
+    row(6, "Unsited", { kind: "site_page", study_site_id: null }),
+  ];
+  const ids = (v: Partial<ListView>) => visibleArticles(articles, { ...FIRST_VIEW, scope: { kind: "all" }, ...v }).rows.map((a) => a.id);
+  assert.deepEqual(ids({ tab: "inbox" }), [1]);
+  assert.deepEqual(ids({ tab: "library" }), [2]);
+  assert.deepEqual(ids({ tab: "sites", site: null }), [], "the sites themselves are listed, not pages");
+  assert.deepEqual(
+    ids({ tab: "sites", site: 9, scope: { kind: "unread" }, facets: { ...NO_FACETS, tags: ["x"] } }),
+    [4],
+    "a site's pages, whatever the library's filters",
+  );
+  assert.equal(importantUnread(articles, 4), 1);
+  assert.equal(importantUnread(articles, 6), 0);
+});
+
+test("a row pulled into the library or the archive leaves its list at once", () => {
+  const a = row(1, "Arrived");
+  const op = (id: string, article_kind: "library" | "archived", at = 0): LocalOp => ({
+    id,
+    op: { kind: "set_kind", article_id: 1, article_kind },
+    at,
+    sent: false,
+  });
+  assert.equal(withOps(a, [op("a", "library")]).kind, "library");
+  assert.equal(withOps(a, [op("a", "library"), op("b", "archived")]).kind, "archived", "the last one done wins");
+  const view = { ...FIRST_VIEW, scope: { kind: "all" as const } };
+  assert.deepEqual(visibleArticles([withOps(a, [op("a", "archived")])], view).rows, []);
+});
+
+const concept = (id: number, name: string, more: Partial<ConceptRow> = {}): ConceptRow => ({
+  id,
+  name,
+  aliases: [],
+  definition: `${name} is…`,
+  edge_cases: "",
+  source_refs: [],
+  last_seen_at: null,
+  interval_days: 1,
+  encounters: 0,
+  created_at: "",
+  updated_at: "",
+  ...more,
+});
+const word = (id: number, headword: string, forms: string[] = [], more: Partial<MobileVocab> = {}): MobileVocab => ({
+  id,
+  headword,
+  forms: [headword, ...forms],
+  meaning: "意味",
+  definition: "",
+  last_seen_at: null,
+  interval_days: 1,
+  encounters: 0,
+  ...more,
+});
+
+test("the phone finds the notes and the due words an article names, as the PC does", () => {
+  const now = 10 * 86_400;
+  const text = "Raft elects a leader. The WAL keeps a quorum; Rafting is not Raft's word. Quorums again.";
+  const met = metIn(
+    text,
+    [concept(1, "quorum"), concept(2, "Raft", { last_seen_at: now - 3600 }), concept(3, "Paxos"), concept(4, "Write-ahead log", { aliases: ["WAL"] })],
+    [word(10, "elect", ["elects"]), word(11, "keep", ["keeps"], { last_seen_at: now - 3600 }), word(12, "Elect", ["elected"])],
+    now,
+  );
+  assert.deepEqual(
+    met.concepts.map((c) => [c.concept.id, c.term, c.due]),
+    [
+      [2, "Raft", false],
+      [4, "WAL", true],
+      [1, "quorum", true],
+    ],
+    "in the order they come, by a whole word, due or not",
+  );
+  assert.deepEqual(
+    met.vocab.map((v) => [v.entry.id, v.term]),
+    [[10, "elects"]],
+    "only the due words, one per headword",
+  );
+  assert.ok(isDue(null, 365, 0));
+  assert.ok(!isDue(0, 1, 86_399));
+});
+
+test("an encounter answered on the phone is no longer due before the list says so", () => {
+  const ops: LocalOp[] = [
+    { id: "a", op: { kind: "concept_encounter", concept_id: 1, recalled: true }, at: 5_000_000, sent: false },
+    { id: "b", op: { kind: "vocab_encounter", entry_id: 10, recalled: false }, at: 6_000_000, sent: true },
+  ];
+  const got = withEncounters([concept(1, "Raft"), concept(2, "WAL")], [word(10, "elect")], ops);
+  assert.deepEqual(
+    got.concepts.map((c) => [c.last_seen_at, c.encounters]),
+    [
+      [5000, 1],
+      [null, 0],
+    ],
+  );
+  assert.equal(got.vocab[0].last_seen_at, 6000);
+  assert.ok(!isDue(got.concepts[0].last_seen_at, 1, 5000));
 });

@@ -1,11 +1,12 @@
 // The phone page against a stand-in for its API (the server has its own tests in crates/lattice-server).
-import { expectInMenu, pickInMenu, showScope } from "./phone.ts";
+import { INDEX, expectInMenu, pickInMenu, showScope } from "./phone.ts";
 import { expect, test, type Page } from "@playwright/test";
 
 const row = (id: number, title: string, more: Record<string, unknown> = {}) => ({
   id,
   title,
   original_url: `https://example.com/${id}`,
+  kind: "feed_inbox",
   domain: "example.com",
   site_name: "Example",
   feed_title: null,
@@ -18,7 +19,7 @@ const row = (id: number, title: string, more: Record<string, unknown> = {}) => (
 });
 
 const ARTICLE = {
-  format: 1,
+  format: 2,
   article: row(1, "First article"),
   target_language: "ja",
   summary: { text: "A short summary.", created_at: "2026-11-01T00:00:00Z", stale: false },
@@ -80,7 +81,8 @@ async function start(page: Page, opts: { token?: boolean; index?: unknown; icons
     if (url.pathname.endsWith("/api/index")) {
       return route.fulfill({
         json: opts.index ?? {
-          format: 1,
+          format: 2,
+          ...INDEX,
           generated_at: 1,
           ui_language: "ja",
           articles: [
@@ -92,7 +94,7 @@ async function start(page: Page, opts: { token?: boolean; index?: unknown; icons
       });
     }
     if (url.pathname.endsWith("/api/icons")) {
-      return route.fulfill({ json: { format: 1, icons: opts.icons ?? {} } });
+      return route.fulfill({ json: { format: 2, icons: opts.icons ?? {} } });
     }
     if (url.pathname.endsWith("/api/articles/1")) {
       return route.fulfill({ json: ARTICLE });
@@ -179,7 +181,8 @@ test("the list filters by state and title", async ({ page }) => {
 test("the filter sheet narrows the list as the PC's filters do, and the bar says what is on", async ({ page }) => {
   await start(page, {
     index: {
-      format: 1,
+      format: 2,
+      ...INDEX,
       generated_at: 1,
       ui_language: "ja",
       applied_ops: [],
@@ -221,7 +224,8 @@ test("the filter sheet narrows the list as the PC's filters do, and the bar says
 test("a group of read articles is a scope to show, as in the PC's sidebar", async ({ page }) => {
   const ddia = { id: 7, name: "DDIA", created_at: "2026-11-01T00:00:00Z", count: 1 };
   const index = {
-    format: 1,
+    format: 2,
+    ...INDEX,
     generated_at: 1,
     ui_language: "ja",
     applied_ops: [],
@@ -344,7 +348,8 @@ test("a row shows its site's icon, from one document of them all", async ({ page
 test("a row shows what the PC's row shows", async ({ page }) => {
   await start(page, {
     index: {
-      format: 1,
+      format: 2,
+      ...INDEX,
       generated_at: Math.floor(Date.now() / 1000),
       ui_language: "ja",
       applied_ops: [],
@@ -364,7 +369,8 @@ test("a dimension with many values can be searched in the sheet, prefix matches 
   const tags = Array.from({ length: 40 }, (_, i) => `tag${i}`).concat(["postgres", "mypostgres"]);
   await start(page, {
     index: {
-      format: 1,
+      format: 2,
+      ...INDEX,
       generated_at: 1,
       ui_language: "ja",
       applied_ops: [],
@@ -442,7 +448,7 @@ test("the icons are fetched once a page, and a refresh while they come keeps the
   await page.route("**/api/icons", async (route) => {
     asked++;
     await new Promise((r) => setTimeout(r, 1500));
-    await route.fulfill({ json: { format: 1, icons: { "example.com": dot } } });
+    await route.fulfill({ json: { format: 2, icons: { "example.com": dot } } });
   });
   await page.reload();
   await page.getByText("First article").waitFor();
@@ -479,7 +485,8 @@ test("a link without l= opened again is of the same library", async ({ page }) =
 });
 
 const LONG = {
-  format: 1,
+  format: 2,
+  ...INDEX,
   generated_at: 1,
   ui_language: "ja",
   applied_ops: [],
@@ -576,7 +583,7 @@ test("the answer to the latest request wins, whatever order they come back in", 
       await held;
       return route.fulfill({ status: 401, json: {} });
     }
-    return route.fulfill({ json: { format: 1, generated_at: 2, ui_language: "ja", applied_ops: [], articles: [row(9, "Newer article")] } });
+    return route.fulfill({ json: { format: 2, ...INDEX, generated_at: 2, ui_language: "ja", applied_ops: [], articles: [row(9, "Newer article")] } });
   });
   await page.getByRole("button", { name: "更新" }).click();
   await expect.poll(() => calls).toBe(1);
@@ -599,7 +606,7 @@ test("a summary made before the article changed says so", async ({ page }) => {
 
 test("a long list draws a page at a time", async ({ page }) => {
   const articles = Array.from({ length: 150 }, (_, i) => row(i + 1, `Article ${i + 1}`));
-  await start(page, { index: { format: 1, generated_at: 1, ui_language: "ja", applied_ops: [], articles } });
+  await start(page, { index: { format: 2, ...INDEX, generated_at: 1, ui_language: "ja", applied_ops: [], articles } });
   await expect(page.getByRole("link")).toHaveCount(100);
   await page.getByRole("button", { name: "もっと見る(残り50件)" }).click();
   await expect(page.getByRole("link")).toHaveCount(150);
@@ -754,7 +761,7 @@ test("an operation the list reflects stops being kept, and sending it never happ
   const id = sentOps(seen)[0].id;
   await page.getByRole("link", { name: "一覧" }).click();
   await page.route("**/api/index", (route) =>
-    route.fulfill({ json: { format: 1, generated_at: 2, ui_language: "ja", applied_ops: [id], articles: [row(1, "First article")] } }),
+    route.fulfill({ json: { format: 2, ...INDEX, generated_at: 2, ui_language: "ja", applied_ops: [id], articles: [row(1, "First article")] } }),
   );
   await page.getByRole("button", { name: "更新" }).click();
   await expect(page.locator("a.unread"), "the server's word now counts: it says unread").toHaveCount(1);
@@ -906,7 +913,7 @@ test("the article's translation can be asked of the PC, from the menu or where i
 
 test("a read-only server offers no operations and marks nothing", async ({ page }) => {
   const seen = await start(page, {
-    index: { format: 1, generated_at: 1, ui_language: "ja", applied_ops: [], read_only: true, articles: [row(1, "First article")] },
+    index: { format: 2, ...INDEX, generated_at: 1, ui_language: "ja", applied_ops: [], read_only: true, articles: [row(1, "First article")] },
   });
   await expect(page.getByLabel("URLを保存")).toHaveCount(0);
   await page.getByRole("link", { name: /First article/ }).click();
@@ -948,7 +955,14 @@ test("the open article follows the list once the list has settled what was done"
   await expect.poll(() => sentOps(seen).length).toBe(1);
   await page.route("**/api/index", (route) =>
     route.fulfill({
-      json: { format: 1, generated_at: 2, ui_language: "ja", applied_ops: [sentOps(seen)[0].id], articles: [row(1, "First article", { read_status: "read" })] },
+      json: {
+        format: 2,
+        ...INDEX,
+        generated_at: 2,
+        ui_language: "ja",
+        applied_ops: [sentOps(seen)[0].id],
+        articles: [row(1, "First article", { read_status: "read" })],
+      },
     }),
   );
   await page.reload();
@@ -1071,13 +1085,13 @@ test("a selection given up on takes its button with it", async ({ page }) => {
 });
 
 test("a document of another format asks for a reload instead of going blank", async ({ page }) => {
-  await start(page, { index: { format: 2, generated_at: 1, ui_language: "ja", applied_ops: [], articles: "not what this page knows" } });
+  await start(page, { index: { format: 3, ...INDEX, generated_at: 1, ui_language: "ja", applied_ops: [], articles: "not what this page knows" } });
   await expect(page.getByRole("alert")).toContainText("読み込み直してください");
   await expect(page.getByRole("button", { name: "読み込み直す" })).toBeVisible();
 });
 
 test("something the page cannot draw asks for a reload instead of going blank", async ({ page }) => {
-  await start(page, { index: { format: 1, generated_at: 1, ui_language: "ja", applied_ops: [], articles: "not a list" } });
+  await start(page, { index: { format: 2, ...INDEX, generated_at: 1, ui_language: "ja", applied_ops: [], articles: "not a list" } });
   await expect(page.getByRole("alert")).toContainText("読み込み直してください");
 });
 
@@ -1264,7 +1278,7 @@ test("paged, a tap in the middle of a sentence still shows its other language, w
   await expect(page.getByText(/^Paragraph 4 has a sentence/), "turned instead").toHaveCount(0);
 });
 
-test("paged, a tap at the top shows the bar over the page, and a second tap or a turn hides it", async ({ page }) => {
+test("paged, a tap at the top shows the bar over the bottom of the page, and a second tap or a turn hides it", async ({ page }) => {
   await openPaged(page);
   const bar = page.getByRole("link", { name: "一覧" });
   const before = await firstOnPage(page);
@@ -1275,9 +1289,9 @@ test("paged, a tap at the top shows the bar over the page, and a second tap or a
   await expect(bar).toBeVisible();
   expect(await firstOnPage(page), "the page does not move under it").toBe(before);
   expect(await text(), "nor down").toEqual({ top: 0, scrolls: false });
-  const below = await page.locator("header").evaluate((e) => e.getBoundingClientRect().bottom + 10);
-  expect(below, "still in the top band").toBeLessThan(844 / 8);
-  await page.mouse.click(195, below);
+  expect(await page.locator("header").evaluate((e) => Math.round(e.getBoundingClientRect().bottom)), "at the bottom, where the thumb is").toBe(844);
+  const above = await page.locator(".m-foot").evaluate((e) => e.getBoundingClientRect().top - 10);
+  await page.mouse.click(195, above);
   await expect(bar).toBeHidden();
   await tapTop(page);
   await page.locator("header").dispatchEvent("click");
@@ -2485,4 +2499,151 @@ test("a tap at the start of a passage opens its sticky where the browser gives t
   });
   await page.mouse.click(first.x, first.y);
   await expect(page.getByRole("dialog", { name: "付箋" }).getByText("なぜ二文目?")).toBeVisible();
+});
+
+const SITE = {
+  id: 7,
+  name: "Docs",
+  url_prefix: "https://docs.example/",
+  resume_url: "https://docs.example/ch2",
+  last_visited_url: null,
+  last_visited_at: null,
+  profile: { skip_translate: false, requires_login: false },
+  created_at: "2026-11-01T00:00:00Z",
+  updated_at: "2026-11-01T00:00:00Z",
+  pages: 2,
+};
+
+const concept = (id: number, name: string, definition: string) => ({
+  id,
+  name,
+  aliases: [],
+  definition,
+  edge_cases: "",
+  source_refs: [],
+  last_seen_at: null,
+  interval_days: 1,
+  encounters: 0,
+  created_at: "2026-11-01T00:00:00Z",
+  updated_at: "2026-11-01T00:00:00Z",
+});
+
+const triageIndex = (more: Record<string, unknown> = {}) => ({
+  format: 2,
+  ...INDEX,
+  generated_at: 1,
+  ui_language: "ja",
+  applied_ops: [],
+  articles: [
+    row(1, "First article", { relevance: 5 }),
+    row(4, "Second arrival"),
+    row(2, "Kept article", { kind: "library" }),
+    row(5, "Chapter 1", { kind: "site_page", study_site_id: 7, original_url: "https://docs.example/ch1" }),
+    row(6, "Chapter 2", { kind: "site_page", study_site_id: 7, original_url: "https://docs.example/ch2" }),
+  ],
+  summaries: { 1: "What the first article says, in a line." },
+  study_sites: [SITE],
+  concepts: [concept(30, "Raft", "合意の仕組み")],
+  ...more,
+});
+
+test("the bottom bar lists what arrived, the library, and the study sites with their pages and the reader's notes", async ({ page }) => {
+  await start(page, { index: triageIndex() });
+  const tabs = page.getByRole("navigation", { name: "一覧の切り替え" });
+  const inbox = tabs.getByRole("button", { name: "届いたもの 重要な未読1件" });
+  await expect(inbox).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: /First article/ })).toContainText("What the first article says, in a line.");
+  await expect(page.getByRole("link", { name: /Kept article/ })).toHaveCount(0);
+
+  await tabs.getByRole("button", { name: "Library" }).click();
+  await expect(page.getByRole("link", { name: /Kept article/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /First article/ })).toHaveCount(0);
+
+  await tabs.getByRole("button", { name: "Study Sites" }).click();
+  await expect(page.getByRole("button", { name: "絞り込み", exact: true }), "the library's filters are not the sites'").toHaveCount(0);
+  await page.getByRole("button", { name: /Docs/ }).click();
+  await expect(page.getByRole("link", { name: /Chapter 1/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Chapter 2/ }), "where the reader left off").toContainText("続きから");
+  await page.reload();
+  await expect(page.getByRole("link", { name: /Chapter 2/ }), "the phone keeps the list it showed").toBeVisible();
+  await page.getByRole("button", { name: "サイト一覧" }).click();
+  await page.getByRole("button", { name: /Conceptsのメモ/ }).click();
+  await expect(page.getByRole("dialog", { name: "Conceptsのメモ" })).toContainText("合意の仕組み");
+});
+
+test("a row pulled right goes into the library and one pulled left is archived; its menu does the same", async ({ page }) => {
+  const seen = await start(page, { index: triageIndex() });
+  const pull = async (name: RegExp, by: number) => {
+    const box = (await page.getByRole("link", { name }).boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(195, y);
+    await page.mouse.down();
+    for (let x = 1; x <= 6; x++) {
+      await page.mouse.move(195 + (by * x) / 6, y);
+    }
+    await expect(page.locator(".m-swipe")).toHaveText(by > 0 ? "Libraryへ" : "アーカイブ");
+    await page.mouse.up();
+  };
+  await pull(/First article/, 150);
+  await expect(page.getByRole("link", { name: /First article/ })).toHaveCount(0);
+  expect(page.url(), "a pull opens nothing").not.toContain("#/a/");
+  await page.getByRole("navigation", { name: "一覧の切り替え" }).getByRole("button", { name: "Library" }).click();
+  await expect(page.getByRole("link", { name: /First article/ }), "at once, before the PC answers").toBeVisible();
+  await pull(/Kept article/, -150);
+  await expect(page.getByRole("link", { name: /Kept article/ })).toHaveCount(0);
+  await page.getByRole("navigation", { name: "一覧の切り替え" }).getByRole("button", { name: "届いたもの" }).click();
+  await pickInMenu(page, "アーカイブ", "「Second arrival」の操作");
+  await expect(page.getByRole("link", { name: /Second arrival/ })).toHaveCount(0);
+  await expect
+    .poll(() => sentOps(seen).map((o) => o.op))
+    .toEqual([
+      { kind: "set_kind", article_id: 1, article_kind: "library" },
+      { kind: "set_kind", article_id: 2, article_kind: "archived" },
+      { kind: "set_kind", article_id: 4, article_kind: "archived" },
+    ]);
+});
+
+test("the article's controls are at the bottom; Smart Mix keeps a word being learnt in English, and what is due is reviewed in one tap", async ({ page }) => {
+  const second = {
+    id: 40,
+    headword: "second",
+    forms: ["second", "Second"],
+    meaning: "2番目の",
+    definition: "",
+    last_seen_at: null,
+    interval_days: 1,
+    encounters: 0,
+  };
+  const seen = await start(page, { index: triageIndex({ concepts: [concept(30, "sentence", "文のこと")], vocab: [second] }) });
+  await page.getByRole("link", { name: /First article/ }).click();
+  await expect(page.getByRole("link", { name: "一覧" })).toBeVisible();
+  await expect.poll(() => page.locator(".m-dock").evaluate((e) => Math.round(e.getBoundingClientRect().bottom)), "where the thumb is").toBe(844);
+  await page.getByRole("button", { name: "混在" }).click();
+  await expect(page.getByRole("button", { name: "Smart Mix" })).toHaveAttribute("aria-pressed", "true");
+  const text = page.locator("[data-block='11']");
+  await expect(text).toContainText("Second sentence.");
+  await expect(text).toContainText("一文目。");
+  await page.getByRole("button", { name: "対訳" }).click();
+  await expect(text, "the translation under its original").toContainText("First sentence. Second sentence.");
+  await expect(text).toContainText("一文目。二文目。");
+
+  await page.getByRole("button", { name: "学習(復習2件)" }).click();
+  const sheet = page.getByRole("dialog", { name: "学習" });
+  const card = sheet.getByRole("region", { name: "sentence" });
+  await card.getByRole("button", { name: "答えを見る" }).click();
+  await expect(card).toContainText("文のこと");
+  await card.getByRole("button", { name: "思い出した" }).click();
+  await expect(card).toHaveCount(0);
+  await sheet.getByRole("region", { name: "Second" }).getByRole("button", { name: "忘れた" }).click();
+  await expect(sheet).toContainText("この記事で復習するものはありません。");
+  await expect(sheet, "the note stays readable").toContainText("文のこと");
+  await sheet.getByRole("button", { name: "閉じる" }).click();
+  await expect(page.getByRole("button", { name: "学習", exact: true })).toBeVisible();
+  await expect
+    .poll(() => sentOps(seen).map((o) => o.op))
+    .toEqual([
+      { kind: "set_read", article_id: 1, read: true },
+      { kind: "concept_encounter", concept_id: 30, recalled: true },
+      { kind: "vocab_encounter", entry_id: 40, recalled: false },
+    ]);
 });

@@ -16,11 +16,17 @@ beforeEach(() => stored.clear());
 test("the phone shows the list it showed before the page was loaded again", () => {
   assert.equal(storedView(), FIRST_VIEW);
   const facets = { ...NO_FACETS, tags: ["rust"], tagMode: "any" as const };
-  const view: ListView = { scope: { kind: "favorites" }, facets, query: "tok", shown: 3 * PAGE, kept: NO_KEPT };
+  const view: ListView = { tab: "library", site: null, scope: { kind: "favorites" }, facets, query: "tok", shown: 3 * PAGE, kept: NO_KEPT };
   storeView({ ...view, kept: keep(NO_KEPT, viewKey(view.scope, facets), 42) });
   assert.deepEqual(storedView(), view, "the articles read from it are not kept, as on the PC");
   forgetListPlace();
   assert.equal(storedView(), FIRST_VIEW, "another library starts over");
+});
+
+test("the phone keeps the bottom bar's list and the study site it shows", () => {
+  const view: ListView = { ...FIRST_VIEW, tab: "sites", site: 3 };
+  storeView(view);
+  assert.deepEqual(storedView(), view);
 });
 
 test("the phone keeps a group's list, and leaves it when the PC deletes the group", () => {
@@ -43,6 +49,8 @@ test("a stored view of another shape is not shown", () => {
     { ...good, facets: { ...NO_FACETS, tags: "rust" } },
     { ...good, shown: "100" },
     { ...good, query: null },
+    { ...good, tab: "genres" },
+    { ...good, site: "7" },
   ]) {
     stored.set("lattice.mobile.view", JSON.stringify(bad));
     assert.equal(storedView(), FIRST_VIEW, JSON.stringify(bad));

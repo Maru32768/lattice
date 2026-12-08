@@ -1,5 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 
+/** What a phone's list carries besides its articles, empty. */
+export const INDEX = { summaries: {}, important_min: 4, study_sites: [], concepts: [], vocab: [] };
+
 /** Picks what the phone's list shows (未読, すべての記事, …) in its filter sheet, and closes the sheet. */
 export async function showScope(page: Page, name: string) {
   await page.getByRole("button", { name: "絞り込み", exact: true }).click();
@@ -7,9 +10,9 @@ export async function showScope(page: Page, name: string) {
   await page.getByRole("dialog").getByRole("button", { name: "閉じる" }).click();
 }
 
-/** Picks an item of the ⋯ menu in the bar. */
-export async function pickInMenu(page: Page, name: string) {
-  await page.getByRole("button", { name: "メニュー" }).click();
+/** Picks an item of the ⋯ menu in the bar, or of the one named `menu`. */
+export async function pickInMenu(page: Page, name: string, menu = "メニュー") {
+  await page.getByRole("button", { name: menu }).click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 

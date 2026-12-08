@@ -1,6 +1,7 @@
 // The built phone page as crates/lattice-server serves it, under its real CSP. The dev server's page
 // (mobile.spec.ts) has no CSP and injects styles of its own, so it would not notice what the policy blocks.
 import { readFileSync } from "node:fs";
+import { INDEX } from "./phone.ts";
 import { expect, test } from "@playwright/test";
 
 const DIST = new URL("../crates/lattice-server/mobile-dist/", import.meta.url);
@@ -9,11 +10,12 @@ const CSP = /const CSP: &str = "([^"]+)"/.exec(SERVER)![1];
 const TYPES: Record<string, string> = { html: "text/html", js: "text/javascript", css: "text/css", webmanifest: "application/manifest+json", png: "image/png" };
 
 const ARTICLE = {
-  format: 1,
+  format: 2,
   article: {
     id: 1,
     title: "First article",
     original_url: "https://example.com/1",
+    kind: "feed_inbox",
     domain: "example.com",
     read_status: "unread",
     favorite: false,
@@ -43,10 +45,10 @@ test("the built page runs under the server's CSP", async ({ page }) => {
   await page.route("http://phone.test/**", (route) => {
     const path = new URL(route.request().url()).pathname.slice(1) || "index.html";
     if (path === "api/index") {
-      return route.fulfill({ json: { format: 1, generated_at: 1, ui_language: "ja", applied_ops: [], articles: [ARTICLE.article] } });
+      return route.fulfill({ json: { format: 2, ...INDEX, generated_at: 1, ui_language: "ja", applied_ops: [], articles: [ARTICLE.article] } });
     }
     if (path === "api/icons") {
-      return route.fulfill({ json: { format: 1, icons: {} } });
+      return route.fulfill({ json: { format: 2, icons: {} } });
     }
     if (path === "api/ops") {
       return route.fulfill({ json: { status: "applied" } });

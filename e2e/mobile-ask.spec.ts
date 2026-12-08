@@ -1,10 +1,12 @@
 // Questions from the phone page (design-review §32), against a stand-in for the PC: crates/lattice-server tests the real one.
+import { INDEX } from "./phone.ts";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 const ROW = {
   id: 1,
   title: "First article",
   original_url: "https://example.com/1",
+  kind: "feed_inbox",
   domain: "example.com",
   site_name: "Example",
   feed_title: null,
@@ -29,7 +31,7 @@ const sticky = (id: number, kind: string, quote: string, messages: [number, stri
 });
 
 const article = (stickies: unknown[] = []) => ({
-  format: 1,
+  format: 2,
   article: ROW,
   target_language: "ja",
   summary: null,
@@ -53,10 +55,12 @@ async function start(
   await page.route("**/api/**", (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname.endsWith("/api/index")) {
-      return route.fulfill({ json: { format: 1, generated_at: 1, ui_language: "ja", articles: [ROW], applied_ops: [], read_only: false, ai: pc.ai ?? true } });
+      return route.fulfill({
+        json: { format: 2, ...INDEX, generated_at: 1, ui_language: "ja", articles: [ROW], applied_ops: [], read_only: false, ai: pc.ai ?? true },
+      });
     }
     if (pathname.endsWith("/api/icons")) {
-      return route.fulfill({ json: { format: 1, icons: {} } });
+      return route.fulfill({ json: { format: 2, icons: {} } });
     }
     if (pathname.endsWith("/api/articles/1")) {
       return route.fulfill({ json: article(pc.stickies) });
@@ -257,7 +261,9 @@ for (const [name, index] of [
     await page.route("**/api/**", (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname.endsWith("/api/index")) {
-        return route.fulfill({ json: { format: 1, generated_at: 1, ui_language: "ja", articles: [ROW], applied_ops: [], read_only: false, ...index } });
+        return route.fulfill({
+          json: { format: 2, ...INDEX, generated_at: 1, ui_language: "ja", articles: [ROW], applied_ops: [], read_only: false, ...index },
+        });
       }
       if (pathname.endsWith("/api/articles/1")) {
         return route.fulfill({ json: article([sticky(5, "detail", "Second sentence", [[50, "", "二文目の説明。"]])]) });
@@ -265,7 +271,7 @@ for (const [name, index] of [
       if (pathname.includes("/api/asks")) {
         sent.push(pathname);
       }
-      return route.fulfill({ json: pathname.endsWith("/api/ops") ? { status: "applied" } : { format: 1, icons: {} } });
+      return route.fulfill({ json: pathname.endsWith("/api/ops") ? { status: "applied" } : { format: 2, icons: {} } });
     });
     await page.goto("/mobile.html#t=secret");
     await page.getByRole("link", { name: /First article/ }).click();
