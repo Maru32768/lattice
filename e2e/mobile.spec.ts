@@ -2571,6 +2571,14 @@ test("the bottom bar lists what arrived, the library, and the study sites with t
   await expect(page.getByRole("dialog", { name: "Conceptsのメモ" })).toContainText("合意の仕組み");
 });
 
+test("a study site resumes at its page however the resume address ends, as on the PC", async ({ page }) => {
+  await start(page, { index: triageIndex({ study_sites: [{ ...SITE, resume_url: "http://docs.example/ch2/#part-3" }] }) });
+  await page.getByRole("navigation", { name: "一覧の切り替え" }).getByRole("button", { name: "Study Sites" }).click();
+  await page.getByRole("button", { name: /Docs/ }).click();
+  await expect(page.getByRole("link", { name: /Chapter 2/ })).toContainText("続きから");
+  await expect(page.getByRole("link", { name: /Chapter 1/ })).not.toContainText("続きから");
+});
+
 test("a row pulled right goes into the library and one pulled left is archived; its menu does the same", async ({ page }) => {
   const seen = await start(page, { index: triageIndex() });
   const pull = async (name: RegExp, by: number) => {

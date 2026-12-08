@@ -5,6 +5,7 @@ import { NO_KEPT, activeDims, facetLabel, scopeLabel } from "../library/library"
 import { relTime } from "../lib/time";
 import { Icon } from "../ui/Icon";
 import { Importance, badge, mmdd } from "../library/rowMeta";
+import { samePage } from "../library/studySites";
 import { type Chat, discardUnsent, submit } from "./client";
 import { listChat } from "./chatScope";
 import { FilterSheet } from "./FilterSheet";
@@ -158,6 +159,7 @@ export function ListPage({
   const site = sites ? studySites.find((s) => s.id === view.site) : undefined;
   /** Where the site's reader left off: its pinned resume page, else the last one visited. */
   const resume = site && (site.resume_url ?? site.last_visited_url);
+  const isResume = (a: ArticleRow) => samePage(a.original_url, resume);
   const important = importantUnread(articles, importantMin);
   const dims = activeDims(view.facets);
   const badgeOf = (a: ArticleRow) => {
@@ -350,11 +352,11 @@ export function ListPage({
               key={a.id}
               id={a.id}
               label={t("mobile.rowActions", { title: a.title ?? a.original_url })}
-              className={a.original_url === resume ? "m-resume" : undefined}
+              className={isResume(a) ? "m-resume" : undefined}
               {...actionsOf(a)}
             >
               <a href={`#/a/${a.id}`} draggable={false} onClick={() => onOpen(a)} className={a.read_status === "unread" ? "unread" : ""}>
-                {a.original_url === resume && <span className="m-resume-label">{t("mobile.resume")}</span>}
+                {isResume(a) && <span className="m-resume-label">{t("mobile.resume")}</span>}
                 <span className="m-title">{a.title ?? a.original_url}</span>
                 {summaries[a.id] && <span className="m-sum">{summaries[a.id]}</span>}
                 {/* As the PC's row has it (ListPane): site, date, importance, favorite, a badge, then the tags. */}
