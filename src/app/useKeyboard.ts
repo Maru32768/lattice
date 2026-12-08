@@ -11,6 +11,7 @@ import { activeTab, focus as focusLayout, focusedPane, pageByKey, tabById, unzoo
 import { openOverlays, pageClickable } from "../ui/Popover";
 import { vimBridge } from "../vim/vim";
 import { IS_MAIN } from "./host";
+import { workspaceStore } from "./workspace";
 
 /** Shortcuts that, pressed in the page, open something in the app: the page's webview gives up the keyboard. */
 const LEAVES_PAGE = new Set<ActionId>(["palette", "command", "keyHelp", "newTab", "tabList", "switchWorkbench", "popOut", "paneNumbers", "copyUrl"]);
@@ -349,14 +350,18 @@ export function useShortcuts({
       return;
     }
     // What the app focused last is stale (j / k in the nav would step the nav).
-    (document.activeElement as HTMLElement | null)?.blur();
-    const page = pageByKey(layout, tab);
-    const pane = page && tabById(layout, page.id)?.pane.id;
-    const paneEl = pane == null ? null : paneById(pane);
-    if (pane != null) {
-      setLayout((l) => focusLayout(l, pane));
-      focus.setLastPane(paneEl);
+    const liveLayout = workspaceStore.getState().layout;
+    const page = pageByKey(liveLayout, tab);
+    const hit = page && tabById(liveLayout, page.id);
+    // Ignore queued keys from a page that has already closed so they cannot act on another focused tab.
+    if (!page || !hit) {
+      return;
     }
+    (document.activeElement as HTMLElement | null)?.blur();
+    const pane = hit.pane.id;
+    const paneEl = paneById(pane);
+    setLayout((l) => focusLayout(l, pane));
+    focus.setLastPane(paneEl);
     // A page under the hint hides, and the backend refuses a hidden page's keys: from then on the app reads the second key.
     if (chordFrom(getBindings(), key, "doc")) {
       return keySeq.track({ ...IDLE, first: key }, "doc", () => void focusApp());
@@ -377,7 +382,7 @@ export function useShortcuts({
     if (LEAVES_PAGE.has(action.id)) {
       void focusApp();
     }
-    actions[action.id](count, key, page?.id);
+    actions[action.id](count, key, page.id);
   });
 
   // The engine in a Vim editor would use the app's keys and stop them (the default prefix Ctrl+A is its increment), and the find bar stops what

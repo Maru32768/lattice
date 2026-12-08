@@ -1217,6 +1217,15 @@ export default function App() {
     setWidth("drawer", clampWidth("drawer", widths.drawer + (wider ? GROW_PX : -GROW_PX)));
   };
 
+  const articleTargetFor = (tabId?: Id) => {
+    if (tabId == null) {
+      return undefined;
+    }
+    const tab = tabById(workspaceStore.getState().layout, tabId)?.tab;
+    const id = tab?.kind === "reader" ? tab.articleId : tab?.kind === "page" ? tab.saved : null;
+    return id != null ? ({ kind: "articles", ids: [id] } as const) : null;
+  };
+
   const none = () => {};
 
   const actions: ActionHandlers = {
@@ -1271,8 +1280,18 @@ export default function App() {
     docBottom: docAction("docBottom"),
     nextArticle: (n) => stepArticle(n),
     prevArticle: (n) => stepArticle(-n),
-    favorite: () => void commands.execute("article.favorite"),
-    read: () => void commands.execute("article.read"),
+    favorite: (_n, _seq, tabId) => {
+      const target = articleTargetFor(tabId);
+      if (target !== null) {
+        commands.execute("article.favorite", target);
+      }
+    },
+    read: (_n, _seq, tabId) => {
+      const target = articleTargetFor(tabId);
+      if (target !== null) {
+        commands.execute("article.read", target);
+      }
+    },
     focus: (_n, _seq, tabId) => {
       if (commands.execute("tab.toggleFocusMode", tabId != null ? { kind: "tab", tabId } : undefined)) {
         // What the zoom hides cannot keep the keyboard.
@@ -1331,7 +1350,7 @@ export default function App() {
     paneSwapPrev: () => setLayout((l) => swap(l, -1)),
     paneSwapNext: () => setLayout((l) => swap(l, 1)),
     paneEven: () => setLayout(even),
-    saveWord,
+    saveWord: (_n, _seq, tabId) => void commands.execute("tab.saveWord", tabId != null ? { kind: "tab", tabId } : undefined),
     popOut: (_n, _seq, tabId) => void commands.execute("tab.popOut", tabId != null ? { kind: "tab", tabId } : undefined),
     back: () => history.step(-1),
     forward: () => history.step(1),
@@ -1351,14 +1370,17 @@ export default function App() {
     focusInput: docAction("focusInput"),
     docBack: docAction("docBack"),
     docForward: docAction("docForward"),
-    copyUrl: () => {
-      const page = pageOfKeys();
-      if (page) {
+    copyUrl: (_n, _seq, tabId) => {
+      const tab = tabId != null ? tabById(workspaceStore.getState().layout, tabId)?.tab : activeTab(focusedPane(workspaceStore.getState().layout));
+      if (tab?.kind === "page") {
         // The clipboard refuses a window without the keyboard, and a page has it: it comes here for a moment.
-        const back = () => paneFocus.focusPage(page.key);
-        void focusApp().then(() => navigator.clipboard.writeText(page.url).catch(fail).finally(back));
+        const back = () => paneFocus.focusPage(tab.key);
+        void focusApp().then(() => navigator.clipboard.writeText(tab.url).catch(fail).finally(back));
       } else {
-        commands.execute("article.copyUrl");
+        const target = articleTargetFor(tabId);
+        if (target !== null) {
+          commands.execute("article.copyUrl", target);
+        }
       }
     },
     print: docAction("print"),
@@ -1390,7 +1412,11 @@ export default function App() {
   useLayoutEffect(() => {
     const unsubResolver = commands.setResolver({
       resolveArticle: (id) => cmdCtx.current.articleOf(id),
-      focusedArticle: () => cmdCtx.current.current,
+      focusedArticle: () => {
+        const tab = activeTab(focusedPane(workspaceStore.getState().layout));
+        const id = tab?.kind === "reader" ? tab.articleId : tab?.kind === "page" ? tab.saved : null;
+        return id != null ? (cmdCtx.current.articleOf(id) ?? null) : null;
+      },
       resolveTab: (tabId) => {
         const hit = tabById(workspaceStore.getState().layout, tabId);
         return hit ? { tab: hit.tab, paneId: hit.pane.id } : null;
