@@ -88,27 +88,32 @@ export function VocabView({
   // Destructure the referentially stable `mutate` so React Compiler does not re-invalidate memos on the fresh wrapper object per render.
   const { mutate: runSetMeaning } = useMutation({
     mutationFn: ({ id, meaning }: { id: number; meaning: string }) => commitMutation(api.vocabSetMeaning(id, meaning)),
+    meta: { errorDisplay: "inline" },
     onMutate: () => setError(null),
     onSuccess: () => setEditing(null),
     onError: (e: unknown) => setError(String(e)),
   });
   const { mutate: runSuspend } = useMutation({
     mutationFn: ({ id, suspended }: { id: number; suspended: boolean }) => commitMutation(api.vocabSuspend(id, suspended)),
+    meta: { errorDisplay: "inline" },
     onMutate: () => setError(null),
     onError: (e: unknown) => setError(String(e)),
   });
   const { mutate: runRetry } = useMutation({
     mutationFn: (id: number) => commitMutation(api.vocabRetry(id)),
+    meta: { errorDisplay: "inline" },
     onMutate: () => setError(null),
     onError: (e: unknown) => setError(String(e)),
   });
   const { mutate: runRemove } = useMutation({
     mutationFn: (id: number) => commitMutation(api.vocabDelete(id)),
+    meta: { errorDisplay: "inline" },
     onMutate: () => setError(null),
     onError: (e: unknown) => setError(String(e)),
   });
   const { mutate: runExportCsv } = useMutation({
     mutationFn: () => api.exportVocabCsv(),
+    meta: { errorDisplay: "inline" },
     onMutate: () => setError(null),
     onSuccess: (path) => setStatus(t("vocabView.exported", { path })),
     onError: (e: unknown) => setError(String(e)),
