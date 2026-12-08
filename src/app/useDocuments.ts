@@ -11,6 +11,7 @@ import {
   closeWhere,
   load as loadLayout,
   navigated,
+  newKey,
   openBehind,
   pageByKey,
   panes,
@@ -142,7 +143,10 @@ export function useDocuments() {
     }
   });
   /** A link the page asked to open in a new window: a Page tab behind its own, which stays in front. */
-  const onNewTab = useEffectEvent((p: { tab: string; url: string }) => onPage(p.tab, (l, t) => openBehind(l, { kind: "page", url: p.url }, t.id)));
+  const onNewTab = useEffectEvent((p: { tab: string; url: string }) => {
+    const key = newKey();
+    onPage(p.tab, (l, t) => openBehind(l, { kind: "page", url: p.url }, t.id, () => key));
+  });
   useEffect(() => {
     const subs = [
       listen<{ tab: string; url: string; loading: boolean; can_go_back: boolean; can_go_forward: boolean }>("browser-page", (e) => onBrowserPage(e.payload)),

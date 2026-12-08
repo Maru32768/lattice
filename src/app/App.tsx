@@ -112,6 +112,7 @@ import {
   focusedPane,
   grow,
   isManageTab,
+  newKey,
   open,
   openTool,
   panes,
@@ -623,7 +624,8 @@ export default function App() {
         return;
       }
     }
-    setLayout((l) => open(l, doc, where, pane));
+    const key = doc.kind === "page" && !doc.key ? newKey() : undefined;
+    setLayout((l) => open(l, doc, where, pane, undefined, key ? () => key : undefined));
   }
 
   /** `article`: the saved article being opened, highlighted right away rather than after the page loads. `pane`: not the focused one. */
@@ -1021,7 +1023,8 @@ export default function App() {
           pendingTransferAcks.current.push({ transferId: r.transferId, from: r.from });
           setAckTick((n) => n + 1);
         }
-        setLayout((l) => parsed.reduce((acc, d, i) => open(acc, docFromTransfer(d), "new", r.at?.pane, r.at && r.at.index + i), l));
+        const keys = parsed.map(() => newKey());
+        setLayout((l) => parsed.reduce((acc, d, i) => open(acc, docFromTransfer(d), "new", r.at?.pane, r.at && r.at.index + i, () => keys[i]!), l));
         break;
       }
       case "docsWanted":
@@ -1120,13 +1123,14 @@ export default function App() {
       const doc = p.doc;
       // Back to the tab that showed it if it still does, else the document opens in the focused tab.
       if (doc) {
+        const d = doc.doc;
+        const key = d.kind === "page" && !d.key ? newKey() : undefined;
         setLayout((l) => {
           const hit = tabById(l, doc.tab);
           if (hit && placeDoc(hit.tab).key === doc.key) {
             return activate(l, doc.tab);
           }
-          const d = doc.doc;
-          return d.kind === "reader" || d.kind === "page" ? open(l, d, "active") : openTool(l, d);
+          return d.kind === "reader" || d.kind === "page" ? open(l, d, "active", l.focused, undefined, key ? () => key : undefined) : openTool(l, d);
         });
       }
     },
@@ -2030,14 +2034,16 @@ export default function App() {
                   label: t("app.openBehind"),
                   onClick: () => {
                     const next = pendingOpen;
+                    const key = next.doc.kind === "page" && !next.doc.key ? newKey() : undefined;
                     setPendingOpen(null);
-                    setLayout((l) => open(l, next.doc, "behind", next.pane));
+                    setLayout((l) => open(l, next.doc, "behind", next.pane, undefined, key ? () => key : undefined));
                   },
                 }}
                 onConfirm={() => {
                   const next = pendingOpen;
+                  const key = next.doc.kind === "page" && !next.doc.key ? newKey() : undefined;
                   setPendingOpen(null);
-                  setLayout((l) => open(l, next.doc, "active", next.pane));
+                  setLayout((l) => open(l, next.doc, "active", next.pane, undefined, key ? () => key : undefined));
                 }}
                 onCancel={() => setPendingOpen(null)}
               >

@@ -11,6 +11,7 @@ import {
   dropOn,
   focusedPane,
   move,
+  newKey,
   open,
   openOf,
   paneById,
@@ -395,9 +396,10 @@ export function DocArea({
       return;
     }
     const nextDoc = docFromTransfer(parsed);
+    const key = nextDoc.kind === "page" && !nextDoc.key ? newKey() : undefined;
     // `open` gives the new tab the layout's next id, or shows the one of a kind the window holds once.
     setTaken(openOf(layout, nextDoc)?.id ?? layout.next);
-    onLayout((l) => open(l, nextDoc, "new", at?.pane, at?.index));
+    onLayout((l) => open(l, nextDoc, "new", at?.pane, at?.index, key ? () => key : undefined));
     taking.current = true;
     pendingAck.current = transferId && from ? { transferId, from } : null;
   }
