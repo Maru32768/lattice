@@ -99,7 +99,7 @@ pub(crate) fn on_applied(handle: &AppHandle, effects: &Effects) {
     }
     let data_changes = effects.to_data_changes();
     if !data_changes.is_empty() {
-        let _ = crate::emit_change(&app.store, handle, data_changes);
+        crate::emit_change(&app.store, handle, data_changes);
     }
     if effects.llm {
         app.wake_llm.iter().for_each(|w| w.notify_one());

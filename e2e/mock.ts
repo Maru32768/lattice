@@ -852,11 +852,28 @@ export function createMockBackend(env: MockEnv = {}) {
     get_article: ({ id }: { id: number }): ArticleView | null => view(id),
     delete_articles: ({ ids }: { ids: number[] }): number => {
       const before = articles.length;
+      const deletedIds = new Set<number>();
       for (const id of ids) {
         const i = articles.findIndex((a) => a.id === id);
         if (i >= 0) {
           articles.splice(i, 1);
           notes.delete(id);
+          deletedIds.add(id);
+        }
+      }
+      if (deletedIds.size > 0) {
+        let touchedVocab = false;
+        for (const entry of vocab) {
+          for (const ctx of entry.contexts) {
+            if (ctx.article_id !== null && deletedIds.has(ctx.article_id)) {
+              ctx.article_id = null;
+              ctx.block_id = null;
+              touchedVocab = true;
+            }
+          }
+        }
+        if (touchedVocab) {
+          emitDataChange([{ kind: "vocab" }]);
         }
       }
       return before - articles.length;

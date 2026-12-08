@@ -1011,17 +1011,50 @@ fn get_article(app: State<'_, App>, id: i64) -> Result<Option<ArticleView>, Stri
     translate::article_view(&app.store, id)
 }
 
+fn exec_delete_articles(
+    store: &Store,
+    ids: &[i64],
+    mut emit_article: impl FnMut(i64),
+    mut emit_data_change: impl FnMut(&ChangeEnvelope),
+) -> Result<usize, String> {
+    let mut deleted = 0;
+    let mut touched_vocab = false;
+    let mut result = Ok(());
+    for &id in ids {
+        match store.delete_article_with_impact(id) {
+            Ok(impact) => {
+                deleted += usize::from(impact.deleted);
+                touched_vocab |= impact.touched_vocab;
+                // The other windows drop it from their lists and close its tabs.
+                emit_article(id);
+            }
+            Err(e) => {
+                result = Err(err(e));
+                break;
+            }
+        }
+    }
+    if touched_vocab {
+        let envelope = store.record_change(vec![DataChange::Vocab]);
+        emit_data_change(&envelope);
+    }
+    result.map(|()| deleted)
+}
+
 /// Removes the articles and everything derived from them (`Store::delete_article`), returning how many there were.
 /// One transaction each, so a long list never holds the store from the job runners.
 #[tauri::command(async)]
 fn delete_articles(handle: tauri::AppHandle, app: State<'_, App>, ids: Vec<i64>) -> Result<usize, String> {
-    let mut deleted = 0;
-    for id in ids {
-        deleted += usize::from(app.store.delete_article(id).map_err(err)?);
-        // The other windows drop it from their lists and close its tabs.
-        let _ = handle.emit("article-changed", id);
-    }
-    Ok(deleted)
+    exec_delete_articles(
+        &app.store,
+        &ids,
+        |id| {
+            let _ = handle.emit("article-changed", id);
+        },
+        |envelope| {
+            let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+        },
+    )
 }
 
 #[tauri::command(async)]
@@ -1144,28 +1177,71 @@ fn summarize_article(app: State<'_, App>, id: i64) -> Result<(), String> {
 }
 
 /// Records a semantic store change and broadcasts it on `data-changed`.
-pub(crate) fn emit_change(store: &Store, handle: &tauri::AppHandle, changes: Vec<DataChange>) -> Result<ChangeEnvelope, String> {
-    let envelope = store.record_change(changes).map_err(err)?;
+pub(crate) fn emit_change(store: &Store, handle: &tauri::AppHandle, changes: Vec<DataChange>) -> ChangeEnvelope {
+    let envelope = store.record_change(changes);
     let _ = handle.emit(DATA_CHANGED_EVENT, &envelope);
-    Ok(envelope)
+    envelope
 }
 
-fn job_data_changes(job: &JobRow) -> Vec<DataChange> {
-    if job.article_id.is_none() && job.job_type == vocab::JOB_TYPE {
+fn job_data_changes(job: &JobRow, phase: jobs::JobPhase) -> Vec<DataChange> {
+    // Only notify after the vocab job has written results (not when it is first claimed).
+    if phase != jobs::JobPhase::Claimed && job.article_id.is_none() && job.job_type == vocab::JOB_TYPE {
         return vec![DataChange::Vocab];
     }
     Vec::new()
 }
 
-fn commit_vocab_mutation<T>(store: &Store, value: T) -> Result<Mutated<T>, String> {
-    let change = store.record_change(vec![DataChange::Vocab]).map_err(err)?;
-    Ok(Mutated { value, change })
+fn finish_vocab_mutation_with<T>(store: &Store, value: T, emit: impl FnOnce(&ChangeEnvelope)) -> Mutated<T> {
+    let change = store.record_change(vec![DataChange::Vocab]);
+    emit(&change);
+    Mutated { value, change }
 }
 
-fn finish_vocab_mutation<T>(store: &Store, handle: &tauri::AppHandle, value: T) -> Result<Mutated<T>, String> {
-    let mutated = commit_vocab_mutation(store, value)?;
-    let _ = handle.emit(DATA_CHANGED_EVENT, &mutated.change);
-    Ok(mutated)
+fn exec_vocab_add(store: &Store, capture: &vocab::Capture, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<vocab::Added>, String> {
+    let added = vocab::capture(store, capture)?;
+    Ok(finish_vocab_mutation_with(store, added, emit))
+}
+
+fn exec_overlay_vocab_capture(store: &Store, capture: &vocab::Capture, emit: impl FnOnce(&ChangeEnvelope)) -> Result<vocab::Added, String> {
+    let added = vocab::capture(store, capture)?;
+    let envelope = store.record_change(vec![DataChange::Vocab]);
+    emit(&envelope);
+    Ok(added)
+}
+
+fn exec_vocab_set_meaning(store: &Store, id: i64, meaning: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    vocab::set_meaning(store, id, meaning)?;
+    Ok(finish_vocab_mutation_with(store, (), emit))
+}
+
+fn exec_vocab_suspend(store: &Store, id: i64, suspended: bool, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    vocab::set_suspended(store, id, suspended)?;
+    Ok(finish_vocab_mutation_with(store, (), emit))
+}
+
+fn exec_vocab_delete(store: &Store, id: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    vocab::delete(store, id)?;
+    Ok(finish_vocab_mutation_with(store, (), emit))
+}
+
+fn exec_vocab_retry(store: &Store, id: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    vocab::retry(store, id)?;
+    Ok(finish_vocab_mutation_with(store, (), emit))
+}
+
+fn exec_vocab_record_encounter(store: &Store, id: i64, recalled: bool, now: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    vocab::record_encounter(store, id, recalled, now)?;
+    Ok(finish_vocab_mutation_with(store, (), emit))
+}
+
+fn exec_vocab_record_clean_reads(store: &Store, ids: &[i64], now: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<Vec<i64>>, String> {
+    let graduated = vocab::record_clean_reads(store, ids, now)?;
+    Ok(finish_vocab_mutation_with(store, graduated, emit))
+}
+
+fn exec_vocab_record_flip_signal(store: &Store, capture: &vocab::Capture, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<vocab::Added>, String> {
+    let added = vocab::record_flip_signal(store, capture)?;
+    Ok(finish_vocab_mutation_with(store, added, emit))
 }
 
 #[tauri::command(async)]
@@ -1175,9 +1251,11 @@ fn sync_token(app: State<'_, App>) -> Result<SyncToken, String> {
 
 #[tauri::command(async)]
 fn vocab_add(handle: tauri::AppHandle, app: State<'_, App>, capture: vocab::Capture) -> Result<Mutated<vocab::Added>, String> {
-    let added = vocab::capture(&app.store, &capture)?;
+    let out = exec_vocab_add(&app.store, &capture, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    finish_vocab_mutation(&app.store, &handle, added)
+    Ok(out)
 }
 
 /// 単語を登録 from a page's overlay. Exposed to remote pages: the selection is untrusted and
@@ -1195,9 +1273,12 @@ fn overlay_vocab(app: State<'_, App>, browser: State<'_, Browser>, webview: Webv
     let article_id = browser::page_article(&webview);
     // A saved PDF's address is the viewer's, good for nothing once saved: the article is the source.
     let url = browser::pdf_article(&url).is_none().then(|| url.to_string());
-    let added = vocab::capture(&app.store, &vocab::Capture { surface: selection, sentence, article_id, block_id: None, url, explanation: None })?;
+    let capture = vocab::Capture { surface: selection, sentence, article_id, block_id: None, url, explanation: None };
+    let handle = webview.app_handle();
+    let added = exec_overlay_vocab_capture(&app.store, &capture, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    let _ = emit_change(&app.store, webview.app_handle(), vec![DataChange::Vocab]);
     Ok(added)
 }
 
@@ -1208,47 +1289,56 @@ fn vocab_list(app: State<'_, App>) -> Result<Vec<vocab::Entry>, String> {
 
 #[tauri::command(async)]
 fn vocab_set_meaning(handle: tauri::AppHandle, app: State<'_, App>, id: i64, meaning: String) -> Result<Mutated<()>, String> {
-    vocab::set_meaning(&app.store, id, &meaning)?;
-    finish_vocab_mutation(&app.store, &handle, ())
+    exec_vocab_set_meaning(&app.store, id, &meaning, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
 fn vocab_suspend(handle: tauri::AppHandle, app: State<'_, App>, id: i64, suspended: bool) -> Result<Mutated<()>, String> {
-    vocab::set_suspended(&app.store, id, suspended)?;
-    finish_vocab_mutation(&app.store, &handle, ())
+    exec_vocab_suspend(&app.store, id, suspended, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
 fn vocab_delete(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
-    vocab::delete(&app.store, id)?;
-    finish_vocab_mutation(&app.store, &handle, ())
+    exec_vocab_delete(&app.store, id, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
 fn vocab_retry(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
-    vocab::retry(&app.store, id)?;
+    let out = exec_vocab_retry(&app.store, id, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    finish_vocab_mutation(&app.store, &handle, ())
+    Ok(out)
 }
 
 #[tauri::command(async)]
 fn vocab_record_encounter(handle: tauri::AppHandle, app: State<'_, App>, id: i64, recalled: bool) -> Result<Mutated<()>, String> {
-    vocab::record_encounter(&app.store, id, recalled, encounters::unix_now())?;
-    finish_vocab_mutation(&app.store, &handle, ())
+    exec_vocab_record_encounter(&app.store, id, recalled, encounters::unix_now(), |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// Returns the entries that graduated.
 #[tauri::command(async)]
 fn vocab_record_clean_reads(handle: tauri::AppHandle, app: State<'_, App>, ids: Vec<i64>) -> Result<Mutated<Vec<i64>>, String> {
-    let graduated = vocab::record_clean_reads(&app.store, &ids, encounters::unix_now())?;
-    finish_vocab_mutation(&app.store, &handle, graduated)
+    exec_vocab_record_clean_reads(&app.store, &ids, encounters::unix_now(), |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
 fn vocab_record_flip_signal(handle: tauri::AppHandle, app: State<'_, App>, capture: vocab::Capture) -> Result<Mutated<vocab::Added>, String> {
-    let added = vocab::record_flip_signal(&app.store, &capture)?;
+    let out = exec_vocab_record_flip_signal(&app.store, &capture, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    finish_vocab_mutation(&app.store, &handle, added)
+    Ok(out)
 }
 
 #[tauri::command(async)]
@@ -1888,10 +1978,10 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         let (handle, job_store, embedder_wake, llm_wake, render_wake) =
             (app.handle().clone(), store.clone(), wake_local.clone(), wake_llm.clone(), wake_render.clone());
         let fetchers = wake_net.clone();
-        let on_change = move |job: &JobRow| {
-            let changes = job_data_changes(job);
+        let on_change = move |job: &JobRow, phase: jobs::JobPhase| {
+            let changes = job_data_changes(job, phase);
             if !changes.is_empty() {
-                let _ = emit_change(&job_store, &handle, changes);
+                emit_change(&job_store, &handle, changes);
             } else {
                 let _ = match job.article_id {
                     Some(id) => handle.emit("article-changed", id),
@@ -1932,7 +2022,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let gate = Arc::new(translate::Gate::default());
     for (index, wake) in wake_llm[1..].iter().enumerate() {
         let handle = app.handle().clone();
-        let on_change = move |job: &JobRow| translation_changed(&handle, job);
+        let on_change = move |job: &JobRow, _phase: jobs::JobPhase| translation_changed(&handle, job);
         tauri::async_runtime::spawn(jobs::run_translate_worker(store.clone(), providers.clone(), index, gate.clone(), wake.clone(), on_change));
     }
     // The reserved slot for the articles on screen, beside the LLM runners above.
@@ -1945,7 +2035,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         ids
     };
     let handle = app.handle().clone();
-    let on_change = move |job: &JobRow| translation_changed(&handle, job);
+    let on_change = move |job: &JobRow, _phase: jobs::JobPhase| translation_changed(&handle, job);
     tauri::async_runtime::spawn(jobs::run_foreground(store.clone(), providers.clone(), ids, wake_foreground.clone(), on_change));
 
     let embed_model = providers.embedder.model_id().to_string();
@@ -2311,54 +2401,88 @@ mod tests {
     }
 
     #[test]
-    fn vocab_mutations_and_jobs_emit_vocab_data_changes() {
+    fn vocab_mutations_overlay_deletes_and_jobs_emit_vocab_data_changes() {
         let store = Store::open_in_memory().unwrap();
-        let cap = vocab::Capture {
-            surface: "quorum".into(),
-            sentence: "A quorum read stays linearizable.".into(),
-            article_id: None,
+        let mut emitted: Vec<ChangeEnvelope> = Vec::new();
+        let cap = |surface: &str, article_id: Option<i64>| vocab::Capture {
+            surface: surface.into(),
+            sentence: format!("A {surface} read stays linearizable."),
+            article_id,
             block_id: None,
             url: None,
             explanation: None,
         };
 
-        let added = commit_vocab_mutation(&store, vocab::capture(&store, &cap).unwrap()).unwrap();
+        let added = exec_vocab_add(&store, &cap("quorum", None), |e| emitted.push(e.clone())).unwrap();
         assert_eq!(added.change.changes, vec![DataChange::Vocab]);
         assert_eq!(added.change.token.seq, 1);
+        assert_eq!(emitted.last(), Some(&added.change));
 
         let id = added.value.entry_id;
-        vocab::set_meaning(&store, id, "定足数").unwrap();
-        let m2 = commit_vocab_mutation(&store, ()).unwrap();
-        assert_eq!(m2.change.changes, vec![DataChange::Vocab]);
+        let m2 = exec_vocab_set_meaning(&store, id, "定足数", |e| emitted.push(e.clone())).unwrap();
         assert_eq!(m2.change.token.seq, 2);
+        assert_eq!(emitted.last(), Some(&m2.change));
 
-        vocab::set_suspended(&store, id, true).unwrap();
-        let m3 = commit_vocab_mutation(&store, ()).unwrap();
+        let m3 = exec_vocab_suspend(&store, id, true, |e| emitted.push(e.clone())).unwrap();
         assert_eq!(m3.change.token.seq, 3);
+        assert_eq!(emitted.last(), Some(&m3.change));
 
-        vocab::record_encounter(&store, id, true, 1_700_000_000).unwrap();
-        let m4 = commit_vocab_mutation(&store, ()).unwrap();
+        let m4 = exec_vocab_retry(&store, id, |e| emitted.push(e.clone())).unwrap();
         assert_eq!(m4.change.token.seq, 4);
+        assert_eq!(emitted.last(), Some(&m4.change));
 
-        let graduated = vocab::record_clean_reads(&store, &[id], 1_700_000_100).unwrap();
-        let m5 = commit_vocab_mutation(&store, graduated).unwrap();
+        let m5 = exec_vocab_record_encounter(&store, id, true, 1_700_000_000, |e| emitted.push(e.clone())).unwrap();
         assert_eq!(m5.change.token.seq, 5);
+        assert_eq!(emitted.last(), Some(&m5.change));
 
-        vocab::delete(&store, id).unwrap();
-        let m6 = commit_vocab_mutation(&store, ()).unwrap();
+        let m6 = exec_vocab_record_clean_reads(&store, &[id], 1_700_000_100, |e| emitted.push(e.clone())).unwrap();
         assert_eq!(m6.change.token.seq, 6);
-        assert!(vocab::list(&store).unwrap().is_empty());
+        assert_eq!(emitted.last(), Some(&m6.change));
+
+        let m7 = exec_vocab_record_flip_signal(&store, &cap("linearizable", None), |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(m7.change.token.seq, 7);
+        assert_eq!(emitted.last(), Some(&m7.change));
+
+        let m8 = exec_vocab_delete(&store, id, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(m8.change.token.seq, 8);
+        assert_eq!(emitted.last(), Some(&m8.change));
+
+        // Overlay capture returns plain `vocab::Added` (trust boundary) while still broadcasting `DataChange::Vocab`.
+        let (a_with_vocab, _) = store.upsert_pending("https://example.com/1", "https://example.com/1", "example.com").unwrap();
+        let (a_without_vocab, _) = store.upsert_pending("https://example.com/2", "https://example.com/2", "example.com").unwrap();
+        let overlay = exec_overlay_vocab_capture(&store, &cap("idempotent", Some(a_with_vocab)), |e| emitted.push(e.clone())).unwrap();
+        assert!(overlay.new);
+        assert_eq!(emitted.last().unwrap().token.seq, 9);
+        assert_eq!(emitted.last().unwrap().changes, vec![DataChange::Vocab]);
+
+        // Deleting an article with no vocab contexts does not emit `DataChange::Vocab`.
+        let mut deleted_articles = Vec::new();
+        let count_before = emitted.len();
+        let n1 = exec_delete_articles(&store, &[a_without_vocab], |id| deleted_articles.push(id), |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(n1, 1);
+        assert_eq!(deleted_articles, vec![a_without_vocab]);
+        assert_eq!(emitted.len(), count_before);
+
+        // Deleting an article referenced by `vocab_contexts` clears `article_id` via `ON DELETE SET NULL` and emits `DataChange::Vocab`.
+        let n2 = exec_delete_articles(&store, &[a_with_vocab], |id| deleted_articles.push(id), |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(n2, 1);
+        assert_eq!(emitted.len(), count_before + 1);
+        assert_eq!(emitted.last().unwrap().token.seq, 10);
+        assert_eq!(emitted.last().unwrap().changes, vec![DataChange::Vocab]);
+        let refreshed = vocab::list(&store).unwrap().into_iter().find(|e| e.id == overlay.entry_id).unwrap();
+        assert!(refreshed.contexts.iter().all(|c| c.article_id.is_none()));
 
         let vocab_job = JobRow {
             id: 1,
             job_type: vocab::JOB_TYPE.into(),
             article_id: None,
             params: None,
-            status: "succeeded".into(),
+            status: "running".into(),
             attempt_count: 1,
             last_error: None,
             next_run_at: None,
         };
-        assert_eq!(job_data_changes(&vocab_job), vec![DataChange::Vocab]);
+        assert!(job_data_changes(&vocab_job, jobs::JobPhase::Claimed).is_empty());
+        assert_eq!(job_data_changes(&vocab_job, jobs::JobPhase::Finished), vec![DataChange::Vocab]);
     }
 }

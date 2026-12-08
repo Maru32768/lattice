@@ -152,7 +152,7 @@ mod tests {
         ids.iter().for_each(|&id| classify::enqueue(&s, id).unwrap());
         summarize::enqueue(&s, ids[0]).unwrap();
         let failing = Providers { llm: Fake { fail: true, ..Fake::new() }, embedder: NoEmbed, http: crate::fetch::client() };
-        assert!(run_next(&s, &failing, &[classify::JOB_TYPE], &|_| {}).await.unwrap());
+        assert!(run_next(&s, &failing, &[classify::JOB_TYPE], &|_, _| {}).await.unwrap());
         s.exec_for_test(&format!("UPDATE processing_jobs SET status = 'failed' WHERE type = 'classify' AND article_id = {}", ids[2]));
 
         let o = overview(&s).unwrap();
@@ -169,13 +169,13 @@ mod tests {
         assert_eq!(attempts, 2, "the failed job gets a full set of attempts, the waiting ones keep theirs");
 
         let ok = Providers { llm: Fake::new(), embedder: NoEmbed, http: crate::fetch::client() };
-        assert!(run_next(&s, &ok, &[classify::JOB_TYPE], &|_| {}).await.unwrap());
+        assert!(run_next(&s, &ok, &[classify::JOB_TYPE], &|_, _| {}).await.unwrap());
         assert_eq!(ok.llm.calls.lock().unwrap().len(), 1, "the retried jobs run as one batch");
         assert!(ids.iter().all(|&id| !s.article_row(id).unwrap().unwrap().tags.is_empty()));
 
         let summary_job = s.get_article(ids[0], "ja").unwrap().unwrap().jobs.into_iter().find(|j| j.job_type == "summarize").unwrap();
         assert!(cancel(&s, summary_job.id).unwrap());
-        assert!(!run_next(&s, &ok, LLM_JOBS, &|_| {}).await.unwrap(), "cancelled job is gone");
+        assert!(!run_next(&s, &ok, LLM_JOBS, &|_, _| {}).await.unwrap(), "cancelled job is gone");
     }
 
     #[test]

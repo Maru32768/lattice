@@ -142,7 +142,7 @@ async fn a_job_whose_finish_cannot_be_written_does_not_stay_running() {
         locked.recv().unwrap();
     });
     let p = Providers { llm, embedder: NoEmbed, http: fetch::client() };
-    let ran = jobs::run_next(&s, &p, &[summarize::JOB_TYPE], &|_| {}).await;
+    let ran = jobs::run_next(&s, &p, &[summarize::JOB_TYPE], &|_, _| {}).await;
     let _ = release.send(());
     assert!(ran.is_err(), "finish_job gave up: {ran:?}");
     released.recv().unwrap();
@@ -351,7 +351,7 @@ async fn a_queued_fetch_does_not_undo_a_newer_save() {
     assert_eq!(s.article_row(id).unwrap().unwrap().fetch_status, "ok", "saved from the browser");
 
     let p = Providers { llm: Summarizer(|| {}), embedder: NoEmbed, http: fetch::client() };
-    assert!(jobs::run_next(&s, &p, jobs::NET_JOBS, &|_| {}).await.unwrap(), "the queued fetch ran");
+    assert!(jobs::run_next(&s, &p, jobs::NET_JOBS, &|_, _| {}).await.unwrap(), "the queued fetch ran");
     let a = s.article_row(id).unwrap().unwrap();
     assert_eq!((a.fetch_status.as_str(), a.extraction_status.as_str()), ("ok", "ok"), "last error: {:?}", a.last_error);
 }

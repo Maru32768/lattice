@@ -175,6 +175,15 @@ pub struct Store {
     pdf_regions: Mutex<()>,
     /// Monotonic counter for in-process changes emitted through this Store.
     change_seq: AtomicI64,
+    /// Last observed SQLite `PRAGMA data_version`, used as fallback so post-commit change stamping is infallible.
+    last_data_version: AtomicI64,
+}
+
+/// Result of deleting an article, including cross-domain side effects (e.g. `vocab_contexts` `ON DELETE SET NULL`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeletedArticle {
+    pub deleted: bool,
+    pub touched_vocab: bool,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -807,24 +816,42 @@ impl Store {
             tx.commit()?;
         }
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        Ok(Self { conn: Mutex::new(conn), running: Mutex::default(), pdf_regions: Mutex::default(), change_seq: AtomicI64::new(0) })
+        let data_version: i64 = conn.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+            running: Mutex::default(),
+            pdf_regions: Mutex::default(),
+            change_seq: AtomicI64::new(0),
+            last_data_version: AtomicI64::new(data_version),
+        })
     }
 
     /// Current sync token (`PRAGMA data_version` paired with this process's monotonic change sequence).
     pub fn sync_token(&self) -> Result<SyncToken> {
         let conn = self.conn();
         let data_version: i64 = conn.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        self.last_data_version.store(data_version, Ordering::Release);
         let seq = self.change_seq.load(Ordering::Acquire);
         Ok(SyncToken { data_version, seq })
     }
 
     /// Records a semantic change on this Store and returns its stamped `ChangeEnvelope`.
     /// Acquires `conn` so `(data_version, seq)` stays strictly ordered with commits on this connection.
-    pub fn record_change(&self, changes: Vec<DataChange>) -> Result<ChangeEnvelope> {
+    /// Never fails so an already-committed mutation cannot be turned into an error after commit.
+    pub fn record_change(&self, changes: Vec<DataChange>) -> ChangeEnvelope {
         let conn = self.conn();
-        let data_version: i64 = conn.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        let data_version = match conn.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0)) {
+            Ok(v) => {
+                self.last_data_version.store(v, Ordering::Release);
+                v
+            }
+            Err(e) => {
+                log::warn!("reading PRAGMA data_version after commit: {e}");
+                self.last_data_version.load(Ordering::Acquire)
+            }
+        };
         let seq = self.change_seq.fetch_add(1, Ordering::AcqRel) + 1;
-        Ok(ChangeEnvelope { token: SyncToken { data_version, seq }, changes })
+        ChangeEnvelope { token: SyncToken { data_version, seq }, changes }
     }
 
     pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -1216,8 +1243,14 @@ impl Store {
     // shortcut: a translation has one owner, so another saved page showing the same text (a site's footer) loses it with
     // this one and translates it again; record every page that shows a translation if that cost shows up.
     pub fn delete_article(&self, id: i64) -> Result<bool> {
+        Ok(self.delete_article_with_impact(id)?.deleted)
+    }
+
+    /// Deletes an article and reports whether any `vocab_contexts` rows referenced it (`ON DELETE SET NULL`).
+    pub fn delete_article_with_impact(&self, id: i64) -> Result<DeletedArticle> {
         let mut c = self.conn();
         let tx = c.transaction()?;
+        let has_vocab_contexts: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM vocab_contexts WHERE article_id = ?1)", [id], |r| r.get(0))?;
         tx.execute(
             "DELETE FROM segment_translations
              WHERE (article_id = ?1 OR (article_id IS NULL AND source_hash IN (SELECT text_hash FROM blocks WHERE article_id = ?1)))
@@ -1227,7 +1260,7 @@ impl Store {
         let n = tx.execute("DELETE FROM articles WHERE id = ?1", [id])?;
         tx.execute("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM article_tags)", [])?;
         tx.commit()?;
-        Ok(n > 0)
+        Ok(DeletedArticle { deleted: n > 0, touched_vocab: n > 0 && has_vocab_contexts })
     }
 
     /// The user's name for the article; a blank one, or the title the app found, goes back to that title so refetches

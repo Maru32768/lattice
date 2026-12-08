@@ -56,8 +56,8 @@ mod tests {
         let t0 = store.sync_token().unwrap();
         assert_eq!(t0.seq, 0);
 
-        let e1 = store.record_change(vec![DataChange::Vocab]).unwrap();
-        let e2 = store.record_change(vec![DataChange::Vocab]).unwrap();
+        let e1 = store.record_change(vec![DataChange::Vocab]);
+        let e2 = store.record_change(vec![DataChange::Vocab]);
         assert_eq!(e1.token.seq, 1);
         assert_eq!(e2.token.seq, 2);
         assert_eq!(e1.changes, vec![DataChange::Vocab]);
