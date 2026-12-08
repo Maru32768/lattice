@@ -80,6 +80,12 @@ const FORBIDDEN_PACKAGES_FOR_BUNDLES: Record<Bundle, readonly string[]> = {
   mobile: ["@tauri-apps/", "@tanstack/", "zustand"],
 };
 
+const FORBIDDEN_PACKAGES_FOR_LOWER_LAYERS: Record<"types" | "pure" | "shared-ui", readonly string[]> = {
+  types: ["@tauri-apps/", "@tanstack/", "zustand", "react", "react-dom"],
+  pure: ["@tauri-apps/", "@tanstack/", "zustand", "react", "react-dom"],
+  "shared-ui": ["@tauri-apps/", "@tanstack/", "zustand"],
+};
+
 const BUNDLE_ALLOWED_AREAS: Record<Bundle, ReadonlySet<Area | "asset">> = {
   overlay: new Set(["overlay", "types", "pure"]),
   pdfview: new Set(["pdfview", "types", "pure"]),
@@ -141,21 +147,44 @@ const KNOWN_VIOLATIONS = new Set<string>([
   "bundle: src/overlay/index.ts -> src/api.ts (overlay -> ipc)",
   "bundle: src/overlay/index.ts -> src/vocab/vocab.ts (overlay -> feature)",
   "bundle: src/pdfview/index.ts -> src/api.ts (pdfview -> ipc)",
-  // Lower layers using Tauri runtime packages
+  // Lower layers using React or Tauri runtime packages
+  "pkg: src/i18n/index.ts -> react (pure)",
+  "pkg: src/lib/dirty.ts -> react (pure)",
+  "pkg: src/lib/keys.ts -> react (pure)",
   "pkg: src/lib/pdfProgress.ts -> @tauri-apps/api/event (pure)",
+  "pkg: src/lib/pdfProgress.ts -> react (pure)",
+  "pkg: src/lib/prefs.ts -> react (pure)",
+  "pkg: src/lib/useLatest.ts -> react (pure)",
   "pkg: src/ui/Favicon.tsx -> @tauri-apps/api/event (shared-ui)",
 ]);
 
-/** Existing transitive runtime leak from a separate bundle into PC-only modules/packages. */
+/**
+ * Existing transitive runtime reaches from separate bundles into disallowed areas or packages.
+ * Every reached module is classified by D6 area, so any new PC-only module pulled through an existing
+ * exception (e.g. library -> workbench) fails immediately.
+ */
 const KNOWN_TRANSITIVE_LEAKS = new Set<string>([
-  "mobile: src/mobile/main.tsx -> src/reader/useReadingPlace.ts -> src/reader/mixed.ts -> src/lib/prefs.ts -> src/api.ts",
-  "mobile: src/mobile/main.tsx -> src/reader/useReadingPlace.ts -> src/reader/mixed.ts -> src/lib/prefs.ts -> src/api.ts -> pkg:@tauri-apps/api/core",
+  "overlay -> src/vocab/vocab.ts (feature)",
+  "mobile -> src/api.ts (ipc)",
+  "mobile -> pkg:@tauri-apps/api/core",
+  "mobile -> src/chat/chat.ts (feature)",
+  "mobile -> src/library/groups.ts (feature)",
+  "mobile -> src/library/library.ts (feature)",
+  "mobile -> src/library/rowMeta.tsx (feature)",
+  "mobile -> src/library/scopes.ts (feature)",
+  "mobile -> src/library/studySites.ts (feature)",
+  "mobile -> src/overlay/dom.ts (overlay)",
+  "mobile -> src/overlay/logic.ts (overlay)",
+  "mobile -> src/reader/BlockView.tsx (feature)",
+  "mobile -> src/reader/mixed.ts (feature)",
+  "mobile -> src/reader/passage.ts (feature)",
+  "mobile -> src/reader/stickies.ts (feature)",
+  "mobile -> src/reader/useReadingPlace.ts (feature)",
+  "mobile -> src/search/search.ts (feature)",
+  "mobile -> src/vocab/vocab.ts (feature)",
 ]);
 
-interface ParsedImport {
-  spec: string;
-  typeOnly: boolean;
-}
+type ParsedImport = { kind: "static"; spec: string; typeOnly: boolean } | { kind: "dynamic-unresolved"; text: string };
 
 function walkSourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -180,35 +209,25 @@ function topSegment(relPath: string): string {
 }
 
 function parseImports(absPath: string): ParsedImport[] {
-  const sf = ts.createSourceFile(absPath, readFileSync(absPath, "utf8"), ts.ScriptTarget.Latest, false);
+  const sourceText = readFileSync(absPath, "utf8");
+  const sf = ts.createSourceFile(absPath, sourceText, ts.ScriptTarget.Latest, false);
   const out: ParsedImport[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-      const c = node.importClause;
-      const typeOnly =
-        !!c &&
-        (c.phaseModifier === ts.SyntaxKind.TypeKeyword ||
-          (!c.name &&
-            !!c.namedBindings &&
-            ts.isNamedImports(c.namedBindings) &&
-            c.namedBindings.elements.length > 0 &&
-            c.namedBindings.elements.every((e) => e.isTypeOnly)));
-      out.push({ spec: node.moduleSpecifier.text, typeOnly });
+      // Only a declaration-level `import type` is guaranteed to emit no side-effect import under Vite/TS.
+      // Per-specifier `import { type Foo }` can leave `import "..."` behind and is treated as a runtime import.
+      const typeOnly = !!node.importClause && node.importClause.phaseModifier === ts.SyntaxKind.TypeKeyword;
+      out.push({ kind: "static", spec: node.moduleSpecifier.text, typeOnly });
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      const typeOnly =
-        node.isTypeOnly ||
-        (!!node.exportClause &&
-          ts.isNamedExports(node.exportClause) &&
-          node.exportClause.elements.length > 0 &&
-          node.exportClause.elements.every((e) => e.isTypeOnly));
-      out.push({ spec: node.moduleSpecifier.text, typeOnly });
-    } else if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments.length === 1 &&
-      ts.isStringLiteral(node.arguments[0])
-    ) {
-      out.push({ spec: node.arguments[0].text, typeOnly: false });
+      const typeOnly = node.isTypeOnly;
+      out.push({ kind: "static", spec: node.moduleSpecifier.text, typeOnly });
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const arg = node.arguments[0];
+      if (arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg))) {
+        out.push({ kind: "static", spec: arg.text, typeOnly: false });
+      } else {
+        out.push({ kind: "dynamic-unresolved", text: node.getText(sf) });
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -278,16 +297,19 @@ test("layer direction, feature DAG, and separate bundle boundaries hold", () => 
     }
 
     for (const imp of parseImports(file)) {
+      if (imp.kind === "dynamic-unresolved") {
+        actual.add(`dynamic: ${fromRel} -> ${imp.text}`);
+        continue;
+      }
       if (!imp.spec.startsWith(".")) {
         if (fromArea === "overlay" || fromArea === "pdfview" || fromArea === "mobile") {
           if (matchesPackage(imp.spec, FORBIDDEN_PACKAGES_FOR_BUNDLES[fromArea])) {
             actual.add(`pkg: ${fromRel} -> ${imp.spec} (${fromArea})`);
           }
-        } else if (
-          (fromArea === "types" || fromArea === "pure" || fromArea === "shared-ui") &&
-          matchesPackage(imp.spec, ["@tauri-apps/", "@tanstack/", "zustand"])
-        ) {
-          actual.add(`pkg: ${fromRel} -> ${imp.spec} (${fromArea})`);
+        } else if (fromArea === "types" || fromArea === "pure" || fromArea === "shared-ui") {
+          if (matchesPackage(imp.spec, FORBIDDEN_PACKAGES_FOR_LOWER_LAYERS[fromArea])) {
+            actual.add(`pkg: ${fromRel} -> ${imp.spec} (${fromArea})`);
+          }
         }
         continue;
       }
@@ -342,40 +364,17 @@ test("layer direction, feature DAG, and separate bundle boundaries hold", () => 
   assert.deepEqual(stale, [], `fixed violation(s) still listed in KNOWN_VIOLATIONS (remove them):\n${stale.join("\n")}`);
 });
 
-test("separate bundles do not transitively pull PC-only IPC, query, or store runtimes", () => {
-  const entries: { bundle: Bundle; entry: string; forbiddenFiles: (rel: string) => boolean }[] = [
-    {
-      bundle: "overlay",
-      entry: "src/overlay/index.ts",
-      forbiddenFiles: (rel) =>
-        rel === "src/api.ts" ||
-        rel.startsWith("src/queries/") ||
-        rel.startsWith("src/shell/") ||
-        rel.startsWith("src/app/") ||
-        rel.startsWith("src/knowledge/") ||
-        (rel.startsWith("src/vocab/") && rel !== "src/vocab/vocab.ts"),
-    },
-    {
-      bundle: "pdfview",
-      entry: "src/pdfview/index.ts",
-      forbiddenFiles: (rel) =>
-        rel === "src/api.ts" ||
-        rel.startsWith("src/queries/") ||
-        rel.startsWith("src/shell/") ||
-        rel.startsWith("src/app/") ||
-        rel.startsWith("src/vocab/") ||
-        rel.startsWith("src/knowledge/"),
-    },
-    {
-      bundle: "mobile",
-      entry: "src/mobile/main.tsx",
-      forbiddenFiles: (rel) =>
-        rel === "src/api.ts" || rel.startsWith("src/queries/") || rel.startsWith("src/shell/") || rel.startsWith("src/app/") || rel.startsWith("src/layout/"),
-    },
+test("separate bundles do not transitively pull disallowed areas or PC-only packages", () => {
+  const entries: { bundle: Bundle; entry: string }[] = [
+    { bundle: "overlay", entry: "src/overlay/index.ts" },
+    { bundle: "pdfview", entry: "src/pdfview/index.ts" },
+    { bundle: "mobile", entry: "src/mobile/main.tsx" },
   ];
 
   const actual = new Set<string>();
-  for (const { bundle, entry, forbiddenFiles } of entries) {
+  const chains = new Map<string, string>();
+  for (const { bundle, entry } of entries) {
+    const allowedAreas = BUNDLE_ALLOWED_AREAS[bundle];
     const visited = new Set<string>();
     const queue: { abs: string; chain: string[] }[] = [{ abs: path.resolve(entry), chain: [entry] }];
     while (queue.length > 0) {
@@ -386,12 +385,20 @@ test("separate bundles do not transitively pull PC-only IPC, query, or store run
       }
       visited.add(curRel);
       for (const imp of parseImports(cur.abs)) {
+        if (imp.kind === "dynamic-unresolved") {
+          const key = `${bundle} -> dynamic:${imp.text}`;
+          actual.add(key);
+          chains.set(key, [...cur.chain, imp.text].join(" -> "));
+          continue;
+        }
         if (imp.typeOnly) {
           continue;
         }
         if (!imp.spec.startsWith(".")) {
           if (matchesPackage(imp.spec, FORBIDDEN_PACKAGES_FOR_BUNDLES[bundle])) {
-            actual.add(`${bundle}: ${[...cur.chain, `pkg:${imp.spec}`].join(" -> ")}`);
+            const key = `${bundle} -> pkg:${imp.spec}`;
+            actual.add(key);
+            chains.set(key, [...cur.chain, `pkg:${imp.spec}`].join(" -> "));
           }
           continue;
         }
@@ -403,9 +410,15 @@ test("separate bundles do not transitively pull PC-only IPC, query, or store run
         if (nextRel.endsWith(".css")) {
           continue;
         }
+        const nextArea = TOP_TO_AREA[topSegment(nextRel)];
+        assert.ok(nextArea, `unclassified transitive target: ${nextRel}`);
         const nextChain = [...cur.chain, nextRel];
-        if (forbiddenFiles(nextRel)) {
-          actual.add(`${bundle}: ${nextChain.join(" -> ")}`);
+        if (!allowedAreas.has(nextArea)) {
+          const key = `${bundle} -> ${nextRel} (${nextArea})`;
+          actual.add(key);
+          if (!chains.has(key)) {
+            chains.set(key, nextChain.join(" -> "));
+          }
         }
         if (nextRel.endsWith(".ts") || nextRel.endsWith(".tsx")) {
           queue.push({ abs: resolved, chain: nextChain });
@@ -416,6 +429,6 @@ test("separate bundles do not transitively pull PC-only IPC, query, or store run
 
   const unexpected = [...actual].filter((v) => !KNOWN_TRANSITIVE_LEAKS.has(v)).sort();
   const stale = [...KNOWN_TRANSITIVE_LEAKS].filter((v) => !actual.has(v)).sort();
-  assert.deepEqual(unexpected, [], `new transitive runtime leak(s):\n${unexpected.join("\n")}`);
+  assert.deepEqual(unexpected, [], `new transitive runtime leak(s):\n${unexpected.map((k) => `${k}  [via ${chains.get(k)}]`).join("\n")}`);
   assert.deepEqual(stale, [], `fixed leak(s) still listed in KNOWN_TRANSITIVE_LEAKS (remove them):\n${stale.join("\n")}`);
 });
