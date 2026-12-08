@@ -201,6 +201,11 @@ test("a pop-out keeps its tabs and webviews when the main window switches workbe
   await app.getByRole("tab").first().click({ button: "right" });
   await app.getByRole("menuitem", { name: "別ウィンドウで開く", exact: true }).click();
   const DOC = "lattice.window.doc-1";
+  const HANDOFF = "lattice.transfer.doc-1";
+  await expect.poll(() => app.evaluate((k) => localStorage.getItem(k), HANDOFF)).not.toBeNull();
+  const handoff = JSON.parse((await app.evaluate((k) => localStorage.getItem(k), HANDOFF))!) as { transferId: string };
+  await app.evaluate((id) => window.__e2e.emit("tab-transfer-ack", { transferId: id, ok: true }), handoff.transferId);
+  await expect(app.getByRole("tab")).toHaveCount(0);
   const popped = await app.evaluate((k) => localStorage.getItem(k), DOC);
   expect(popped).toContain(tab);
 
