@@ -1,28 +1,33 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SetRow, Switch } from "../ui/SetRow";
 import { api } from "../api";
-import { autoClassifyQueryOptions } from "../queries/settings";
+import { autoClassifyQueryOptions, settingsKeys } from "../queries/settings";
 import { useCommitMutation } from "../queries/provider";
 import { useT } from "../i18n";
 
 export function ClassifySettings() {
   const t = useT();
+  const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const classifyQuery = useQuery(autoClassifyQueryOptions());
-  const on = classifyQuery.data ?? true;
+  const [pending, setPending] = useState<boolean | null>(null);
+  const on = pending ?? classifyQuery.data ?? true;
   const loaded = classifyQuery.data !== undefined;
   const loadError = classifyQuery.error != null ? String(classifyQuery.error) : null;
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function toggle(value: boolean) {
+    setPending(value);
     setError(null);
     try {
       await commitMutation(api.setAutoClassify(value));
+      queryClient.setQueryData(settingsKeys.autoClassify(), value);
     } catch (e) {
       setError(String(e));
     }
+    setPending((cur) => (cur === value ? null : cur));
   }
 
   async function classifyAll() {

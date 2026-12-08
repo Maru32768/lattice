@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SetRow } from "../ui/SetRow";
 import { api, type ChatBudget } from "../api";
 import { SEND_KEYS, setSendKey, useSendKey, type SendKey } from "../chat/sendKey";
-import { chatBudgetQueryOptions } from "../queries/settings";
+import { chatBudgetQueryOptions, settingsKeys } from "../queries/settings";
 import { useCommitMutation } from "../queries/provider";
 import { useT, type PlainKey } from "../i18n";
 
@@ -22,21 +22,26 @@ const SEND_LABELS: Record<SendKey, PlainKey> = {
 
 export function ChatSettings() {
   const t = useT();
+  const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const sendKey = useSendKey();
   const budgetQuery = useQuery(chatBudgetQueryOptions());
-  const budget = budgetQuery.data ?? "standard";
+  const [pending, setPending] = useState<ChatBudget | null>(null);
+  const budget = pending ?? budgetQuery.data ?? "standard";
   const loaded = budgetQuery.data !== undefined;
   const loadError = budgetQuery.error != null ? String(budgetQuery.error) : null;
   const [error, setError] = useState<string | null>(null);
 
   async function save(b: ChatBudget) {
+    setPending(b);
     setError(null);
     try {
       await commitMutation(api.setChatBudget(b));
+      queryClient.setQueryData(settingsKeys.chatBudget(), b);
     } catch (e) {
       setError(String(e));
     }
+    setPending((cur) => (cur === b ? null : cur));
   }
 
   const shownError = error ?? loadError;

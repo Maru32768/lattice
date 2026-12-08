@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
 import { SetRow, Switch } from "../ui/SetRow";
 import { api, type Mutated } from "../api";
 import { autostartQueryOptions, closeToTrayQueryOptions, taskbarBadgeQueryOptions } from "../queries/settings";
@@ -53,20 +53,25 @@ function Toggle<K extends QueryKey>({
   save: (on: boolean) => Promise<Mutated<null>>;
 }) {
   const t = useT();
+  const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const query = useQuery(options);
-  const on = query.data ?? initial;
+  const [pending, setPending] = useState<boolean | null>(null);
+  const on = pending ?? query.data ?? initial;
   const loaded = query.data !== undefined;
   const loadError = query.error != null ? String(query.error) : null;
   const [error, setError] = useState<string | null>(null);
 
   async function toggle(value: boolean) {
+    setPending(value);
     setError(null);
     try {
       await commitMutation(save(value));
+      queryClient.setQueryData(options.queryKey, value);
     } catch (e) {
       setError(String(e));
     }
+    setPending((cur) => (cur === value ? null : cur));
   }
 
   const shownError = error ?? loadError;

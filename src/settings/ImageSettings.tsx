@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SetRow, Switch } from "../ui/SetRow";
 import { api, type ImageSettings as Value } from "../api";
-import { imageSettingsQueryOptions } from "../queries/settings";
+import { imageSettingsQueryOptions, settingsKeys } from "../queries/settings";
 import { useCommitMutation } from "../queries/provider";
 import { useT } from "../i18n";
 
@@ -10,20 +10,25 @@ const DEFAULT_VALUE: Value = { save: true, max_mb: 5 };
 
 export function ImageSettings() {
   const t = useT();
+  const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const imageQuery = useQuery(imageSettingsQueryOptions());
-  const value = imageQuery.data ?? DEFAULT_VALUE;
+  const [pending, setPending] = useState<Value | null>(null);
+  const value = pending ?? imageQuery.data ?? DEFAULT_VALUE;
   const loaded = imageQuery.data !== undefined;
   const loadError = imageQuery.error != null ? String(imageQuery.error) : null;
   const [error, setError] = useState<string | null>(null);
 
   async function save(next: Value) {
+    setPending(next);
     setError(null);
     try {
       await commitMutation(api.setImageSettings(next));
+      queryClient.setQueryData(settingsKeys.imageSettings(), next);
     } catch (e) {
       setError(String(e));
     }
+    setPending((cur) => (cur === next ? null : cur));
   }
 
   const shownError = error ?? loadError;

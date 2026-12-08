@@ -1,27 +1,32 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SetRow, Switch } from "../ui/SetRow";
 import { api } from "../api";
-import { autoRenderQueryOptions } from "../queries/settings";
+import { autoRenderQueryOptions, settingsKeys } from "../queries/settings";
 import { useCommitMutation } from "../queries/provider";
 import { useT } from "../i18n";
 
 export function RenderSettings() {
   const t = useT();
+  const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const renderQuery = useQuery(autoRenderQueryOptions());
-  const on = renderQuery.data ?? true;
+  const [pending, setPending] = useState<boolean | null>(null);
+  const on = pending ?? renderQuery.data ?? true;
   const loaded = renderQuery.data !== undefined;
   const loadError = renderQuery.error != null ? String(renderQuery.error) : null;
   const [error, setError] = useState<string | null>(null);
 
   async function toggle(value: boolean) {
+    setPending(value);
     setError(null);
     try {
       await commitMutation(api.setAutoRender(value));
+      queryClient.setQueryData(settingsKeys.autoRender(), value);
     } catch (e) {
       setError(String(e));
     }
+    setPending((cur) => (cur === value ? null : cur));
   }
 
   const shownError = error ?? loadError;

@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SetRow } from "../ui/SetRow";
 import { api, type AutoSummarize } from "../api";
-import { autoSummarizeQueryOptions } from "../queries/settings";
+import { autoSummarizeQueryOptions, settingsKeys } from "../queries/settings";
 import { useCommitMutation } from "../queries/provider";
 import { useT } from "../i18n";
 
@@ -14,20 +14,25 @@ const modeOf = (value: string): AutoSummarize => (value === "off" || value === "
 
 export function SummarySettings() {
   const t = useT();
+  const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const modeQuery = useQuery(autoSummarizeQueryOptions());
-  const mode = modeQuery.data ?? "off";
+  const [pending, setPending] = useState<AutoSummarize | null>(null);
+  const mode = pending ?? modeQuery.data ?? "off";
   const loaded = modeQuery.data !== undefined;
   const loadError = modeQuery.error != null ? String(modeQuery.error) : null;
   const [error, setError] = useState<string | null>(null);
 
   async function save(m: AutoSummarize) {
+    setPending(m);
     setError(null);
     try {
       await commitMutation(api.setAutoSummarize(m));
+      queryClient.setQueryData(settingsKeys.autoSummarize(), m);
     } catch (e) {
       setError(String(e));
     }
+    setPending((cur) => (cur === m ? null : cur));
   }
 
   const shownError = error ?? loadError;

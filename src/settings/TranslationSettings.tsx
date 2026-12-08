@@ -41,7 +41,8 @@ export function TranslationSettings() {
   const skipSitesQuery = useQuery(pageTranslateSkipSitesQueryOptions());
   const promptQuery = useQuery(translationPromptQueryOptions());
 
-  const engine: EngineKind = engineQuery.data?.engine ?? "llm";
+  const [pendingEngine, setPendingEngine] = useState<EngineKind | null>(null);
+  const engine: EngineKind = pendingEngine ?? engineQuery.data?.engine ?? "llm";
   const savedUrl = engineQuery.data?.local_url ?? "";
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const url = urlDraft ?? savedUrl;
@@ -49,12 +50,18 @@ export function TranslationSettings() {
   const [connection, setConnection] = useState<Connection>(null);
   const checkSeq = useRef(0);
 
-  const on = keepTermsQuery.data ?? true;
-  const form: Form | null = formQuery.data ?? null;
+  const [pendingKeepTerms, setPendingKeepTerms] = useState<boolean | null>(null);
+  const [pendingForm, setPendingForm] = useState<{ value: Form | null } | null>(null);
+  const [pendingAuto, setPendingAuto] = useState<boolean | null>(null);
+  const [pendingOwnLang, setPendingOwnLang] = useState<boolean | null>(null);
+  const [pendingParallel, setPendingParallel] = useState<number | null>(null);
+
+  const on = pendingKeepTerms ?? keepTermsQuery.data ?? true;
+  const form: Form | null = pendingForm ? pendingForm.value : (formQuery.data ?? null);
   const [onSwitch, setOnSwitch] = useSynced(ON_SWITCH_KEY, translateOnSwitch);
-  const onSave = autoQuery.data ?? false;
-  const parallel = parallelQuery.data ?? 3;
-  const ownLanguage = ownLangQuery.data ?? false;
+  const onSave = pendingAuto ?? autoQuery.data ?? false;
+  const parallel = pendingParallel ?? parallelQuery.data ?? 3;
+  const ownLanguage = pendingOwnLang ?? ownLangQuery.data ?? false;
 
   const savedInstructions = instructionsQuery.data ?? "";
   const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null);
@@ -117,15 +124,18 @@ export function TranslationSettings() {
   }, [autoCheckUrl]);
 
   async function saveEngine(value: EngineKind) {
+    setPendingEngine(value);
     setError(null);
     try {
-      await commitMutation(api.setTranslateEngine(value, savedUrl));
+      const stored = await commitMutation(api.setTranslateEngine(value, savedUrl));
+      queryClient.setQueryData<EngineSettings>(settingsKeys.translateEngine(), { engine: value, local_url: stored });
       if (value === "local") {
-        checkServer(savedUrl);
+        checkServer(stored);
       }
     } catch (e) {
       setError(String(e));
     }
+    setPendingEngine((cur) => (cur === value ? null : cur));
   }
 
   async function saveUrl() {
@@ -142,48 +152,64 @@ export function TranslationSettings() {
   }
 
   async function toggle(value: boolean) {
+    setPendingKeepTerms(value);
     setError(null);
     try {
       await commitMutation(api.setTranslateKeepTerms(value));
+      queryClient.setQueryData(settingsKeys.translateKeepTerms(), value);
     } catch (e) {
       setError(String(e));
     }
+    setPendingKeepTerms((cur) => (cur === value ? null : cur));
   }
 
   async function saveForm(value: Form | null) {
+    const marker = { value };
+    setPendingForm(marker);
     setError(null);
     try {
       await commitMutation(api.setTranslateForm(value));
+      queryClient.setQueryData(settingsKeys.translateForm(), value);
     } catch (e) {
       setError(String(e));
     }
+    setPendingForm((cur) => (cur === marker ? null : cur));
   }
 
   async function toggleOnSave(value: boolean) {
+    setPendingAuto(value);
     setError(null);
     try {
       await commitMutation(api.setAutoTranslate(value));
+      queryClient.setQueryData(settingsKeys.autoTranslate(), value);
     } catch (e) {
       setError(String(e));
     }
+    setPendingAuto((cur) => (cur === value ? null : cur));
   }
 
   async function toggleOwnLanguage(value: boolean) {
+    setPendingOwnLang(value);
     setError(null);
     try {
       await commitMutation(api.setAutoTranslateOwnLanguage(value));
+      queryClient.setQueryData(settingsKeys.autoTranslateOwnLanguage(), value);
     } catch (e) {
       setError(String(e));
     }
+    setPendingOwnLang((cur) => (cur === value ? null : cur));
   }
 
   async function saveParallel(n: number) {
+    setPendingParallel(n);
     setError(null);
     try {
       await commitMutation(api.setTranslateParallel(n));
+      queryClient.setQueryData(settingsKeys.translateParallel(), n);
     } catch (e) {
       setError(String(e));
     }
+    setPendingParallel((cur) => (cur === n ? null : cur));
   }
 
   async function saveInstructions() {
