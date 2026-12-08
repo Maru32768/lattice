@@ -1909,6 +1909,7 @@ struct ChatSettledEvent {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments, reason = "Tauri's injected state, then the call's own arguments")]
 async fn chat_ask(
     handle: tauri::AppHandle,
     app: State<'_, App>,
