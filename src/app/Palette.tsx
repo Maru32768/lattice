@@ -281,7 +281,7 @@ export function Palette({
         run: () => onAction(a.id),
       })),
     ],
-    [feeds, folders, groups, actions, onAction, bindings, t],
+    [feeds, folders, groups, actions, onAction, bindings, retryFailedJobs, t],
   );
 
   const items: Item[] = useMemo(() => {
