@@ -2255,7 +2255,8 @@ async fn r2_backup_now(handle: tauri::AppHandle, app: State<'_, App>, loc: State
     if loc.warning.is_some() {
         return Err(msg!("r2.fellBack"));
     }
-    match r2::backup_now(&app.store, &r2::client(), app.db_path.as_ref(), &backup_dir(&app)).await {
+    let on_started = || emit_change(&app.store, &handle, vec![DataChange::R2]);
+    match r2::backup_now_notifying(&app.store, &r2::client(), app.db_path.as_ref(), &backup_dir(&app), on_started).await {
         Ok(key) => Ok(finish_mutation(&app.store, &handle, key, vec![DataChange::R2])),
         Err(e) => {
             // `backup_now` records `last_error` in the store before failing; notify status readers.
@@ -2466,7 +2467,10 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Not from a fallback folder: its database is an old copy when the library has moved, and R2 keeps
     // a set number of generations per device, so its uploads would push out the real library's backups.
     if !fell_back {
-        tauri::async_runtime::spawn(r2::run_scheduler(store.clone(), path.clone(), dir.join("backups")));
+        let (r2_handle, r2_store) = (app.handle().clone(), store.clone());
+        tauri::async_runtime::spawn(r2::run_scheduler(store.clone(), path.clone(), dir.join("backups"), move || {
+            emit_change(&r2_store, &r2_handle, vec![DataChange::R2]);
+        }));
     }
 
     let (handle, poll_store, fetchers) = (app.handle().clone(), store.clone(), wake_net.clone());

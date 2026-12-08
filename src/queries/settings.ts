@@ -71,7 +71,8 @@ export const closeToTrayQueryOptions = () => queryOptions({ queryKey: settingsKe
 export const autostartQueryOptions = () => queryOptions({ queryKey: settingsKeys.autostart(), queryFn: syncRead(api.autostart) });
 
 export const llmSettingsQueryOptions = () => queryOptions({ queryKey: settingsKeys.llm(), queryFn: syncRead(api.llmSettings) });
-export const llmHealthQueryOptions = () => queryOptions({ queryKey: settingsKeys.llmHealth(), queryFn: syncRead(api.llmHealth) });
+// Background job cooldowns and external OS/CLI/PDF probes mutate outside `data-changed`; always refresh on mount.
+export const llmHealthQueryOptions = () => queryOptions({ queryKey: settingsKeys.llmHealth(), queryFn: syncRead(api.llmHealth), refetchOnMount: "always" });
 
 export const translateEngineQueryOptions = () => queryOptions({ queryKey: settingsKeys.translateEngine(), queryFn: syncRead(api.translateEngine) });
 export const translateKeepTermsQueryOptions = () => queryOptions({ queryKey: settingsKeys.translateKeepTerms(), queryFn: syncRead(api.translateKeepTerms) });
@@ -86,10 +87,13 @@ export const translateInstructionsQueryOptions = () =>
   queryOptions({ queryKey: settingsKeys.translateInstructions(), queryFn: syncRead(api.translateInstructions) });
 export const translationPromptQueryOptions = () => queryOptions({ queryKey: settingsKeys.translationPrompt(), queryFn: syncRead(api.translationPrompt) });
 
-export const r2StatusQueryOptions = () => queryOptions({ queryKey: settingsKeys.r2(), queryFn: syncRead(r2.status) });
-export const mobileStatusQueryOptions = () => queryOptions({ queryKey: settingsKeys.mobile(), queryFn: syncRead(mobile.status) });
-export const mcpStatusQueryOptions = () => queryOptions({ queryKey: settingsKeys.mcp(), queryFn: syncRead(mcp.status) });
+export const r2StatusQueryOptions = () => queryOptions({ queryKey: settingsKeys.r2(), queryFn: syncRead(r2.status), refetchOnMount: "always" });
+export const mobileStatusQueryOptions = () => queryOptions({ queryKey: settingsKeys.mobile(), queryFn: syncRead(mobile.status), refetchOnMount: "always" });
+export const mcpStatusQueryOptions = () => queryOptions({ queryKey: settingsKeys.mcp(), queryFn: syncRead(mcp.status), refetchOnMount: "always" });
 
-export const tailscaleStatusQueryOptions = () => queryOptions({ queryKey: settingsKeys.tailscale(), queryFn: syncRead(mobile.tailscale) });
-export const unusedTranslationsQueryOptions = () => queryOptions({ queryKey: settingsKeys.unusedTranslations(), queryFn: syncRead(api.unusedTranslations) });
-export const localClisQueryOptions = () => queryOptions({ queryKey: settingsKeys.localClis(), queryFn: syncRead(api.detectLocalClis) });
+export const tailscaleStatusQueryOptions = () =>
+  queryOptions({ queryKey: settingsKeys.tailscale(), queryFn: syncRead(mobile.tailscale), refetchOnMount: "always" });
+export const unusedTranslationsQueryOptions = () =>
+  queryOptions({ queryKey: settingsKeys.unusedTranslations(), queryFn: syncRead(api.unusedTranslations), refetchOnMount: "always" });
+export const localClisQueryOptions = () =>
+  queryOptions({ queryKey: settingsKeys.localClis(), queryFn: syncRead(api.detectLocalClis), refetchOnMount: "always" });

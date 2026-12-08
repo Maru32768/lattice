@@ -190,15 +190,17 @@ fn due(store: &Store, now: u64) -> Result<bool, String> {
 }
 
 /// Checks every `CHECK_EVERY` whether a backup is due. Due-ness comes from the stored
-/// last-success time, so the schedule survives restarts.
-pub async fn run_scheduler(store: Arc<Store>, db_path: PathBuf, tmp_dir: PathBuf) {
+/// last-success time, so the schedule survives restarts. `on_change` runs when a scheduled backup
+/// starts and again once it finishes so UI status readers stay in sync.
+pub async fn run_scheduler(store: Arc<Store>, db_path: PathBuf, tmp_dir: PathBuf, on_change: impl Fn() + Send + Sync + 'static) {
     let http = client();
     // Soon after the start, past the busy first minute: a session shorter than `CHECK_EVERY` would never back up.
     tokio::time::sleep(FIRST_CHECK).await;
     loop {
         match due(&store, unix_now()) {
             Ok(true) => {
-                let _ = backup_now(&store, &http, &db_path, &tmp_dir).await;
+                let _ = backup_now_notifying(&store, &http, &db_path, &tmp_dir, &on_change).await;
+                on_change();
             }
             Ok(false) => {}
             Err(e) => log::warn!("r2 schedule check: {e}"),
@@ -220,10 +222,23 @@ pub fn client() -> reqwest::Client {
 /// recorded in `last_prune_error` but does not fail the backup.
 /// The copy reads through its own connection so app commands are not blocked meanwhile.
 pub async fn backup_now(store: &Store, http: &reqwest::Client, db_path: &Path, tmp_dir: &Path) -> Result<String, String> {
+    backup_now_notifying(store, http, db_path, tmp_dir, || {}).await
+}
+
+/// Like `backup_now`, calling `on_started` right after the run acquires the lock so status readers
+/// in any window observe `running: true` immediately.
+pub async fn backup_now_notifying(
+    store: &Store,
+    http: &reqwest::Client,
+    db_path: &Path,
+    tmp_dir: &Path,
+    on_started: impl Fn(),
+) -> Result<String, String> {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Err(msg!("r2.running"));
     }
     let _running = Running;
+    on_started();
     let now = unix_now();
     let tmp = tmp_dir.join(format!("{TMP_PREFIX}{now}.db"));
     let gz = tmp_dir.join(format!("{TMP_PREFIX}{now}.db.gz"));
