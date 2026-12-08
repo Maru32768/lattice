@@ -114,6 +114,20 @@ test("a failed one-click setup says so and keeps the offer", async ({ shell }) =
   await expect(firstRun.getByRole("button", { name: "Claude CLIをAIプロバイダに設定" })).toBeEnabled();
 });
 
+test("the one-click setup keeps a provider chosen in another window since the offer", async ({ shell }) => {
+  const firstRun = await firstRunWith(shell, () => {
+    window.__e2eLlmUnset = true;
+    window.__e2eLocalClis = [{ provider: "codex_cli", command: "/usr/local/bin/codex" }];
+  });
+  await expect(firstRun).toContainText("Codex CLIが見つかりました。");
+  await shell.evaluate(() => {
+    window.__e2eLlmUnset = false;
+  });
+  await firstRun.getByRole("button", { name: "Codex CLIをAIプロバイダに設定" }).click();
+  await expect(firstRun.getByRole("status")).toContainText("AIプロバイダは設定済みです。");
+  expect(await callsOf(shell, "set_llm_chain")).toEqual([]);
+});
+
 test("the first run offers no one-click setup when no CLI is found or a provider was already chosen", async ({ shell }) => {
   let firstRun = await firstRunWith(shell, () => {
     window.__e2eLlmUnset = true;

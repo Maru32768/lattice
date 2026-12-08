@@ -1213,6 +1213,7 @@ export const ja = {
   "app.cliFound": "{name}が見つかりました。",
   "app.useCli": "{name}をAIプロバイダに設定",
   "app.cliSet": "{name}をAIプロバイダに設定しました。モデルは{link}で変えられます。",
+  "app.providerChosen": "AIプロバイダは設定済みです。{link}で変えられます。",
   "overlay.flip": "クリックで反転",
   "overlay.failed": "翻訳に失敗しました",
   "overlay.retry": "クリックで再試行",

@@ -1226,6 +1226,7 @@ export const en = {
   "app.cliFound": "Found {name}.",
   "app.useCli": "Use {name} for AI",
   "app.cliSet": "{name} is now the AI provider. Change the model in {link}.",
+  "app.providerChosen": "An AI provider is already set. Change it in {link}.",
   "overlay.flip": "click to flip",
   "overlay.failed": "Translation failed",
   "overlay.retry": "click to retry",

@@ -94,6 +94,11 @@ pub fn load_config(store: &Store) -> Result<Vec<ChainEntry>, String> {
     Ok(vec![ChainEntry { kind: ProviderKind::ClaudeCli, model, effort: None }])
 }
 
+/// Whether the reader chose a provider, in a chain or, before chains, a Claude model.
+pub fn configured(store: &Store) -> Result<bool, String> {
+    Ok(store.setting(CHAIN_SETTING).map_err(|e| e.to_string())?.is_some() || store.setting(LEGACY_MODEL_SETTING).map_err(|e| e.to_string())?.is_some())
+}
+
 /// Validates and stores the chain; returns it normalized (trimmed models, empty = default).
 pub fn save_config(store: &Store, entries: Vec<ChainEntry>) -> Result<Vec<ChainEntry>, String> {
     if entries.is_empty() || entries.len() > MAX_ENTRIES {
@@ -589,5 +594,16 @@ mod tests {
         assert!(s.setting("secret.anthropic_api_key").unwrap().is_some());
         assert_eq!(serde_json::to_string(&ProviderKind::Anthropic).unwrap(), "\"anthropic\"");
         assert_eq!(load(&s).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_provider_counts_as_chosen_in_a_chain_or_as_a_claude_model_saved_before_chains() {
+        let s = Store::open_in_memory().unwrap();
+        assert!(!configured(&s).unwrap());
+        s.set_setting(LEGACY_MODEL_SETTING, Some("sonnet")).unwrap();
+        assert!(configured(&s).unwrap(), "a first-run setup must not replace it");
+        s.set_setting(LEGACY_MODEL_SETTING, None).unwrap();
+        save_config(&s, vec![ChainEntry { kind: ProviderKind::CodexCli, model: None, effort: None }]).unwrap();
+        assert!(configured(&s).unwrap());
     }
 }

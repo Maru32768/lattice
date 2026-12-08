@@ -111,7 +111,7 @@ function SamplePreview() {
 function ProviderSetup({ onSettings }: { onSettings: () => void }) {
   const t = useT();
   const [found, setFound] = useState<DetectedCli | null>(null);
-  const [state, setState] = useState<"offer" | "saving" | "done">("offer");
+  const [state, setState] = useState<"offer" | "saving" | "done" | "chosen">("offer");
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -139,6 +139,11 @@ function ProviderSetup({ onSettings }: { onSettings: () => void }) {
     setError(null);
     setState("saving");
     try {
+      // Another window may have chosen a provider since this screen asked.
+      if ((await api.llmSettings()).configured) {
+        setState("chosen");
+        return;
+      }
       await api.setLlmChain([{ kind: found.provider, model: null }]);
       setState("done");
     } catch (e) {
@@ -150,6 +155,8 @@ function ProviderSetup({ onSettings }: { onSettings: () => void }) {
     <div className="first-cli">
       {state === "done" ? (
         <p role="status">{t.rich("app.cliSet", { name, link })}</p>
+      ) : state === "chosen" ? (
+        <p role="status">{t.rich("app.providerChosen", { link })}</p>
       ) : (
         <>
           <p>{t("app.cliFound", { name })}</p>

@@ -1567,7 +1567,7 @@ fn set_autostart(handle: tauri::AppHandle, on: bool) -> Result<(), String> {
 #[ts(export)]
 struct LlmSettings {
     chain: Vec<ChainEntry>,
-    /// Whether a chain was saved; otherwise `chain` is the default.
+    /// Whether a provider was chosen (`chain::configured`); otherwise `chain` is the default.
     configured: bool,
     #[ts(type = "\"stored\" | \"env\" | null")]
     openai_key: Option<&'static str>,
@@ -1582,7 +1582,7 @@ fn get_llm_settings(app: State<'_, App>) -> Result<LlmSettings, String> {
     let source = |k| chain::api_key(&app.store, k).map(|o| o.map(|(_, s)| s));
     Ok(LlmSettings {
         chain: chain::load_config(&app.store)?,
-        configured: app.store.setting(chain::CHAIN_SETTING).map_err(|e| e.to_string())?.is_some(),
+        configured: chain::configured(&app.store)?,
         openai_key: source(ProviderKind::Openai)?,
         gemini_key: source(ProviderKind::Gemini)?,
         anthropic_key: source(ProviderKind::Anthropic)?,
