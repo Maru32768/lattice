@@ -702,6 +702,7 @@ export function Reader({
 }) {
   const t = useT();
   const vocabQuery = useQuery(vocabListQueryOptions());
+  const vocabLoaded = vocabQuery.data !== undefined;
   const vocab = vocabQuery.data ?? EMPTY_VOCAB;
   const [marksOn] = useVocabMarks();
   const wordMarkMap = marksOn ? wordMarks(vocab) : null;
@@ -1074,6 +1075,9 @@ export function Reader({
    * once, as a paragraph would otherwise add a word per sentence to the book and to the model's queue.
    */
   function signalFlips(b: Block, is: number[], whole: boolean) {
+    if (!vocabLoaded) {
+      return;
+    }
     const fresh = english ? is.filter((i) => !flips.current.sentences.has(`${b.id}:${i}`)) : [];
     fresh.forEach((i) => flips.current.sentences.add(`${b.id}:${i}`));
     const known = (text: string) =>
@@ -1124,7 +1128,7 @@ export function Reader({
 
   /** Read to the end in English (原文 / 混在): the words being learnt that showed in English and were never flipped. */
   function finishReading() {
-    if (!english || cleanReadsSent.has(a.id) || (mode !== "original" && mode !== "mixed")) {
+    if (!english || !vocabLoaded || cleanReadsSent.has(a.id) || (mode !== "original" && mode !== "mixed")) {
       return;
     }
     const shownEnglish = blocks
@@ -1154,6 +1158,12 @@ export function Reader({
     }
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a new language starts the reading again
   }, [mode, scrollEl]);
+  const onVocabReady = useEffectEvent((el: HTMLElement) => read(el));
+  useEffect(() => {
+    if (vocabLoaded && scrollEl.current) {
+      onVocabReady(scrollEl.current);
+    }
+  }, [vocabLoaded, scrollEl]);
   // A text that fits never scrolls: it is read once it shows (blocks arriving, a hidden tab shown).
   const onResize = useEffectEvent(() => {
     const el = scrollEl.current;

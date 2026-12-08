@@ -73,6 +73,7 @@ export function VocabView({
 }) {
   const t = useT();
   const vocabQuery = useQuery(vocabListQueryOptions());
+  const vocabLoaded = vocabQuery.data !== undefined;
   const entries = vocabQuery.data ?? EMPTY_VOCAB;
   const [marks, setMarks] = useVocabMarks();
   const commitMutation = useCommitMutation();
@@ -82,29 +83,31 @@ export function VocabView({
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const shown = shownEntries(entries, query);
+  const shownError = error ?? (vocabQuery.isError ? String(vocabQuery.error) : null);
 
-  const setMeaning = useMutation({
+  // Destructure the referentially stable `mutate` so React Compiler does not re-invalidate memos on the fresh wrapper object per render.
+  const { mutate: runSetMeaning } = useMutation({
     mutationFn: ({ id, meaning }: { id: number; meaning: string }) => commitMutation(api.vocabSetMeaning(id, meaning)),
     onMutate: () => setError(null),
     onSuccess: () => setEditing(null),
     onError: (e: unknown) => setError(String(e)),
   });
-  const suspend = useMutation({
+  const { mutate: runSuspend } = useMutation({
     mutationFn: ({ id, suspended }: { id: number; suspended: boolean }) => commitMutation(api.vocabSuspend(id, suspended)),
     onMutate: () => setError(null),
     onError: (e: unknown) => setError(String(e)),
   });
-  const retry = useMutation({
+  const { mutate: runRetry } = useMutation({
     mutationFn: (id: number) => commitMutation(api.vocabRetry(id)),
     onMutate: () => setError(null),
     onError: (e: unknown) => setError(String(e)),
   });
-  const remove = useMutation({
+  const { mutate: runRemove } = useMutation({
     mutationFn: (id: number) => commitMutation(api.vocabDelete(id)),
     onMutate: () => setError(null),
     onError: (e: unknown) => setError(String(e)),
   });
-  const exportCsv = useMutation({
+  const { mutate: runExportCsv } = useMutation({
     mutationFn: () => api.exportVocabCsv(),
     onMutate: () => setError(null),
     onSuccess: (path) => setStatus(t("vocabView.exported", { path })),
@@ -130,7 +133,7 @@ export function VocabView({
       <div className="wrap vocab">
         <header className="head base">
           <h1>{t("vocabView.title")}</h1>
-          <span className="sub">{t("vocabView.count", { n: entries.length })}</span>
+          {vocabLoaded && <span className="sub">{t("vocabView.count", { n: entries.length })}</span>}
           <span className="aside">{t("vocabView.hint")}</span>
         </header>
         <div className="filter">
@@ -147,7 +150,7 @@ export function VocabView({
             <label htmlFor="vocab-marks">{t("vocabView.marks")}</label>
           </span>
           <div className="acts">
-            <button className="btn" onClick={() => exportCsv.mutate()} disabled={entries.length === 0} title={t("vocabView.exportHint")}>
+            <button className="btn" onClick={() => runExportCsv()} disabled={entries.length === 0} title={t("vocabView.exportHint")}>
               {t("vocabView.export")}
             </button>
           </div>
@@ -157,15 +160,15 @@ export function VocabView({
             {status}
           </p>
         )}
-        {error && (
+        {shownError && (
           <p role="alert" className="msg error-text">
-            {t.msg(error)}
+            {t.msg(shownError)}
           </p>
         )}
 
-        {entries.length === 0 ? (
+        {vocabLoaded && entries.length === 0 ? (
           <p className="muted">{t("vocabView.empty")}</p>
-        ) : (
+        ) : entries.length > 0 ? (
           <div className="card scroll">
             <table className="tbl dense">
               <thead>
@@ -193,7 +196,7 @@ export function VocabView({
                       </td>
                       <td>
                         {editing === e.id ? (
-                          <MeaningEdit entry={e} onCancel={() => setEditing(null)} onSave={(meaning) => setMeaning.mutate({ id: e.id, meaning })} />
+                          <MeaningEdit entry={e} onCancel={() => setEditing(null)} onSave={(meaning) => runSetMeaning({ id: e.id, meaning })} />
                         ) : (
                           <>
                             {e.meaning || <span className="muted">—</span>}
@@ -228,19 +231,19 @@ export function VocabView({
                             { label: t("vocabView.editMeaning"), onSelect: () => setEditing(e.id) },
                             { label: t("vocabCard.source"), onSelect: () => c && onSource(c), disabled: !c || (c.article_id == null && !c.url) },
                             ...(e.state === "failed"
-                              ? [{ label: t("vocabView.retry"), onSelect: () => retry.mutate(e.id) }]
+                              ? [{ label: t("vocabView.retry"), onSelect: () => runRetry(e.id) }]
                               : e.state === "ready"
                                 ? [
                                     {
                                       label: t("vocabView.regenerate"),
                                       hint: t("vocabView.regenerateHint"),
-                                      onSelect: () => retry.mutate(e.id),
+                                      onSelect: () => runRetry(e.id),
                                     },
                                   ]
                                 : []),
                             {
                               label: e.suspended ? t("vocabView.resume") : t("vocabView.suspend"),
-                              onSelect: () => suspend.mutate({ id: e.id, suspended: !e.suspended }),
+                              onSelect: () => runSuspend({ id: e.id, suspended: !e.suspended }),
                             },
                             "-",
                             { label: <span className="error-text">{t("common.delete")}</span>, onSelect: () => setDeleting(e) },
@@ -253,7 +256,7 @@ export function VocabView({
               </tbody>
             </table>
           </div>
-        )}
+        ) : null}
         {shown.length === 0 && entries.length > 0 && <p className="muted">{t("vocabView.noMatch")}</p>}
       </div>
       {deleting && (
@@ -263,7 +266,7 @@ export function VocabView({
           onConfirm={() => {
             const id = deleting.id;
             setDeleting(null);
-            remove.mutate(id);
+            runRemove(id);
           }}
           onCancel={() => setDeleting(null)}
         >
