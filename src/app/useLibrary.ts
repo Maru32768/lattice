@@ -22,6 +22,8 @@ export function useLibrary(fail: (e: unknown) => void) {
   const [loaded, setLoaded] = useState(false);
   /** Every read of a refresh has settled: the chat's scopes wait for the tags, groups, feeds and folders. */
   const [settled, setSettled] = useState(false);
+  /** Which list reads have succeeded at least once: a failed read must not look like an empty list. */
+  const [ready, setReady] = useState({ feeds: false, folders: false, groups: false, desks: false, sites: false });
   const [feeds, setFeeds] = useState<FeedRow[]>([]);
   /** Feed folders (H25), in the user's order. */
   const [folders, setFolders] = useState<FolderRow[]>([]);
@@ -51,12 +53,27 @@ export function useLibrary(fail: (e: unknown) => void) {
         setArticles(a);
         setLoaded(true);
       }),
-      api.listFeeds().then(setFeeds),
-      api.listFeedFolders().then(setFolders),
+      api.listFeeds().then((v) => {
+        setFeeds(v);
+        setReady((r) => (r.feeds ? r : { ...r, feeds: true }));
+      }),
+      api.listFeedFolders().then((v) => {
+        setFolders(v);
+        setReady((r) => (r.folders ? r : { ...r, folders: true }));
+      }),
       api.listTags().then(setTags),
-      api.listGroups().then(setGroupRows),
-      api.listWorkbenches().then(setDesks),
-      api.listStudySites().then(setSites),
+      api.listGroups().then((v) => {
+        setGroupRows(v);
+        setReady((r) => (r.groups ? r : { ...r, groups: true }));
+      }),
+      api.listWorkbenches().then((v) => {
+        setDesks(v);
+        setReady((r) => (r.desks ? r : { ...r, desks: true }));
+      }),
+      api.listStudySites().then((v) => {
+        setSites(v);
+        setReady((r) => (r.sites ? r : { ...r, sites: true }));
+      }),
       api.relevanceStatus().then(setRelevance),
     ];
     // Promise.all gives up at the first failure, with the other reads still out.
@@ -93,6 +110,7 @@ export function useLibrary(fail: (e: unknown) => void) {
     articles,
     loaded,
     settled,
+    ready,
     feeds,
     setFeeds,
     folders,

@@ -365,6 +365,17 @@ export function saveDrawerPlace(p: DrawerPlace) {
   }
 }
 
+/** Whether every list a saved place names has been read at least once. */
+export function placeReady(p: DrawerPlace, ready: { group: boolean; feed: boolean; folder: boolean; site: boolean }): boolean {
+  const s = p.scope;
+  const scopeOk =
+    (s.kind !== "group" || ready.group) &&
+    (s.kind !== "feed" || s.id === null || ready.feed) &&
+    (s.kind !== "folder" || ready.folder) &&
+    (s.kind !== "study_site" || ready.site);
+  return scopeOk && (p.level !== "sites" || p.site === null || ready.site);
+}
+
 /** Whether the place names a group, feed, folder or study site no longer in the lists. */
 export function placeGone(p: DrawerPlace, live: Gone & { site: ReadonlySet<number> }): boolean {
   const s = p.scope;

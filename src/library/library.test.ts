@@ -15,6 +15,7 @@ import {
   listed,
   matches,
   placeGone,
+  placeReady,
   scopeKey,
   scopeLabel,
   tagSections,
@@ -249,4 +250,16 @@ test("placeGone finds a place whose list or study site was deleted, and leaves t
   assert.equal(placeGone(at({ kind: "all" }, "sites", 4), live), false);
   assert.equal(placeGone(at({ kind: "all" }, "sites", 9), live), true);
   assert.equal(placeGone(at({ kind: "all" }, "sites"), live), false, "every site");
+});
+
+test("placeReady waits for the collection a saved place names, not the others", () => {
+  const none = { group: false, feed: false, folder: false, site: false };
+  const at = (scope: Scope, level: DrawerPlace["level"] = "items", site: number | null = null): DrawerPlace => ({ scope, level, site });
+  assert.equal(placeReady(at({ kind: "all" }), none), true);
+  assert.equal(placeReady(at({ kind: "feed", id: null }), none), true);
+  assert.equal(placeReady(at({ kind: "group", id: 1 }), none), false);
+  assert.equal(placeReady(at({ kind: "group", id: 1 }), { ...none, group: true }), true);
+  assert.equal(placeReady(at({ kind: "all" }, "sites", 4), none), false);
+  assert.equal(placeReady(at({ kind: "all" }, "sites", 4), { ...none, site: true }), true);
+  assert.equal(placeReady(at({ kind: "study_site", id: 4 }), { ...none, feed: true }), false);
 });

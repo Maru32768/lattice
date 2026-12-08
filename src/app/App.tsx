@@ -39,6 +39,7 @@ import {
   keep,
   loadDrawerPlace,
   placeGone,
+  placeReady,
   saveDrawerPlace,
   scopeKey,
   scopeLabel,
@@ -222,6 +223,7 @@ export default function App() {
     articles,
     loaded,
     settled,
+    ready,
     feeds,
     setFeeds,
     folders,
@@ -301,9 +303,10 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(pinned);
   const [level, setLevel] = useState<DrawerLevel>(savedPlace.level);
   const [siteFocus, setSiteFocus] = useState<SiteFocus>(savedPlace.site);
-  // The lists name what the place points at only once they are read: checked then, not on the first (empty) render.
+  // The lists name what the place points at only once their read succeeds: a failed startup read leaves the saved place intact.
   const [placeChecked, setPlaceChecked] = useState(!IS_MAIN);
-  if (settled && !placeChecked) {
+  const currentPlace = { scope: scopeState, level, site: typeof siteFocus === "number" ? siteFocus : null };
+  if (!placeChecked && placeReady(currentPlace, { group: ready.groups && ready.desks, feed: ready.feeds, folder: ready.folders, site: ready.sites })) {
     setPlaceChecked(true);
     const live = {
       group: new Set([...groupRows, ...desks].map((g) => g.id)),
@@ -311,7 +314,7 @@ export default function App() {
       folder: new Set(folders.map((f) => f.id)),
       site: new Set(sites.map((s) => s.id)),
     };
-    if (placeGone({ scope: scopeState, level, site: typeof siteFocus === "number" ? siteFocus : null }, live)) {
+    if (placeGone(currentPlace, live)) {
       setScopeState(DEFAULT_PLACE.scope);
       setFacets(facetsOf(DEFAULT_PLACE.scope));
       setLevel(DEFAULT_PLACE.level);
