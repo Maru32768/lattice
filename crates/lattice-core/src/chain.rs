@@ -131,10 +131,22 @@ pub fn detect_local_clis(path: Option<&std::ffi::OsStr>) -> Vec<DetectedCli> {
         .into_iter()
         .filter_map(|(provider, program)| {
             let file = format!("{program}{}", std::env::consts::EXE_SUFFIX);
-            let found = dirs.iter().map(|d: &std::path::PathBuf| d.join(&file)).find(|p| p.is_file())?;
+            let found = dirs.iter().map(|d: &std::path::PathBuf| d.join(&file)).find(|p| runnable(p))?;
             Some(DetectedCli { provider, command: found.to_string_lossy().into_owned() })
         })
         .collect()
+}
+
+/// A file `Command::new` can start: on Unix, one without an execute bit fails to spawn.
+fn runnable(p: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    let executable = |m: &std::fs::Metadata| {
+        use std::os::unix::fs::PermissionsExt;
+        m.permissions().mode() & 0o111 != 0
+    };
+    #[cfg(not(unix))]
+    let executable = |_: &std::fs::Metadata| true;
+    p.metadata().is_ok_and(|m| m.is_file() && executable(&m))
 }
 
 /// API key from settings, else the environment. Returns the key and where it came from.
@@ -394,7 +406,15 @@ mod tests {
         std::fs::create_dir_all(&empty).unwrap();
         std::fs::create_dir_all(&bin).unwrap();
         let exe = |n: &str| bin.join(format!("{n}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(exe("claude"), "").unwrap();
+        let program = |n: &str| {
+            std::fs::write(exe(n), "").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(exe(n), std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        };
+        program("claude");
         std::fs::create_dir_all(exe("codex")).unwrap(); // a directory by the name is no program
         let path = std::env::join_paths([&empty, &bin]).unwrap();
         let found = detect_local_clis(Some(&path));
@@ -403,7 +423,7 @@ mod tests {
             [(ProviderKind::ClaudeCli, exe("claude").to_string_lossy().into_owned())]
         );
         std::fs::remove_dir(exe("codex")).unwrap();
-        std::fs::write(exe("codex"), "").unwrap();
+        program("codex");
         assert_eq!(detect_local_clis(Some(&path)).len(), 2);
         assert!(detect_local_clis(Some(&std::env::join_paths([&empty]).unwrap())).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -594,6 +614,22 @@ mod tests {
         assert!(s.setting("secret.anthropic_api_key").unwrap().is_some());
         assert_eq!(serde_json::to_string(&ProviderKind::Anthropic).unwrap(), "\"anthropic\"");
         assert_eq!(load(&s).unwrap().len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_without_an_execute_bit_is_not_offered() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("lattice-detect-mode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (claude, codex) = (dir.join("claude"), dir.join("codex"));
+        std::fs::write(&claude, "").unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::write(&codex, "").unwrap();
+        std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let found = detect_local_clis(Some(dir.as_os_str()));
+        assert_eq!(found.iter().map(|c| c.provider).collect::<Vec<_>>(), [ProviderKind::CodexCli]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
