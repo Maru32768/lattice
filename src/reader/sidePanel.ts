@@ -15,6 +15,11 @@ interface Companion {
 // by layout tab, so each pane keeps its own until the app restarts.
 const companions = new Map<number, Companion>();
 
+/** Whether `tabId` has mounted and recorded live companion state in this window. */
+export function hasCompanion(tabId: number): boolean {
+  return companions.has(tabId);
+}
+
 /** Returns the open companion panel of `tabId` for cross-window transfer; undefined when closed. */
 export function companionOf(tabId: number): CompanionSnapshot | undefined {
   const c = companions.get(tabId);

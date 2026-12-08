@@ -685,6 +685,11 @@ test("tab contracts: runtime, transfer, and persisted shapes round-trip their in
     assert.deepEqual(openedReader.readerLang, { mode: "translated", percent: 80 });
     assert.deepEqual(openedReader.companion, { open: true, tab: "summary" });
   }
+  assert.deepEqual(
+    transferOf(openedReader, { companion: undefined }),
+    { kind: "reader", articleId: 10, readerLang: { mode: "translated", percent: 80 } },
+    "explicit closed live companion overrides the stale arrival seed",
+  );
 
   const pageTransfer = transferOf(pageTab, { companion: { open: true, tab: "note" } });
   assert.deepEqual(pageTransfer, {

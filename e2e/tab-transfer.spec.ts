@@ -53,6 +53,19 @@ test("returning a Reader tab to main waits for ack and preserves Reader language
   // Release the ack: source now closes the tab cleanly.
   await rig.deliverAll("doc-1", "tab-transfer-ack");
   await expect(titles(doc)).toHaveText([b.title!]);
+
+  // Close the companion in main and pop out again: the stale arrival seed must not reopen it in doc-2.
+  await main.locator(".docbar").getByRole("button", { name: "サイドパネル", exact: true }).click();
+  await expect(main.getByRole("complementary", { name: "サイドパネル" })).toHaveCount(0);
+  await tabMenu(main, 0, "別ウィンドウで開く");
+  await expect.poll(() => main.evaluate(() => localStorage.getItem("lattice.transfer.doc-2"))).not.toBeNull();
+  const doc2Handoff = JSON.parse((await main.evaluate(() => localStorage.getItem("lattice.transfer.doc-2")))!) as {
+    transfer: { companion?: unknown };
+    transferId: string;
+  };
+  expect(doc2Handoff.transfer.companion, "closed companion is not re-sent from stale arrival seed").toBeUndefined();
+  await rig.emitTo("main", "tab-transfer-ack", { transferId: doc2Handoff.transferId, ok: true });
+  await expect(main.locator(".dpane").first().getByRole("tab")).toHaveCount(0);
 });
 
 test("duplicate delivery of the same transferId opens only one tab in the destination window", async ({ rig }) => {

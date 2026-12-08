@@ -193,7 +193,7 @@ export function docOf(t: Tab): Doc {
 /** Builds the cross-window transfer payload for `t`, merging window-local draft, pending chat, and companion panel state. */
 export function transferOf(t: Tab, extras?: { draft?: string; pending?: PendingChat; companion?: CompanionState }): TabTransfer {
   if (t.kind === "reader") {
-    const companion = extras?.companion ?? t.companion;
+    const companion = extras && "companion" in extras ? extras.companion : t.companion;
     return {
       kind: "reader",
       articleId: t.articleId,
@@ -202,7 +202,7 @@ export function transferOf(t: Tab, extras?: { draft?: string; pending?: PendingC
     };
   }
   if (t.kind === "page") {
-    const companion = extras?.companion ?? t.companion;
+    const companion = extras && "companion" in extras ? extras.companion : t.companion;
     return {
       kind: "page",
       url: t.url,

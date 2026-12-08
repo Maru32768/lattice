@@ -24,7 +24,7 @@ import type { DropTarget } from "../layout/TabStrip";
 import { TAB_DRAG_END, TAB_DRAG_TAKE, type Take } from "../layout/tabDrag";
 import { HOST, IS_MAIN, STORAGE } from "./host";
 import { draftOf, pendingOf } from "../chat/ChatPane";
-import { companionOf, forgetCompanion } from "../reader/sidePanel";
+import { companionOf, forgetCompanion, hasCompanion } from "../reader/sidePanel";
 import {
   MAIN,
   TRANSFER_ACK,
@@ -44,10 +44,12 @@ const POPOUT_ACK_TIMEOUT_MS = 10000;
 
 /** The tab as a cross-window transfer payload: includes draft, pending chat, open companion, and Reader language. */
 function outgoing(t: Tab): TabTransfer {
+  if (t.kind === "reader" || t.kind === "page") {
+    return transferOf(t, hasCompanion(t.id) ? { companion: companionOf(t.id) } : undefined);
+  }
   return transferOf(t, {
     draft: t.kind === "research" ? draftOf(t.id) || undefined : undefined,
     pending: t.kind === "research" ? pendingOf(t.id) : undefined,
-    companion: t.kind === "reader" || t.kind === "page" ? companionOf(t.id) : undefined,
   });
 }
 
