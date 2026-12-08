@@ -127,7 +127,7 @@ export type Doc =
 /** Cross-window transfer payload: serializable tab state only (no DOM nodes, callbacks, or window-local ids). */
 export type TabTransfer =
   | { kind: "reader"; articleId: number; readerLang?: ReaderLang; companion?: CompanionState }
-  | { kind: "page"; url: string; title: string; saved: number | null; key: string; readerLang?: ReaderLang; companion?: CompanionState }
+  | { kind: "page"; url: string; title: string; saved: number | null; key?: string; readerLang?: ReaderLang; companion?: CompanionState }
   | { kind: "research"; threadId?: number | null; scopeKey?: string; draft?: string; pending?: PendingChat }
   | { kind: "knowledge"; tab?: KnowledgeTab; concept?: string }
   | { kind: "settings"; section?: SettingsSection }
@@ -417,8 +417,9 @@ function tabFor(doc: Doc, id: Id, askSeq: number, prev?: Tab, createKey: () => s
     };
   }
   // A page replacing a page, or a Reader that replaced one, keeps the webview; one arriving from another window brings its own.
-  const own = doc.key && prev?.kind !== "page" ? undefined : kept;
-  const key = own?.key ?? doc.key ?? createKey();
+  const docKey = doc.key && isWebviewKey(doc.key) ? doc.key : undefined;
+  const own = docKey && prev?.kind !== "page" ? undefined : kept;
+  const key = own?.key ?? docKey ?? createKey();
   const seq = (own?.seq ?? 0) + 1;
   // That page comes back at the URL it had moved on to (a redirect, an anchor), which the webview shows unless the page moved
   // again while hidden. Another article loads in its webview, as does a PDF's saved original in place of the PDF's own URL.
@@ -809,6 +810,7 @@ const COMPANION_TABS: readonly string[] = ["note", "summary", "learn", "info", "
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isId = (v: unknown): v is Id => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 const isStr = (v: unknown): v is string => typeof v === "string";
+const isWebviewKey = (v: unknown): v is string => isStr(v) && /^[0-9A-Za-z_-]+$/.test(v);
 
 function parseReaderLang(v: unknown): ReaderLang | null {
   if (typeof v !== "object" || v === null) {
@@ -865,6 +867,9 @@ export function parseTransfer(v: unknown): TabTransfer | null {
       if (!isStr(o.url)) {
         return null;
       }
+      if (o.key !== undefined && !isWebviewKey(o.key)) {
+        return null;
+      }
       const readerLang = o.readerLang === undefined ? undefined : parseReaderLang(o.readerLang);
       const companion = o.companion === undefined ? undefined : parseCompanion(o.companion);
       if (readerLang === null || companion === null) {
@@ -875,7 +880,7 @@ export function parseTransfer(v: unknown): TabTransfer | null {
         url: o.url,
         title: isStr(o.title) ? o.title : "",
         saved: isNum(o.saved) ? o.saved : null,
-        key: isStr(o.key) ? o.key : "",
+        ...(o.key !== undefined && { key: o.key }),
         ...(readerLang && { readerLang }),
         ...(companion && { companion }),
       };

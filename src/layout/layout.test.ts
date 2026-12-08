@@ -715,6 +715,12 @@ test("tab contracts: runtime, transfer, and persisted shapes round-trip their in
   assert.equal(parseTransfer({ kind: "reader", articleId: "bad" }), null);
   assert.equal(parseTransfer({ kind: "reader", articleId: 1, readerLang: { mode: "invalid", percent: 50 } }), null);
   assert.equal(parseTransfer({ kind: "reader", articleId: 1, companion: { open: true, tab: "bogus" } }), null);
+  assert.equal(parseTransfer({ kind: "page", url: "https://example.com/", key: "" }), null, "empty page key must be rejected");
+  assert.equal(parseTransfer({ kind: "page", url: "https://example.com/", key: "bad/key" }), null, "non-label page key must be rejected");
+  const withoutKey = parseTransfer({ kind: "page", url: "https://example.com/" })!;
+  assert.deepEqual(withoutKey, { kind: "page", url: "https://example.com/", title: "", saved: null });
+  const openedWithoutKey = activeTab(focusedPane(open(single(), docFromTransfer(withoutKey), "new", undefined, undefined, () => "genkey")))!;
+  assert.equal(openedWithoutKey.kind === "page" && openedWithoutKey.key, "genkey");
 
   // Persisted shape keeps readerLang and drops transient companion/pending/quote/ask.
   const persistedReader = stripTab(openedReader);
