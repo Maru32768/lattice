@@ -16,6 +16,16 @@ import { useDirty } from "../lib/dirty";
 const KEYS = { openai: ["OpenAI", "OPENAI_API_KEY"], gemini: ["Gemini", "GEMINI_API_KEY"], anthropic: ["Anthropic", "ANTHROPIC_API_KEY"] } as const;
 const EMPTY_HEALTH: ProviderHealth[] = [];
 
+function withApiKeySource(prev: LlmSettings, kind: keyof typeof KEYS, source: KeySource): LlmSettings {
+  if (kind === "openai") {
+    return { ...prev, openai_key: source };
+  }
+  if (kind === "gemini") {
+    return { ...prev, gemini_key: source };
+  }
+  return { ...prev, anthropic_key: source };
+}
+
 interface Slot extends Omit<EntryChoice, "kind"> {
   /** Stable key for drag and drop. */
   id: number;
@@ -286,9 +296,7 @@ export function ModelSettings() {
                     void run(
                       async () => {
                         await commitMutation(api.setApiKey(kind, sentKey));
-                        queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) =>
-                          prev ? { ...prev, [`${kind}_key`]: "stored" as KeySource } : prev,
-                        );
+                        queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) => (prev ? withApiKeySource(prev, kind, "stored") : prev));
                         setKeys((k) => (k[kind] === sentKey ? { ...k, [kind]: "" } : k));
                       },
                       t("modelSettings.keySaved", { label }),
@@ -339,7 +347,7 @@ export function ModelSettings() {
             void run(
               async () => {
                 await commitMutation(api.setApiKey(kind, null));
-                queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) => (prev ? { ...prev, [`${kind}_key`]: null } : prev));
+                queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) => (prev ? withApiKeySource(prev, kind, null) : prev));
               },
               t("modelSettings.keyDeleted", { label: KEYS[kind][0] }),
             );

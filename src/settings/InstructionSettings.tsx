@@ -59,6 +59,7 @@ export function InstructionSettings({ fields, onSaved }: { fields: (keyof Custom
       sent[key] = text;
       patch[key] = text.trim();
     }
+    let ok = false;
     try {
       // Patch only this block's fields atomically in Rust so concurrent saves across blocks or windows never overwrite each other.
       const merged = await commitMutation(api.setCustomInstructions(patch));
@@ -74,9 +75,12 @@ export function InstructionSettings({ fields, onSaved }: { fields: (keyof Custom
         return next;
       });
       setStatus(t("common.saved"));
-      onSaved?.();
+      ok = true;
     } catch (e) {
       setError(String(e));
+    }
+    if (ok) {
+      onSaved?.();
     }
   }
 
