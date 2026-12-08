@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { api, type DetectedCli } from "../api";
+import { llmSettingsQueryOptions, localClisQueryOptions } from "../queries/settings";
+import { useCommitMutation } from "../queries/provider";
 import { ActionKey, Kbd } from "../ui/Icon";
 import { useCover } from "../ui/Popover";
 import { useT } from "../i18n";
@@ -110,22 +113,13 @@ function SamplePreview() {
 /** Offers a CLI found on PATH as the provider in one click while none was chosen; otherwise points to the settings. */
 function ProviderSetup({ onSettings }: { onSettings: () => void }) {
   const t = useT();
-  const [found, setFound] = useState<DetectedCli | null>(null);
+  const commitMutation = useCommitMutation();
+  const llmQuery = useQuery(llmSettingsQueryOptions());
+  const clisQuery = useQuery(localClisQueryOptions());
+  const [chosenCli, setChosenCli] = useState<DetectedCli | null>(null);
   const [state, setState] = useState<"offer" | "saving" | "done" | "chosen">("offer");
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    Promise.all([api.llmSettings(), api.detectLocalClis()])
-      .then(([llm, clis]) => {
-        if (live && !llm.configured) {
-          setFound(clis[0] ?? null);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
+  const found = chosenCli ?? (llmQuery.data && !llmQuery.data.configured ? (clisQuery.data?.[0] ?? null) : null);
   const link = (
     <button className="linkish" onClick={onSettings}>
       {t("app.setUp")}
@@ -137,6 +131,7 @@ function ProviderSetup({ onSettings }: { onSettings: () => void }) {
   const name = PROVIDERS.find((p) => p.value === found.provider)?.label ?? found.provider;
   const use = async () => {
     setError(null);
+    setChosenCli(found);
     setState("saving");
     try {
       // Another window may have chosen a provider since this screen asked.
@@ -144,7 +139,7 @@ function ProviderSetup({ onSettings }: { onSettings: () => void }) {
         setState("chosen");
         return;
       }
-      await api.setLlmChain([{ kind: found.provider, model: null }]);
+      await commitMutation(api.setLlmChain([{ kind: found.provider, model: null }]));
       setState("done");
     } catch (e) {
       setError(String(e));

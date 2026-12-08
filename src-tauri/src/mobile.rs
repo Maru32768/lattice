@@ -3,6 +3,7 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 
+use lattice_core::changes::{DataChange, Mutated};
 use lattice_core::chat;
 use lattice_core::mobile::{self, Answer, AskKind, Effects, MobileSettings, ServerMode};
 use lattice_core::mobile_publish::{self, SnapshotSettings, SnapshotStatus};
@@ -219,7 +220,7 @@ pub async fn mobile_save(
     mobile_server: State<'_, MobileServer>,
     app: State<'_, App>,
     loc: State<'_, Location>,
-) -> Result<MobileStatus, String> {
+) -> Result<Mutated<MobileStatus>, String> {
     if loc.warning.is_some() {
         return Err(msg!("mobile.fellBack"));
     }
@@ -227,17 +228,24 @@ pub async fn mobile_save(
     apply(&handle).await?;
     // The snapshot names the PC's address, and its page may connect to no other.
     mobile_server.publish_now.notify_one();
-    status(&mobile_server, &app, &loc).await
+    let st = status(&mobile_server, &app, &loc).await?;
+    Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile]))
 }
 
 #[tauri::command]
-pub async fn mobile_regenerate_token(mobile_server: State<'_, MobileServer>, app: State<'_, App>, loc: State<'_, Location>) -> Result<MobileStatus, String> {
+pub async fn mobile_regenerate_token(
+    handle: AppHandle,
+    mobile_server: State<'_, MobileServer>,
+    app: State<'_, App>,
+    loc: State<'_, Location>,
+) -> Result<Mutated<MobileStatus>, String> {
     if loc.warning.is_some() {
         return Err(msg!("mobile.fellBack"));
     }
     mobile::regenerate_token(&app.store)?;
     mobile_server.publish_now.notify_one();
-    status(&mobile_server, &app, &loc).await
+    let st = status(&mobile_server, &app, &loc).await?;
+    Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile]))
 }
 
 #[tauri::command]
@@ -248,7 +256,7 @@ pub async fn mobile_snapshot_save(
     mobile_server: State<'_, MobileServer>,
     app: State<'_, App>,
     loc: State<'_, Location>,
-) -> Result<MobileStatus, String> {
+) -> Result<Mutated<MobileStatus>, String> {
     if loc.warning.is_some() {
         return Err(msg!("mobile.fellBack"));
     }
@@ -256,18 +264,28 @@ pub async fn mobile_snapshot_save(
     let changed = mobile_publish::change(&app.store, settings, abandon, &move |effects| on_applied(&tell, effects)).await;
     // Also after a refusal: a leave that failed halfway has taken the token out, and a full pass puts it back.
     mobile_server.publish_now.notify_one();
-    changed?;
-    status(&mobile_server, &app, &loc).await
+    if let Err(err) = changed {
+        let _ = crate::finish_mutation(&app.store, &handle, (), vec![DataChange::Mobile]);
+        return Err(err);
+    }
+    let st = status(&mobile_server, &app, &loc).await?;
+    Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile]))
 }
 
 #[tauri::command]
-pub async fn mobile_publish_now(mobile_server: State<'_, MobileServer>, app: State<'_, App>, loc: State<'_, Location>) -> Result<MobileStatus, String> {
+pub async fn mobile_publish_now(
+    handle: AppHandle,
+    mobile_server: State<'_, MobileServer>,
+    app: State<'_, App>,
+    loc: State<'_, Location>,
+) -> Result<Mutated<MobileStatus>, String> {
     if loc.warning.is_some() {
         return Err(msg!("mobile.fellBack"));
     }
     mobile_publish::clear_rejected(&app.store)?;
     mobile_server.publish_now.notify_one();
-    status(&mobile_server, &app, &loc).await
+    let st = status(&mobile_server, &app, &loc).await?;
+    Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile]))
 }
 
 /// Runs the snapshot's schedule for this app's library.
@@ -318,8 +336,9 @@ pub async fn mobile_tailscale(app: State<'_, App>) -> Result<TailscaleStatus, St
 
 /// Turns that forwarding on or off. Only on the reader's press: it changes Tailscale's own settings, which outlive the app.
 #[tauri::command]
-pub async fn mobile_tailscale_serve(on: bool, app: State<'_, App>) -> Result<TailscaleStatus, String> {
+pub async fn mobile_tailscale_serve(on: bool, handle: AppHandle, app: State<'_, App>) -> Result<Mutated<TailscaleStatus>, String> {
     let port = mobile::settings(&app.store)?.port;
     tailscale::serve(port, on).await?;
-    Ok(tailscale::status(port).await)
+    let st = tailscale::status(port).await;
+    Ok(crate::finish_mutation(&app.store, &handle, st, vec![DataChange::Mobile]))
 }

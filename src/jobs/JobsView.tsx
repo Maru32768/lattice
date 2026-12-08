@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type JobIssue, type JobOverview, type JobState, type ProviderHealth } from "../api";
 import { listenBroadcast } from "../queries/events";
+import { llmHealthQueryOptions, settingsKeys } from "../queries/settings";
 import { ProviderHealthNotice } from "../settings/ProviderHealth";
 import { relTime } from "../lib/time";
 import { InfoTip } from "../ui/InfoTip";
@@ -32,6 +34,7 @@ const STATES: { state: JobState; label: PlainKey; tone: string }[] = [
 ];
 const MAX_ATTEMPTS = 5;
 const POLL_MS = 10_000;
+const EMPTY_HEALTH: ProviderHealth[] = [];
 
 const typeLabel = (type: string, t: T) => {
   const label = TYPES.find((x) => x.type === type)?.label;
@@ -44,13 +47,21 @@ const time = (s: string | null, t: T) => (s ? new Date(s).toLocaleString(locale(
 /** `onChanged`: after a retry or cancel, for the sidebar's failure count. */
 export function JobsView({ onChanged }: { onChanged: () => void }) {
   const t = useT();
+  const queryClient = useQueryClient();
+  const healthQuery = useQuery(llmHealthQueryOptions());
+  const health = healthQuery.data ?? EMPTY_HEALTH;
   const [data, setData] = useState<JobOverview | null>(null);
-  const [health, setHealth] = useState<ProviderHealth[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [only, setOnly] = useState<string | null>(null);
 
-  const load = () => Promise.all([api.jobOverview().then(setData), api.llmHealth().then(setHealth)]).catch((e: unknown) => setError(String(e)));
+  const load = () => {
+    void queryClient.invalidateQueries({ queryKey: settingsKeys.llmHealth() });
+    return api
+      .jobOverview()
+      .then(setData)
+      .catch((e: unknown) => setError(String(e)));
+  };
   const reload = useEffectEvent(() => void load());
   // Jobs report every article; coalesce reloads. The poll catches backoffs that expire silently.
   useEffect(() => {

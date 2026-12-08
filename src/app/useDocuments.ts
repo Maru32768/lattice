@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { api, browser, isPdfPage, type ArticleView } from "../api";
+import { fireAndForget } from "../lib/fireAndForget";
 import { forgetOpened } from "../browser/BrowserView";
 import {
   activeTab,
@@ -113,7 +114,7 @@ export function useDocuments() {
     onPage(tab, (l, t) => navigated(l, t.id, { url, loading, canGoBack, canGoForward }));
     const t = pageByKey(layout, tab);
     if (!loading && t) {
-      void refreshSaved(t.id, url);
+      fireAndForget(refreshSaved(t.id, url));
     }
   });
   /** Where a saved article's page is being read (null: at its top), for the Reader and the page opened again. Only once `saved` is known to name this page. */
@@ -165,7 +166,7 @@ export function useDocuments() {
     .sort((a, b) => a - b)
     .join(",");
   useEffect(() => {
-    api.setArticlesOnScreen(onScreenKey ? onScreenKey.split(",").map(Number) : []).catch(() => {});
+    fireAndForget(api.setArticlesOnScreen(onScreenKey ? onScreenKey.split(",").map(Number) : []));
   }, [onScreenKey]);
 
   // Tabs that closed give up their webview.
@@ -175,13 +176,13 @@ export function useDocuments() {
     const ids = pageKey ? pageKey.split(",") : [];
     for (const id of prevPages.current) {
       if (!ids.includes(id)) {
-        browser.close(id).catch(() => {});
+        fireAndForget(browser.close(id));
       }
     }
     prevPages.current = ids;
   }, [pageKey]);
   // The UI has just started: after a reload whose layout lost a tab, that tab's webview is still in this window, on screen with no tab.
-  const retainPages = useEffectEvent(() => void browser.retain(pageKey ? pageKey.split(",") : []).catch(() => {}));
+  const retainPages = useEffectEvent(() => fireAndForget(browser.retain(pageKey ? pageKey.split(",") : [])));
   useEffect(() => retainPages(), []);
 
   /** The tab leaves this window with its webview, which is not closed: the next window attaches it. */

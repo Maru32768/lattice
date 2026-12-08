@@ -1,5 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { r2, type R2Settings, type R2Status } from "../api";
+import { r2StatusQueryOptions, settingsKeys } from "../queries/settings";
+import { useCommitMutation } from "../queries/provider";
 import { SetRow, Switch } from "../ui/SetRow";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { locale, useT } from "../i18n";
@@ -19,53 +22,30 @@ const formOf = (s: R2Status): R2Settings => ({
 /** Settings section for the automatic Cloudflare R2 backup. */
 export function R2BackupSection() {
   const t = useT();
-  const [status, setStatus] = useState<R2Status | null>(null);
-  const [form, setForm] = useState<R2Settings | null>(null);
+  const queryClient = useQueryClient();
+  const commitMutation = useCommitMutation();
+  // A backup started by the scheduler or the button can take minutes; follow it until it ends.
+  const r2Query = useQuery({
+    ...r2StatusQueryOptions(),
+    refetchInterval: (query) => (query.state.data?.running ? 3000 : false),
+  });
+  const status = r2Query.data ?? null;
+  const loadError = r2Query.error != null ? String(r2Query.error) : null;
+  const [formDraft, setFormDraft] = useState<R2Settings | null>(null);
+  const form = formDraft ?? (status ? formOf(status) : null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deletingSecret, setDeletingSecret] = useState(false);
-
-  async function reload(resetForm: boolean) {
-    const s = await r2.status();
-    setStatus(s);
-    if (resetForm) {
-      setForm(formOf(s));
-    }
-  }
-
-  useEffect(() => {
-    r2.status()
-      .then((s) => {
-        setStatus(s);
-        setForm(formOf(s));
-      })
-      .catch((e: unknown) => setError(String(e)));
-  }, []);
-
-  // A backup started by the scheduler or the button can take minutes; follow it until it ends.
-  useEffect(() => {
-    if (!status?.running) {
-      return;
-    }
-    const t = setInterval(
-      () =>
-        r2
-          .status()
-          .then(setStatus)
-          .catch(() => {}),
-      3000,
-    );
-    return () => clearInterval(t);
-  }, [status?.running]);
 
   async function save() {
     if (!form) {
       return;
     }
     setError(null);
+    const sent = formDraft;
     try {
-      await r2.save(form);
-      await reload(true);
+      await commitMutation(r2.save(form));
+      setFormDraft((cur) => (cur === sent ? null : cur));
       setMessage(t("r2BackupSection.saved"));
     } catch (e) {
       setError(String(e));
@@ -74,9 +54,10 @@ export function R2BackupSection() {
 
   async function clearSecret() {
     setError(null);
+    const sent = formDraft;
     try {
-      await r2.clearSecret();
-      await reload(true);
+      await commitMutation(r2.clearSecret());
+      setFormDraft((cur) => (cur === sent ? null : cur));
       setMessage(t("r2BackupSection.secretDeleted"));
     } catch (e) {
       setError(String(e));
@@ -86,27 +67,28 @@ export function R2BackupSection() {
   async function backupNow() {
     setError(null);
     setMessage(t("r2BackupSection.backingUpToR2"));
-    const poll = setTimeout(() => reload(false).catch(() => {}), 500);
+    const poll = setTimeout(() => void queryClient.invalidateQueries({ queryKey: settingsKeys.r2() }), 500);
     try {
-      setMessage(t("r2BackupSection.uploaded", { x: await r2.backupNow() }));
+      setMessage(t("r2BackupSection.uploaded", { x: await commitMutation(r2.backupNow()) }));
     } catch (e) {
       setMessage(null);
       setError(String(e));
     }
     clearTimeout(poll);
-    await reload(false).catch(() => {});
+    void queryClient.invalidateQueries({ queryKey: settingsKeys.r2() });
   }
 
   useDirty(!!status && !!form && JSON.stringify(form) !== JSON.stringify(formOf(status)));
 
+  const shownError = error ?? loadError;
   if (!form) {
-    return error ? (
+    return shownError ? (
       <p className="msg error-text" role="alert">
-        {t.msg(error)}
+        {t.msg(shownError)}
       </p>
     ) : null;
   }
-  const edit = (patch: Partial<R2Settings>) => setForm({ ...form, ...patch });
+  const edit = (patch: Partial<R2Settings>) => setFormDraft({ ...form, ...patch });
   const text = (id: string, key: "account_id" | "bucket" | "access_key_id", placeholder?: string) => (
     <input id={id} className="input sm mono" value={form[key]} onChange={(e) => edit({ [key]: e.target.value })} placeholder={placeholder} spellCheck={false} />
   );
@@ -195,9 +177,9 @@ export function R2BackupSection() {
           {message}
         </p>
       )}
-      {error && (
+      {shownError && (
         <p role="alert" className="msg error-text">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
       {deletingSecret && (

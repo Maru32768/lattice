@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
 import { SetRow, Switch } from "../ui/SetRow";
-import { api } from "../api";
+import { api, type Mutated } from "../api";
+import { autostartQueryOptions, closeToTrayQueryOptions, taskbarBadgeQueryOptions } from "../queries/settings";
+import { useCommitMutation } from "../queries/provider";
 import { useT, type PlainKey } from "../i18n";
 
 export function TaskbarSettings() {
@@ -11,7 +14,7 @@ export function TaskbarSettings() {
         title="taskbarSettings.autostart"
         desc="taskbarSettings.autostartDesc"
         initial={false}
-        load={api.autostart}
+        options={autostartQueryOptions()}
         save={api.setAutostart}
       />
       <Toggle
@@ -19,7 +22,7 @@ export function TaskbarSettings() {
         title="taskbarSettings.tray"
         desc="taskbarSettings.trayDesc"
         initial={false}
-        load={api.closeToTray}
+        options={closeToTrayQueryOptions()}
         save={api.setCloseToTray}
       />
       <Toggle
@@ -27,56 +30,54 @@ export function TaskbarSettings() {
         title="taskbarSettings.badge"
         desc="taskbarSettings.badgeDesc"
         initial={true}
-        load={api.taskbarBadge}
+        options={taskbarBadgeQueryOptions()}
         save={api.setTaskbarBadge}
       />
     </div>
   );
 }
 
-function Toggle({
+function Toggle<K extends QueryKey>({
   id,
   title,
   desc,
   initial,
-  load,
+  options,
   save,
 }: {
   id: string;
   title: PlainKey;
   desc: PlainKey;
   initial: boolean;
-  load: () => Promise<boolean>;
-  save: (on: boolean) => Promise<void>;
+  options: UseQueryOptions<boolean, Error, boolean, K>;
+  save: (on: boolean) => Promise<Mutated<null>>;
 }) {
   const t = useT();
-  const [on, setOn] = useState(initial);
+  const commitMutation = useCommitMutation();
+  const query = useQuery(options);
+  const on = query.data ?? initial;
+  const loaded = query.data !== undefined;
+  const loadError = query.error != null ? String(query.error) : null;
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    load()
-      .then(setOn)
-      .catch((e: unknown) => setError(String(e)));
-  }, [load]);
-
   async function toggle(value: boolean) {
-    setOn(value);
     setError(null);
     try {
-      await save(value);
+      await commitMutation(save(value));
     } catch (e) {
       setError(String(e));
     }
   }
 
+  const shownError = error ?? loadError;
   return (
     <>
       <SetRow title={t(title)} htmlFor={id} desc={t(desc)}>
-        <Switch id={id} checked={on} onChange={toggle} />
+        <Switch id={id} checked={on} disabled={!loaded} onChange={toggle} />
       </SetRow>
-      {error && (
+      {shownError && (
         <p className="msg error-text" role="alert">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
     </>

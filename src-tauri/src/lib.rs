@@ -134,8 +134,9 @@ fn log_ui_error(message: String) {
 }
 
 #[tauri::command(async)]
-fn set_auto_render(app: State<'_, App>, on: bool) -> Result<(), String> {
-    render::set_auto(&app.store, on)
+fn set_auto_render(handle: tauri::AppHandle, app: State<'_, App>, on: bool) -> Result<Mutated<()>, String> {
+    render::set_auto(&app.store, on)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
 }
 
 /// The display language (G51), chosen in the UI; the backend reads it for native dialog titles and
@@ -418,12 +419,12 @@ fn get_image_settings(app: State<'_, App>) -> Result<images::ImageSettings, Stri
 
 /// Switching saving on also queues the articles whose images were never tried.
 #[tauri::command(async)]
-fn set_image_settings(app: State<'_, App>, settings: images::ImageSettings) -> Result<(), String> {
+fn set_image_settings(handle: tauri::AppHandle, app: State<'_, App>, settings: images::ImageSettings) -> Result<Mutated<()>, String> {
     images::set_settings(&app.store, settings)?;
     if images::enqueue_missing(&app.store)? > 0 {
         app.wake_net.iter().for_each(|w| w.notify_one());
     }
-    Ok(())
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
 }
 
 #[tauri::command(async)]
@@ -432,8 +433,9 @@ fn get_network_settings(app: State<'_, App>) -> Result<network::NetworkSettings,
 }
 
 #[tauri::command(async)]
-fn set_network_settings(app: State<'_, App>, settings: network::NetworkSettings) -> Result<(), String> {
-    app.providers.http.set_settings(&app.store, &settings)
+fn set_network_settings(handle: tauri::AppHandle, app: State<'_, App>, settings: network::NetworkSettings) -> Result<Mutated<()>, String> {
+    app.providers.http.set_settings(&app.store, &settings)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
 }
 
 #[tauri::command(async)]
@@ -493,8 +495,9 @@ fn get_auto_classify(app: State<'_, App>) -> Result<bool, String> {
 }
 
 #[tauri::command(async)]
-fn set_auto_classify(app: State<'_, App>, on: bool) -> Result<(), String> {
-    classify::set_auto(&app.store, on)
+fn set_auto_classify(handle: tauri::AppHandle, app: State<'_, App>, on: bool) -> Result<Mutated<()>, String> {
+    classify::set_auto(&app.store, on)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
 }
 
 #[tauri::command(async)]
@@ -535,8 +538,9 @@ fn get_auto_translate(app: State<'_, App>) -> Result<bool, String> {
 }
 
 #[tauri::command(async)]
-fn set_auto_translate(app: State<'_, App>, on: bool) -> Result<(), String> {
-    translate::set_auto(&app.store, on)
+fn set_auto_translate(handle: tauri::AppHandle, app: State<'_, App>, on: bool) -> Result<Mutated<()>, String> {
+    translate::set_auto(&app.store, on)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::TranslationSettings]))
 }
 
 #[tauri::command(async)]
@@ -545,8 +549,9 @@ fn get_auto_translate_own_language(app: State<'_, App>) -> Result<bool, String> 
 }
 
 #[tauri::command(async)]
-fn set_auto_translate_own_language(app: State<'_, App>, on: bool) -> Result<(), String> {
-    translate::set_auto_own_language(&app.store, on)
+fn set_auto_translate_own_language(handle: tauri::AppHandle, app: State<'_, App>, on: bool) -> Result<Mutated<()>, String> {
+    translate::set_auto_own_language(&app.store, on)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::TranslationSettings]))
 }
 
 /// 翻訳しないサイト, one host per line.
@@ -557,11 +562,11 @@ fn get_page_translate_skip_sites(app: State<'_, App>) -> Result<String, String> 
 
 /// Returns the hosts as stored (a pasted URL becomes its host).
 #[tauri::command(async)]
-fn set_page_translate_skip_sites(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, text: String) -> Result<String, String> {
+fn set_page_translate_skip_sites(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, text: String) -> Result<Mutated<String>, String> {
     let sites = translate::set_page_skip_sites(&app.store, &text)?;
     let shown = sites.join("\n");
     browser.set_skip_sites(&handle, sites)?;
-    Ok(shown)
+    Ok(finish_mutation(&app.store, &handle, shown, vec![DataChange::TranslationSettings]))
 }
 
 #[tauri::command(async)]
@@ -570,8 +575,9 @@ fn get_translate_parallel(app: State<'_, App>) -> Result<usize, String> {
 }
 
 #[tauri::command(async)]
-fn set_translate_parallel(app: State<'_, App>, n: usize) -> Result<(), String> {
-    translate::set_parallel(&app.store, n)
+fn set_translate_parallel(handle: tauri::AppHandle, app: State<'_, App>, n: usize) -> Result<Mutated<()>, String> {
+    translate::set_parallel(&app.store, n)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::TranslationSettings]))
 }
 
 #[tauri::command(async)]
@@ -580,8 +586,9 @@ fn get_translate_keep_terms(app: State<'_, App>) -> Result<bool, String> {
 }
 
 #[tauri::command(async)]
-fn set_translate_keep_terms(app: State<'_, App>, on: bool) -> Result<(), String> {
-    translate::set_keep_terms(&app.store, on)
+fn set_translate_keep_terms(handle: tauri::AppHandle, app: State<'_, App>, on: bool) -> Result<Mutated<()>, String> {
+    translate::set_keep_terms(&app.store, on)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::TranslationSettings]))
 }
 
 #[tauri::command(async)]
@@ -590,8 +597,9 @@ fn get_translate_form(app: State<'_, App>) -> Result<Option<segments::Form>, Str
 }
 
 #[tauri::command(async)]
-fn set_translate_form(app: State<'_, App>, form: Option<segments::Form>) -> Result<(), String> {
-    translate::set_form(&app.store, form)
+fn set_translate_form(handle: tauri::AppHandle, app: State<'_, App>, form: Option<segments::Form>) -> Result<Mutated<()>, String> {
+    translate::set_form(&app.store, form)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::TranslationSettings]))
 }
 
 #[tauri::command(async)]
@@ -600,8 +608,9 @@ fn get_translate_engine(app: State<'_, App>) -> Result<translate::EngineSettings
 }
 
 #[tauri::command(async)]
-fn set_translate_engine(app: State<'_, App>, engine: translate::EngineKind, local_url: String) -> Result<String, String> {
-    translate::set_engine(&app.store, engine, &local_url)
+fn set_translate_engine(handle: tauri::AppHandle, app: State<'_, App>, engine: translate::EngineKind, local_url: String) -> Result<Mutated<String>, String> {
+    let stored = translate::set_engine(&app.store, engine, &local_url)?;
+    Ok(finish_mutation(&app.store, &handle, stored, vec![DataChange::TranslationSettings]))
 }
 
 /// The model the translation server at `url` has loaded, or the coded reason it cannot be reached.
@@ -617,8 +626,9 @@ fn get_translate_instructions(app: State<'_, App>) -> Result<String, String> {
 }
 
 #[tauri::command(async)]
-fn set_translate_instructions(app: State<'_, App>, text: String) -> Result<(), String> {
-    translate::set_instructions(&app.store, &text)
+fn set_translate_instructions(handle: tauri::AppHandle, app: State<'_, App>, text: String) -> Result<Mutated<()>, String> {
+    translate::set_instructions(&app.store, &text)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::TranslationSettings]))
 }
 
 #[tauri::command(async)]
@@ -627,11 +637,10 @@ fn get_custom_instructions(app: State<'_, App>) -> Result<instructions::Settings
 }
 
 #[tauri::command(async)]
-fn set_custom_instructions(handle: tauri::AppHandle, app: State<'_, App>, settings: instructions::Settings) -> Result<(), String> {
+fn set_custom_instructions(handle: tauri::AppHandle, app: State<'_, App>, settings: instructions::Settings) -> Result<Mutated<()>, String> {
     instructions::save(&app.store, &settings)?;
     // Changing `profile` affects relevance status and `ArticleRow.relevance_stale`.
-    emit_change(&app.store, &handle, vec![DataChange::Relevance, DataChange::Articles]);
-    Ok(())
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings, DataChange::Relevance, DataChange::Articles]))
 }
 
 /// The built-in prompt the instructions extend: the AI engine's, in the current term mode and style, English to Japanese.
@@ -654,6 +663,12 @@ async fn discover_feeds(app: State<'_, App>, url: String) -> Result<Vec<feeds::C
 
 fn unchanged_mutation<T>(store: &Store, value: T) -> Result<Mutated<T>, String> {
     Ok(Mutated { value, change: ChangeEnvelope { token: store.sync_token().map_err(err)?, changes: Vec::new() } })
+}
+
+pub(crate) fn finish_mutation<T>(store: &Store, handle: &tauri::AppHandle, value: T, changes: Vec<DataChange>) -> Mutated<T> {
+    finish_mutation_with(store, value, changes, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 fn finish_mutation_with<T>(store: &Store, value: T, changes: Vec<DataChange>, emit: impl FnOnce(&ChangeEnvelope)) -> Mutated<T> {
@@ -1911,8 +1926,9 @@ fn get_chat_budget(app: State<'_, App>) -> Result<chat::Budget, String> {
 }
 
 #[tauri::command(async)]
-fn set_chat_budget(app: State<'_, App>, budget: chat::Budget) -> Result<(), String> {
-    chat::set_budget(&app.store, budget)
+fn set_chat_budget(handle: tauri::AppHandle, app: State<'_, App>, budget: chat::Budget) -> Result<Mutated<()>, String> {
+    chat::set_budget(&app.store, budget)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
 }
 
 #[tauri::command(async)]
@@ -1921,8 +1937,9 @@ fn get_auto_summarize(app: State<'_, App>) -> Result<summarize::Auto, String> {
 }
 
 #[tauri::command(async)]
-fn set_auto_summarize(app: State<'_, App>, mode: summarize::Auto) -> Result<(), String> {
-    summarize::set_auto(&app.store, mode)
+fn set_auto_summarize(handle: tauri::AppHandle, app: State<'_, App>, mode: summarize::Auto) -> Result<Mutated<()>, String> {
+    summarize::set_auto(&app.store, mode)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
 }
 
 #[tauri::command(async)]
@@ -2076,14 +2093,15 @@ fn get_autostart(handle: tauri::AppHandle) -> Result<bool, String> {
 }
 
 #[tauri::command(async)]
-fn set_autostart(handle: tauri::AppHandle, on: bool) -> Result<(), String> {
+fn set_autostart(handle: tauri::AppHandle, app: State<'_, App>, on: bool) -> Result<Mutated<()>, String> {
     let launch = handle.autolaunch();
     if on {
         launch.enable()
     } else {
         launch.disable()
     }
-    .map_err(err)
+    .map_err(err)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
 }
 
 /// Fallback chain plus where each API key comes from ("stored" / "env"); never the keys.
@@ -2127,17 +2145,17 @@ fn llm_health(app: State<'_, App>) -> Vec<chain::ProviderHealth> {
 }
 
 #[tauri::command(async)]
-fn set_llm_chain(app: State<'_, App>, chain: Vec<ChainEntry>) -> Result<(), String> {
+fn set_llm_chain(handle: tauri::AppHandle, app: State<'_, App>, chain: Vec<ChainEntry>) -> Result<Mutated<()>, String> {
     chain::save_config(&app.store, chain)?;
     app.providers.llm.set(chain::load(&app.store)?);
-    Ok(())
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::LlmSettings]))
 }
 
 #[tauri::command(async)]
-fn set_api_key(app: State<'_, App>, kind: ProviderKind, key: Option<String>) -> Result<(), String> {
+fn set_api_key(handle: tauri::AppHandle, app: State<'_, App>, kind: ProviderKind, key: Option<String>) -> Result<Mutated<()>, String> {
     chain::set_api_key(&app.store, kind, key.as_deref())?;
     app.providers.llm.set(chain::load(&app.store)?);
-    Ok(())
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::LlmSettings]))
 }
 
 fn backup_dir(app: &App) -> PathBuf {
@@ -2155,8 +2173,9 @@ async fn backup_db(app: State<'_, App>) -> Result<backup::LocalBackup, String> {
 }
 
 #[tauri::command(async)]
-fn set_backup_keep(app: State<'_, App>, keep: u64) -> Result<(), String> {
-    backup::set_keep_generations(&app.store, keep)
+fn set_backup_keep(handle: tauri::AppHandle, app: State<'_, App>, keep: u64) -> Result<Mutated<()>, String> {
+    backup::set_keep_generations(&app.store, keep)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
 }
 
 /// Wakes the runner for `job_type`, or every runner.
@@ -2220,21 +2239,30 @@ fn r2_status(app: State<'_, App>) -> Result<r2::R2Status, String> {
 }
 
 #[tauri::command(async)]
-fn r2_save(app: State<'_, App>, settings: r2::R2Settings) -> Result<(), String> {
-    r2::save(&app.store, settings)
+fn r2_save(handle: tauri::AppHandle, app: State<'_, App>, settings: r2::R2Settings) -> Result<Mutated<()>, String> {
+    r2::save(&app.store, settings)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::R2]))
 }
 
 #[tauri::command(async)]
-fn r2_clear_secret(app: State<'_, App>) -> Result<(), String> {
-    r2::clear_secret(&app.store)
+fn r2_clear_secret(handle: tauri::AppHandle, app: State<'_, App>) -> Result<Mutated<()>, String> {
+    r2::clear_secret(&app.store)?;
+    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::R2]))
 }
 
 #[tauri::command]
-async fn r2_backup_now(app: State<'_, App>, loc: State<'_, Location>) -> Result<String, String> {
+async fn r2_backup_now(handle: tauri::AppHandle, app: State<'_, App>, loc: State<'_, Location>) -> Result<Mutated<String>, String> {
     if loc.warning.is_some() {
         return Err(msg!("r2.fellBack"));
     }
-    r2::backup_now(&app.store, &r2::client(), app.db_path.as_ref(), &backup_dir(&app)).await
+    match r2::backup_now(&app.store, &r2::client(), app.db_path.as_ref(), &backup_dir(&app)).await {
+        Ok(key) => Ok(finish_mutation(&app.store, &handle, key, vec![DataChange::R2])),
+        Err(e) => {
+            // `backup_now` records `last_error` in the store before failing; notify status readers.
+            emit_change(&app.store, &handle, vec![DataChange::R2]);
+            Err(e)
+        }
+    }
 }
 
 const PDF_VIEWER_HTML: &str = include_str!("pdfview.html");

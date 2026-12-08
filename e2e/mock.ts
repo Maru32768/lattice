@@ -26,6 +26,7 @@ import type {
   EngineSettings,
   FeedCandidate,
   FeedFilter,
+  FeedRow,
   FolderRow,
   GroupRow,
   ImageSettings,
@@ -253,6 +254,7 @@ export function createMockBackend(env: MockEnv = {}) {
   let unusedTranslations = 12;
   /** What a Page view translated since: a test sets `window.__moreUnused`. */
   const moreUnused = () => globals.__moreUnused ?? 0;
+  let snapshotPublishReady = false;
   const store = {
     autoRender: true,
     autoClassify: true,
@@ -682,18 +684,25 @@ export function createMockBackend(env: MockEnv = {}) {
     reextract_article: ({ id }: { id: number }): Mutated<number> => mutated(id, [{ kind: "article", id }, { kind: "relevance" }]),
     render_article: ({ id }: { id: number }): Mutated<null> => mutated(null, [{ kind: "article", id }]),
     get_auto_render: (): boolean => store.autoRender,
-    set_auto_render: ({ on }: { on: boolean }) => void (store.autoRender = on),
+    set_auto_render: ({ on }: { on: boolean }): Mutated<null> => {
+      store.autoRender = on;
+      return mutated(null, [{ kind: "settings" }]);
+    },
     log_ui_error: () => {},
     article_image: none,
     favicon: none,
     get_image_settings: (): ImageSettings => store.images,
-    set_image_settings: ({ settings }: { settings: ImageSettings }) => void (store.images = settings),
+    set_image_settings: ({ settings }: { settings: ImageSettings }): Mutated<null> => {
+      store.images = settings;
+      return mutated(null, [{ kind: "settings" }]);
+    },
     get_network_settings: (): NetworkSettings => network,
-    set_network_settings: ({ settings }: { settings: NetworkSettings }) => {
+    set_network_settings: ({ settings }: { settings: NetworkSettings }): Mutated<null> => {
       if ([...settings.allow, ...settings.deny].some((rule) => rule.includes("://"))) {
         reject("network.invalidRule", { rule: [...settings.allow, ...settings.deny].find((rule) => rule.includes("://")) });
       }
       network = settings;
+      return mutated(null, [{ kind: "settings" }]);
     },
     list_articles: ({ filter, sort }: { filter: ArticleFilter; sort: ArticleSort | null }): ArticleRow[] => {
       syncFolders();
@@ -1161,9 +1170,15 @@ export function createMockBackend(env: MockEnv = {}) {
       stickiesChanged(gone.article_id);
     },
     get_chat_budget: (): ChatBudget => store.chatBudget,
-    set_chat_budget: ({ budget }: { budget: ChatBudget }) => void (store.chatBudget = budget),
+    set_chat_budget: ({ budget }: { budget: ChatBudget }): Mutated<null> => {
+      store.chatBudget = budget;
+      return mutated(null, [{ kind: "settings" }]);
+    },
     get_auto_summarize: (): AutoSummarize => store.autoSummarize,
-    set_auto_summarize: ({ mode }: { mode: AutoSummarize }) => void (store.autoSummarize = mode),
+    set_auto_summarize: ({ mode }: { mode: AutoSummarize }): Mutated<null> => {
+      store.autoSummarize = mode;
+      return mutated(null, [{ kind: "settings" }]);
+    },
     chat_messages: ({ threadId }: { threadId: number }): ChatMessage[] => messages.filter((m) => m.thread_id === threadId),
     chat_delete_thread: ({ threadId }: { threadId: number }) => {
       threads.splice(
@@ -1198,11 +1213,20 @@ export function createMockBackend(env: MockEnv = {}) {
       ),
     // Saved unless a test starts from a fresh install (`__e2eLlmUnset`).
     get_llm_settings: (): LlmSettings => ({ ...store.llm, configured: store.llm.configured || !globals.__e2eLlmUnset }),
-    set_llm_chain: ({ chain }: { chain: ChainEntry[] }) => void (store.llm = { ...store.llm, chain, configured: true }),
+    set_llm_chain: ({ chain }: { chain: ChainEntry[] }): Mutated<null> => {
+      store.llm = { ...store.llm, chain, configured: true };
+      return mutated(null, [{ kind: "llm_settings" }]);
+    },
     detect_local_clis: (): DetectedCli[] => globals.__e2eLocalClis ?? [],
-    set_api_key: none,
+    set_api_key: ({ kind, key }: { kind: "openai" | "gemini" | "anthropic"; key: string | null }): Mutated<null> => {
+      store.llm = { ...store.llm, [`${kind}_key`]: key ? "stored" : null };
+      return mutated(null, [{ kind: "llm_settings" }]);
+    },
     backup_db: () => ({ path: "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\backups\\lattice-20261020.db", warning: null }),
-    set_backup_keep: ({ keep }: { keep: number }) => void (store.backupKeep = keep),
+    set_backup_keep: ({ keep }: { keep: number }): Mutated<null> => {
+      store.backupKeep = keep;
+      return mutated(null, [{ kind: "settings" }]);
+    },
     import_urls: ({ text }: { text: string }): Mutated<ImportSummary> => {
       const urls = text.match(/https?:\/\/\S+/g) ?? [];
       const existing = urls.filter((u) => articles.some((a) => a.original_url === u)).length;
@@ -1244,11 +1268,20 @@ export function createMockBackend(env: MockEnv = {}) {
     },
     set_unread_badge: none,
     get_taskbar_badge: (): boolean => store.taskbarBadge,
-    set_taskbar_badge: ({ on }: { on: boolean }) => void (store.taskbarBadge = on),
+    set_taskbar_badge: ({ on }: { on: boolean }): Mutated<null> => {
+      store.taskbarBadge = on;
+      return mutated(null, [{ kind: "settings" }]);
+    },
     get_autostart: (): boolean => store.autostart,
-    set_autostart: ({ on }: { on: boolean }) => void (store.autostart = on),
+    set_autostart: ({ on }: { on: boolean }): Mutated<null> => {
+      store.autostart = on;
+      return mutated(null, [{ kind: "settings" }]);
+    },
     get_close_to_tray: (): boolean => store.closeToTray,
-    set_close_to_tray: ({ on }: { on: boolean }) => void (store.closeToTray = on),
+    set_close_to_tray: ({ on }: { on: boolean }): Mutated<null> => {
+      store.closeToTray = on;
+      return mutated(null, [{ kind: "settings" }]);
+    },
     get_ui_language: (): string | null => store.uiLanguage,
     set_ui_language: ({ lang }: { lang: string }) => void (store.uiLanguage = lang),
     get_ui_prefs: ({ keys }: { keys: string[] }): Record<string, string> =>
@@ -1285,38 +1318,59 @@ export function createMockBackend(env: MockEnv = {}) {
       return mutated(null, [{ kind: "article", id }, { kind: "relevance" }]);
     },
     get_translate_engine: (): EngineSettings => ({ engine: store.translateEngine, local_url: store.translateLocalUrl }),
-    set_translate_engine: ({ engine, localUrl }: { engine: EngineKind; localUrl: string }): string => {
+    set_translate_engine: ({ engine, localUrl }: { engine: EngineKind; localUrl: string }): Mutated<string> => {
       const url = localUrl.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
       if (!/^https?:\/\/[^/]/.test(url)) {
         reject("translate.localUrlInvalid");
       }
       store.translateEngine = engine;
-      return (store.translateLocalUrl = url);
+      store.translateLocalUrl = url;
+      return mutated(url, [{ kind: "translation_settings" }]);
     },
     /** A server runs at the default URL only. */
     check_translate_local: ({ url }: { url: string }): string =>
       url === "http://127.0.0.1:8077" ? "plamo-3-translate" : reject("translate.localUnavailable", { url, detail: "connection refused" }),
     get_translate_keep_terms: (): boolean => store.keepTerms,
-    set_translate_keep_terms: ({ on }: { on: boolean }) => void (store.keepTerms = on),
+    set_translate_keep_terms: ({ on }: { on: boolean }): Mutated<null> => {
+      store.keepTerms = on;
+      return mutated(null, [{ kind: "translation_settings" }]);
+    },
     get_translate_form: (): Form | null => store.translateForm,
-    set_translate_form: ({ form }: { form: Form | null }) => void (store.translateForm = form),
+    set_translate_form: ({ form }: { form: Form | null }): Mutated<null> => {
+      store.translateForm = form;
+      return mutated(null, [{ kind: "translation_settings" }]);
+    },
     get_auto_translate: (): boolean => store.autoTranslate,
-    set_auto_translate: ({ on }: { on: boolean }) => void (store.autoTranslate = on),
+    set_auto_translate: ({ on }: { on: boolean }): Mutated<null> => {
+      store.autoTranslate = on;
+      return mutated(null, [{ kind: "translation_settings" }]);
+    },
     get_auto_translate_own_language: (): boolean => store.autoTranslateOwnLanguage,
-    set_auto_translate_own_language: ({ on }: { on: boolean }) => void (store.autoTranslateOwnLanguage = on),
+    set_auto_translate_own_language: ({ on }: { on: boolean }): Mutated<null> => {
+      store.autoTranslateOwnLanguage = on;
+      return mutated(null, [{ kind: "translation_settings" }]);
+    },
     get_page_translate_skip_sites: (): string => store.pageSkipSites,
-    set_page_translate_skip_sites: ({ text }: { text: string }): string =>
-      (store.pageSkipSites = [...new Set(text.split("\n").map((l) => l.trim().toLowerCase()))].filter(Boolean).join("\n")),
+    set_page_translate_skip_sites: ({ text }: { text: string }): Mutated<string> => {
+      store.pageSkipSites = [...new Set(text.split("\n").map((l) => l.trim().toLowerCase()))].filter(Boolean).join("\n");
+      return mutated(store.pageSkipSites, [{ kind: "translation_settings" }]);
+    },
     get_translate_parallel: (): number => store.translateParallel,
-    set_translate_parallel: ({ n }: { n: number }) => void (store.translateParallel = n),
+    set_translate_parallel: ({ n }: { n: number }): Mutated<null> => {
+      store.translateParallel = n;
+      return mutated(null, [{ kind: "translation_settings" }]);
+    },
     get_translate_instructions: (): string => store.translateInstructions,
-    set_translate_instructions: ({ text }: { text: string }) => void (store.translateInstructions = text),
+    set_translate_instructions: ({ text }: { text: string }): Mutated<null> => {
+      store.translateInstructions = text;
+      return mutated(null, [{ kind: "translation_settings" }]);
+    },
     get_translation_prompt: (): string =>
       "You translate English technical writing into natural Japanese. Keep code, identifiers and product names as they are.",
     get_custom_instructions: (): CustomInstructions => store.custom,
-    set_custom_instructions: ({ settings }: { settings: CustomInstructions }) => {
+    set_custom_instructions: ({ settings }: { settings: CustomInstructions }): Mutated<null> => {
       store.custom = settings;
-      emitDataChange([{ kind: "relevance" }, { kind: "articles" }]);
+      return mutated(null, [{ kind: "settings" }, { kind: "relevance" }, { kind: "articles" }]);
     },
     classify_article: ({ id }: { id: number }): Mutated<null> => mutated(null, [{ kind: "article", id }]),
     classify_unclassified: (): Mutated<number> => {
@@ -1324,7 +1378,10 @@ export function createMockBackend(env: MockEnv = {}) {
       return n > 0 ? mutated(n, [{ kind: "articles" }]) : unchanged(0);
     },
     get_auto_classify: (): boolean => store.autoClassify,
-    set_auto_classify: ({ on }: { on: boolean }) => void (store.autoClassify = on),
+    set_auto_classify: ({ on }: { on: boolean }): Mutated<null> => {
+      store.autoClassify = on;
+      return mutated(null, [{ kind: "settings" }]);
+    },
     relevance_status: (): RelevanceStatus => {
       const done = articles.filter((a) => a.extraction_status === "ok");
       return {
@@ -1570,17 +1627,24 @@ export function createMockBackend(env: MockEnv = {}) {
     tab_drag_held: none,
     tab_drag_release: none,
     r2_status: (): R2Status => store.r2,
-    r2_save: ({ settings }: { settings: R2Settings }) => {
+    r2_save: ({ settings }: { settings: R2Settings }): Mutated<null> => {
       const { secret_access_key: secret, ...rest } = settings;
       store.r2 = { ...store.r2, ...rest, has_secret: store.r2.has_secret || !!secret };
+      return mutated(null, [{ kind: "r2" }]);
     },
-    r2_clear_secret: () => void (store.r2 = { ...store.r2, has_secret: false }),
-    r2_backup_now: (): string => "lattice/2026-10-20T03-00-00Z.db.gz",
+    r2_clear_secret: (): Mutated<null> => {
+      store.r2 = { ...store.r2, has_secret: false };
+      return mutated(null, [{ kind: "r2" }]);
+    },
+    r2_backup_now: (): Mutated<string> => mutated("lattice/2026-10-20T03-00-00Z.db.gz", [{ kind: "r2" }]),
     mobile_tailscale: (): TailscaleStatus => store.tailscale,
-    mobile_tailscale_serve: ({ on }: { on: boolean }): TailscaleStatus => (store.tailscale = { ...store.tailscale, serves_port: on }),
+    mobile_tailscale_serve: ({ on }: { on: boolean }): Mutated<TailscaleStatus> => {
+      store.tailscale = { ...store.tailscale, serves_port: on };
+      return mutated(store.tailscale, [{ kind: "mobile" }]);
+    },
     mobile_status: (): MobileStatus => {
-      // The backend's pass starts after the command returns and ends later: only a later status shows it.
-      if (store.mobile.snapshot.enabled && store.mobile.snapshot.last_publish == null) {
+      // The backend's pass starts after the command returns and ends later: only a later poll (not an immediate refetch) shows it.
+      if (store.mobile.snapshot.enabled && store.mobile.snapshot.last_publish == null && snapshotPublishReady) {
         const url = store.mobile.snapshot.worker_url;
         store.mobile = {
           ...store.mobile,
@@ -1591,13 +1655,13 @@ export function createMockBackend(env: MockEnv = {}) {
       }
       return store.mobile;
     },
-    mobile_save: ({ settings }: { settings: MobileSettings }): MobileStatus => {
+    mobile_save: ({ settings }: { settings: MobileSettings }): Mutated<MobileStatus> => {
       const on = settings.mode !== "off";
       const url = on ? `http://192.168.0.2:${settings.port}/#t=${store.mobileToken}` : null;
       store.mobile = { ...store.mobile, settings, running: on, url, qr: on ? { width: 21, path: "M0 0h1v1h-1z" } : null };
-      return store.mobile;
+      return mutated(store.mobile, [{ kind: "mobile" }]);
     },
-    mobile_snapshot_save: ({ settings, abandon }: { settings: SnapshotSettings; abandon: boolean }): MobileStatus => {
+    mobile_snapshot_save: ({ settings, abandon }: { settings: SnapshotSettings; abandon: boolean }): Mutated<MobileStatus> => {
       // A bucket nothing reaches any more (named so in the tests): leaving it fails unless the reader gives it up.
       if (store.mobile.snapshot.bucket === "unreachable" && store.mobile.snapshot.enabled && !settings.enabled && !abandon) {
         throw '{"code":"mobile.leaveFailed","params":{"error":"R2 HTTP 403 Forbidden"}}';
@@ -1607,20 +1671,24 @@ export function createMockBackend(env: MockEnv = {}) {
       if (settings.enabled && !(settings.account_id && settings.bucket && settings.access_key_id && has_secret && settings.worker_url)) {
         throw '{"code":"mobile.snapshotIncomplete","params":{}}';
       }
+      snapshotPublishReady = false;
+      setTimeout(() => {
+        snapshotPublishReady = true;
+      }, 200);
       store.mobile = {
         ...store.mobile,
         snapshot: { ...store.mobile.snapshot, ...rest, has_secret, last_publish: null },
         snapshot_url: null,
         snapshot_qr: null,
       };
-      return store.mobile;
+      return mutated(store.mobile, [{ kind: "mobile" }]);
     },
-    mobile_publish_now: (): MobileStatus => store.mobile,
-    mobile_regenerate_token: (): MobileStatus => {
+    mobile_publish_now: (): Mutated<MobileStatus> => mutated(store.mobile, [{ kind: "mobile" }]),
+    mobile_regenerate_token: (): Mutated<MobileStatus> => {
       store.mobileToken = `${store.mobileToken}x`;
       const url = store.mobile.url && `http://192.168.0.2:${store.mobile.settings.port}/#t=${store.mobileToken}`;
       store.mobile = { ...store.mobile, url };
-      return store.mobile;
+      return mutated(store.mobile, [{ kind: "mobile" }]);
     },
     mcp_status: (): McpStatus => store.mcp,
     mcp_approvals: (): McpApproval[] => store.mcpApprovals,
@@ -1628,7 +1696,7 @@ export function createMockBackend(env: MockEnv = {}) {
     mcp_answer: ({ id }: { id: number; allow: boolean }) => {
       store.mcpApprovals = store.mcpApprovals.filter((a) => a.id !== id);
     },
-    mcp_edit: ({ edit }: { edit: McpEdit }): McpEdited => {
+    mcp_edit: ({ edit }: { edit: McpEdit }): Mutated<McpEdited> => {
       const regs = store.mcp.registrations;
       const target = edit.kind === "create" ? edit.target : regs.find((r) => "id" in edit && r.id === edit.id)?.target;
       const { agent, copy, remove } = MCP_TARGETS[target ?? "other"];
@@ -1663,10 +1731,11 @@ export function createMockBackend(env: MockEnv = {}) {
           store.mcp = { ...store.mcp, registrations: regs.filter((r) => r.id !== edit.id) };
           break;
       }
-      if (!agent || edit.kind === "set_role") {
-        return { status: store.mcp, agent: null };
-      }
-      return { status: store.mcp, agent: store.mcpAgentError ? { kind: "failed", error: store.mcpAgentError } : { kind: "written" } };
+      const edited: McpEdited =
+        !agent || edit.kind === "set_role"
+          ? { status: store.mcp, agent: null }
+          : { status: store.mcp, agent: store.mcpAgentError ? { kind: "failed", error: store.mcpAgentError } : { kind: "written" } };
+      return mutated(edited, [{ kind: "mcp" }]);
     },
     pick_data_dir: () => null,
     open_data_dir: none,

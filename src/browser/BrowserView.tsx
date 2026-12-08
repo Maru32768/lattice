@@ -17,6 +17,7 @@ import { useT, type T } from "../i18n";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { NEW_SITE_PROFILE, samePage, siteToRegister } from "../library/studySites";
 import { useCommitMutation } from "../queries/provider";
+import { fireAndForget } from "../lib/fireAndForget";
 
 /** The `seq` each tab's webview (by key) was last told to open: a tab shown again is not reloaded. */
 const opened = new Map<string, number>();
@@ -281,7 +282,8 @@ export function BrowserView({
       sent.current = JSON.stringify(b);
       // Narrow panes hide `.page-host` with `display: none` while a side panel covers it; hide the native webview too.
       if (!b.width || !b.height) {
-        return void browser.hide(id).catch(() => {});
+        fireAndForget(browser.hide(id));
+        return;
       }
       const exists = await browser.setBounds(id, b).catch(() => true); // also re-shows it
       // Evicted while hidden: the tab reopens its URL.
@@ -335,7 +337,7 @@ export function BrowserView({
     // At once and with no still: nothing shows where it was, and until it hides it lies over the pane that grew.
     if (hidden) {
       pageDrawn(id, null);
-      browser.hide(id).catch(() => {});
+      fireAndForget(browser.hide(id));
       return;
     }
     if (!covered) {
@@ -412,7 +414,7 @@ export function BrowserView({
       leaving.add(id);
       queueMicrotask(() => {
         if (leaving.delete(id)) {
-          browser.hide(id).catch(() => {});
+          fireAndForget(browser.hide(id));
         }
       });
     };
@@ -449,7 +451,7 @@ export function BrowserView({
     }
     captured.current = k;
     // Unasked for, so it fails quietly: a page that does not answer (busy, too large) is kept on a later visit.
-    commitMutation(api.captureSitePage(id, siteId)).catch(() => {});
+    fireAndForget(commitMutation(api.captureSitePage(id, siteId)));
   }, [id, loading, url, siteId, pdf, commitMutation]);
   const siteAct = (task: Promise<Mutated<unknown>>) => void commitMutation(task).catch((e: unknown) => onError(String(e)));
   const register = siteToRegister(url);

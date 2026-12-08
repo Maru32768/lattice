@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { api, r2 } from "../api";
+import { Fragment, useEffect, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { llmSettingsQueryOptions, r2StatusQueryOptions } from "../queries/settings";
 import { ModelSettings } from "./ModelSettings";
 import { TranslationSettings } from "./TranslationSettings";
 import { InstructionSettings } from "./InstructionSettings";
@@ -115,18 +116,11 @@ export function SettingsView({
   onOpenUrl: (url: string) => void;
 }) {
   const t = useT();
-  const [counts, setCounts] = useState<{ models?: number; r2Failed?: boolean }>({});
+  const llmQuery = useQuery(llmSettingsQueryOptions());
+  const r2Query = useQuery(r2StatusQueryOptions());
+  const models = llmQuery.data?.chain.length;
+  const r2Failed = Boolean(r2Query.data?.last_error);
 
-  // Re-read on every switch so a count edited in one section shows when leaving it.
-  useEffect(() => {
-    void Promise.allSettled([api.llmSettings(), r2.status()]).then(([llm, r2s]) =>
-      setCounts({
-        models: llm.status === "fulfilled" ? llm.value.chain.length : undefined,
-        r2Failed: r2s.status === "fulfilled" && !!r2s.value.last_error,
-      }),
-    );
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the section is the trigger, not an input
-  }, [section]);
   useEffect(() => {
     const el = block ? document.getElementById(`stg-${block}`) : null;
     const body = el?.parentElement;
@@ -155,8 +149,8 @@ export function SettingsView({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `ask` asks again for the same block
   }, [block, ask]);
   const badges: Partial<Record<SettingsSection, ReactNode>> = {
-    ai: counts.models != null ? t("settingsView.models", { length: counts.models }) : null,
-    data: counts.r2Failed ? <span className="error-text">{t("common.error")}</span> : null,
+    ai: models != null ? t("settingsView.models", { length: models }) : null,
+    data: r2Failed ? <span className="error-text">{t("common.error")}</span> : null,
   };
 
   return (

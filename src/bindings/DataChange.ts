@@ -2,6 +2,5 @@
 
 /**
  * Semantic domain change carried in responses and events.
- * Future slices (1d) extend this enum with operational settings.
  */
-export type DataChange = { "kind": "vocab" } | { "kind": "feeds" } | { "kind": "feed_folders" } | { "kind": "feed_icon", id: number, } | { "kind": "article", id: number, } | { "kind": "articles" } | { "kind": "articles_deleted", ids: Array<number>, } | { "kind": "tags" } | { "kind": "groups" } | { "kind": "workbenches" } | { "kind": "study_sites" } | { "kind": "relevance" };
+export type DataChange = { "kind": "vocab" } | { "kind": "feeds" } | { "kind": "feed_folders" } | { "kind": "feed_icon", id: number, } | { "kind": "article", id: number, } | { "kind": "articles" } | { "kind": "articles_deleted", ids: Array<number>, } | { "kind": "tags" } | { "kind": "groups" } | { "kind": "workbenches" } | { "kind": "study_sites" } | { "kind": "relevance" } | { "kind": "settings" } | { "kind": "llm_settings" } | { "kind": "translation_settings" } | { "kind": "r2" } | { "kind": "mobile" } | { "kind": "mcp" };

@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { SetRow } from "../ui/SetRow";
 import { api, type ChatBudget } from "../api";
 import { SEND_KEYS, setSendKey, useSendKey, type SendKey } from "../chat/sendKey";
+import { chatBudgetQueryOptions } from "../queries/settings";
+import { useCommitMutation } from "../queries/provider";
 import { useT, type PlainKey } from "../i18n";
 
 // Sizes mirror `chat::Budget::limits` (context characters per question).
@@ -19,31 +22,28 @@ const SEND_LABELS: Record<SendKey, PlainKey> = {
 
 export function ChatSettings() {
   const t = useT();
+  const commitMutation = useCommitMutation();
   const sendKey = useSendKey();
-  const [budget, setBudget] = useState<ChatBudget>("standard");
+  const budgetQuery = useQuery(chatBudgetQueryOptions());
+  const budget = budgetQuery.data ?? "standard";
+  const loaded = budgetQuery.data !== undefined;
+  const loadError = budgetQuery.error != null ? String(budgetQuery.error) : null;
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    api
-      .chatBudget()
-      .then(setBudget)
-      .catch((e: unknown) => setError(String(e)));
-  }, []);
-
   async function save(b: ChatBudget) {
-    setBudget(b);
     setError(null);
     try {
-      await api.setChatBudget(b);
+      await commitMutation(api.setChatBudget(b));
     } catch (e) {
       setError(String(e));
     }
   }
 
+  const shownError = error ?? loadError;
   return (
     <div className="grp">
       <SetRow title={t("chatSettings.budget")} htmlFor="chat-budget" desc={t("chatSettings.budgetDesc")}>
-        <select id="chat-budget" className="select" value={budget} onChange={(e) => void save(e.target.value as ChatBudget)}>
+        <select id="chat-budget" className="select" value={budget} disabled={!loaded} onChange={(e) => void save(e.target.value as ChatBudget)}>
           {BUDGETS.map((b) => (
             <option key={b.id} value={b.id}>
               {t(b.label)}
@@ -60,9 +60,9 @@ export function ChatSettings() {
           ))}
         </select>
       </SetRow>
-      {error && (
+      {shownError && (
         <p className="msg error-text" role="alert">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
     </div>

@@ -1,34 +1,36 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { SetRow, Switch } from "../ui/SetRow";
 import { api, type ImageSettings as Value } from "../api";
+import { imageSettingsQueryOptions } from "../queries/settings";
+import { useCommitMutation } from "../queries/provider";
 import { useT } from "../i18n";
+
+const DEFAULT_VALUE: Value = { save: true, max_mb: 5 };
 
 export function ImageSettings() {
   const t = useT();
-  const [value, setValue] = useState<Value>({ save: true, max_mb: 5 });
+  const commitMutation = useCommitMutation();
+  const imageQuery = useQuery(imageSettingsQueryOptions());
+  const value = imageQuery.data ?? DEFAULT_VALUE;
+  const loaded = imageQuery.data !== undefined;
+  const loadError = imageQuery.error != null ? String(imageQuery.error) : null;
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    api
-      .imageSettings()
-      .then(setValue)
-      .catch((e: unknown) => setError(String(e)));
-  }, []);
-
   async function save(next: Value) {
-    setValue(next);
     setError(null);
     try {
-      await api.setImageSettings(next);
+      await commitMutation(api.setImageSettings(next));
     } catch (e) {
       setError(String(e));
     }
   }
 
+  const shownError = error ?? loadError;
   return (
     <div className="grp">
       <SetRow title={t("imageSettings.save")} htmlFor="save-images" desc={t("imageSettings.saveDesc")}>
-        <Switch id="save-images" checked={value.save} onChange={(on) => save({ ...value, save: on })} />
+        <Switch id="save-images" checked={value.save} disabled={!loaded} onChange={(on) => save({ ...value, save: on })} />
       </SetRow>
       <SetRow title={t("imageSettings.maxMb")} htmlFor="image-max" desc={t("imageSettings.maxMbDesc")}>
         <input
@@ -38,13 +40,14 @@ export function ImageSettings() {
           min={1}
           max={20}
           value={value.max_mb}
+          disabled={!loaded}
           onChange={(e) => save({ ...value, max_mb: Number(e.target.value) })}
         />
         <span className="muted">MB</span>
       </SetRow>
-      {error && (
+      {shownError && (
         <p className="msg error-text" role="alert">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
     </div>

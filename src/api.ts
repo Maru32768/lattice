@@ -109,16 +109,16 @@ export const api = {
   /** Re-saves the article from its page as rendered in a hidden webview (background job). */
   renderArticle: (id: number) => invoke<Mutated<null>>("render_article", { id }),
   autoRender: () => invoke<boolean>("get_auto_render"),
-  setAutoRender: (on: boolean) => invoke<void>("set_auto_render", { on }),
+  setAutoRender: (on: boolean) => invoke<Mutated<null>>("set_auto_render", { on }),
   logUiError: (message: string) => invoke<void>("log_ui_error", { message }),
   /** The stored image of an image block as a data: URL; null while not downloaded or not stored. */
   articleImage: (blockId: number) => invoke<string | null>("article_image", { blockId }),
   /** A site's icon as a data: URL; null while not fetched (a fetch is queued; `favicon-changed` follows) or when it has none. */
   favicon: (domain: string) => invoke<string | null>("favicon", { domain }),
   imageSettings: () => invoke<ImageSettings>("get_image_settings"),
-  setImageSettings: (settings: ImageSettings) => invoke<void>("set_image_settings", { settings }),
+  setImageSettings: (settings: ImageSettings) => invoke<Mutated<null>>("set_image_settings", { settings }),
   networkSettings: () => invoke<NetworkSettings>("get_network_settings"),
-  setNetworkSettings: (settings: NetworkSettings) => invoke<void>("set_network_settings", { settings }),
+  setNetworkSettings: (settings: NetworkSettings) => invoke<Mutated<null>>("set_network_settings", { settings }),
   listArticles: (filter: ArticleFilter, sort?: ArticleSort) => invoke<ArticleRow[]>("list_articles", { filter, sort: sort ?? null }),
   listTags: () => invoke<TagCount[]>("list_tags"),
   setFavorite: (id: number, favorite: boolean) => invoke<Mutated<null>>("set_favorite", { id, favorite }),
@@ -239,9 +239,9 @@ export const api = {
   listStickies: (articleId: number) => invoke<Sticky[]>("list_stickies", { articleId }),
   deleteSticky: (id: number) => invoke<void>("delete_sticky", { id }),
   chatBudget: () => invoke<ChatBudget>("get_chat_budget"),
-  setChatBudget: (budget: ChatBudget) => invoke<void>("set_chat_budget", { budget }),
+  setChatBudget: (budget: ChatBudget) => invoke<Mutated<null>>("set_chat_budget", { budget }),
   autoSummarize: () => invoke<AutoSummarize>("get_auto_summarize"),
-  setAutoSummarize: (mode: AutoSummarize) => invoke<void>("set_auto_summarize", { mode }),
+  setAutoSummarize: (mode: AutoSummarize) => invoke<Mutated<null>>("set_auto_summarize", { mode }),
   setRead: (id: number, read: boolean) => invoke<Mutated<null>>("set_read", { id, read }),
   markRead: (ids: number[]) => invoke<Mutated<number>>("mark_read", { ids }),
   dbPath: () => invoke<string>("db_path"),
@@ -250,8 +250,8 @@ export const api = {
   llmHealth: () => invoke<ProviderHealth[]>("llm_health"),
   /** CLI providers whose programs are on PATH; only looks for the files. */
   detectLocalClis: () => invoke<DetectedCli[]>("detect_local_clis"),
-  setLlmChain: (chain: ChainEntry[]) => invoke<void>("set_llm_chain", { chain }),
-  setApiKey: (kind: "openai" | "gemini" | "anthropic", key: string | null) => invoke<void>("set_api_key", { kind, key }),
+  setLlmChain: (chain: ChainEntry[]) => invoke<Mutated<null>>("set_llm_chain", { chain }),
+  setApiKey: (kind: "openai" | "gemini" | "anthropic", key: string | null) => invoke<Mutated<null>>("set_api_key", { kind, key }),
   backup: () => invoke<LocalBackup>("backup_db"),
   /** Native folder picker; null when cancelled. `has_data`: the folder already holds a Lattice database. */
   pickDataDir: () => invoke<PickedDir | null>("pick_data_dir"),
@@ -262,7 +262,7 @@ export const api = {
   /** Uses the picked folder from the next start, copying the current data there or switching to the data in it. */
   setDataDir: (copy: boolean) => invoke<string>("set_data_dir", { copy }),
   restart: () => invoke<void>("restart_app"),
-  setBackupKeep: (keep: number) => invoke<void>("set_backup_keep", { keep }),
+  setBackupKeep: (keep: number) => invoke<Mutated<null>>("set_backup_keep", { keep }),
   importUrls: (text: string) => invoke<Mutated<ImportSummary>>("import_urls", { text }),
   /** Imports Markdown as an article; the same text again returns the existing one. `name`: the file it came from, dropped or pasted. */
   importMarkdown: (text: string, name?: string, manual = false) => invoke<Mutated<number>>("import_markdown", { text, name, manual }),
@@ -277,13 +277,13 @@ export const api = {
   /** The unread count for the taskbar badge (shown unless switched off). */
   setUnreadBadge: (count: number) => invoke<void>("set_unread_badge", { count }),
   taskbarBadge: () => invoke<boolean>("get_taskbar_badge"),
-  setTaskbarBadge: (on: boolean) => invoke<void>("set_taskbar_badge", { on }),
+  setTaskbarBadge: (on: boolean) => invoke<Mutated<null>>("set_taskbar_badge", { on }),
   /** Whether Windows launches the app at sign-in (read from the OS, not the DB). */
   autostart: () => invoke<boolean>("get_autostart"),
-  setAutostart: (on: boolean) => invoke<void>("set_autostart", { on }),
+  setAutostart: (on: boolean) => invoke<Mutated<null>>("set_autostart", { on }),
   /** Whether closing the main window leaves Lattice running in the tray. */
   closeToTray: () => invoke<boolean>("get_close_to_tray"),
-  setCloseToTray: (on: boolean) => invoke<void>("set_close_to_tray", { on }),
+  setCloseToTray: (on: boolean) => invoke<Mutated<null>>("set_close_to_tray", { on }),
   /** The display language; null until the UI first stores the one it detected. */
   uiLanguage: () => invoke<Lang | null>("get_ui_language"),
   setUiLanguage: (lang: Lang) => invoke<void>("set_ui_language", { lang }),
@@ -301,33 +301,33 @@ export const api = {
   /** 翻訳エンジン and the local translation server's URL. */
   translateEngine: () => invoke<EngineSettings>("get_translate_engine"),
   /** Resolves to the URL as stored, without a trailing / or /v1. */
-  setTranslateEngine: (engine: EngineKind, localUrl: string) => invoke<string>("set_translate_engine", { engine, localUrl }),
+  setTranslateEngine: (engine: EngineKind, localUrl: string) => invoke<Mutated<string>>("set_translate_engine", { engine, localUrl }),
   /** The model the translation server at `url` has loaded; rejects with why it cannot be reached. */
   checkTranslateLocal: (url: string) => invoke<string>("check_translate_local", { url }),
   translateKeepTerms: () => invoke<boolean>("get_translate_keep_terms"),
-  setTranslateKeepTerms: (on: boolean) => invoke<void>("set_translate_keep_terms", { on }),
+  setTranslateKeepTerms: (on: boolean) => invoke<Mutated<null>>("set_translate_keep_terms", { on }),
   translateForm: () => invoke<Form | null>("get_translate_form"),
-  setTranslateForm: (form: Form | null) => invoke<void>("set_translate_form", { form }),
+  setTranslateForm: (form: Form | null) => invoke<Mutated<null>>("set_translate_form", { form }),
   /** 保存した記事を自動で翻訳 (off by default). */
   autoTranslate: () => invoke<boolean>("get_auto_translate"),
-  setAutoTranslate: (on: boolean) => invoke<void>("set_auto_translate", { on }),
+  setAutoTranslate: (on: boolean) => invoke<Mutated<null>>("set_auto_translate", { on }),
   autoTranslateOwnLanguage: () => invoke<boolean>("get_auto_translate_own_language"),
-  setAutoTranslateOwnLanguage: (on: boolean) => invoke<void>("set_auto_translate_own_language", { on }),
+  setAutoTranslateOwnLanguage: (on: boolean) => invoke<Mutated<null>>("set_auto_translate_own_language", { on }),
   /** 翻訳しないサイト: one host per line. */
   pageTranslateSkipSites: () => invoke<string>("get_page_translate_skip_sites"),
-  setPageTranslateSkipSites: (text: string) => invoke<string>("set_page_translate_skip_sites", { text }),
+  setPageTranslateSkipSites: (text: string) => invoke<Mutated<string>>("set_page_translate_skip_sites", { text }),
   translateParallel: () => invoke<number>("get_translate_parallel"),
-  setTranslateParallel: (n: number) => invoke<void>("set_translate_parallel", { n }),
+  setTranslateParallel: (n: number) => invoke<Mutated<null>>("set_translate_parallel", { n }),
   translateInstructions: () => invoke<string>("get_translate_instructions"),
-  setTranslateInstructions: (text: string) => invoke<void>("set_translate_instructions", { text }),
+  setTranslateInstructions: (text: string) => invoke<Mutated<null>>("set_translate_instructions", { text }),
   /** The built-in translation prompt (English to Japanese, current term mode) that the instructions extend. */
   translationPrompt: () => invoke<string>("get_translation_prompt"),
   customInstructions: () => invoke<CustomInstructions>("get_custom_instructions"),
-  setCustomInstructions: (settings: CustomInstructions) => invoke<void>("set_custom_instructions", { settings }),
+  setCustomInstructions: (settings: CustomInstructions) => invoke<Mutated<null>>("set_custom_instructions", { settings }),
   classifyArticle: (id: number) => invoke<Mutated<null>>("classify_article", { id }),
   classifyUnclassified: () => invoke<Mutated<number>>("classify_unclassified"),
   autoClassify: () => invoke<boolean>("get_auto_classify"),
-  setAutoClassify: (on: boolean) => invoke<void>("set_auto_classify", { on }),
+  setAutoClassify: (on: boolean) => invoke<Mutated<null>>("set_auto_classify", { on }),
   relevanceStatus: () => invoke<RelevanceStatus>("relevance_status"),
   setAutoRelevance: (on: boolean) => invoke<Mutated<null>>("set_auto_relevance", { on }),
   setRelevanceThreshold: (min: number) => invoke<Mutated<null>>("set_relevance_threshold", { min }),
@@ -438,15 +438,15 @@ export const tabDrag = {
 /** Automatic backup to Cloudflare R2. */
 export const r2 = {
   status: () => invoke<R2Status>("r2_status"),
-  save: (settings: R2Settings) => invoke<void>("r2_save", { settings }),
-  clearSecret: () => invoke<void>("r2_clear_secret"),
-  backupNow: () => invoke<string>("r2_backup_now"),
+  save: (settings: R2Settings) => invoke<Mutated<null>>("r2_save", { settings }),
+  clearSecret: () => invoke<Mutated<null>>("r2_clear_secret"),
+  backupNow: () => invoke<Mutated<string>>("r2_backup_now"),
 };
 
 /** AI agents reaching the library over MCP (design-review §23). */
 export const mcp = {
   status: () => invoke<McpStatus>("mcp_status"),
-  edit: (edit: McpEdit) => invoke<McpEdited>("mcp_edit", { edit }),
+  edit: (edit: McpEdit) => invoke<Mutated<McpEdited>>("mcp_edit", { edit }),
   /** Deletions an agent asks for, waiting for the user's answer, oldest first. */
   approvals: () => invoke<McpApproval[]>("mcp_approvals"),
   answer: (id: number, allow: boolean) => invoke<void>("mcp_answer", { id, allow }),
@@ -457,12 +457,12 @@ export const mcp = {
 /** Reading on a phone (G47). */
 export const mobile = {
   status: () => invoke<MobileStatus>("mobile_status"),
-  save: (settings: MobileSettings) => invoke<MobileStatus>("mobile_save", { settings }),
-  regenerateToken: () => invoke<MobileStatus>("mobile_regenerate_token"),
-  saveSnapshot: (settings: SnapshotSettings, abandon = false) => invoke<MobileStatus>("mobile_snapshot_save", { settings, abandon }),
-  publishNow: () => invoke<MobileStatus>("mobile_publish_now"),
+  save: (settings: MobileSettings) => invoke<Mutated<MobileStatus>>("mobile_save", { settings }),
+  regenerateToken: () => invoke<Mutated<MobileStatus>>("mobile_regenerate_token"),
+  saveSnapshot: (settings: SnapshotSettings, abandon = false) => invoke<Mutated<MobileStatus>>("mobile_snapshot_save", { settings, abandon }),
+  publishNow: () => invoke<Mutated<MobileStatus>>("mobile_publish_now"),
   tailscale: () => invoke<TailscaleStatus>("mobile_tailscale"),
-  tailscaleServe: (on: boolean) => invoke<TailscaleStatus>("mobile_tailscale_serve", { on }),
+  tailscaleServe: (on: boolean) => invoke<Mutated<TailscaleStatus>>("mobile_tailscale_serve", { on }),
 };
 
 /** In-place updates from the GitHub releases. */

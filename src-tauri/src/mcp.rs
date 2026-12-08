@@ -4,6 +4,7 @@
 
 use std::sync::{Arc, OnceLock, Weak};
 
+use lattice_core::changes::{DataChange, Mutated};
 use lattice_core::mcp::{self, ADDR, Edit, Role, Target};
 use lattice_core::mcp_agents::{self, Agents};
 use lattice_core::msg;
@@ -173,7 +174,7 @@ pub async fn mcp_edit(
     mcp_server: State<'_, McpServer>,
     app: State<'_, App>,
     loc: State<'_, Location>,
-) -> Result<McpEdited, String> {
+) -> Result<Mutated<McpEdited>, String> {
     if loc.warning.is_some() {
         return Err(msg!("mcp.fellBack"));
     }
@@ -187,7 +188,8 @@ pub async fn mcp_edit(
         Ok(false) => None,
         Err(error) => Some(McpAgentWrite::Failed { error }),
     };
-    Ok(McpEdited { status: status(&mcp_server, &app, &loc).await?, agent })
+    let out = McpEdited { status: status(&mcp_server, &app, &loc).await?, agent };
+    Ok(crate::finish_mutation(&app.store, &handle, out, vec![DataChange::Mcp]))
 }
 
 /// Puts the main window in front of the others for a deletion to approve, and flashes it, but leaves the keyboard

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Progress } from "../api";
+import { fireAndForget } from "../lib/fireAndForget";
 import { listenBroadcast } from "../queries/events";
 
 const POLL_MS = 10_000;
@@ -12,19 +13,13 @@ const failedJobs = () => api.jobOverview().then((o) => o.counts.filter((c) => c.
  */
 export function useActivity(enabled: boolean) {
   const [jobFailures, setJobFailures] = useState(0);
-  const loadJobs = () =>
-    void failedJobs()
-      .then(setJobFailures)
-      .catch(() => {});
+  const loadJobs = () => fireAndForget(failedJobs().then(setJobFailures));
 
   useEffect(() => {
     if (!enabled) {
       return;
     }
-    const loadJobs = () =>
-      void failedJobs()
-        .then(setJobFailures)
-        .catch(() => {});
+    const loadJobs = () => fireAndForget(failedJobs().then(setJobFailures));
     loadJobs();
     const poll = window.setInterval(loadJobs, POLL_MS);
     let jobTimer = 0;
@@ -52,11 +47,7 @@ export function useTranslations(enabled: boolean) {
     if (!enabled) {
       return;
     }
-    const load = () =>
-      void api
-        .translationStatus()
-        .then((ps) => setProgress(new Map(ps.map((p) => [p.article_id, p]))))
-        .catch(() => {});
+    const load = () => fireAndForget(api.translationStatus().then((ps) => setProgress(new Map(ps.map((p) => [p.article_id, p])))));
     load();
     const poll = window.setInterval(load, POLL_MS);
     let timer = 0;
@@ -81,7 +72,7 @@ export function useUnreadBadge(unread: number, enabled: boolean) {
     if (!enabled) {
       return;
     }
-    const t = window.setTimeout(() => api.setUnreadBadge(unread).catch(() => {}), 500);
+    const t = window.setTimeout(() => fireAndForget(api.setUnreadBadge(unread)), 500);
     return () => window.clearTimeout(t);
   }, [unread, enabled]);
 }

@@ -1,28 +1,24 @@
-import { useEffect, useState } from "react";
-import { api, type Settings } from "../api";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api";
+import { appSettingsQueryOptions } from "../queries/settings";
+import { useCommitMutation } from "../queries/provider";
 import { SetRow } from "../ui/SetRow";
 import { useT } from "../i18n";
 import { useDirty } from "../lib/dirty";
 
 export function BackupSection() {
   const t = useT();
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [keep, setKeep] = useState(30);
-  const [savedKeep, setSavedKeep] = useState(30);
+  const commitMutation = useCommitMutation();
+  const settingsQuery = useQuery(appSettingsQueryOptions());
+  const settings = settingsQuery.data ?? null;
+  const loadError = settingsQuery.error != null ? String(settingsQuery.error) : null;
+  const savedKeep = settings?.backup_keep ?? 30;
+  const [keepDraft, setKeepDraft] = useState<number | null>(null);
+  const keep = keepDraft ?? savedKeep;
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useDirty(settings != null && keep !== savedKeep);
-
-  useEffect(() => {
-    api
-      .settings()
-      .then((s) => {
-        setSettings(s);
-        setKeep(s.backup_keep);
-        setSavedKeep(s.backup_keep);
-      })
-      .catch((e: unknown) => setError(String(e)));
-  }, []);
 
   async function backup() {
     setError(null);
@@ -38,16 +34,21 @@ export function BackupSection() {
   }
 
   async function saveKeep() {
+    if (!settings) {
+      return;
+    }
     setError(null);
+    const sent = keepDraft;
     try {
-      await api.setBackupKeep(keep);
-      setSavedKeep(keep);
+      await commitMutation(api.setBackupKeep(keep));
+      setKeepDraft((cur) => (cur === sent ? null : cur));
       setStatus(t("backupSection.keepSaved", { keep }));
     } catch (e) {
       setError(String(e));
     }
   }
 
+  const shownError = error ?? loadError;
   return (
     <>
       <div className="grp">
@@ -57,8 +58,17 @@ export function BackupSection() {
           </button>
         </SetRow>
         <SetRow title={t("backupSection.keep")} htmlFor="backup-keep" desc={<>{t.rich("backupSection.keepDesc", { code: <code>lattice-*.db</code> })}</>}>
-          <input id="backup-keep" className="input sm num" type="number" min={1} max={1000} value={keep} onChange={(e) => setKeep(Number(e.target.value))} />
-          <button className="btn" onClick={saveKeep}>
+          <input
+            id="backup-keep"
+            className="input sm num"
+            type="number"
+            min={1}
+            max={1000}
+            value={keep}
+            disabled={!settings}
+            onChange={(e) => setKeepDraft(Number(e.target.value))}
+          />
+          <button className="btn" onClick={saveKeep} disabled={!settings}>
             {t("common.save")}
           </button>
         </SetRow>
@@ -68,9 +78,9 @@ export function BackupSection() {
           {status}
         </p>
       )}
-      {error && (
+      {shownError && (
         <p role="alert" className="msg error-text">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
     </>

@@ -1,5 +1,8 @@
-import { useEffect, useState } from "react";
-import { mobile, type MobileServerMode, type MobileSettings as Settings, type MobileStatus, type SnapshotSettings, type TailscaleStatus } from "../api";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { mobile, type MobileServerMode, type MobileSettings as Settings, type MobileStatus, type SnapshotSettings } from "../api";
+import { mobileStatusQueryOptions, settingsKeys, tailscaleStatusQueryOptions } from "../queries/settings";
+import { useCommitMutation } from "../queries/provider";
 import { SetRow, Switch } from "../ui/SetRow";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { locale, useT } from "../i18n";
@@ -31,60 +34,43 @@ function Qr({ qr, label }: { qr: NonNullable<MobileStatus["qr"]>; label: string 
 /** Settings section for reading on a phone (G47). */
 export function MobileSettings() {
   const t = useT();
-  const [status, setStatus] = useState<MobileStatus | null>(null);
-  const [form, setForm] = useState<Settings | null>(null);
-  const [snapshot, setSnapshot] = useState<SnapshotSettings | null>(null);
+  const queryClient = useQueryClient();
+  const commitMutation = useCommitMutation();
+  // A pass starts a moment after the command returns, and can take minutes or start on its schedule.
+  const mobileQuery = useQuery({
+    ...mobileStatusQueryOptions(),
+    refetchInterval: (query) => (query.state.data?.snapshot.enabled ? 3000 : false),
+  });
+  /** Null until Tailscale has answered: it takes a moment, and the rest of the screen does not wait for it. */
+  const tailscaleQuery = useQuery(tailscaleStatusQueryOptions());
+  const status = mobileQuery.data ?? null;
+  const tailscale = tailscaleQuery.data ?? null;
+  const loadError = mobileQuery.error != null ? String(mobileQuery.error) : null;
+  const [formDraft, setFormDraft] = useState<Settings | null>(null);
+  const [snapshotDraft, setSnapshotDraft] = useState<SnapshotSettings | null>(null);
+  const form = formDraft ?? (status ? status.settings : null);
+  const snapshot = snapshotDraft ?? (status ? snapshotForm(status) : null);
   /** Leaving a bucket waits for a running pass, and reaches across the network. */
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Null until Tailscale has answered: it takes a moment, and the rest of the screen does not wait for it. */
-  const [tailscale, setTailscale] = useState<TailscaleStatus | null>(null);
   const [serving, setServing] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   /** Which section last saved; shown only while its form still matches what was saved. */
   const [saved, setSaved] = useState<"live" | "snapshot" | null>(null);
 
-  useEffect(() => {
-    mobile
-      .tailscale()
-      .then(setTailscale)
-      .catch(() => {});
-    mobile
-      .status()
-      .then((s) => {
-        setStatus(s);
-        setForm(s.settings);
-        setSnapshot(snapshotForm(s));
-      })
-      .catch((e: unknown) => setError(String(e)));
-  }, []);
-
-  // A pass starts a moment after the command returns, and can take minutes or start on its schedule.
-  const following = status?.snapshot.enabled;
-  useEffect(() => {
-    if (!following) {
-      return;
-    }
-    const timer = setInterval(
-      () =>
-        mobile
-          .status()
-          .then(setStatus)
-          .catch(() => {}),
-      3000,
-    );
-    return () => clearInterval(timer);
-  }, [following]);
-
   /** `abandon`: the reader has read why the old bucket cannot be left, and saves anyway. */
   async function saveSnapshot(abandon: boolean) {
+    if (!snapshot) {
+      return;
+    }
     setError(null);
     setSaved(null);
     setSaving(true);
+    const sent = snapshotDraft;
     try {
-      const s = await mobile.saveSnapshot(snapshot!, abandon);
-      setStatus(s);
-      setSnapshot(snapshotForm(s));
+      const s = await commitMutation(mobile.saveSnapshot(snapshot, abandon));
+      queryClient.setQueryData(settingsKeys.mobile(), s);
+      setSnapshotDraft((cur) => (cur === sent ? null : cur));
       setSaved("snapshot");
     } catch (e) {
       setError(String(e));
@@ -95,22 +81,25 @@ export function MobileSettings() {
   async function publish() {
     setError(null);
     try {
-      setStatus(await mobile.publishNow());
+      const s = await commitMutation(mobile.publishNow());
+      queryClient.setQueryData(settingsKeys.mobile(), s);
     } catch (e) {
       setError(String(e));
     }
   }
 
-  async function save(next = form!) {
+  async function save(next = form) {
+    if (!next) {
+      return;
+    }
     setError(null);
     setSaved(null);
+    const sent = formDraft;
     try {
-      const s = await mobile.save(next);
-      setStatus(s);
-      setForm(s.settings);
+      const s = await commitMutation(mobile.save(next));
+      queryClient.setQueryData(settingsKeys.mobile(), s);
+      setFormDraft((cur) => (cur === sent ? null : cur));
       setSaved("live");
-      // The port may have changed, and Serve forwards to one port.
-      setTailscale(await mobile.tailscale());
     } catch (e) {
       setError(String(e));
     }
@@ -120,16 +109,16 @@ export function MobileSettings() {
   async function serve(on: boolean) {
     setError(null);
     setServing(true);
-    const ts = await mobile.tailscaleServe(on).catch((e: unknown) => {
+    const ts = await commitMutation(mobile.tailscaleServe(on)).catch((e: unknown) => {
       setError(String(e));
       return null;
     });
     setServing(false);
     if (ts) {
-      setTailscale(ts);
+      queryClient.setQueryData(settingsKeys.tailscale(), ts);
     }
-    if (on && ts?.serves_port && ts.address) {
-      await save({ ...form!, public_url: ts.address, mode: form!.mode === "off" ? "local" : form!.mode });
+    if (on && ts?.serves_port && ts.address && form) {
+      await save({ ...form, public_url: ts.address, mode: form.mode === "off" ? "local" : form.mode });
     }
   }
 
@@ -137,7 +126,8 @@ export function MobileSettings() {
   async function regenerate() {
     setError(null);
     try {
-      setStatus(await mobile.regenerateToken());
+      const s = await commitMutation(mobile.regenerateToken());
+      queryClient.setQueryData(settingsKeys.mobile(), s);
     } catch (e) {
       setError(String(e));
     }
@@ -147,15 +137,16 @@ export function MobileSettings() {
   const snapshotChanged = !!snapshot && !!status && JSON.stringify(snapshot) !== JSON.stringify(snapshotForm(status));
   useDirty(liveChanged || snapshotChanged);
 
-  const failure = error && (
+  const shownError = error ?? loadError;
+  const failure = shownError && (
     <p role="alert" className="msg error-text">
-      {t.msg(error)}
+      {t.msg(shownError)}
     </p>
   );
   if (!form || !status || !snapshot) {
     return failure;
   }
-  const editSnapshot = (patch: Partial<SnapshotSettings>) => setSnapshot({ ...snapshot, ...patch });
+  const editSnapshot = (patch: Partial<SnapshotSettings>) => setSnapshotDraft({ ...snapshot, ...patch });
   const snapshotText = (id: string, key: "account_id" | "bucket" | "access_key_id" | "worker_url", placeholder?: string) => (
     <input
       id={id}
@@ -166,7 +157,7 @@ export function MobileSettings() {
       spellCheck={false}
     />
   );
-  const edit = (patch: Partial<Settings>) => setForm({ ...form, ...patch });
+  const edit = (patch: Partial<Settings>) => setFormDraft({ ...form, ...patch });
   // The backend's type holds no more than this, and a value it cannot hold never reaches its own check.
   const portOk = Number.isInteger(form.port) && form.port >= MIN_PORT && form.port <= MAX_PORT;
   // Serve forwards to the saved port: a port typed and not saved yet would go one way and the server the other.

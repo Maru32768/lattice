@@ -9,7 +9,6 @@ use ts_rs::TS;
 pub const DATA_CHANGED_EVENT: &str = "data-changed";
 
 /// Semantic domain change carried in responses and events.
-/// Future slices (1d) extend this enum with operational settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export)]
@@ -26,6 +25,12 @@ pub enum DataChange {
     Workbenches,
     StudySites,
     Relevance,
+    Settings,
+    LlmSettings,
+    TranslationSettings,
+    R2,
+    Mobile,
+    Mcp,
 }
 
 /// Monotonic version token for missed-event recovery (design-review §44 D2).

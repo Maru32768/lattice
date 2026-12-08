@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { api, type WorkbenchRow } from "../api";
+import { fireAndForget } from "../lib/fireAndForget";
 import { parseDesk, serialize, type Workspace } from "../layout/layout";
 import { useCommitMutation } from "../queries/provider";
 
@@ -62,7 +63,7 @@ export function useWorkbench({
     const id = active;
     timer.current = window.setTimeout(
       // A desk deleted meanwhile refuses it; the window's own copy (localStorage) is what matters until then.
-      () => void commitMutation(api.setWorkbenchLayout(id, json)).catch(() => {}),
+      () => fireAndForget(commitMutation(api.setWorkbenchLayout(id, json))),
       SAVE_MS,
     );
     return () => clearTimeout(timer.current);

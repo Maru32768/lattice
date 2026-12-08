@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { api, type Settings } from "../api";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api";
+import { appSettingsQueryOptions, settingsKeys, unusedTranslationsQueryOptions } from "../queries/settings";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { SetRow } from "../ui/SetRow";
 import { useT } from "../i18n";
@@ -8,32 +10,25 @@ const LOCATION = { default: "storageSection.default", custom: "storageSection.cu
 
 export function StorageSection() {
   const t = useT();
-  const [settings, setSettings] = useState<Settings | null>(null);
+  const queryClient = useQueryClient();
+  const settingsQuery = useQuery(appSettingsQueryOptions());
+  const unusedQuery = useQuery(unusedTranslationsQueryOptions());
+  const settings = settingsQuery.data ?? null;
+  const unused = unusedQuery.data ?? null;
+  const loadError = settingsQuery.error ?? unusedQuery.error;
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<{ path: string; has_data: boolean } | null>(null);
   const [moving, setMoving] = useState(false);
   const [moved, setMoved] = useState<string | null>(null);
-  const [unused, setUnused] = useState<number | null>(null);
   const [confirmUnused, setConfirmUnused] = useState(false);
   const [deleted, setDeleted] = useState<number | null>(null);
-
-  useEffect(() => {
-    api
-      .settings()
-      .then(setSettings)
-      .catch((e: unknown) => setError(String(e)));
-    api
-      .unusedTranslations()
-      .then(setUnused)
-      .catch((e: unknown) => setError(String(e)));
-  }, []);
 
   /** Counts again: the Page view may have translated more since the section opened. */
   async function askUnused() {
     setError(null);
     try {
       const n = await api.unusedTranslations();
-      setUnused(n);
+      queryClient.setQueryData(settingsKeys.unusedTranslations(), n);
       setConfirmUnused(n > 0);
     } catch (e) {
       setError(String(e));
@@ -45,7 +40,8 @@ export function StorageSection() {
     setError(null);
     try {
       setDeleted(await api.deleteUnusedTranslations());
-      setUnused(await api.unusedTranslations());
+      const remaining = await api.unusedTranslations();
+      queryClient.setQueryData(settingsKeys.unusedTranslations(), remaining);
     } catch (e) {
       setError(String(e));
     }
@@ -84,6 +80,7 @@ export function StorageSection() {
   }
 
   const portable = settings?.location === "portable";
+  const shownError = error ?? (loadError != null ? String(loadError) : null);
   return (
     <>
       <div className="grp">
@@ -137,9 +134,9 @@ export function StorageSection() {
           {t("storageSection.unusedDeleted", { count: deleted })}
         </p>
       )}
-      {error && (
+      {shownError && (
         <p role="alert" className="msg error-text">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
       {confirmUnused && (

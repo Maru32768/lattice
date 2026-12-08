@@ -1,28 +1,25 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { SetRow, Switch } from "../ui/SetRow";
 import { api } from "../api";
+import { autoClassifyQueryOptions } from "../queries/settings";
 import { useCommitMutation } from "../queries/provider";
 import { useT } from "../i18n";
 
 export function ClassifySettings() {
   const t = useT();
   const commitMutation = useCommitMutation();
-  const [on, setOn] = useState(true);
+  const classifyQuery = useQuery(autoClassifyQueryOptions());
+  const on = classifyQuery.data ?? true;
+  const loaded = classifyQuery.data !== undefined;
+  const loadError = classifyQuery.error != null ? String(classifyQuery.error) : null;
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    api
-      .autoClassify()
-      .then(setOn)
-      .catch((e: unknown) => setError(String(e)));
-  }, []);
-
   async function toggle(value: boolean) {
-    setOn(value);
     setError(null);
     try {
-      await api.setAutoClassify(value);
+      await commitMutation(api.setAutoClassify(value));
     } catch (e) {
       setError(String(e));
     }
@@ -37,10 +34,11 @@ export function ClassifySettings() {
     }
   }
 
+  const shownError = error ?? loadError;
   return (
     <div className="grp">
       <SetRow title={t("classifySettings.auto")} htmlFor="auto-classify" desc={t("classifySettings.autoDesc")}>
-        <Switch id="auto-classify" checked={on} onChange={toggle} />
+        <Switch id="auto-classify" checked={on} disabled={!loaded} onChange={toggle} />
       </SetRow>
       <SetRow title={t("classifySettings.unclassified")} desc={t("classifySettings.unclassifiedDesc")}>
         <button className="btn" onClick={classifyAll}>
@@ -52,9 +50,9 @@ export function ClassifySettings() {
           {status}
         </p>
       )}
-      {error && (
+      {shownError && (
         <p className="msg error-text" role="alert">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
     </div>

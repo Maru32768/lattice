@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
-import { mcp, type McpEdit, type McpOutcome, type McpRegistration, type McpRole, type McpStatus, type McpTarget } from "../api";
+import { mcp, type McpEdit, type McpOutcome, type McpRegistration, type McpRole, type McpTarget } from "../api";
+import { mcpStatusQueryOptions, settingsKeys } from "../queries/settings";
+import { useApplyChange } from "../queries/provider";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { SetRow, Switch } from "../ui/SetRow";
 import { locale, parseCoded, useT, type Key, type Lang, type PlainKey } from "../i18n";
@@ -48,12 +51,19 @@ function when(ms: number, lang: Lang) {
   return at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString(locale(lang)) : at.toLocaleString(locale(lang));
 }
 
+type McpError = { text: string; help?: { kind: "add" | "remove"; agent: string; remove: string | null } };
+
 /** Settings section for AI agents reaching the library over MCP (design-review §23). */
 export function McpSettings() {
   const t = useT();
-  const [status, setStatus] = useState<McpStatus | null>(null);
+  const queryClient = useQueryClient();
+  const applyChange = useApplyChange();
+  const mcpQuery = useQuery(mcpStatusQueryOptions());
+  const status = mcpQuery.data ?? null;
+  const loadError: McpError | null = mcpQuery.error != null ? { text: String(mcpQuery.error) } : null;
   /** `help` is what to do by hand about an agent's own settings; the change to the registration itself stands. */
-  const [error, setError] = useState<{ text: string; help?: { kind: "add" | "remove"; agent: string; remove: string | null } } | null>(null);
+  const [error, setError] = useState<McpError | null>(null);
+  const [pendingEnabled, setPendingEnabled] = useState<boolean | null>(null);
   const [name, setName] = useState("");
   const [role, setRole] = useState<McpRole>("read");
   /** Until one is picked, the new registration is for the first agent that has none. */
@@ -64,34 +74,14 @@ export function McpSettings() {
   /** What was last copied: a regenerated token makes it another text, so the button offers to copy again. */
   const [copied, setCopied] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<{ kind: "regenerate" | "delete"; reg: McpRegistration } | null>(null);
-  /**
-   * Reads can overlap each other and an edit, and one that answers late would put an older status back: after a new
-   * token, its dead text to copy. A read shows only if sent after the one on screen, and an edit's answer outranks every
-   * read still out.
-   */
-  const sent = useRef(0);
-  const shown = useRef(0);
 
   useEffect(() => {
     let timer = 0;
-    const reload = () => {
-      const n = ++sent.current;
-      return mcp
-        .status()
-        .then((s) => {
-          if (n > shown.current) {
-            shown.current = n;
-            setStatus(s);
-          }
-        })
-        .catch((e: unknown) => setError({ text: String(e) }));
-    };
-    void reload();
     const sub = listen("mcp-activity", () => {
       if (!timer) {
         timer = window.setTimeout(() => {
           timer = 0;
-          void reload();
+          void queryClient.invalidateQueries({ queryKey: settingsKeys.mcp() });
         }, RELOAD_MS);
       }
     });
@@ -99,7 +89,7 @@ export function McpSettings() {
       clearTimeout(timer);
       void sub.then((f) => f());
     };
-  }, []);
+  }, [queryClient]);
 
   /** `at` is the registration's target where the edit reaches into an agent's settings too. */
   async function edit(change: McpEdit, at?: McpTarget) {
@@ -110,18 +100,27 @@ export function McpSettings() {
     if (agent) {
       setBusy(agent);
     }
-    const edited = await mcp.edit(change).catch((e: unknown) => {
+    const res = await mcp.edit(change).catch((e: unknown) => {
       setError({ text: String(e) });
       return null;
     });
     if (agent) {
       setBusy(null);
     }
-    if (!edited) {
+    if (!res) {
+      if (change.kind === "enable") {
+        setPendingEnabled(null);
+      }
       return false;
     }
-    shown.current = ++sent.current;
-    setStatus(edited.status);
+    const edited = res.value;
+    // Cancel any in-flight `mcp_status` read started before this edit so a late older token never overwrites `edited.status`.
+    await queryClient.cancelQueries({ queryKey: settingsKeys.mcp() });
+    queryClient.setQueryData(settingsKeys.mcp(), edited.status);
+    if (change.kind === "enable") {
+      setPendingEnabled(null);
+    }
+    applyChange(res.change);
     if (agent && edited.agent) {
       const removing = change.kind === "delete";
       if (edited.agent.kind === "written") {
@@ -152,14 +151,15 @@ export function McpSettings() {
     );
   }
 
-  const failure = error && (
+  const shownError = error ?? loadError;
+  const failure = shownError && (
     <div role="alert">
-      <p className="msg error-text">{t.msg(error.text)}</p>
-      {error.help && (
+      <p className="msg error-text">{t.msg(shownError.text)}</p>
+      {shownError.help && (
         <p className="msg">
-          {t.rich(error.help.kind === "add" ? "mcpSettings.addByHand" : "mcpSettings.removeByHand", {
-            agent: error.help.agent,
-            remove: <code>{error.help.remove}</code>,
+          {t.rich(shownError.help.kind === "add" ? "mcpSettings.addByHand" : "mcpSettings.removeByHand", {
+            agent: shownError.help.agent,
+            remove: <code>{shownError.help.remove}</code>,
           })}
         </p>
       )}
@@ -184,7 +184,15 @@ export function McpSettings() {
         <h2 id="mcp-server">{t("mcpSettings.server")}</h2>
         <div className="grp">
           <SetRow title={t("mcpSettings.enabled")} desc={t("mcpSettings.enabledDesc")} htmlFor="mcp-enabled">
-            <Switch id="mcp-enabled" checked={status.enabled} disabled={off} onChange={(on) => void edit({ kind: "enable", on })} />
+            <Switch
+              id="mcp-enabled"
+              checked={pendingEnabled ?? status.enabled}
+              disabled={off}
+              onChange={(on) => {
+                setPendingEnabled(on);
+                void edit({ kind: "enable", on });
+              }}
+            />
           </SetRow>
         </div>
         {status.fell_back && <p className="note warn">{t("be.mcp.fellBack")}</p>}

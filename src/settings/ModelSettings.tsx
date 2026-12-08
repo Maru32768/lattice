@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { api, type ChainEntry, type Effort, type KeySource, type LlmSettings, type ProviderHealth, type ProviderKind } from "../api";
+import { llmHealthQueryOptions, llmSettingsQueryOptions } from "../queries/settings";
+import { useCommitMutation } from "../queries/provider";
 import { SetRow } from "../ui/SetRow";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ProviderHealthNotice } from "./ProviderHealth";
@@ -11,6 +14,7 @@ import { useT, type T } from "../i18n";
 import { useDirty } from "../lib/dirty";
 
 const KEYS = { openai: ["OpenAI", "OPENAI_API_KEY"], gemini: ["Gemini", "GEMINI_API_KEY"], anthropic: ["Anthropic", "ANTHROPIC_API_KEY"] } as const;
+const EMPTY_HEALTH: ProviderHealth[] = [];
 
 interface Slot extends Omit<EntryChoice, "kind"> {
   /** Stable key for drag and drop. */
@@ -18,15 +22,14 @@ interface Slot extends Omit<EntryChoice, "kind"> {
   kind: ProviderKind | "";
 }
 
-let nextId = 0;
-const empty = (): Slot => ({ id: nextId++, kind: "", model: "", custom: false, effort: "" });
+const emptySlot = (id: number): Slot => ({ id, kind: "", model: "", custom: false, effort: "" });
+const EMPTY_SLOTS: Slot[] = [emptySlot(0), emptySlot(1), emptySlot(2)];
 
 function toSlots(chain: ChainEntry[]): Slot[] {
-  const slots = chain.slice(0, 3).map((e): Slot => ({ id: nextId++, ...toChoice(e) }));
-  while (slots.length < 3) {
-    slots.push(empty());
-  }
-  return slots;
+  return [0, 1, 2].map((id) => {
+    const entry = chain[id];
+    return entry ? { id, ...toChoice(entry) } : emptySlot(id);
+  });
 }
 
 const dndText = (t: T) => ({
@@ -82,51 +85,42 @@ function KeyPill({ kind, llm }: { kind: ProviderKind; llm: LlmSettings | null })
 
 export function ModelSettings() {
   const t = useT();
-  const [llm, setLlm] = useState<LlmSettings | null>(null);
-  const [health, setHealth] = useState<ProviderHealth[]>([]);
-  const [slots, setSlots] = useState<Slot[]>(() => [empty(), empty(), empty()]);
+  const commitMutation = useCommitMutation();
+  const llmQuery = useQuery(llmSettingsQueryOptions());
+  const healthQuery = useQuery(llmHealthQueryOptions());
+  const llm = llmQuery.data ?? null;
+  const health = healthQuery.data ?? EMPTY_HEALTH;
+  const loadError = llmQuery.error != null ? String(llmQuery.error) : null;
+  const serverSlots = useMemo(() => (llm ? toSlots(llm.chain) : EMPTY_SLOTS), [llm]);
+  const [draftSlots, setDraftSlots] = useState<Slot[] | null>(null);
+  const slots = draftSlots ?? serverSlots;
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const [keys, setKeys] = useState({ openai: "", gemini: "", anthropic: "" });
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<keyof typeof KEYS | null>(null);
 
-  async function load() {
-    const [s, h] = await Promise.all([api.llmSettings(), api.llmHealth()]);
-    setLlm(s);
-    setHealth(h);
-    return s;
-  }
-
-  useEffect(() => {
-    api
-      .llmSettings()
-      .then((s) => {
-        setLlm(s);
-        setSlots(toSlots(s.chain));
-      })
-      .catch((e: unknown) => setError(String(e)));
-    api
-      .llmHealth()
-      .then(setHealth)
-      .catch(() => {});
-  }, []);
-
   function update(i: number, patch: Partial<Slot>) {
-    setSlots((prev) => prev.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+    setDraftSlots((prev) => (prev ?? serverSlots).map((s, j) => (j === i ? { ...s, ...patch } : s)));
   }
 
-  const remove = (i: number) => setSlots((prev) => [...prev.filter((_, j) => j !== i), empty()]);
+  const remove = (i: number) =>
+    setDraftSlots((prev) => {
+      const base = prev ?? serverSlots;
+      const nextId = Math.max(...base.map((s) => s.id), 0) + 1;
+      return [...base.filter((_, j) => j !== i), emptySlot(nextId)];
+    });
 
   function drop({ active, over }: DragEndEvent) {
     if (!over || active.id === over.id) {
       return;
     }
-    setSlots((prev) => {
+    setDraftSlots((prev) => {
+      const base = prev ?? serverSlots;
       const moved = arrayMove(
-        prev,
-        prev.findIndex((s) => s.id === active.id),
-        prev.findIndex((s) => s.id === over.id),
+        base,
+        base.findIndex((s) => s.id === active.id),
+        base.findIndex((s) => s.id === over.id),
       );
       // Filled rows first: the first row has no "なし" option.
       return [...moved.filter((s) => s.kind), ...moved.filter((s) => !s.kind)];
@@ -137,7 +131,6 @@ export function ModelSettings() {
     setError(null);
     try {
       await action();
-      await load();
       setStatus(done);
     } catch (e) {
       setError(String(e));
@@ -153,6 +146,7 @@ export function ModelSettings() {
       ));
   useDirty(chainChanged || Object.values(keys).some((v) => v.trim() !== ""));
 
+  const shownError = error ?? loadError;
   return (
     <>
       <section className="card" aria-label="Fallback chain">
@@ -167,6 +161,7 @@ export function ModelSettings() {
                 <select
                   className="select"
                   value={s.kind}
+                  disabled={!llm}
                   onChange={(e) => update(i, { kind: e.target.value as ProviderKind | "", model: "", custom: false, effort: "" })}
                   aria-label={t("modelSettings.provider", { x: i + 1 })}
                 >
@@ -240,7 +235,17 @@ export function ModelSettings() {
       </section>
       <ProviderHealthNotice health={health} />
       <div className="btn-row">
-        <button className="btn pri" onClick={() => run(() => api.setLlmChain(chain), t("modelSettings.saved"))}>
+        <button
+          className="btn pri"
+          disabled={!llm}
+          onClick={() => {
+            const sent = draftSlots;
+            void run(async () => {
+              await commitMutation(api.setLlmChain(chain));
+              setDraftSlots((cur) => (cur === sent ? null : cur));
+            }, t("modelSettings.saved"));
+          }}
+        >
           {t("common.save")}
         </button>
         <span className="muted">{t("modelSettings.chainNote")}</span>
@@ -276,7 +281,7 @@ export function ModelSettings() {
                   onClick={() =>
                     run(
                       async () => {
-                        await api.setApiKey(kind, keys[kind]);
+                        await commitMutation(api.setApiKey(kind, keys[kind]));
                         setKeys((k) => ({ ...k, [kind]: "" }));
                       },
                       t("modelSettings.keySaved", { label }),
@@ -312,9 +317,9 @@ export function ModelSettings() {
           {status}
         </p>
       )}
-      {error && (
+      {shownError && (
         <p role="alert" className="msg error-text">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
       {deletingKey && (
@@ -324,7 +329,7 @@ export function ModelSettings() {
           onConfirm={() => {
             const kind = deletingKey;
             setDeletingKey(null);
-            void run(() => api.setApiKey(kind, null), t("modelSettings.keyDeleted", { label: KEYS[kind][0] }));
+            void run(() => commitMutation(api.setApiKey(kind, null)), t("modelSettings.keyDeleted", { label: KEYS[kind][0] }));
           }}
           onCancel={() => setDeletingKey(null)}
         >

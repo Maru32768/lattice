@@ -3,6 +3,7 @@
 
 use std::sync::Mutex;
 
+use lattice_core::changes::{DataChange, Mutated};
 use tauri::{AppHandle, Manager, State};
 
 use crate::{App, err};
@@ -139,7 +140,7 @@ pub fn get_taskbar_badge(app: State<'_, App>) -> Result<bool, String> {
 }
 
 #[tauri::command(async)]
-pub fn set_taskbar_badge(app: State<'_, App>, badge: State<'_, Badge>, handle: AppHandle, on: bool) -> Result<(), String> {
+pub fn set_taskbar_badge(app: State<'_, App>, badge: State<'_, Badge>, handle: AppHandle, on: bool) -> Result<Mutated<()>, String> {
     app.store.set_setting(SETTING, (!on).then_some("off")).map_err(err)?;
     let count = *badge.0.lock().unwrap_or_else(|e| e.into_inner());
     show(
@@ -149,7 +150,8 @@ pub fn set_taskbar_badge(app: State<'_, App>, badge: State<'_, Badge>, handle: A
         } else {
             0
         },
-    )
+    )?;
+    Ok(crate::finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
 }
 
 #[cfg(test)]

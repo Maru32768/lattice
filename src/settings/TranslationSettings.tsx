@@ -1,6 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { SetRow, Switch } from "../ui/SetRow";
 import { api, type EngineKind, type Form } from "../api";
+import {
+  autoTranslateOwnLanguageQueryOptions,
+  autoTranslateQueryOptions,
+  pageTranslateSkipSitesQueryOptions,
+  translateEngineQueryOptions,
+  translateFormQueryOptions,
+  translateInstructionsQueryOptions,
+  translateKeepTermsQueryOptions,
+  translateParallelQueryOptions,
+  translationPromptQueryOptions,
+} from "../queries/settings";
+import { useCommitMutation } from "../queries/provider";
 import { ON_SWITCH_KEY, setTranslateOnSwitch, translateOnSwitch } from "../reader/mixed";
 import { useT } from "../i18n";
 import { useSynced } from "../lib/prefs";
@@ -13,171 +26,158 @@ const MAX_PARALLEL = 8;
 /** The model the translation server loaded, or why it cannot be reached (a backend message). */
 type Connection = { ok: boolean; text: string } | null;
 
-/** The last check started: an earlier one that answers after it (a LAN host timing out) shows nothing. */
-let checks = 0;
-
-function checkServer(url: string, show: (c: Connection) => void) {
-  const check = ++checks;
-  const answer = (c: Connection) => {
-    if (check === checks) {
-      show(c);
-    }
-  };
-  show(null);
-  api.checkTranslateLocal(url).then(
-    (model) => answer({ ok: true, text: model }),
-    (e: unknown) => answer({ ok: false, text: String(e) }),
-  );
-}
-
 export function TranslationSettings() {
   const t = useT();
-  const [engine, setEngine] = useState<EngineKind>("llm");
-  const [url, setUrl] = useState("");
-  const [savedUrl, setSavedUrl] = useState("");
+  const commitMutation = useCommitMutation();
+  const engineQuery = useQuery(translateEngineQueryOptions());
+  const keepTermsQuery = useQuery(translateKeepTermsQueryOptions());
+  const formQuery = useQuery(translateFormQueryOptions());
+  const autoQuery = useQuery(autoTranslateQueryOptions());
+  const ownLangQuery = useQuery(autoTranslateOwnLanguageQueryOptions());
+  const parallelQuery = useQuery(translateParallelQueryOptions());
+  const instructionsQuery = useQuery(translateInstructionsQueryOptions());
+  const skipSitesQuery = useQuery(pageTranslateSkipSitesQueryOptions());
+  const promptQuery = useQuery(translationPromptQueryOptions());
+
+  const engine: EngineKind = engineQuery.data?.engine ?? "llm";
+  const savedUrl = engineQuery.data?.local_url ?? "";
+  const [urlDraft, setUrlDraft] = useState<string | null>(null);
+  const url = urlDraft ?? savedUrl;
+
   const [connection, setConnection] = useState<Connection>(null);
-  const [on, setOn] = useState(true);
-  const [form, setForm] = useState<Form | null>(null);
+  const checkSeq = useRef(0);
+
+  const on = keepTermsQuery.data ?? true;
+  const form: Form | null = formQuery.data ?? null;
   const [onSwitch, setOnSwitch] = useSynced(ON_SWITCH_KEY, translateOnSwitch);
-  const [onSave, setOnSave] = useState(false);
-  const [parallel, setParallel] = useState(3);
-  const [ownLanguage, setOwnLanguage] = useState(false);
-  const [instructions, setInstructions] = useState("");
-  const [saved, setSaved] = useState("");
-  const [prompt, setPrompt] = useState("");
+  const onSave = autoQuery.data ?? false;
+  const parallel = parallelQuery.data ?? 3;
+  const ownLanguage = ownLangQuery.data ?? false;
+
+  const savedInstructions = instructionsQuery.data ?? "";
+  const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null);
+  const instructions = instructionsDraft ?? savedInstructions;
+
+  const savedSites = skipSitesQuery.data ?? "";
+  const [sitesDraft, setSitesDraft] = useState<string | null>(null);
+  const sites = sitesDraft ?? savedSites;
+
+  const prompt = promptQuery.data ?? "";
   const [status, setStatus] = useState<string | null>(null);
-  const [sites, setSites] = useState("");
-  const [savedSites, setSavedSites] = useState("");
   const [sitesStatus, setSitesStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useDirty(url.trim() !== savedUrl || instructions.trim() !== saved || sites !== savedSites);
 
-  useEffect(() => {
-    api
-      .translateEngine()
-      .then((s) => {
-        setEngine(s.engine);
-        setUrl(s.local_url);
-        setSavedUrl(s.local_url);
-        if (s.engine === "local") {
-          checkServer(s.local_url, setConnection);
+  useDirty(
+    (engineQuery.data !== undefined && url.trim() !== savedUrl) ||
+      (instructionsQuery.data !== undefined && instructions.trim() !== savedInstructions) ||
+      (skipSitesQuery.data !== undefined && sites !== savedSites),
+  );
+
+  function checkServer(targetUrl: string) {
+    const check = ++checkSeq.current;
+    setConnection(null);
+    api.checkTranslateLocal(targetUrl).then(
+      (model) => {
+        if (check === checkSeq.current) {
+          setConnection({ ok: true, text: model });
         }
-      })
-      .catch((e: unknown) => setError(String(e)));
-    api
-      .translateKeepTerms()
-      .then(setOn)
-      .catch((e: unknown) => setError(String(e)));
-    api
-      .translateForm()
-      .then(setForm)
-      .catch((e: unknown) => setError(String(e)));
-    api
-      .autoTranslate()
-      .then(setOnSave)
-      .catch((e: unknown) => setError(String(e)));
-    api
-      .autoTranslateOwnLanguage()
-      .then(setOwnLanguage)
-      .catch((e: unknown) => setError(String(e)));
-    api
-      .translateParallel()
-      .then(setParallel)
-      .catch((e: unknown) => setError(String(e)));
-    api
-      .translateInstructions()
-      .then((text) => {
-        setInstructions(text);
-        setSaved(text);
-      })
-      .catch((e: unknown) => setError(String(e)));
-    api
-      .pageTranslateSkipSites()
-      .then((s) => {
-        setSites(s);
-        setSavedSites(s);
-      })
-      .catch((e: unknown) => setError(String(e)));
-    api
-      .translationPrompt()
-      .then(setPrompt)
-      .catch(() => {});
-  }, []);
+      },
+      (e: unknown) => {
+        if (check === checkSeq.current) {
+          setConnection({ ok: false, text: String(e) });
+        }
+      },
+    );
+  }
+
+  const autoCheckUrl = engineQuery.data?.engine === "local" ? engineQuery.data.local_url : null;
+  useEffect(() => {
+    if (autoCheckUrl === null) {
+      return;
+    }
+    const check = ++checkSeq.current;
+    let active = true;
+    api.checkTranslateLocal(autoCheckUrl).then(
+      (model) => {
+        if (active && check === checkSeq.current) {
+          setConnection({ ok: true, text: model });
+        }
+      },
+      (e: unknown) => {
+        if (active && check === checkSeq.current) {
+          setConnection({ ok: false, text: String(e) });
+        }
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [autoCheckUrl]);
 
   async function saveEngine(value: EngineKind) {
-    setEngine(value);
     setError(null);
     try {
-      await api.setTranslateEngine(value, savedUrl);
+      await commitMutation(api.setTranslateEngine(value, savedUrl));
       if (value === "local") {
-        checkServer(savedUrl, setConnection);
+        checkServer(savedUrl);
       }
     } catch (e) {
-      setEngine(engine);
       setError(String(e));
     }
   }
 
   async function saveUrl() {
     setError(null);
+    const sent = urlDraft;
     try {
-      const stored = await api.setTranslateEngine(engine, url);
-      setUrl(stored);
-      setSavedUrl(stored);
-      checkServer(stored, setConnection);
+      const stored = await commitMutation(api.setTranslateEngine(engine, url));
+      setUrlDraft((cur) => (cur === sent ? null : cur));
+      checkServer(stored);
     } catch (e) {
       setError(String(e));
     }
   }
 
   async function toggle(value: boolean) {
-    setOn(value);
     setError(null);
     try {
-      await api.setTranslateKeepTerms(value);
-      // The built-in prompt depends on the term mode.
-      setPrompt(await api.translationPrompt().catch(() => prompt));
+      await commitMutation(api.setTranslateKeepTerms(value));
     } catch (e) {
       setError(String(e));
     }
   }
 
   async function saveForm(value: Form | null) {
-    setForm(value);
     setError(null);
     try {
-      await api.setTranslateForm(value);
-      setPrompt(await api.translationPrompt().catch(() => prompt));
+      await commitMutation(api.setTranslateForm(value));
     } catch (e) {
       setError(String(e));
     }
   }
 
   async function toggleOnSave(value: boolean) {
-    setOnSave(value);
     setError(null);
     try {
-      await api.setAutoTranslate(value);
+      await commitMutation(api.setAutoTranslate(value));
     } catch (e) {
       setError(String(e));
     }
   }
 
   async function toggleOwnLanguage(value: boolean) {
-    setOwnLanguage(value);
     setError(null);
     try {
-      await api.setAutoTranslateOwnLanguage(value);
+      await commitMutation(api.setAutoTranslateOwnLanguage(value));
     } catch (e) {
       setError(String(e));
     }
   }
 
   async function saveParallel(n: number) {
-    setParallel(n);
     setError(null);
     try {
-      await api.setTranslateParallel(n);
+      await commitMutation(api.setTranslateParallel(n));
     } catch (e) {
       setError(String(e));
     }
@@ -186,10 +186,10 @@ export function TranslationSettings() {
   async function saveInstructions() {
     setError(null);
     setStatus(null);
+    const sent = instructionsDraft;
     try {
-      await api.setTranslateInstructions(instructions);
-      setSaved(instructions.trim());
-      setInstructions(instructions.trim());
+      await commitMutation(api.setTranslateInstructions(instructions));
+      setInstructionsDraft((cur) => (cur === sent ? null : cur));
       setStatus(t("common.saved"));
     } catch (e) {
       setError(String(e));
@@ -198,10 +198,10 @@ export function TranslationSettings() {
 
   async function saveSites() {
     setError(null);
+    const sent = sitesDraft;
     try {
-      const stored = await api.setPageTranslateSkipSites(sites);
-      setSites(stored);
-      setSavedSites(stored);
+      await commitMutation(api.setPageTranslateSkipSites(sites));
+      setSitesDraft((cur) => (cur === sent ? null : cur));
       setSitesStatus(t("common.saved"));
     } catch (e) {
       setError(String(e));
@@ -209,11 +209,27 @@ export function TranslationSettings() {
   }
 
   const local = engine === "local";
+  const loadError =
+    engineQuery.error ??
+    keepTermsQuery.error ??
+    formQuery.error ??
+    autoQuery.error ??
+    ownLangQuery.error ??
+    parallelQuery.error ??
+    instructionsQuery.error ??
+    skipSitesQuery.error;
+  const shownError = error ?? (loadError != null ? String(loadError) : null);
 
   return (
     <div className="grp">
       <SetRow title={t("translationSettings.engine")} htmlFor="tr-engine" desc={t("translationSettings.engineDesc")}>
-        <select id="tr-engine" className="select" value={engine} onChange={(e) => void saveEngine(e.target.value as EngineKind)}>
+        <select
+          id="tr-engine"
+          className="select"
+          value={engine}
+          disabled={engineQuery.data === undefined}
+          onChange={(e) => void saveEngine(e.target.value as EngineKind)}
+        >
           <option value="llm">{t("translationSettings.engineLlm")}</option>
           <option value="local">{t("translationSettings.engineLocal")}</option>
         </select>
@@ -230,13 +246,13 @@ export function TranslationSettings() {
             value={url}
             spellCheck={false}
             placeholder="http://127.0.0.1:8077"
-            onChange={(e) => setUrl(e.target.value)}
+            onChange={(e) => setUrlDraft(e.target.value)}
           />
           <div className="acts">
             <button className="btn sm" onClick={saveUrl} disabled={url === savedUrl}>
               {t("common.save")}
             </button>
-            <button className="btn sm" onClick={() => checkServer(url, setConnection)}>
+            <button className="btn sm" onClick={() => checkServer(url)}>
               {t("translationSettings.localCheck")}
             </button>
             {connection && (
@@ -258,13 +274,19 @@ export function TranslationSettings() {
         />
       </SetRow>
       <SetRow title={t("translationSettings.onSave")} htmlFor="tr-on-save" desc={t("translationSettings.onSaveDesc")}>
-        <Switch id="tr-on-save" checked={onSave} onChange={toggleOnSave} />
+        <Switch id="tr-on-save" checked={onSave} disabled={autoQuery.data === undefined} onChange={toggleOnSave} />
       </SetRow>
       <SetRow title={t("translationSettings.onSaveOwn")} htmlFor="tr-on-save-own" desc={t("translationSettings.onSaveOwnDesc")}>
-        <Switch id="tr-on-save-own" checked={ownLanguage} disabled={!onSave} onChange={toggleOwnLanguage} />
+        <Switch id="tr-on-save-own" checked={ownLanguage} disabled={!onSave || ownLangQuery.data === undefined} onChange={toggleOwnLanguage} />
       </SetRow>
       <SetRow title={t("translationSettings.parallel")} htmlFor="tr-parallel" desc={t("translationSettings.parallelDesc")}>
-        <select id="tr-parallel" className="select" value={parallel} onChange={(e) => void saveParallel(Number(e.target.value))}>
+        <select
+          id="tr-parallel"
+          className="select"
+          value={parallel}
+          disabled={parallelQuery.data === undefined}
+          onChange={(e) => void saveParallel(Number(e.target.value))}
+        >
           {Array.from({ length: MAX_PARALLEL }, (_, i) => i + 1).map((n) => (
             <option key={n} value={n}>
               {n}
@@ -277,10 +299,16 @@ export function TranslationSettings() {
         htmlFor="keep-terms"
         desc={local ? t("translationSettings.localIgnores") : t("translationSettings.keepTermsDesc")}
       >
-        <Switch id="keep-terms" checked={on} disabled={local} onChange={toggle} />
+        <Switch id="keep-terms" checked={on} disabled={local || keepTermsQuery.data === undefined} onChange={toggle} />
       </SetRow>
       <SetRow title={t("translationSettings.form")} htmlFor="tr-form" desc={t("translationSettings.formDesc")}>
-        <select id="tr-form" className="select" value={form ?? ""} onChange={(e) => void saveForm((e.target.value || null) as Form | null)}>
+        <select
+          id="tr-form"
+          className="select"
+          value={form ?? ""}
+          disabled={formQuery.data === undefined}
+          onChange={(e) => void saveForm((e.target.value || null) as Form | null)}
+        >
           <option value="">{t("translationSettings.formAny")}</option>
           <option value="plain">{t("translationSettings.formPlain")}</option>
           <option value="polite">{t("translationSettings.formPolite")}</option>
@@ -297,14 +325,18 @@ export function TranslationSettings() {
           rows={4}
           maxLength={MAX_INSTRUCTIONS}
           placeholder={t("common.none")}
-          disabled={local}
+          disabled={local || instructionsQuery.data === undefined}
           onChange={(e) => {
-            setInstructions(e.target.value);
+            setInstructionsDraft(e.target.value);
             setStatus(null);
           }}
         />
         <div className="acts">
-          <button className="btn sm" onClick={saveInstructions} disabled={local || instructions.trim() === saved}>
+          <button
+            className="btn sm"
+            onClick={saveInstructions}
+            disabled={local || instructionsQuery.data === undefined || instructions.trim() === savedInstructions}
+          >
             {t("common.save")}
           </button>
           <span className="muted">{status ?? `${instructions.length} / ${MAX_INSTRUCTIONS}`}</span>
@@ -334,21 +366,22 @@ export function TranslationSettings() {
           rows={5}
           spellCheck={false}
           placeholder={t("common.none")}
+          disabled={skipSitesQuery.data === undefined}
           onChange={(e) => {
-            setSites(e.target.value);
+            setSitesDraft(e.target.value);
             setSitesStatus(null);
           }}
         />
         <div className="acts">
-          <button className="btn sm" onClick={saveSites} disabled={sites === savedSites}>
+          <button className="btn sm" onClick={saveSites} disabled={skipSitesQuery.data === undefined || sites === savedSites}>
             {t("common.save")}
           </button>
           {sitesStatus && <span className="muted">{sitesStatus}</span>}
         </div>
       </div>
-      {error && (
+      {shownError && (
         <p className="msg error-text" role="alert">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
     </div>

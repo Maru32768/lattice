@@ -36,7 +36,8 @@ import {
   tagListQueryOptions,
   workbenchListQueryOptions,
 } from "../queries/library";
-import { useCommitMutation } from "../queries/provider";
+import { useCommitMutation, useRegisterBannerError } from "../queries/provider";
+import { fireAndForget } from "../lib/fireAndForget";
 import { BrowserView } from "../browser/BrowserView";
 import type { IconName } from "../ui/Icon";
 import { autoTranslates, translateOnSwitch, type LanguageMode } from "../reader/mixed";
@@ -163,7 +164,7 @@ const KnowledgeView = lazy(() => chunkKnowledge().then((m) => ({ default: m.Know
 requestIdleCallback(() => {
   if (IS_MAIN) {
     for (const chunk of [chunkSettings, chunkFeeds, chunkOrganize, chunkImport, chunkJobs, chunkKnowledge]) {
-      chunk().catch(() => {});
+      fireAndForget(chunk());
     }
   }
 });
@@ -226,17 +227,15 @@ export default function App() {
   const t = useT();
   useEffect(() => {
     // The backend's choice wins over the cached one; the first start stores the detected language.
-    api
-      .uiLanguage()
-      .then((l) => (isLang(l) ? setDisplayLang(l) : api.setUiLanguage(displayLang())))
-      .catch(() => {});
+    fireAndForget(api.uiLanguage().then((l) => (isLang(l) ? setDisplayLang(l) : api.setUiLanguage(displayLang()))));
     // Pop-outs follow the main window's localStorage.
     if (IS_MAIN) {
-      syncPrefs().catch(() => {});
+      fireAndForget(syncPrefs());
     }
   }, []);
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(String(e));
+  useRegisterBannerError(fail);
 
   const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
@@ -1008,9 +1007,7 @@ export default function App() {
         }
         break;
     }
-    getCurrentWindow()
-      .setFocus()
-      .catch(() => {});
+    fireAndForget(getCurrentWindow().setFocus());
   }
   const onMainRequest = useEffectEvent(onRequest);
   const onStartError = useEffectEvent(fail);
@@ -1023,7 +1020,7 @@ export default function App() {
         windows.open(label).catch(onStartError);
       }
     } else {
-      windows.ready().catch(() => {});
+      fireAndForget(windows.ready());
     }
     return () => void sub.then((f) => f());
   }, []);
@@ -1308,7 +1305,7 @@ export default function App() {
     },
     back: () => history.step(-1),
     forward: () => history.step(1),
-    fullscreen: () => void toggleFullscreen().catch(() => {}),
+    fullscreen: () => fireAndForget(toggleFullscreen()),
     // The focused sidebar row moves itself (NavFolders); nowhere else has rows to move.
     moveUp: none,
     moveDown: none,
@@ -1644,9 +1641,7 @@ export default function App() {
   const windowTitle = HOST.kind === "doc" && cur ? labelOf(cur).title : "";
   useEffect(() => {
     if (HOST.kind === "doc") {
-      getCurrentWindow()
-        .setTitle(windowTitle ? `${windowTitle} - Lattice` : "Lattice")
-        .catch(() => {});
+      fireAndForget(getCurrentWindow().setTitle(windowTitle ? `${windowTitle} - Lattice` : "Lattice"));
     }
   }, [windowTitle]);
 

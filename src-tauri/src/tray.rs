@@ -5,6 +5,7 @@
 
 use std::sync::Mutex;
 
+use lattice_core::changes::{DataChange, Mutated};
 use tauri::menu::{Menu, MenuEvent, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, State};
@@ -108,7 +109,8 @@ pub fn get_close_to_tray(app: State<'_, App>) -> Result<bool, String> {
 }
 
 #[tauri::command(async)]
-pub fn set_close_to_tray(app: State<'_, App>, handle: AppHandle, on: bool) -> Result<(), String> {
+pub fn set_close_to_tray(app: State<'_, App>, handle: AppHandle, on: bool) -> Result<Mutated<()>, String> {
     app.store.set_setting(SETTING, on.then_some("on")).map_err(err)?;
-    refresh(&handle, &app)
+    refresh(&handle, &app)?;
+    Ok(crate::finish_mutation(&app.store, &handle, (), vec![DataChange::Settings]))
 }

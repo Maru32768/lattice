@@ -7,6 +7,7 @@ import { createQueryClient } from "./client.ts";
 import { ChangeCoordinator } from "./sync.ts";
 import { feedKeys } from "./feeds.ts";
 import { libraryKeys } from "./library.ts";
+import { settingsKeys } from "./settings.ts";
 import { vocabKeys } from "./vocab.ts";
 import type { ChangeEnvelope, DataChange, SyncToken } from "../bindings/index.ts";
 
@@ -494,6 +495,59 @@ test("library dispatch scopes single-article and deletion changes without refetc
   coord.applyChange(envelope(4, [{ kind: "articles" }]), { immediate: true });
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(counts, { list: 4, a1: 3, a2: 2, tags: 1, groups: 1, workbenches: 1, sites: 1, relevance: 1 });
+
+  coord.dispose();
+  unsubs.forEach((u) => u());
+});
+
+test("settings dispatch isolates domains and reconcile skips expensive probes", async () => {
+  const qc = createQueryClient();
+  const counts = { general: 0, llm: 0, health: 0, translation: 0, r2: 0, mobile: 0, tailscale: 0, mcp: 0, unused: 0, clis: 0 };
+  const observe = (queryKey: readonly unknown[], field: keyof typeof counts) =>
+    new QueryObserver(qc, {
+      queryKey,
+      queryFn: () => {
+        counts[field] += 1;
+        return Promise.resolve(`${field}:${counts[field]}`);
+      },
+    }).subscribe(() => {});
+
+  const unsubs = [
+    observe(settingsKeys.autoRender(), "general"),
+    observe(settingsKeys.llm(), "llm"),
+    observe(settingsKeys.llmHealth(), "health"),
+    observe(settingsKeys.translateEngine(), "translation"),
+    observe(settingsKeys.r2(), "r2"),
+    observe(settingsKeys.mobile(), "mobile"),
+    observe(settingsKeys.tailscale(), "tailscale"),
+    observe(settingsKeys.mcp(), "mcp"),
+    observe(settingsKeys.unusedTranslations(), "unused"),
+    observe(settingsKeys.localClis(), "clis"),
+  ];
+  await new Promise((r) => setTimeout(r, 20));
+  for (const k of Object.keys(counts) as (keyof typeof counts)[]) {
+    counts[k] = 0;
+  }
+
+  const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
+  coord.seedToken({ data_version: 1, seq: 0 });
+
+  coord.applyChange(envelope(1, [{ kind: "llm_settings" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { general: 0, llm: 1, health: 1, translation: 0, r2: 0, mobile: 0, tailscale: 0, mcp: 0, unused: 0, clis: 0 });
+
+  coord.applyChange(envelope(2, [{ kind: "translation_settings" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { general: 0, llm: 1, health: 1, translation: 1, r2: 0, mobile: 0, tailscale: 0, mcp: 0, unused: 0, clis: 0 });
+
+  coord.applyChange(envelope(3, [{ kind: "mobile" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { general: 0, llm: 1, health: 1, translation: 1, r2: 0, mobile: 1, tailscale: 1, mcp: 0, unused: 0, clis: 0 });
+
+  // Focus reconcile invalidates all DB-backed managed settings, never expensive OS/CLI/PDF probes.
+  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 2, seq: 3 })), true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { general: 1, llm: 2, health: 2, translation: 2, r2: 1, mobile: 2, tailscale: 1, mcp: 1, unused: 0, clis: 0 });
 
   coord.dispose();
   unsubs.forEach((u) => u());
