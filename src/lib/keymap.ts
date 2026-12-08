@@ -44,6 +44,7 @@ export type ActionId =
   | "prevTab"
   | "tabByNumber"
   | "tabList"
+  | "switchWorkbench"
   | "popOut"
   | "favorite"
   | "read"
@@ -181,6 +182,8 @@ export const ACTIONS: ActionDef[] = [
   { id: "back", group: "app", keys: ["Alt+ArrowLeft"] },
   { id: "forward", group: "app", keys: ["Alt+ArrowRight"] },
   { id: "fullscreen", group: "app", keys: ["F11"], inFields: true },
+  // tmux's choose-session: a workbench is the session its tabs belong to.
+  { id: "switchWorkbench", group: "app", keys: ["<prefix> S"], inFields: true },
 
   { id: "search", group: "list", keys: ["/"], scope: "list" },
   { id: "drawer", group: "panes", keys: ["Ctrl+Shift+B", "<prefix> B"], inFields: true },

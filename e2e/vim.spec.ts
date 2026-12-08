@@ -12,13 +12,18 @@ const isEmpty = (page: Page) => expect(page.locator(".chat-f .cm-placeholder")).
 const questions = async (page: Page) => (await callsOf(page, "chat_ask")).map((a) => (a as { question: string }).question);
 
 /** The main window with Vim on from the start, and the chat open with the keyboard in its input. */
-async function chat(page: Page, vimrc = "") {
+/** `article`: a list row opened first, so the conversation opens in a pane beside it. */
+async function chat(page: Page, vimrc = "", article?: string) {
   await page.addInitScript((text) => {
     localStorage.setItem("lattice.chatVim", "on");
     localStorage.setItem("lattice.vimrc", text);
   }, vimrc);
   await page.goto("/");
   await expect(list(page).locator(".row").first()).toBeVisible({ timeout: 30_000 });
+  if (article) {
+    await (await listRow(page, article)).click();
+    await expect(page.locator(".art-title")).toHaveText(article);
+  }
   await nav(page, "対話").click();
   await chatInput(page).click();
   await expect(mode(page)).toHaveText("INSERT");
@@ -166,9 +171,7 @@ test("the textarea's note still works next to it: Vim off, autosave as before", 
 });
 
 test("Ex names from the alias table run the app's actions, and :wincmd moves panes", async ({ page }) => {
-  await chat(page);
-  await (await listRow(page, title)).click();
-  await expect(page.locator(".art-title")).toHaveText(title);
+  await chat(page, "", title);
   await chatInput(page).click();
   await expect(page.locator(".dpane"), "the article in a pane before the conversation").toHaveCount(2);
   await ex(page, "split");
@@ -209,9 +212,7 @@ test("the app's keys work from the editor, in both modes; typed keys stay the ed
 });
 
 test("in insert mode the engine keeps the keys it edits with; in normal mode Ctrl+W is the app's", async ({ page }) => {
-  await chat(page);
-  await (await listRow(page, title)).click();
-  await expect(page.locator(".art-title")).toHaveText(title);
+  await chat(page, "", title);
   const tabs = page.locator(".dpane").first().getByRole("tab");
   await expect(tabs).toHaveCount(1);
   await chatInput(page).click();

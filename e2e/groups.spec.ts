@@ -222,6 +222,9 @@ test("the palette's この記事をグループに追加… opens the picker in 
 
 test("a press on the chat's question box while the palette's group picker is open keeps the keyboard there", async ({ app }) => {
   await app.setViewportSize({ width: 1440, height: 600 });
+  await list(app)
+    .locator(".row", { hasText: members(mvcc.id)[0].title! })
+    .click();
   await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   const q = app.getByRole("textbox", { name: "質問", exact: true });
   await expect(q).toBeVisible();

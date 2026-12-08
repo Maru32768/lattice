@@ -410,6 +410,7 @@ For the rest, as in tmux, press the prefix (`Ctrl+A` by default) and then one of
 | `c` `n` `p` | New tab, next tab, previous tab |
 | `1` to `9`, `0` | Go to the tab with that number (`0` is the tenth) |
 | `w` | List tabs. The palette opens with `t:` already typed |
+| `s` | Switch workbench. The workbench menu in the title bar opens |
 | `&` | Close the tab |
 | `!` | Open the tab in a new window / move it back to the main window |
 | `z` | [Focus mode](#focus-mode) |
@@ -475,7 +476,7 @@ A study site is documentation or an exercise site that you read page by page, li
 
 A group is a set of articles you pick yourself, such as material for a project or a reading list. An article can be in several groups.
 
-- **Manage** next to **Workbenches** in the list drawer opens the **Groups** tab of **Organize**, which lists every group with its article count. Create, rename and delete groups there. Right-click a workbench in the drawer, or click its ⋯, to rename it, edit its description, copy it for an agent or delete it. Deleting a group keeps its articles.
+- **Manage** next to **Workbenches** in the list drawer opens the **Groups** tab of **Organize**, which lists every group with its article count. Create, rename and delete groups there. Right-click a workbench in the drawer to rename it, edit its description, copy it for an agent or delete it. Deleting a group keeps its articles.
 - The main window's tabs and panes belong to a workbench. The button next to the back and forward buttons in the title bar shows the current one. Switch with that button, with **Switch workbench: NAME** in the palette, or with **Switch to this desk** above a workbench's list. The workbench you leave keeps its tabs and panes until you come back. **New workbench…** in the button's menu starts an empty one. Deleting the current workbench takes you to **Scratch**. Pop-out windows stay as they are.
 - **Pad** above a workbench's list opens its pad there, and **Open in a tab** opens it in a tab. Both show the same text, and **Save** in either saves it.
 - Each group on the **Groups** tab has a field for a description of what the group is for. Type the description and click **Save description**. To go to the field, choose **Edit description** from the group's right-click menu. A chat scoped to the group gives the description to the AI as context. Agents get it from `groups`. Saving an empty description removes it.

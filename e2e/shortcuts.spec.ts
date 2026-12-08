@@ -225,10 +225,10 @@ test("Esc stops recording a prefix and keeps it, Undo after Reset all brings it 
 
 test("actions are in a tab each by what they are for, the row names where it runs, and the same key in two places is no conflict", async ({ app }) => {
   await openShortcuts(app);
-  await expect(keys(app).getByRole("tab")).toHaveText(["全般 7", "一覧 15", "記事 12", "本文 22", "タブ 7", "ペイン 19"]);
+  await expect(keys(app).getByRole("tab")).toHaveText(["全般 8", "一覧 15", "記事 12", "本文 22", "タブ 7", "ペイン 19"]);
   await expect(tab(app, "全般")).toHaveAttribute("aria-selected", "true");
   const panel = app.getByRole("tabpanel");
-  await expect(panel).toHaveAccessibleName("全般 7");
+  await expect(panel).toHaveAccessibleName("全般 8");
   await expect(panel.locator(".set .h > span:first-child")).toHaveText([
     "コマンドパレット",
     "コマンドを実行",
@@ -237,6 +237,7 @@ test("actions are in a tab each by what they are for, the row names where it run
     "戻る(アプリ内の履歴)",
     "進む(アプリ内の履歴)",
     "全画面表示",
+    "ワークスペースを切り替え",
   ]);
   await expect(app.locator("#stg-shortcuts").locator("h2"), "Vim has its own section").toHaveText(["ショートカット"]);
 
@@ -384,7 +385,7 @@ test("a key bound to two actions is flagged on the rows and their tabs, and Esc 
   await expect(tab(app, "記事")).toHaveAccessibleName("記事 12 変更あり 重なりあり");
   await expect(tab(app, "一覧")).toHaveAccessibleName("一覧 15 重なりあり");
   await expect(tab(app, "本文")).toHaveAccessibleName("本文 22 重なりあり");
-  await expect(tab(app, "全般")).toHaveAccessibleName("全般 7");
+  await expect(tab(app, "全般")).toHaveAccessibleName("全般 8");
   await app.getByRole("button", { name: "すべて既定に戻す" }).click();
   await expect(fav.locator(".kbd.key")).toHaveText(["s×"]);
   await expect(keys(app).getByRole("tab").locator(".mark")).toHaveCount(0);

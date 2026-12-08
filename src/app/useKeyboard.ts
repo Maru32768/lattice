@@ -12,7 +12,7 @@ import { vimBridge } from "../vim/vim";
 import { IS_MAIN } from "./host";
 
 /** Shortcuts that, pressed in the page, open something in the app: the page's webview gives up the keyboard. */
-const LEAVES_PAGE = new Set<ActionId>(["palette", "command", "keyHelp", "newTab", "tabList", "popOut", "paneNumbers", "copyUrl"]);
+const LEAVES_PAGE = new Set<ActionId>(["palette", "command", "keyHelp", "newTab", "tabList", "switchWorkbench", "popOut", "paneNumbers", "copyUrl"]);
 /** What has a right-click menu: list rows, document tabs (H3), and the navigation's groups, folders and feeds. */
 export const MENU_TARGETS = ".row[data-id], [role='tab'][data-tab], [data-folder], [data-group], [data-feed]";
 /** Showing the hint covers a page's webview, which would flash on every `gg`: which-key's delay. */

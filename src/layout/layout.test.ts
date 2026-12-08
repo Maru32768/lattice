@@ -580,10 +580,16 @@ test("serialize keeps what the view tabs show, not what they were last asked, an
   assert.equal(parse(stored({ kind: "screen" })), null);
 });
 
-test("a document does not replace a view: it goes to another pane's document, else to a pane split off before the view", () => {
+test("a document does not replace a view: it goes to another pane's document, else to a new tab after the view", () => {
   let l = openTool(single(), { kind: "research" });
   l = open(l, reader(1));
-  assert.deepEqual(picture(l), ["1*", "research*"], "a pane before it");
+  assert.deepEqual(picture(l), ["research 1*"], "a tab after it, no pane split off");
+  l = activate(l, focusedPane(l).tabs[0].id);
+  l = open(l, reader(1));
+  assert.deepEqual(picture(l), ["research 1*"], "the tab already showing it comes to the front");
+  l = activate(l, focusedPane(l).tabs[0].id);
+  l = open(l, reader(2));
+  assert.deepEqual(picture(l), ["research 2* 1"], "another document: a new tab after the view, the view kept");
   l = openTool(open(single(), reader(1)), { kind: "research" }, "row");
   l = open(l, reader(2));
   assert.deepEqual(picture(l), ["2*", "research*"], "in the document beside it");

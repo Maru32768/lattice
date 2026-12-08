@@ -398,6 +398,8 @@ export function Menu({
   title,
   inPane,
   menuClass,
+  open,
+  onOpenChange,
 }: {
   trigger: React.ReactNode;
   label: string;
@@ -409,11 +411,14 @@ export function Menu({
   inPane?: boolean;
   /** A class added to the open menu (it is drawn in a portal, outside the trigger's subtree). */
   menuClass?: string;
+  /** Set to open the menu from elsewhere (a key); the trigger still toggles it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [btn, setBtn] = useState<HTMLButtonElement | null>(null);
   return (
     <span style={{ display: "inline-flex" }}>
-      <DM.Root modal={false}>
+      <DM.Root modal={false} open={open} onOpenChange={onOpenChange}>
         <DM.Trigger ref={setBtn} className={className} aria-label={label} title={title ?? label}>
           {trigger}
         </DM.Trigger>

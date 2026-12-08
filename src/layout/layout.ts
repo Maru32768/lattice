@@ -316,7 +316,7 @@ const isTool = (t: Tab | undefined) => t != null && t.kind !== "reader" && t.kin
  * pane is empty). In another pane when `pane` is given. A new tab goes right after the active one,
  * or at `index` (a tab dropped from another window); "behind" leaves the active tab in front (`openBehind`).
  * A view (settings, a conversation, …) is not replaced by a document: that goes to another pane's
- * document, or to a pane split off before the view, so both stay in view.
+ * document, else to the pane's tab already showing it, else to a new tab after the view.
  */
 export function open(l: Workspace, doc: Doc, where: Where = "active", pane = l.focused, index?: number): Workspace {
   const have = openOf(l, doc);
@@ -332,8 +332,8 @@ export function open(l: Workspace, doc: Doc, where: Where = "active", pane = l.f
     if (other) {
       return open(l, doc, "active", other.id);
     }
-    const s = split(l, p.id, "row", true);
-    return open(s, doc, "active", s.focused);
+    const there = p.tabs.find((t) => shows(t, doc));
+    return there ? focus(activate(l, there.id), p.id) : open(l, doc, "new", p.id);
   }
   if (cur && where === "behind") {
     return openBehind(l, doc, cur.id);

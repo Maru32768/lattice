@@ -320,6 +320,7 @@ export default function App() {
   const openPalette = () => setPalette({ initial: "" });
   const [keyHelp, setKeyHelp] = useState(false);
   const [paneNumbers, setPaneNumbers] = useState(false);
+  const [deskMenu, setDeskMenu] = useState(false);
   /** The articles waiting for delete confirmation, and whether a Page view asked. */
   const [deleting, setDeleting] = useState<{ articles: ArticleRow[]; page: boolean } | null>(null);
   const deletingMany = (deleting?.articles.length ?? 0) > 1;
@@ -1125,6 +1126,7 @@ export default function App() {
         return t ? activate(l, t.id) : l;
       }),
     tabList: () => setPalette({ initial: "t:" }),
+    switchWorkbench: () => setDeskMenu(IS_MAIN),
     splitRight: () => setLayout((l) => split(l, l.focused, "row")),
     splitDown: () => setLayout((l) => split(l, l.focused, "column")),
     closePane: () => setLayout((l) => closePane(l, l.focused)),
@@ -1725,6 +1727,8 @@ export default function App() {
                       void createGroup(name)
                         .then((id) => bench.switchTo(id))
                         .catch(fail),
+                    menu: deskMenu,
+                    onMenu: setDeskMenu,
                   }
                 : undefined
             }

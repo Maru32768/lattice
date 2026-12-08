@@ -424,6 +424,7 @@ export const en = {
   "keys.paneEven": "Make the panes the same size",
   "keys.tabByNumber": "Go to the tab with that number",
   "keys.tabList": "List tabs",
+  "keys.switchWorkbench": "Switch workbench",
   "keys.listFirst": "First in the list",
   "keys.listLast": "Last in the list",
   "keys.listHalfDown": "Half a screen down the list",

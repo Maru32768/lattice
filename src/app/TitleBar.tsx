@@ -130,10 +130,13 @@ export interface DeskSwitch {
   active: number | null;
   onSwitch: (id: number) => void;
   onCreate: (name: string) => void;
+  /** The menu is open: the switchWorkbench key opens it too. */
+  menu: boolean;
+  onMenu: (open: boolean) => void;
 }
 
 /** The main window's workbench, and a menu to switch to another or make a new one. */
-function DeskSwitcher({ desks, active, onSwitch, onCreate }: DeskSwitch) {
+function DeskSwitcher({ desks, active, onSwitch, onCreate, menu, onMenu }: DeskSwitch) {
   const t = useT();
   const [naming, setNaming] = useState(false);
   const [box, setBox] = useState<HTMLSpanElement | null>(null);
@@ -143,6 +146,8 @@ function DeskSwitcher({ desks, active, onSwitch, onCreate }: DeskSwitch) {
       <Menu
         className="tb tb-desk"
         label={t("workbench.switcher")}
+        open={menu}
+        onOpenChange={onMenu}
         trigger={
           <>
             <Icon name="folder" size="sm" />

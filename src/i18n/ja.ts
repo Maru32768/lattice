@@ -415,6 +415,7 @@ export const ja = {
   "keys.paneEven": "ペインの大きさを揃える",
   "keys.tabByNumber": "番号のタブへ移動",
   "keys.tabList": "タブの一覧",
+  "keys.switchWorkbench": "ワークスペースを切り替え",
   "keys.listFirst": "一覧の先頭へ",
   "keys.listLast": "一覧の末尾へ",
   "keys.listHalfDown": "一覧を半画面下へ",

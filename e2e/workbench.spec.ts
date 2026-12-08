@@ -185,6 +185,17 @@ test("the palette switches workbench", async ({ app }) => {
   await expect(switcher(app)).toHaveText("MVCC調査");
 });
 
+test("the switchWorkbench key opens the title bar's menu, and the keyboard alone picks a desk there", async ({ app }) => {
+  await app.keyboard.press("Control+a");
+  await app.keyboard.press("s");
+  await expect(app.getByRole("menuitemradio", { name: "MVCC調査" })).toBeVisible();
+  await app.keyboard.type("MVCC");
+  await expect(app.getByRole("menuitemradio", { name: "MVCC調査" })).toBeFocused();
+  await app.keyboard.press("Enter");
+  await expect(switcher(app)).toHaveText("MVCC調査");
+  await expect(app.getByRole("menu")).toHaveCount(0);
+});
+
 test("a pop-out keeps its tabs and webviews when the main window switches workbench", async ({ app }) => {
   await openPage(app, a.title!);
   const { tab } = (await callsOf(app, "browser_open")).at(-1) as { tab: string };
