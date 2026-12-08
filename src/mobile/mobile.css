@@ -3,13 +3,13 @@
 button, a.btn { min-height: 40px; }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
 
-.m-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.m-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: max(8px, env(safe-area-inset-top)) 16px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .m-bar .seg { height: 42px; }
 .m-bar .seg button { min-height: 40px; padding: 0 10px; font-size: 14px; }
 .m-bar-age { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--ink3); }
 .m-bar-note { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--err); }
 /* The list's bar: the search field over a line that says what is shown. */
-.m-bar.m-find { display: block; padding: 10px 12px 6px; background: var(--doc); }
+.m-bar.m-find { display: block; padding: max(10px, env(safe-area-inset-top)) 12px 6px; background: var(--doc); }
 .m-find .m-bar-note { margin: 4px 4px 0; }
 /* The search bar: one rounded field with the filter at its end. */
 .m-search { display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 14px; border: 1px solid var(--line2); border-radius: 999px; background: var(--raise); box-shadow: 0 1px 4px rgb(0 0 0 / .12); color: var(--ink3); }
