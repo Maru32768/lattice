@@ -298,7 +298,7 @@ test("自分について and 要約・対話 each save their own instructions wi
   await profile.getByLabel("自分について").fill("DBの運用担当");
   await profile.getByRole("button", { name: "保存", exact: true }).click();
   await expect(profile.getByRole("status")).toHaveText("保存しました");
-  expect((await callsOf(app, "set_custom_instructions")).at(-1)).toEqual({ settings: { profile: "DBの運用担当", summary: "箇条書きで", chat: "" } });
+  expect(await invoke(app, "get_custom_instructions", {})).toEqual({ profile: "DBの運用担当", summary: "箇条書きで", chat: "" });
 });
 
 test("saves of 自分について and 要約・対話 made at once both reach the store", async ({ app }) => {

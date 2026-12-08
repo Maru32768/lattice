@@ -19,6 +19,7 @@ import type {
   ConceptInput,
   ConceptRow,
   CustomInstructions,
+  CustomInstructionsPatch,
   EngineKind,
   Form,
   EngineSettings,
@@ -323,7 +324,7 @@ export const api = {
   /** The built-in translation prompt (English to Japanese, current term mode) that the instructions extend. */
   translationPrompt: () => invoke<string>("get_translation_prompt"),
   customInstructions: () => invoke<CustomInstructions>("get_custom_instructions"),
-  setCustomInstructions: (settings: CustomInstructions) => invoke<Mutated<null>>("set_custom_instructions", { settings }),
+  setCustomInstructions: (settings: CustomInstructionsPatch) => invoke<Mutated<CustomInstructions>>("set_custom_instructions", { settings }),
   classifyArticle: (id: number) => invoke<Mutated<null>>("classify_article", { id }),
   classifyUnclassified: () => invoke<Mutated<number>>("classify_unclassified"),
   autoClassify: () => invoke<boolean>("get_auto_classify"),

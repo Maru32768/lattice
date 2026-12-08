@@ -89,3 +89,30 @@ test("R2, Mobile, and MCP operational settings sync across two windows", async (
   await doc.locator("#stg-mobile section").first().getByRole("button", { name: "保存", exact: true }).click();
   await expect(main.getByRole("combobox", { name: "このPCから配信" })).toHaveValue("local");
 });
+
+test("concurrent instruction saves from two windows patch their own fields without overwriting each other", async ({ rig }) => {
+  const main = await rig.openWindow("main");
+  await main.locator(".rail").getByRole("button", { name: "設定" }).click();
+  await openSection(main, "自分について");
+
+  const doc = await rig.openWindow("doc-4", { storage: { "lattice.window.doc-4": settingsLayout("ai") } });
+  await openSection(doc, "要約・対話");
+
+  // Edit profile in main and summary in doc concurrently, leaving an unsaved chat draft in doc.
+  await main.locator("#stg-profile").getByLabel("自分について").fill("Rust開発者");
+  await doc.locator("#stg-instructions").getByLabel("要約の追加の指示").fill("箇条書きで");
+  await doc.locator("#stg-instructions").getByLabel("対話の追加の指示").fill("短く答える");
+
+  // Save profile in main first; doc's unsaved summary/chat drafts must stay intact while profile updates.
+  await main.locator("#stg-profile").getByRole("button", { name: "保存", exact: true }).click();
+  await expect(main.locator("#stg-profile").getByRole("status")).toHaveText("保存しました");
+  await expect(doc.locator("#stg-profile").getByLabel("自分について")).toHaveValue("Rust開発者");
+  await expect(doc.locator("#stg-instructions").getByLabel("要約の追加の指示")).toHaveValue("箇条書きで");
+
+  // Save summary+chat in doc: main's profile must remain intact and summary+chat must sync to main.
+  await doc.locator("#stg-instructions").getByRole("button", { name: "保存", exact: true }).click();
+  await expect(doc.locator("#stg-instructions").getByRole("status")).toHaveText("保存しました");
+  await expect(main.locator("#stg-profile").getByLabel("自分について")).toHaveValue("Rust開発者");
+  await expect(main.locator("#stg-instructions").getByLabel("要約の追加の指示")).toHaveValue("箇条書きで");
+  await expect(main.locator("#stg-instructions").getByLabel("対話の追加の指示")).toHaveValue("短く答える");
+});

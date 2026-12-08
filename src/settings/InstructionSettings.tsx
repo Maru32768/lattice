@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api, type CustomInstructions } from "../api";
-import { customInstructionsQueryOptions } from "../queries/settings";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type CustomInstructions, type CustomInstructionsPatch } from "../api";
+import { customInstructionsQueryOptions, settingsKeys } from "../queries/settings";
 import { useCommitMutation } from "../queries/provider";
 import { useT, type PlainKey } from "../i18n";
 import { useDirty } from "../lib/dirty";
@@ -31,11 +31,10 @@ const FIELDS: { key: keyof CustomInstructions; label: PlainKey; desc: PlainKey; 
 
 const EMPTY: CustomInstructions = { profile: "", summary: "", chat: "" };
 
-let saving = Promise.resolve();
-
 /** The free-text instructions `fields` names: 自分について and 要約・対話 each have one of these, on the same settings page. */
 export function InstructionSettings({ fields, onSaved }: { fields: (keyof CustomInstructions)[]; onSaved?: () => void }) {
   const t = useT();
+  const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
   const instructionsQuery = useQuery(customInstructionsQueryOptions());
   const saved = instructionsQuery.data ?? EMPTY;
@@ -47,47 +46,38 @@ export function InstructionSettings({ fields, onSaved }: { fields: (keyof Custom
 
   const valueOf = (key: keyof CustomInstructions) => draft[key] ?? saved[key];
 
-  function save() {
+  async function save() {
     if (!loaded) {
       return;
     }
     setError(null);
     setStatus(null);
-    const sent: CustomInstructions = {
-      profile: valueOf("profile"),
-      summary: valueOf("summary"),
-      chat: valueOf("chat"),
-    };
-    // Each block saves only its own fields: the others keep what is stored now, which the block beside it may have just saved.
-    // The queue keeps two blocks' read-modify-writes from interleaving and undoing each other.
-    saving = saving.then(() =>
-      api
-        .customInstructions()
-        .then((stored) => {
-          const trimmed = { ...stored };
-          for (const key of fields) {
-            trimmed[key] = sent[key].trim();
+    const sent: Partial<CustomInstructions> = {};
+    const patch: CustomInstructionsPatch = {};
+    for (const key of fields) {
+      const text = valueOf(key);
+      sent[key] = text;
+      patch[key] = text.trim();
+    }
+    try {
+      // Patch only this block's fields atomically in Rust so concurrent saves across blocks or windows never overwrite each other.
+      const merged = await commitMutation(api.setCustomInstructions(patch));
+      queryClient.setQueryData(settingsKeys.customInstructions(), merged);
+      // What was typed while saving stays in the draft, and stays unsaved.
+      setDraft((prev) => {
+        const next: Partial<CustomInstructions> = { ...prev };
+        for (const key of fields) {
+          if (next[key] === sent[key]) {
+            delete next[key];
           }
-          return commitMutation(api.setCustomInstructions(trimmed)).then(() => trimmed);
-        })
-        .then(
-          () => {
-            // What was typed while saving stays in the draft, and stays unsaved.
-            setDraft((prev) => {
-              const next: Partial<CustomInstructions> = { ...prev };
-              for (const key of fields) {
-                if (next[key] === sent[key]) {
-                  delete next[key];
-                }
-              }
-              return next;
-            });
-            setStatus(t("common.saved"));
-            onSaved?.();
-          },
-          (e: unknown) => setError(String(e)),
-        ),
-    );
+        }
+        return next;
+      });
+      setStatus(t("common.saved"));
+      onSaved?.();
+    } catch (e) {
+      setError(String(e));
+    }
   }
 
   const shown = FIELDS.filter(({ key }) => fields.includes(key));
@@ -126,7 +116,7 @@ export function InstructionSettings({ fields, onSaved }: { fields: (keyof Custom
       })}
       <div className="set wide">
         <div className="acts">
-          <button className="btn sm" onClick={save} disabled={!changed}>
+          <button className="btn sm" onClick={() => void save()} disabled={!changed}>
             {t("common.save")}
           </button>
           {status && (

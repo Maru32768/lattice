@@ -21,6 +21,7 @@ import type {
   ConceptInput,
   ConceptRow,
   CustomInstructions,
+  CustomInstructionsPatch,
   EngineKind,
   Form,
   EngineSettings,
@@ -1368,9 +1369,14 @@ export function createMockBackend(env: MockEnv = {}) {
     get_translation_prompt: (): string =>
       "You translate English technical writing into natural Japanese. Keep code, identifiers and product names as they are.",
     get_custom_instructions: (): CustomInstructions => store.custom,
-    set_custom_instructions: ({ settings }: { settings: CustomInstructions }): Mutated<null> => {
-      store.custom = settings;
-      return mutated(null, [{ kind: "settings" }, { kind: "relevance" }, { kind: "articles" }]);
+    set_custom_instructions: ({ settings }: { settings: CustomInstructionsPatch }): Mutated<CustomInstructions> => {
+      store.custom = {
+        profile: settings.profile !== undefined ? settings.profile.trim() : store.custom.profile,
+        summary: settings.summary !== undefined ? settings.summary.trim() : store.custom.summary,
+        chat: settings.chat !== undefined ? settings.chat.trim() : store.custom.chat,
+      };
+      const changes: DataChange[] = settings.profile !== undefined ? [{ kind: "settings" }, { kind: "relevance" }, { kind: "articles" }] : [{ kind: "settings" }];
+      return mutated(store.custom, changes);
     },
     classify_article: ({ id }: { id: number }): Mutated<null> => mutated(null, [{ kind: "article", id }]),
     classify_unclassified: (): Mutated<number> => {

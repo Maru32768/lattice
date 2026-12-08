@@ -637,10 +637,16 @@ fn get_custom_instructions(app: State<'_, App>) -> Result<instructions::Settings
 }
 
 #[tauri::command(async)]
-fn set_custom_instructions(handle: tauri::AppHandle, app: State<'_, App>, settings: instructions::Settings) -> Result<Mutated<()>, String> {
-    instructions::save(&app.store, &settings)?;
+fn set_custom_instructions(handle: tauri::AppHandle, app: State<'_, App>, settings: instructions::Patch) -> Result<Mutated<instructions::Settings>, String> {
+    let profile_changed = settings.profile.is_some();
+    let merged = instructions::patch(&app.store, &settings)?;
     // Changing `profile` affects relevance status and `ArticleRow.relevance_stale`.
-    Ok(finish_mutation(&app.store, &handle, (), vec![DataChange::Settings, DataChange::Relevance, DataChange::Articles]))
+    let changes = if profile_changed {
+        vec![DataChange::Settings, DataChange::Relevance, DataChange::Articles]
+    } else {
+        vec![DataChange::Settings]
+    };
+    Ok(finish_mutation(&app.store, &handle, merged, changes))
 }
 
 /// The built-in prompt the instructions extend: the AI engine's, in the current term mode and style, English to Japanese.
@@ -2255,7 +2261,9 @@ async fn r2_backup_now(handle: tauri::AppHandle, app: State<'_, App>, loc: State
     if loc.warning.is_some() {
         return Err(msg!("r2.fellBack"));
     }
-    let on_started = || emit_change(&app.store, &handle, vec![DataChange::R2]);
+    let on_started = || {
+        emit_change(&app.store, &handle, vec![DataChange::R2]);
+    };
     match r2::backup_now_notifying(&app.store, &r2::client(), app.db_path.as_ref(), &backup_dir(&app), on_started).await {
         Ok(key) => Ok(finish_mutation(&app.store, &handle, key, vec![DataChange::R2])),
         Err(e) => {

@@ -25,6 +25,18 @@ pub struct Settings {
     pub chat: String,
 }
 
+/// Fields included in a partial update; `None` leaves the stored value untouched.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, rename = "CustomInstructionsPatch")]
+pub struct Patch {
+    #[ts(optional)]
+    pub profile: Option<String>,
+    #[ts(optional)]
+    pub summary: Option<String>,
+    #[ts(optional)]
+    pub chat: Option<String>,
+}
+
 pub fn load(store: &Store) -> Result<Settings, String> {
     let get = |k| store.setting(k).map(Option::unwrap_or_default).map_err(|e| e.to_string());
     Ok(Settings { profile: get(PROFILE_SETTING)?, summary: get(SUMMARY_SETTING)?, chat: get(CHAT_SETTING)? })
@@ -32,20 +44,30 @@ pub fn load(store: &Store) -> Result<Settings, String> {
 
 /// Validates all three before storing any; blank texts are removed.
 pub fn save(store: &Store, s: &Settings) -> Result<(), String> {
+    patch(store, &Patch { profile: Some(s.profile.clone()), summary: Some(s.summary.clone()), chat: Some(s.chat.clone()) }).map(drop)
+}
+
+/// Atomically validates and updates only the fields present in `p`, leaving other fields untouched.
+pub fn patch(store: &Store, p: &Patch) -> Result<Settings, String> {
     let fields = [
-        (PROFILE_SETTING, "instructions.profile", &s.profile),
-        (SUMMARY_SETTING, "instructions.summary", &s.summary),
-        (CHAT_SETTING, "instructions.chat", &s.chat),
+        (PROFILE_SETTING, "instructions.profile", p.profile.as_deref()),
+        (SUMMARY_SETTING, "instructions.summary", p.summary.as_deref()),
+        (CHAT_SETTING, "instructions.chat", p.chat.as_deref()),
     ];
-    if let Some((_, field, _)) = fields.iter().find(|(_, _, t)| t.trim().chars().count() > MAX_CHARS) {
+    if let Some((_, field, _)) = fields.iter().find(|(_, _, t)| t.is_some_and(|v| v.trim().chars().count() > MAX_CHARS)) {
         // The field name is itself a code, translated by the UI too.
         return Err(msg!("instructions.tooLong", field = crate::msg::coded(field, Default::default()), max = MAX_CHARS));
     }
     for (key, _, text) in fields {
-        let text = text.trim();
-        store.set_setting(key, (!text.is_empty()).then_some(text)).map_err(|e| e.to_string())?;
+        if let Some(raw) = text {
+            let trimmed = raw.trim();
+            store.set_setting(key, (!trimmed.is_empty()).then_some(trimmed)).map_err(|e| e.to_string())?;
+        }
     }
-    store.set_setting(PROFILE_HASH_SETTING, profile_hash(&s.profile).as_deref()).map_err(|e| e.to_string())
+    if let Some(profile) = p.profile.as_deref() {
+        store.set_setting(PROFILE_HASH_SETTING, profile_hash(profile).as_deref()).map_err(|e| e.to_string())?;
+    }
+    load(store)
 }
 
 /// `None` for a blank profile.
@@ -127,6 +149,12 @@ mod tests {
         assert_eq!(load(&s).unwrap().profile, "DB エンジニア", "nothing stored when one field is too long");
         save(&s, &Settings::default()).unwrap();
         assert!(s.setting(PROFILE_SETTING).unwrap().is_none(), "blank is removed");
+
+        // Partial patch updates only its own fields without clobbering concurrent edits to others.
+        let after_summary = patch(&s, &Patch { summary: Some(" 箇条書きで ".into()), ..Default::default() }).unwrap();
+        assert_eq!(after_summary, Settings { profile: String::new(), summary: "箇条書きで".into(), chat: String::new() });
+        let after_profile = patch(&s, &Patch { profile: Some("DB担当".into()), ..Default::default() }).unwrap();
+        assert_eq!(after_profile, Settings { profile: "DB担当".into(), summary: "箇条書きで".into(), chat: String::new() });
     }
 
     #[test]
