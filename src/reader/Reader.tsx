@@ -49,7 +49,7 @@ import { useLatest } from "../lib/useLatest";
 import { formatPdfProgress, pdfProgressPercent, useReextractProgress } from "../lib/pdfProgress";
 import { anyForm, captureIn, formsOf, isWord, wordIn, wordMarks } from "../vocab/vocab";
 import { useVocabMarks } from "../vocab/useVocabMarks";
-import { useCommitMutation, useDataSyncReady } from "../queries/provider";
+import { useCommitMutation } from "../queries/provider";
 import { EMPTY_VOCAB, vocabListQueryOptions } from "../queries/vocab";
 import { locale, useT } from "../i18n";
 import "../vocab/vocab.css";
@@ -701,8 +701,7 @@ export function Reader({
   site: StudySiteRow | null;
 }) {
   const t = useT();
-  const syncReady = useDataSyncReady();
-  const vocabQuery = useQuery(vocabListQueryOptions(syncReady));
+  const vocabQuery = useQuery(vocabListQueryOptions());
   const vocab = vocabQuery.data ?? EMPTY_VOCAB;
   const [marksOn] = useVocabMarks();
   const wordMarkMap = marksOn ? wordMarks(vocab) : null;

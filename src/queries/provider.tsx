@@ -5,31 +5,19 @@ import { api } from "../api";
 import type { ChangeEnvelope, Mutated } from "../bindings";
 import { createQueryClient } from "./client";
 import { listenBroadcast } from "./events";
+import { markDataSyncReady } from "./gate";
 import { ChangeCoordinator } from "./sync";
 
-interface DataContextValue {
-  coordinator: ChangeCoordinator;
-  /** True once `data-changed` subscription is established so initial queries cannot miss concurrent changes. */
-  syncReady: boolean;
-}
-
-const DataContext = createContext<DataContextValue | null>(null);
-
-export function useDataSyncReady(): boolean {
-  const ctx = useContext(DataContext);
-  if (!ctx) {
-    throw new Error("useDataSyncReady must be used inside DataProvider");
-  }
-  return ctx.syncReady;
-}
+const CoordinatorContext = createContext<ChangeCoordinator | null>(null);
+const RETRY_DELAYS_MS = [200, 1000, 3000];
 
 export function useApplyChange(): (envelope: ChangeEnvelope) => void {
-  const ctx = useContext(DataContext);
-  if (!ctx) {
+  const coordinator = useContext(CoordinatorContext);
+  if (!coordinator) {
     throw new Error("useApplyChange must be used inside DataProvider");
   }
   return (envelope: ChangeEnvelope) => {
-    ctx.coordinator.applyChange(envelope, { immediate: true });
+    coordinator.applyChange(envelope, { immediate: true });
   };
 }
 
@@ -51,35 +39,54 @@ export function DataProvider({ children }: { children: ReactNode }) {
     coord.detach();
     return { queryClient: qc, coordinator: coord };
   });
-  const [syncReady, setSyncReady] = useState(false);
 
   useEffect(() => {
     coordinator.attach();
     let cancelled = false;
     let unlisten: (() => void) | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const start = async () => {
-      const stop = await listenBroadcast("data-changed", (envelope) => {
-        coordinator.applyChange(envelope);
-      });
-      if (cancelled) {
-        stop();
-        return;
-      }
-      unlisten = stop;
-      await api
-        .syncToken()
-        .then((token) => {
+    const subscribe = async (attempt: number): Promise<void> => {
+      try {
+        const stop = await listenBroadcast("data-changed", (envelope) => {
+          coordinator.applyChange(envelope);
+        });
+        if (cancelled) {
+          stop();
+          return;
+        }
+        unlisten = stop;
+        if (attempt === 0) {
+          await api
+            .syncToken()
+            .then((token) => {
+              if (!cancelled) {
+                coordinator.seedToken(token);
+              }
+            })
+            .catch(() => {});
           if (!cancelled) {
-            coordinator.seedToken(token);
+            markDataSyncReady();
           }
-        })
-        .catch(() => {});
-      if (!cancelled) {
-        setSyncReady(true);
+        } else {
+          // Subscription recovered after an earlier failure: reconcile any changes missed in between.
+          await coordinator.reconcile(() => api.syncToken()).catch(() => {});
+        }
+      } catch {
+        // Unblock initial reads even if live event subscription failed, and keep retrying in the background.
+        if (!cancelled) {
+          markDataSyncReady();
+          const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)] ?? 3000;
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            if (!cancelled) {
+              void subscribe(attempt + 1);
+            }
+          }, delay);
+        }
       }
     };
-    void start();
+    void subscribe(0);
 
     const onReturn = () => {
       if (document.visibilityState === "visible") {
@@ -94,6 +101,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+      }
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onReturn);
       unlisten?.();
@@ -103,7 +113,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <DataContext.Provider value={{ coordinator, syncReady }}>{children}</DataContext.Provider>
+      <CoordinatorContext.Provider value={coordinator}>{children}</CoordinatorContext.Provider>
     </QueryClientProvider>
   );
 }

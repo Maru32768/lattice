@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type VocabContext, type VocabEntry } from "../api";
 import { shownEntries, findWord } from "./vocab";
 import { useVocabMarks } from "./useVocabMarks";
-import { useCommitMutation, useDataSyncReady } from "../queries/provider";
+import { useCommitMutation } from "../queries/provider";
 import { EMPTY_VOCAB, vocabListQueryOptions } from "../queries/vocab";
 import { Menu } from "../ui/Popover";
 import { Icon } from "../ui/Icon";
@@ -72,8 +72,7 @@ export function VocabView({
   onSource: (c: VocabContext) => void;
 }) {
   const t = useT();
-  const syncReady = useDataSyncReady();
-  const vocabQuery = useQuery(vocabListQueryOptions(syncReady));
+  const vocabQuery = useQuery(vocabListQueryOptions());
   const entries = vocabQuery.data ?? EMPTY_VOCAB;
   const [marks, setMarks] = useVocabMarks();
   const commitMutation = useCommitMutation();

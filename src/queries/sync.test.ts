@@ -1,4 +1,5 @@
-// Unit tests for ChangeCoordinator: duplicate suppression, out-of-order resilience, coalescing, in-flight recheck, and sync-token reconciliation.
+// Unit tests for ChangeCoordinator: duplicate suppression, event-before-response promotion, out-of-order resilience,
+// external-process data_version drift, coalescing, in-flight & cancelQueries recheck, and concurrent reconciliation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryObserver } from "@tanstack/react-query";
@@ -11,7 +12,7 @@ function vocabChange(seq: number, data_version = 1): ChangeEnvelope {
   return { token: { data_version, seq }, changes: [{ kind: "vocab" }] };
 }
 
-/** Keeps one real active QueryObserver on `vocabKeys.list()` so `invalidateQueries({ refetchType: "active" })` refetches it. */
+/** Keeps one real active QueryObserver on `vocabKeys.list()` so active refetches fire. */
 function observeVocab(qc: ReturnType<typeof createQueryClient>, queryFn: () => Promise<string[]>) {
   const observer = new QueryObserver(qc, { queryKey: vocabKeys.list(), queryFn });
   return observer.subscribe(() => {});
@@ -41,7 +42,37 @@ test("applyChange is idempotent across duplicate tokens (response followed by br
   unsub();
 });
 
-test("out-of-order events still trigger invalidation and keep maxToken monotonic", async () => {
+test("event arriving before response promotes a queued coalesce timer to immediate refetch without duplicating", async () => {
+  const qc = createQueryClient();
+  let fetches = 0;
+  const unsub = observeVocab(qc, () => {
+    fetches += 1;
+    return Promise.resolve([`v${fetches}`]);
+  });
+  await qc.query({ queryKey: vocabKeys.list(), queryFn: () => Promise.resolve(["v0"]) });
+  fetches = 0;
+
+  const coord = new ChangeCoordinator(qc, { coalesceMs: 350 });
+  // First event triggers immediately (opens the 350ms window).
+  coord.applyChange(vocabChange(1));
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(fetches, 1);
+
+  // Second edit's broadcast event arrives before its command response: parked in the 350ms timer.
+  assert.equal(coord.applyChange(vocabChange(2)), true);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(fetches, 1, "still parked in coalesce timer before response arrives");
+
+  // Matching immediate response promotes the parked timer right away (no 350ms wait, and no second refetch).
+  assert.equal(coord.applyChange(vocabChange(2), { immediate: true }), true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetches, 2);
+
+  coord.dispose();
+  unsub();
+});
+
+test("out-of-order events keep maxToken monotonic across data_version changes and trigger invalidation", async () => {
   const qc = createQueryClient();
   let fetches = 0;
   const unsub = observeVocab(qc, () => {
@@ -52,15 +83,42 @@ test("out-of-order events still trigger invalidation and keep maxToken monotonic
   fetches = 0;
 
   const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
-  assert.equal(coord.applyChange(vocabChange(2)), true);
-  assert.deepEqual(coord.currentToken(), { data_version: 1, seq: 2 });
+  assert.equal(coord.applyChange(vocabChange(5, 2)), true);
+  assert.deepEqual(coord.currentToken(), { data_version: 2, seq: 5 });
   await new Promise((r) => setTimeout(r, 20));
 
-  // Older seq arrives late: not a duplicate, still applied without moving maxToken backwards.
-  assert.equal(coord.applyChange(vocabChange(1)), true);
-  assert.deepEqual(coord.currentToken(), { data_version: 1, seq: 2 });
+  // Older seq with an older data_version arrives late: maxToken must not rewind to {1, 3}.
+  assert.equal(coord.applyChange(vocabChange(3, 1)), true);
+  assert.deepEqual(coord.currentToken(), { data_version: 2, seq: 5 });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(fetches, 2);
+
+  coord.dispose();
+  unsub();
+});
+
+test("external data_version drift on an incoming event invalidates all managed keys and advances reconciledToken", async () => {
+  const qc = createQueryClient();
+  let fetches = 0;
+  const unsub = observeVocab(qc, () => {
+    fetches += 1;
+    return Promise.resolve([`v${fetches}`]);
+  });
+  await qc.query({ queryKey: vocabKeys.list(), queryFn: () => Promise.resolve(["v0"]) });
+  fetches = 0;
+
+  const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
+  coord.seedToken({ data_version: 1, seq: 3 });
+
+  // An in-process change with an advanced data_version (lattice-cli wrote in between) triggers full invalidation.
+  assert.equal(coord.applyChange({ token: { data_version: 2, seq: 4 }, changes: [] }), true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetches, 1);
+
+  // Older token from before the reconciled point is dropped.
+  assert.equal(coord.applyChange(vocabChange(3, 1)), false);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetches, 1);
 
   coord.dispose();
   unsub();
@@ -77,7 +135,6 @@ test("burst of external events coalesces inside the window without starving upda
   fetches = 0;
 
   const coord = new ChangeCoordinator(qc, { coalesceMs: 60 });
-  // First event fires immediately (leading edge), next three coalesce into one trailing invalidation.
   coord.applyChange(vocabChange(1));
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(fetches, 1);
@@ -95,7 +152,7 @@ test("burst of external events coalesces inside the window without starving upda
   unsub();
 });
 
-test("change arriving during an in-flight read triggers one follow-up refetch after it settles", async () => {
+test("change arriving during an in-flight read triggers one follow-up refetch after settle or cancelQueries", async () => {
   const qc = createQueryClient();
   let fetches = 0;
   let releaseFirst!: () => void;
@@ -114,10 +171,11 @@ test("change arriving during an in-flight read triggers one follow-up refetch af
   const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
   const unsub = observeVocab(qc, queryFn);
   await new Promise((r) => setTimeout(r, 10));
-  // While the initial read is in flight, a change arrives.
   assert.equal(qc.isFetching({ queryKey: vocabKeys.all }), 1);
   coord.applyChange(vocabChange(1), { immediate: true });
 
+  // Cancel the in-flight query (simulating optimistic cancelQueries): fetchStatus returns to idle and triggers follow-up.
+  await qc.cancelQueries({ queryKey: vocabKeys.all });
   releaseFirst();
   await new Promise((r) => setTimeout(r, 40));
   assert.equal(fetches, 2);
@@ -127,7 +185,7 @@ test("change arriving during an in-flight read triggers one follow-up refetch af
   unsub();
 });
 
-test("reconcile detects both missed seq and external-process data_version drift", async () => {
+test("reconcile detects drift, queues concurrent calls, and recovers when startup seed failed", async () => {
   const qc = createQueryClient();
   let fetches = 0;
   const unsub = observeVocab(qc, () => {
@@ -138,32 +196,41 @@ test("reconcile detects both missed seq and external-process data_version drift"
   fetches = 0;
 
   const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
-  coord.seedToken({ data_version: 1, seq: 3 });
-
-  // No drift: no refetch.
-  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 1, seq: 3 })), false);
-  await new Promise((r) => setTimeout(r, 20));
-  assert.equal(fetches, 0);
-
-  // Missed in-process event (seq advanced): triggers refetch.
-  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 1, seq: 5 })), true);
+  // Startup seedToken failed (maxToken is null) while cache already exists: first reconcile must invalidate.
+  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 1, seq: 3 })), true);
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(fetches, 1);
 
-  // External process write (data_version changed, seq unchanged): triggers refetch.
-  assert.equal(await coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 2, seq: 5 })), true);
+  // Concurrent reconcile during an in-flight check must trigger a follow-up check so new external commits are not dropped.
+  let releaseCheck!: (t: SyncToken) => void;
+  let checkCount = 0;
+  const firstCheck = coord.reconcile(() => {
+    checkCount += 1;
+    if (checkCount === 1) {
+      return new Promise<SyncToken>((r) => {
+        releaseCheck = r;
+      });
+    }
+    return Promise.resolve<SyncToken>({ data_version: 2, seq: 3 });
+  });
+  // Second focus arrives while first check is in flight.
+  const secondCheck = coord.reconcile(() => Promise.resolve<SyncToken>({ data_version: 2, seq: 3 }));
+  assert.equal(await secondCheck, false);
+  // First check returns unchanged {1, 3}, then queued follow-up sees {2, 3}.
+  releaseCheck({ data_version: 1, seq: 3 });
+  assert.equal(await firstCheck, true);
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(fetches, 2);
 
-  // A late event for a token already covered by reconcile is ignored without a redundant refetch.
-  assert.equal(coord.applyChange(vocabChange(5, 2)), false);
+  // Late event already covered by reconcile is ignored.
+  assert.equal(coord.applyChange(vocabChange(3, 1)), false);
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(fetches, 2);
 
-  // Detach and re-attach (StrictMode mount -> unmount -> remount) keeps in-flight recheck active once.
+  // Detach and re-attach (StrictMode mount -> unmount -> remount).
   coord.detach();
   coord.attach();
-  assert.equal(coord.applyChange(vocabChange(6, 2), { immediate: true }), true);
+  assert.equal(coord.applyChange(vocabChange(4, 2), { immediate: true }), true);
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(fetches, 3);
 

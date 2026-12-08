@@ -5,9 +5,10 @@ export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        // Local Tauri IPC works offline; keep fetched data fresh until a semantic change invalidates it.
+        // Local Tauri IPC works offline; keep fetched data resident and fresh until a semantic change invalidates it.
         networkMode: "always",
         staleTime: Infinity,
+        gcTime: Infinity,
         retry: false,
       },
       mutations: {
