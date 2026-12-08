@@ -3,6 +3,7 @@ import { r2, type R2Settings, type R2Status } from "../api";
 import { SetRow, Switch } from "../ui/SetRow";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { locale, useT } from "../i18n";
+import { useDirty } from "../lib/dirty";
 
 const time = (secs: number) => new Date(secs * 1000).toLocaleString(locale());
 const formOf = (s: R2Status): R2Settings => ({
@@ -95,6 +96,8 @@ export function R2BackupSection() {
     clearTimeout(poll);
     await reload(false).catch(() => {});
   }
+
+  useDirty(!!status && !!form && JSON.stringify(form) !== JSON.stringify(formOf(status)));
 
   if (!form) {
     return error ? (

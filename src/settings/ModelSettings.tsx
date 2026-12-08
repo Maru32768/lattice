@@ -8,6 +8,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ProviderHealthNotice } from "./ProviderHealth";
 import { CUSTOM, EFFORTS, PROVIDERS, type EntryChoice, presets, toChoice, toEntry } from "./providers";
 import { useT, type T } from "../i18n";
+import { useDirty } from "../lib/dirty";
 
 const KEYS = { openai: ["OpenAI", "OPENAI_API_KEY"], gemini: ["Gemini", "GEMINI_API_KEY"], anthropic: ["Anthropic", "ANTHROPIC_API_KEY"] } as const;
 
@@ -144,6 +145,7 @@ export function ModelSettings() {
   }
 
   const chain: ChainEntry[] = slots.flatMap((s) => (s.kind ? [toEntry({ ...s, kind: s.kind })] : []));
+  useDirty((llm != null && JSON.stringify(chain) !== JSON.stringify(llm.chain)) || Object.values(keys).some((v) => v.trim() !== ""));
 
   return (
     <>

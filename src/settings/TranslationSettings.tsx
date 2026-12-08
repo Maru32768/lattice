@@ -4,6 +4,7 @@ import { api, type EngineKind, type Form } from "../api";
 import { ON_SWITCH_KEY, setTranslateOnSwitch, translateOnSwitch } from "../reader/mixed";
 import { useT } from "../i18n";
 import { useSynced } from "../lib/prefs";
+import { useDirty } from "../lib/dirty";
 
 const MAX_INSTRUCTIONS = 2000;
 /** `translate::MAX_PARALLEL`. */
@@ -49,6 +50,7 @@ export function TranslationSettings() {
   const [savedSites, setSavedSites] = useState("");
   const [sitesStatus, setSitesStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useDirty(url.trim() !== savedUrl || instructions.trim() !== saved || sites !== savedSites);
 
   useEffect(() => {
     api

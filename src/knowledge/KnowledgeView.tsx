@@ -4,6 +4,7 @@ import { VocabView } from "../vocab/VocabView";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import type { KnowledgeTab } from "../layout/layout";
 import { useT } from "../i18n";
+import { useDirty } from "../lib/dirty";
 import "../ui/manage.css";
 import "./knowledge.css";
 
@@ -42,6 +43,7 @@ function ConceptForm({
   const [definition, setDefinition] = useState(initial.definition);
   const [edge, setEdge] = useState(initial.edge_cases);
   const [busy, setBusy] = useState(false);
+  useDirty(name !== initial.name || aliases !== initial.aliases.join(", ") || definition !== initial.definition || edge !== initial.edge_cases);
   return (
     <form
       className="card concept-form"

@@ -12,6 +12,7 @@ import { SortableRow, rowDndText, useRowSensors } from "../ui/SortableRow";
 import { Icon } from "../ui/Icon";
 import { skippedLines } from "../lib/urlLines";
 import { useFileDrop } from "../ui/useFileDrop";
+import { useDirty } from "../lib/dirty";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import "../ui/manage.css";
 import { useT } from "../i18n";
@@ -60,6 +61,7 @@ function FeedEditor({ feed: f, onSaved }: { feed: FeedRow; onSaved: () => void }
     void setIcon(async () => Array.from(new Uint8Array(await file.arrayBuffer())));
   };
   const { dragging, zone } = useFileDrop({ accept: ICON_TYPES, onFiles: ([file]) => pick(file), onReject: () => setError(t("common.wrongFile")) });
+  useDirty((name.trim() || own) !== (f.custom_title ?? own));
 
   return (
     <form
@@ -147,6 +149,7 @@ export function FeedsView({
   /** Feeds ticked for 「フォルダへ移動」. */
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [url, setUrl] = useState(initialUrl ?? "");
+  useDirty(url.trim() !== (initialUrl ?? "").trim());
   const [candidates, setCandidates] = useState<FeedCandidate[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

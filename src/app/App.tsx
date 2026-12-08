@@ -89,6 +89,7 @@ import {
   focus as focusLayout,
   focusedPane,
   grow,
+  isManageTab,
   open,
   nextAsk,
   openTool,
@@ -102,6 +103,7 @@ import {
   unzoom,
   update,
   type Dir,
+  type Doc,
   type Id,
   type Pane,
   type PageTab,
@@ -122,6 +124,7 @@ import { getPrefix } from "../lib/keys";
 import { syncPrefs } from "../lib/prefs";
 import { placeStore } from "../lib/places";
 import { useLatest } from "../lib/useLatest";
+import { isTabDirty, TabIdContext } from "../lib/dirty";
 
 // Screens opened now and then are split out: the reading path (and every pop-out) parses less at start.
 const chunkImport = () => import("../import/ImportView");
@@ -505,19 +508,37 @@ export default function App() {
     );
   }
 
+  const [pendingOpen, setPendingOpen] = useState<{
+    doc: Extract<Doc, { kind: "reader" | "page" }>;
+    pane?: Id;
+    tab: string;
+  } | null>(null);
+
+  function openDocument(doc: Extract<Doc, { kind: "reader" | "page" }>, where: Where = "active", pane?: Id) {
+    setError(null);
+    if (where === "active") {
+      const l = layoutRef.current;
+      const p = (pane != null ? panes(l.root).find((x) => x.id === pane) : undefined) ?? focusedPane(l);
+      const active = activeTab(p);
+      if (isManageTab(active) && isTabDirty(active.id)) {
+        setPendingOpen({ doc, pane, tab: t(VIEW_LABEL[active.kind as Exclude<ToolKind, "pad">]) });
+        return;
+      }
+    }
+    setLayout((l) => open(l, doc, where, pane));
+  }
+
   /** `article`: the saved article being opened, highlighted right away rather than after the page loads. `pane`: not the focused one. */
   function openPage(url: string, focus?: string, article?: ArticleRow, where: Where = "active", pane?: Id, edit?: boolean) {
     // An imported Markdown file or EPUB has no page: it stays in the Reader.
     if (isLocal(url)) {
       return article ? openReader(article.id, undefined, where, pane) : setError(t("reader.pageDisabled"));
     }
-    setError(null);
-    setLayout((l) => open(l, { kind: "page", url, focus, title: article?.title ?? "", saved: article?.id ?? null, edit }, where, pane));
+    openDocument({ kind: "page", url, focus, title: article?.title ?? "", saved: article?.id ?? null, edit }, where, pane);
   }
 
   function openReader(id: number, focus?: Omit<Focus, "seq">, where: Where = "active", pane?: Id) {
-    setError(null);
-    setLayout((l) => open(l, { kind: "reader", articleId: id, focus }, where, pane));
+    openDocument({ kind: "reader", articleId: id, focus }, where, pane);
   }
 
   /** Opens in the view the focused document uses (Reader by default). */
@@ -1648,9 +1669,11 @@ export default function App() {
     }
     if (tab.kind !== "reader" && tab.kind !== "page") {
       return (
-        <div className="tool" key={tab.id}>
-          <Suspense fallback={null}>{renderTool(tab, pane)}</Suspense>
-        </div>
+        <TabIdContext.Provider value={tab.id} key={tab.id}>
+          <div className="tool">
+            <Suspense fallback={null}>{renderTool(tab, pane)}</Suspense>
+          </div>
+        </TabIdContext.Provider>
       );
     }
     /** What both toolbars do with the article `a` (H14); `page`: asked from the Page view. */
@@ -1855,6 +1878,28 @@ export default function App() {
                   deleting.articles.map((a) => <p key={a.id}>{t.rich("app.deleteWhat", { x: a.title ?? a.original_url })}</p>)
                 )}
                 <p>{deletingMany ? t("app.deleteManyDesc") : t("app.deleteDesc")}</p>
+              </ConfirmDialog>
+            )}
+            {pendingOpen && (
+              <ConfirmDialog
+                title={t("app.unsavedTitle")}
+                confirm={t("app.discardAndOpen")}
+                secondary={{
+                  label: t("app.openBehind"),
+                  onClick: () => {
+                    const next = pendingOpen;
+                    setPendingOpen(null);
+                    setLayout((l) => open(l, next.doc, "behind", next.pane));
+                  },
+                }}
+                onConfirm={() => {
+                  const next = pendingOpen;
+                  setPendingOpen(null);
+                  setLayout((l) => open(l, next.doc, "active", next.pane));
+                }}
+                onCancel={() => setPendingOpen(null)}
+              >
+                <p>{t("app.unsavedDesc", { tab: pendingOpen.tab })}</p>
               </ConfirmDialog>
             )}
             {marking && (

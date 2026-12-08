@@ -596,6 +596,18 @@ test("a document does not replace a view: it goes to another pane's document, el
   assert.equal(focusedPane(l).tabs[0]?.kind, "reader", "which takes the focus");
 });
 
+test("a document replaces a management tab in place, while where='new' keeps it", () => {
+  let l = openTool(single(), { kind: "settings" });
+  l = open(l, reader(1));
+  assert.deepEqual(picture(l), ["1*"], "settings replaced in place");
+  l = openTool(single(), { kind: "feeds" });
+  l = open(l, reader(2), "new");
+  assert.deepEqual(picture(l), ["feeds 2*"], "explicit new tab keeps the management tab");
+  l = open(single(), { kind: "pad", workbenchId: 3 }, "new");
+  l = open(l, reader(4));
+  assert.deepEqual(picture(l), ["pad 4*"], "a workbench pad stays beside the opened document");
+});
+
 test("pad: one tab per workbench, opened again it comes to the front; it round-trips, and a stored desk's pages get new webviews", () => {
   let l = open(single(), { kind: "pad", workbenchId: 7 }, "new");
   l = open(l, page("https://a.example/"), "new");

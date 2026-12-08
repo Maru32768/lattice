@@ -3,6 +3,7 @@ import { api, type FeedFilter, type FeedRow, type FilterRule, type RejectedEntry
 import { EMPTY_FILTER, FIELDS, newRule, reasonText, reevaluatedText, withoutRule } from "./feedFilter";
 import { Icon } from "../ui/Icon";
 import { useT } from "../i18n";
+import { useDirty } from "../lib/dirty";
 
 const THRESHOLDS = [2, 3, 4, 5];
 
@@ -50,6 +51,7 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
       }),
     }));
   const changed = JSON.stringify(f) !== JSON.stringify(saved);
+  useDirty(changed);
 
   async function run(task: () => Promise<string | null>) {
     setError(null);

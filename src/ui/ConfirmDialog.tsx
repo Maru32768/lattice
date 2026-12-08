@@ -26,6 +26,7 @@ refocus();
 export function ConfirmDialog({
   title,
   confirm,
+  secondary,
   cancel,
   armMs,
   onConfirm,
@@ -35,6 +36,8 @@ export function ConfirmDialog({
   title: string;
   /** Label of the danger button. */
   confirm: string;
+  /** Optional middle action (e.g. open in a new tab instead of discarding). */
+  secondary?: { label: string; onClick: () => void };
   /** Label of the button that cancels, キャンセル by default. */
   cancel?: string;
   /**
@@ -90,6 +93,11 @@ export function ConfirmDialog({
           </AD.Description>
           <div className="dlg-acts">
             <AD.Cancel className="btn">{cancel ?? t("common.cancel")}</AD.Cancel>
+            {secondary && (
+              <button className="btn" onClick={secondary.onClick}>
+                {secondary.label}
+              </button>
+            )}
             {/* Not AD.Action: it would also close, calling onCancel after onConfirm. */}
             <button className="btn danger" onClick={onConfirm} disabled={!armed}>
               {confirm}

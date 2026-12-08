@@ -7,6 +7,7 @@ import { useT, type PlainKey } from "../i18n";
 import { skippedLines } from "../lib/urlLines";
 import { acceptsFile, fileStem, readUtf8 } from "../lib/files";
 import { useFileDrop } from "../ui/useFileDrop";
+import { useDirty } from "../lib/dirty";
 import { readPref, savePref, useSynced } from "../lib/prefs";
 import { beginPdfImportFile, endPdfImport, ensurePdfProgressListening, formatPdfProgress, pdfProgressPercent, usePdfImportProgress } from "../lib/pdfProgress";
 
@@ -168,6 +169,7 @@ function UrlImport({ onImported, fileInto }: { onImported: () => void; fileInto:
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<(ImportSummary & ReturnType<typeof skippedLines>) | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useDirty(text.trim() !== "");
 
   async function loadFile(file: File | undefined) {
     if (!file) {
@@ -271,6 +273,7 @@ function MarkdownImport({ onOpen, fileInto, manual, onManual, pdfBusy }: { onOpe
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useDirty(text.trim() !== "");
 
   async function run(load: () => Promise<number | null>) {
     setBusy(true);

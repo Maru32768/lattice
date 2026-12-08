@@ -3,6 +3,7 @@ import { mobile, type MobileServerMode, type MobileSettings as Settings, type Mo
 import { SetRow, Switch } from "../ui/SetRow";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { locale, useT } from "../i18n";
+import { useDirty } from "../lib/dirty";
 
 const MIN_PORT = 1024;
 const MAX_PORT = 65535;
@@ -142,6 +143,10 @@ export function MobileSettings() {
     }
   }
 
+  const liveChanged = !!form && !!status && JSON.stringify(form) !== JSON.stringify(status.settings);
+  const snapshotChanged = !!snapshot && !!status && JSON.stringify(snapshot) !== JSON.stringify(snapshotForm(status));
+  useDirty(liveChanged || snapshotChanged);
+
   const failure = error && (
     <p role="alert" className="msg error-text">
       {t.msg(error)}
@@ -165,8 +170,6 @@ export function MobileSettings() {
   // The backend's type holds no more than this, and a value it cannot hold never reaches its own check.
   const portOk = Number.isInteger(form.port) && form.port >= MIN_PORT && form.port <= MAX_PORT;
   // Serve forwards to the saved port: a port typed and not saved yet would go one way and the server the other.
-  const liveChanged = JSON.stringify(form) !== JSON.stringify(status.settings);
-  const snapshotChanged = JSON.stringify(snapshot) !== JSON.stringify(snapshotForm(status));
   const savedNote = (section: "live" | "snapshot", changed: boolean) =>
     saved === section &&
     !changed && (

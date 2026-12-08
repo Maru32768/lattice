@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type CustomInstructions } from "../api";
 import { useT, type PlainKey } from "../i18n";
+import { useDirty } from "../lib/dirty";
 
 const MAX_CHARS = 2000;
 
@@ -78,6 +79,7 @@ export function InstructionSettings({ fields, onSaved }: { fields: (keyof Custom
 
   const shown = FIELDS.filter(({ key }) => fields.includes(key));
   const changed = shown.some(({ key }) => value[key].trim() !== saved[key]);
+  useDirty(changed);
   return (
     <div className="grp">
       {shown.map(({ key, label, desc, placeholder }) => (

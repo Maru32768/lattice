@@ -3,6 +3,7 @@ import type { GroupRow } from "../api";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { dropSaved } from "./drafts";
 import { useT } from "../i18n";
+import { useDirty } from "../lib/dirty";
 import "../ui/manage.css";
 
 /** `MAX_DESCRIPTION_CHARS` in groups.rs. */
@@ -80,6 +81,13 @@ function Groups({
   const [deleting, setDeleting] = useState<GroupRow | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const hasDraft = groups.some((g) => {
+    const k = `${g.id}@${g.created_at}`;
+    const renamed = (drafts[k] ?? g.name).trim() !== g.name;
+    const described = (about[k] ?? g.description ?? "").trim() !== (g.description ?? "");
+    return renamed || described;
+  });
+  useDirty(hasDraft || adding.trim() !== "");
   const taken = (name: string, except?: number) => groups.find((g) => g.id !== except && g.name.toLowerCase() === name.toLowerCase());
 
   /** `saved` drops the draft that was saved; the other rows keep theirs. */

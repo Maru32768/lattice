@@ -107,3 +107,38 @@ test("the app's views open as tabs beside the articles, and come back after a re
   await app.getByRole("tab", { name: "設定" }).click();
   await expect(app.locator(".stg main h1")).toHaveText("一般");
 });
+
+test("opening an article replaces a clean management tab in place, and asks when it has unsaved edits", async ({ app }) => {
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
+  await expect(app.locator(".dpane .tab-t")).toHaveText(["設定"]);
+  // Clean settings tab is replaced in place.
+  await list(app).locator(".row").first().click();
+  await expect(app.locator(".dpane .tab-t")).toHaveCount(1);
+  await expect(app.locator(".dpane .tab-t")).not.toHaveText(["設定"]);
+
+  // Dirty settings tab asks before replacing.
+  await app.locator(".rail").getByRole("button", { name: "設定" }).click();
+  await app.locator(".stg nav").getByRole("button", { name: "自分について" }).click();
+  const profile = app.locator("#ci-profile");
+  await profile.fill("distributed systems engineer");
+
+  await list(app).locator(".row").first().click();
+  const dlg = app.getByRole("alertdialog", { name: "未保存の変更があります" });
+  await expect(dlg).toBeVisible();
+  await dlg.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(profile).toHaveValue("distributed systems engineer");
+
+  // "Open in background tab" opens the article behind without unmounting the dirty settings tab.
+  await list(app).locator(".row").nth(1).click();
+  await expect(dlg).toBeVisible();
+  await dlg.getByRole("button", { name: "後ろのタブで開く" }).click();
+  await expect(app.locator(".dpane .tab-t")).toHaveCount(3);
+  await expect(profile).toHaveValue("distributed systems engineer");
+
+  // "Discard and open" replaces the dirty settings tab in place.
+  await list(app).locator(".row").first().click();
+  await expect(dlg).toBeVisible();
+  await dlg.getByRole("button", { name: "破棄して開く" }).click();
+  await expect(app.getByRole("tab", { name: "設定" })).toHaveCount(0);
+});

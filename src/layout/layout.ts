@@ -310,12 +310,15 @@ function shows(t: Tab, doc: Doc): boolean {
 const samePage = (p: Pick<PageTab, "url" | "saved">, doc: Extract<Doc, { kind: "page" }>) => p.url === doc.url || (doc.saved != null && p.saved === doc.saved);
 
 const isTool = (t: Tab | undefined) => t != null && t.kind !== "reader" && t.kind !== "page";
+const isWorkTab = (t: Tab | undefined) => t != null && (t.kind === "research" || t.kind === "pad");
+/** Singleton management views (settings, feeds, knowledge, …), which a document replaces in place when clean. */
+export const isManageTab = (t: Tab | undefined): t is ToolTab => t != null && SINGLETONS.has(t.kind as ToolKind);
 
 /**
  * Opens `doc` in the focused pane: in its active tab (or a new one when `where` is "new" or the
  * pane is empty). In another pane when `pane` is given. A new tab goes right after the active one,
  * or at `index` (a tab dropped from another window); "behind" leaves the active tab in front (`openBehind`).
- * A view (settings, a conversation, …) is not replaced by a document: that goes to another pane's
+ * A work view (conversation, workbench pad) is not replaced by a document: that goes to another pane's
  * document, else to the pane's tab already showing it, else to a new tab after the view.
  */
 export function open(l: Workspace, doc: Doc, where: Where = "active", pane = l.focused, index?: number): Workspace {
@@ -327,7 +330,7 @@ export function open(l: Workspace, doc: Doc, where: Where = "active", pane = l.f
   }
   const p = paneById(l, pane) ?? focusedPane(l);
   const cur = activeTab(p);
-  if (where === "active" && isTool(cur) && (doc.kind === "reader" || doc.kind === "page")) {
+  if (where === "active" && isWorkTab(cur) && (doc.kind === "reader" || doc.kind === "page")) {
     const other = panes(l.root).find((x) => x.id !== p.id && !isTool(activeTab(x)));
     if (other) {
       return open(l, doc, "active", other.id);

@@ -8,6 +8,7 @@ import { Switch } from "../ui/SetRow";
 import "../ui/manage.css";
 import "./vocab.css";
 import { useT } from "../i18n";
+import { useDirty } from "../lib/dirty";
 
 /** The captured sentence, the form in bold. Page text: text nodes only. */
 function Context({ c }: { c: VocabContext }) {
@@ -25,6 +26,7 @@ function Context({ c }: { c: VocabContext }) {
 function MeaningEdit({ entry, onSave, onCancel }: { entry: VocabEntry; onSave: (meaning: string) => void; onCancel: () => void }) {
   const t = useT();
   const [v, setV] = useState(entry.meaning);
+  useDirty(v !== entry.meaning);
   return (
     <form
       className="meaning-edit"
