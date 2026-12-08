@@ -1,4 +1,4 @@
-// Visual regression over the UI component catalog across all themes, OS scheme tracking, and forced colors (design-review §44 slice 0).
+// Visual regression over the UI component catalog across all themes, live OS scheme tracking, and forced colors (design-review §44 slice 0).
 import { test, expect, type Page } from "@playwright/test";
 
 const EXPLICIT_THEMES = ["paper", "white", "sepia", "dark"] as const;
@@ -10,22 +10,29 @@ async function openCatalog(page: Page, theme: string) {
 }
 
 for (const theme of EXPLICIT_THEMES) {
-  test(`catalog renders ${theme} theme consistently`, async ({ page }) => {
+  test(`catalog renders ${theme} theme consistently under both OS light and dark schemes`, async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
     await openCatalog(page, theme);
+    await expect(page).toHaveScreenshot(`catalog-${theme}.png`, { fullPage: true, animations: "disabled" });
+
+    // Switching OS color scheme on the live page must not alter an explicit theme (guards `:root:not([data-theme])` in slice 5).
+    await page.emulateMedia({ colorScheme: "dark" });
     await expect(page).toHaveScreenshot(`catalog-${theme}.png`, { fullPage: true, animations: "disabled" });
   });
 }
 
-test("system theme follows OS light and dark color schemes", async ({ page }) => {
+test("system theme follows live OS light and dark color scheme changes without reloading", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
   await openCatalog(page, "system");
   await expect(page).toHaveScreenshot("catalog-paper.png", { fullPage: true, animations: "disabled" });
 
   await page.emulateMedia({ colorScheme: "dark" });
-  await openCatalog(page, "system");
   await expect(page).toHaveScreenshot("catalog-dark.png", { fullPage: true, animations: "disabled" });
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page).toHaveScreenshot("catalog-paper.png", { fullPage: true, animations: "disabled" });
 });
 
 test("forced colors shows visible focus rings on keyboard-focused controls", async ({ page }) => {
