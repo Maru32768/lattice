@@ -67,7 +67,7 @@ function Toggle<K extends QueryKey>({
     setError(null);
     try {
       await commitMutation(save(value));
-      queryClient.setQueryData(options.queryKey, value);
+      queryClient.setQueryData<boolean>(options.queryKey as QueryKey, value);
     } catch (e) {
       setError(String(e));
     }

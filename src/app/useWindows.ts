@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { browser, tabDrag, windows } from "../api";
+import { fireAndForget } from "../lib/fireAndForget";
 import { allTabs, close, docOf, open, serialize, single, tabById, webviewKeys, type Doc, type Id, type Workspace, type Tab } from "../layout/layout";
 import type { DropTarget } from "../layout/TabStrip";
 import { TAB_DRAG_END, TAB_DRAG_TAKE, type Take } from "../layout/tabDrag";
@@ -25,7 +26,7 @@ function closeWindow() {
   } catch {
     // Then it comes back at the next start, which is the lesser harm.
   }
-  windows.close().catch(() => {});
+  fireAndForget(windows.close());
 }
 
 /**

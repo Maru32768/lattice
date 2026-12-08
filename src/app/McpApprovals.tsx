@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { mcp, type McpApproval, type McpDeletion } from "../api";
+import { fireAndForget } from "../lib/fireAndForget";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { useT, type T } from "../i18n";
 
@@ -48,16 +49,15 @@ export function McpApprovals() {
   useEffect(() => {
     const reload = () => {
       const n = ++sent.current;
-      mcp
-        .approvals()
-        .then((list) => {
+      fireAndForget(
+        mcp.approvals().then((list) => {
           if (n > shown.current) {
             shown.current = n;
             setWaiting(list.filter((a) => !answered.current.has(a.id)));
             setNow(Date.now());
           }
-        })
-        .catch(() => {});
+        }),
+      );
     };
     reload();
     const sub = listen("mcp-approval", reload);
@@ -80,7 +80,7 @@ export function McpApprovals() {
   const answer = (allow: boolean) => {
     answered.current.add(ask.id);
     setWaiting((list) => list.filter((a) => a.id !== ask.id));
-    mcp.answer(ask.id, allow).catch(() => {});
+    fireAndForget(mcp.answer(ask.id, allow));
   };
   const left = Math.max(0, Math.ceil((ask.deadline_ms - now) / 1000));
   const { rows, desc } = target(ask.deletion, t);

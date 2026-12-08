@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { api, siteOf, type ArticleRow, type FeedRow, type FolderRow, type GroupRow } from "../api";
+import { fireAndForget } from "../lib/fireAndForget";
 import { feedName } from "../library/groups";
 import { activeDims, countBy, facetLabel, groupName, scopeLabel, type Facets, type Scope } from "../library/library";
 import { filterKey } from "../library/scopes";
@@ -140,6 +142,9 @@ export function Palette({
 }) {
   const t = useT();
   const bindings = useBindings();
+  const { mutate: retryFailedJobs } = useMutation({
+    mutationFn: () => api.retryFailedJobs(null),
+  });
   const [q, setQ] = useState(initial);
   const [act, setAct] = useState(0);
   /** The saved article at `url`, once asked. */
@@ -165,14 +170,13 @@ export function Palette({
       return;
     }
     let live = true;
-    api
-      .articleForUrl(url)
-      .then((article) => {
+    fireAndForget(
+      api.articleForUrl(url).then((article) => {
         if (live) {
           setLookup({ url, article });
         }
-      })
-      .catch(() => {});
+      }),
+    );
     return () => {
       live = false;
     };
@@ -245,7 +249,7 @@ export function Palette({
         keys: "jobs failed retry",
         icon: "reload",
         run: () => {
-          api.retryFailedJobs(null).catch(() => {});
+          retryFailedJobs();
           actions.view("jobs");
         },
       },

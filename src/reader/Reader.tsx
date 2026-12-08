@@ -16,6 +16,7 @@ import {
   type UserDocHit,
   type VocabCapture,
 } from "../api";
+import { fireAndForget } from "../lib/fireAndForget";
 import { translatedShare } from "../overlay/logic";
 import {
   type LanguageMode,
@@ -1099,11 +1100,11 @@ export function Reader({
       signals.push(...(best ? [best] : []));
     }
     for (const { surface, sentence } of signals) {
-      commitMutation(api.vocabRecordFlipSignal({ surface, sentence, article_id: a.id, block_id: b.id }))
-        .then((r) => {
+      fireAndForget(
+        commitMutation(api.vocabRecordFlipSignal({ surface, sentence, article_id: a.id, block_id: b.id })).then((r) => {
           flips.current.words.add(r.entry_id);
-        })
-        .catch(() => {});
+        }),
+      );
     }
   }
 
@@ -1143,7 +1144,7 @@ export function Reader({
     const ids = learning.filter((e) => !flips.current.words.has(e.id) && anyForm(formsOf(e))?.test(shownEnglish)).map((e) => e.id);
     if (ids.length) {
       cleanReadsSent.add(a.id);
-      commitMutation(api.vocabRecordCleanReads(ids)).catch(() => {});
+      fireAndForget(commitMutation(api.vocabRecordCleanReads(ids)));
     }
   }
 

@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { browser } from "../api";
+import { fireAndForget } from "../lib/fireAndForget";
 import { getBindings, useBindings } from "../lib/keys";
 import { IDLE, actionFor, chordFrom, keyOf, pageKeys, passesOn, scopeOf, stepKeys, type ActionId, type KeyScope, type KeySeq } from "../lib/keymap";
 import { focusPane, isPaneMove, paneAfter, paneOf, type PaneMove } from "../layout/panes";
@@ -114,7 +115,7 @@ export function usePaneFocus(layout: Workspace, setLayout: SetLayout) {
     lastPane.current = focusedDoc();
     keyedPage.current = { tab, until: performance.now() + KEYED_MS };
     (document.activeElement as HTMLElement | null)?.blur();
-    browser.focus(tab).catch(() => {});
+    fireAndForget(browser.focus(tab));
   };
 
   /** The keyboard goes into pane `p`, whichever kind it is; a document pane also takes the focus. */
@@ -222,7 +223,7 @@ export function useShortcuts({
   /** The event `onKey` read last: the capture listener can read one before the bubbling one gets it. */
   const read = useRef<KeyboardEvent | null>(null);
   useEffect(() => {
-    browser.setKeys(pageKeys(bindings)).catch(() => {});
+    fireAndForget(browser.setKeys(pageKeys(bindings)));
   }, [bindings]);
 
   /** The pane focus moved to, if any. */
@@ -327,7 +328,7 @@ export function useShortcuts({
       focus.focusPage(backTo);
       // The next key lands in the page, whose own sequence knows nothing of this chord: it would run that key as its own.
       if (step.seq.repeat) {
-        browser.repeatKeys(backTo, step.seq.repeat.first).catch(() => {});
+        fireAndForget(browser.repeatKeys(backTo, step.seq.repeat.first));
       }
     }
   });

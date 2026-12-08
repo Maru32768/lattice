@@ -227,13 +227,7 @@ pub async fn backup_now(store: &Store, http: &reqwest::Client, db_path: &Path, t
 
 /// Like `backup_now`, calling `on_started` right after the run acquires the lock so status readers
 /// in any window observe `running: true` immediately.
-pub async fn backup_now_notifying(
-    store: &Store,
-    http: &reqwest::Client,
-    db_path: &Path,
-    tmp_dir: &Path,
-    on_started: impl Fn(),
-) -> Result<String, String> {
+pub async fn backup_now_notifying(store: &Store, http: &reqwest::Client, db_path: &Path, tmp_dir: &Path, on_started: impl Fn()) -> Result<String, String> {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Err(msg!("r2.running"));
     }

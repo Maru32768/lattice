@@ -283,11 +283,16 @@ export function ModelSettings() {
                   disabled={!keys[kind].trim()}
                   onClick={() => {
                     const sentKey = keys[kind];
-                    void run(async () => {
-                      await commitMutation(api.setApiKey(kind, sentKey));
-                      queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) => (prev ? { ...prev, [`${kind}_key`]: "stored" as KeySource } : prev));
-                      setKeys((k) => (k[kind] === sentKey ? { ...k, [kind]: "" } : k));
-                    }, t("modelSettings.keySaved", { label }));
+                    void run(
+                      async () => {
+                        await commitMutation(api.setApiKey(kind, sentKey));
+                        queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) =>
+                          prev ? { ...prev, [`${kind}_key`]: "stored" as KeySource } : prev,
+                        );
+                        setKeys((k) => (k[kind] === sentKey ? { ...k, [kind]: "" } : k));
+                      },
+                      t("modelSettings.keySaved", { label }),
+                    );
                   }}
                 >
                   {t("common.save")}
@@ -331,10 +336,13 @@ export function ModelSettings() {
           onConfirm={() => {
             const kind = deletingKey;
             setDeletingKey(null);
-            void run(async () => {
-              await commitMutation(api.setApiKey(kind, null));
-              queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) => (prev ? { ...prev, [`${kind}_key`]: null } : prev));
-            }, t("modelSettings.keyDeleted", { label: KEYS[kind][0] }));
+            void run(
+              async () => {
+                await commitMutation(api.setApiKey(kind, null));
+                queryClient.setQueryData<LlmSettings>(settingsKeys.llm(), (prev) => (prev ? { ...prev, [`${kind}_key`]: null } : prev));
+              },
+              t("modelSettings.keyDeleted", { label: KEYS[kind][0] }),
+            );
           }}
           onCancel={() => setDeletingKey(null)}
         >

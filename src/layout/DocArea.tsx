@@ -1,6 +1,7 @@
 import { Fragment, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { fireAndForget } from "../lib/fireAndForget";
 import {
   MIN_SIZE,
   activate,
@@ -382,7 +383,7 @@ export function DocArea({
   useEffect(() => {
     if (taking.current && held.current != null && tabById(layout, held.current)) {
       taking.current = false;
-      void tabDrag.held().catch(() => {});
+      fireAndForget(tabDrag.held());
     }
   }, [layout]);
 
@@ -412,10 +413,11 @@ export function DocArea({
     if (!reporting) {
       return;
     }
-    void getCurrentWindow()
-      .innerPosition()
-      .then((p) => tabDrag.strips(measure(me, p, holding)))
-      .catch(() => {});
+    fireAndForget(
+      getCurrentWindow()
+        .innerPosition()
+        .then((p) => tabDrag.strips(measure(me, p, holding))),
+    );
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- measure reads the strips from the DOM, which follows the layout
   }, [reporting, layout, me, holding]);
 
@@ -430,7 +432,7 @@ export function DocArea({
       }
       e.preventDefault();
       e.stopPropagation();
-      void tabDrag.release(true).catch(() => {});
+      fireAndForget(tabDrag.release(true));
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
@@ -479,7 +481,7 @@ export function DocArea({
         held={holding}
         slide={slide}
         onDrag={drag}
-        onDrop={() => void tabDrag.release(false).catch(() => {})}
+        onDrop={() => fireAndForget(tabDrag.release(false))}
         index={0}
         title={movable ? topStrips((layout.zoomed != null && paneById(layout, layout.zoomed)) || layout.root) : null}
       />

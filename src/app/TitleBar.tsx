@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import releaseLogo from "./logo.svg";
 import devLogo from "./logo-dev.svg";
 import { useT } from "../i18n";
+import { fireAndForget } from "../lib/fireAndForget";
 import { ActionKey, Icon, useKeyTitle } from "../ui/Icon";
 import { Menu, Popover } from "../ui/Popover";
 
@@ -41,10 +42,10 @@ export function dragWindow(e: React.MouseEvent) {
   const w = getCurrentWindow();
   if (e.detail >= 2 && prev && Math.abs(at.x - prev.x) <= 2 && Math.abs(at.y - prev.y) <= 2) {
     lastPress = null;
-    w.toggleMaximize().catch(() => {});
+    fireAndForget(w.toggleMaximize());
   } else {
     lastPress = at;
-    w.startDragging().catch(() => {});
+    fireAndForget(w.startDragging());
   }
 }
 
@@ -106,7 +107,7 @@ export function WindowControls() {
     };
   }, []);
   const caption = (glyph: keyof typeof GLYPHS, label: string, run: () => Promise<void>, extra = "") => (
-    <button className={`cap${extra}`} onClick={() => run().catch(() => {})} aria-label={label} title={label} tabIndex={-1}>
+    <button className={`cap${extra}`} onClick={() => fireAndForget(run())} aria-label={label} title={label} tabIndex={-1}>
       <svg viewBox="0 0 10 10" aria-hidden="true">
         {GLYPHS[glyph]}
       </svg>

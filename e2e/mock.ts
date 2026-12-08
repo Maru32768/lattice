@@ -1375,7 +1375,8 @@ export function createMockBackend(env: MockEnv = {}) {
         summary: settings.summary !== undefined ? settings.summary.trim() : store.custom.summary,
         chat: settings.chat !== undefined ? settings.chat.trim() : store.custom.chat,
       };
-      const changes: DataChange[] = settings.profile !== undefined ? [{ kind: "settings" }, { kind: "relevance" }, { kind: "articles" }] : [{ kind: "settings" }];
+      const changes: DataChange[] =
+        settings.profile !== undefined ? [{ kind: "settings" }, { kind: "relevance" }, { kind: "articles" }] : [{ kind: "settings" }];
       return mutated(store.custom, changes);
     },
     classify_article: ({ id }: { id: number }): Mutated<null> => mutated(null, [{ kind: "article", id }]),
