@@ -1,6 +1,6 @@
 // Runs in the page before the app: the real frontend over the mock backend.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { handle, mcpActivity, mcpAgentError, mcpApprovals } from "./mock.ts";
 import { api } from "../src/api.ts";
 
@@ -10,6 +10,7 @@ declare global {
       calls: { cmd: string; args: unknown }[];
       unmocked: string[];
       emit: typeof emit;
+      listen: typeof listen;
       fromPage: typeof emit;
       deleteArticles: typeof api.deleteArticles;
       mcpActivity: typeof mcpActivity;
@@ -18,6 +19,9 @@ declare global {
       /** Lets the oldest `n` waiting calls of `cmd` through (the newest `-n` when below 0), all of them by default; later calls wait again. */
       release: (cmd: string, n?: number) => void;
     };
+    /** Multi-window e2e bridge injected by e2e/multiWindow.ts; absent in single-window specs. */
+    __e2eBridgeInvoke?: (cmd: string, args: unknown) => Promise<{ ok: true; value: unknown } | { ok: false; error: unknown; unmocked?: boolean }>;
+    __e2eBridgeEmitTo?: (target: string, event: string, payload: unknown) => Promise<void>;
     /** Set by an init script: commands whose calls wait for `__e2e.release`, as slow reads would. */
     __e2eHold?: string[];
     /** Set by an init script: commands answered at once but delivered at `__e2e.release`, as a read that loses a race would. */
@@ -51,21 +55,43 @@ function release(cmd: string, n = Infinity) {
     go();
   }
 }
-const e2e: Window["__e2e"] = { calls: [], unmocked: [], emit, fromPage, deleteArticles: api.deleteArticles, mcpActivity, mcpAgentError, mcpApprovals, release };
+const e2e: Window["__e2e"] = {
+  calls: [],
+  unmocked: [],
+  emit,
+  listen,
+  fromPage,
+  deleteArticles: api.deleteArticles,
+  mcpActivity,
+  mcpAgentError,
+  mcpApprovals,
+  release,
+};
 window.__e2e = e2e;
 // `?window=<label>` starts the page as that window (a pop-out, G52); the app reads its label.
 mockWindows(new URLSearchParams(location.search).get("window") ?? "main");
 mockIPC(
   (cmd, args) => {
     e2e.calls.push({ cmd, args });
-    const run = () => {
+    const run = (): unknown => {
       try {
         if (window.__e2eFail?.includes(cmd)) {
           throw new Error(`${cmd} failed`);
         }
+        if (window.__e2eBridgeInvoke) {
+          return window.__e2eBridgeInvoke(cmd, args).then((res) => {
+            if (!res.ok) {
+              if (res.unmocked && !e2e.unmocked.includes(cmd)) {
+                e2e.unmocked.push(cmd);
+              }
+              throw res.error;
+            }
+            return res.value;
+          });
+        }
         return handle(cmd, args);
       } catch (e) {
-        if (String(e).includes("unmocked")) {
+        if (String(e).includes("unmocked") && !e2e.unmocked.includes(cmd)) {
           e2e.unmocked.push(cmd);
         }
         throw e;
@@ -89,6 +115,13 @@ const invoke = internals.invoke;
 internals.invoke = (cmd, args, options) => {
   if (cmd === "plugin:event|emit_to") {
     e2e.calls.push({ cmd, args });
+    if (window.__e2eBridgeEmitTo) {
+      const a = args as { target?: { label?: string } | string; event?: string; payload?: unknown } | undefined;
+      const target = typeof a?.target === "string" ? a.target : a?.target?.label;
+      if (target && a?.event) {
+        return window.__e2eBridgeEmitTo(target, a.event, a.payload);
+      }
+    }
   }
   if (cmd === "import_pdf_bytes" || cmd === "import_epub_bytes") {
     // Real IPC puts these in fetch headers, which take bytes only: a name sent without percent-encoding throws there.

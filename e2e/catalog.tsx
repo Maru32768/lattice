@@ -1,0 +1,307 @@
+// Static component catalog for visual regression across all themes (design-review §44 slice 0).
+import React from "react";
+import ReactDOM from "react-dom/client";
+import "@fontsource-variable/noto-sans-jp/wght.css";
+import "@fontsource/shippori-mincho/400.css";
+import "@fontsource/shippori-mincho/600.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/500.css";
+import "../src/theme.css";
+import "../src/app/App.css";
+import "../src/ui/manage.css";
+import "../src/vocab/vocab.css";
+import "../src/knowledge/knowledge.css";
+import "../src/reader/sidePanel.css";
+import "../src/reader/stickies.css";
+import { Icon } from "../src/ui/Icon.tsx";
+import { THEMES, type Theme } from "../src/reader/typography.ts";
+
+const rawTheme = new URLSearchParams(location.search).get("theme") ?? "paper";
+const theme: Theme = (THEMES as readonly string[]).includes(rawTheme) ? (rawTheme as Theme) : "paper";
+if (theme === "system") {
+  delete document.documentElement.dataset.theme;
+} else {
+  document.documentElement.dataset.theme = theme;
+}
+
+const noop = () => {};
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        padding: 16,
+        borderRadius: 8,
+        border: "1px solid var(--line)",
+        background: "var(--panel)",
+      }}
+    >
+      <h2 style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--ink3)", letterSpacing: "0.04em" }}>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Catalog() {
+  return (
+    <main
+      data-catalog-ready="true"
+      style={{
+        maxWidth: 1120,
+        margin: "0 auto",
+        padding: 24,
+        display: "grid",
+        gridTemplateColumns: "1fr 1fr",
+        gap: 16,
+      }}
+    >
+      <Section title="Buttons & Toolbar">
+        <div className="btn-row">
+          <button type="button" className="btn" data-testid="cat-btn">
+            既定ボタン
+          </button>
+          <button type="button" className="btn pri">
+            主操作
+          </button>
+          <button type="button" className="btn sm">
+            小
+          </button>
+          <button type="button" className="btn lg">
+            大
+          </button>
+          <button type="button" className="btn ghost">
+            幽霊
+          </button>
+          <button type="button" className="btn on">
+            選択中
+          </button>
+          <button type="button" className="btn danger">
+            削除
+          </button>
+          <button type="button" className="btn" disabled>
+            無効
+          </button>
+        </div>
+        <div className="btn-row">
+          <button type="button" className="tb">
+            <Icon name="star" />
+            お気に入り
+          </button>
+          <button type="button" className="tb on">
+            <Icon name="star" />
+            登録済み
+          </button>
+          <button type="button" className="tb pri">
+            保存
+          </button>
+          <button type="button" className="tb" disabled>
+            無効
+          </button>
+          <span className="vsep" />
+          <button type="button" className="ib" aria-label="検索">
+            <Icon name="search" />
+          </button>
+          <button type="button" className="ib on" aria-label="サイドパネル">
+            <Icon name="panel" />
+          </button>
+          <button type="button" className="ib" aria-label="進む" disabled>
+            <Icon name="right" />
+          </button>
+          <button type="button" className="link">
+            テキストリンク
+          </button>
+        </div>
+      </Section>
+
+      <Section title="Segmented, Switch, Chips & Keys">
+        <div className="btn-row">
+          <div className="seg" role="group" aria-label="表示切替">
+            <button type="button" className="on" aria-pressed="true">
+              Reader
+            </button>
+            <button type="button" aria-pressed="false">
+              Page
+            </button>
+            <button type="button" disabled>
+              無効
+            </button>
+          </div>
+          <div className="seg sm" role="group" aria-label="翻訳切替">
+            <button type="button">原文</button>
+            <button type="button" className="on">
+              混在50%
+            </button>
+            <button type="button" className="step">
+              +
+            </button>
+          </div>
+          <div className="stg" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+            <input type="checkbox" className="tg" checked onChange={noop} aria-label="有効トグル" />
+            <input type="checkbox" className="tg" checked={false} onChange={noop} aria-label="無効トグル" />
+            <input type="checkbox" className="tg" disabled aria-label="非活性トグル" />
+          </div>
+        </div>
+        <div className="btn-row">
+          <span className="chip">
+            <span className="k">タグ</span>postgres
+          </span>
+          <span className="chip on">
+            <span className="k">状態</span>未読
+            <button type="button" className="x" aria-label="解除">
+              ×
+            </button>
+          </span>
+          <span className="chip open">開いたチップ</span>
+          <span className="chip dashed">+ 条件</span>
+          <span className="chip mono">v0.5.0</span>
+          <span className="tg">tag-pill</span>
+        </div>
+        <div className="hints">
+          <span>
+            <kbd className="kbd">Ctrl</kbd>
+            <kbd className="kbd">P</kbd> パレット
+          </span>
+          <span>
+            <kbd className="kbd">/</kbd> 検索
+          </span>
+          <span>
+            <kbd className="kbd">j</kbd> / <kbd className="kbd">k</kbd> 移動
+          </span>
+        </div>
+      </Section>
+
+      <Section title="Inputs & Selects">
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <input type="text" className="input" defaultValue="PostgreSQL MVCC" aria-label="標準入力" data-testid="cat-input" />
+          <input type="text" className="input sm" placeholder="小さい入力欄" aria-label="小入力" />
+          <input type="text" className="input mono" defaultValue="https://example.com/feed.xml" aria-label="等幅入力" />
+          <select className="select" defaultValue="recent" aria-label="並び順" data-testid="cat-select">
+            <option value="recent">新しい順</option>
+            <option value="relevance">重要度順</option>
+          </select>
+        </div>
+      </Section>
+
+      <Section title="Badges, Notes & Progress">
+        <div className="btn-row">
+          <span className="bd run">処理中</span>
+          <span className="bd warn">注意</span>
+          <span className="bd err">失敗</span>
+          <span className="muted">補助テキスト</span>
+          <span className="error-text">エラー文言</span>
+          <mark>ハイライト語句</mark>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div className="note info">情報ノート: 同期済みのキャッシュを表示しています。</div>
+          <div className="note warn">警告ノート: 翻訳の途中結果を保持しています。</div>
+          <div className="note err">失敗ノート: バックエンドへの保存に失敗しました。</div>
+          <span className="prog" aria-label="進捗">
+            <b style={{ width: "65%" }} />
+          </span>
+        </div>
+      </Section>
+
+      <Section title="Navigation, Menu & Popover">
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, alignItems: "start" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <div className="sec">
+              ライブラリ
+              <button type="button" className="link">
+                管理
+              </button>
+            </div>
+            <button type="button" className="ni on">
+              <span className="sw" style={{ background: "var(--sw1)" }} />
+              <span className="label">すべての記事</span>
+              <span className="n">42</span>
+            </button>
+            <button type="button" className="ni">
+              <span className="sw" style={{ background: "var(--sw3)" }} />
+              <span className="label">届いたもの</span>
+              <span className="n">7</span>
+            </button>
+            <button type="button" className="ni dim">
+              <span className="sw" style={{ background: "var(--sw5)" }} />
+              <span className="label">未分類</span>
+              <span className="n">0</span>
+            </button>
+          </div>
+          <div className="menu" role="menu" aria-label="サンプルメニュー">
+            <div className="cap">記事の操作</div>
+            <button type="button" role="menuitem">
+              <Icon name="check" />
+              既読にする
+            </button>
+            <button type="button" role="menuitem" disabled>
+              <Icon name="star" />
+              無効な項目
+            </button>
+            <div className="sep" />
+            <button type="button" role="menuitem" className="danger">
+              <Icon name="x" />
+              削除
+            </button>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Card, Table & Reading Surface">
+        <div className="card">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>項目</th>
+                <th>状態</th>
+                <th className="num">件数</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>PostgreSQL Internals</td>
+                <td>
+                  <span className="bd run">翻訳済</span>
+                </td>
+                <td className="num">128</td>
+              </tr>
+              <tr>
+                <td>Distributed Systems</td>
+                <td>
+                  <span className="bd warn">待機中</span>
+                </td>
+                <td className="num">14</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div
+          style={{
+            padding: 12,
+            borderRadius: 6,
+            background: "var(--doc)",
+            border: "1px solid var(--line)",
+            color: "var(--prose-ink)",
+            fontFamily: "var(--serif)",
+            fontSize: 15,
+            lineHeight: 1.7,
+          }}
+        >
+          <span className="vw" data-stage="learning">
+            quorum
+          </span>{" "}
+          read ensures linearizability with{" "}
+          <code style={{ background: "var(--code-bg)", color: "var(--code-ink)", padding: "1px 4px", borderRadius: 3 }}>PRAGMA data_version</code>.
+          <div style={{ marginTop: 4, color: "var(--prose-dim)", fontSize: 13 }}>補足訳: 定足数読み取りにより線形化可能性を保つ。</div>
+        </div>
+      </Section>
+    </main>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+  <React.StrictMode>
+    <Catalog />
+  </React.StrictMode>,
+);

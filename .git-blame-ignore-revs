@@ -3,3 +3,5 @@
 332b7160b225b2df2400290ecaa9661717082916
 # rustfmt with one-line blocks broken onto lines of their own
 40997c7d1b363d4fb4439af63fdec740269f99ef
+# Prettier over all CSS files (design-review §44 slice 0)
+bae6735048c2d13b9863b25a91751f7753fe89f5
