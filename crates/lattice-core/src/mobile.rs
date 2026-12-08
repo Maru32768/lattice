@@ -365,6 +365,8 @@ impl Effects {
                 out.push(crate::changes::DataChange::Tags);
                 out.push(crate::changes::DataChange::Groups);
                 out.push(crate::changes::DataChange::Workbenches);
+                out.push(crate::changes::DataChange::StudySites);
+                out.push(crate::changes::DataChange::Relevance);
             }
         }
         if self.vocab {

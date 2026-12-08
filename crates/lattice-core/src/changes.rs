@@ -105,7 +105,7 @@ mod tests {
         assert_eq!(Effects { feeds: true, ..Effects::default() }.to_data_changes(), vec![DataChange::Feeds, DataChange::FeedFolders, DataChange::Articles]);
         assert_eq!(
             Effects { article: Some(7), ..Effects::default() }.to_data_changes(),
-            vec![DataChange::Article { id: 7 }, DataChange::Tags, DataChange::Groups, DataChange::Workbenches]
+            vec![DataChange::Article { id: 7 }, DataChange::Tags, DataChange::Groups, DataChange::Workbenches, DataChange::StudySites, DataChange::Relevance,]
         );
         assert_eq!(
             Effects { article: Some(0), ..Effects::default() }.to_data_changes(),
