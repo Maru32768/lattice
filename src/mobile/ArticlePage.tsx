@@ -1,4 +1,4 @@
-import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ArticleDoc, ArticleRow, ConceptRow, MobileAnswer, MobileVocab, StickyKind, VocabCapture } from "../bindings";
 import { type PlainKey, useT } from "../i18n";
 import { translatedShare } from "../overlay/logic";
@@ -38,7 +38,7 @@ import { contextOf } from "../reader/passage";
 import { MAX_QUOTE, STICKY_KINDS, cardsOf } from "../reader/stickies";
 import { type Picked, StickySheet, cardsAt, markStickies, unmarkStickies, type Mark } from "./Stickies";
 import { LearnSheet } from "./LearnSheet";
-import { metIn } from "./learn";
+import { metIn, textMatches, withEncounters } from "./learn";
 
 type StoredBlock = ArticleDoc["blocks"][number];
 
@@ -214,7 +214,7 @@ export function ArticlePage({
   writable: boolean;
   /** The PC takes questions now. */
   ai: boolean;
-  /** The reader's notes and the words being learnt, as this phone's encounters leave them. */
+  /** The reader's notes and the words being learnt, as the list has them. */
   concepts: ConceptRow[];
   vocab: MobileVocab[];
   /** The server no longer has it: the list should know. */
@@ -339,17 +339,22 @@ export function ArticlePage({
   const shownDoc = typeof doc === "object" && doc != null ? doc : null;
   // The word book is about English: an English article translated into Japanese.
   const mixOpts = { smart, keepWords: shownDoc?.target_language === "ja" ? vocab.flatMap((v) => v.forms) : [] };
-  const met = shownDoc
-    ? metIn(
+  // Not again for each operation: a long chapter takes a while to search.
+  const matches = useMemo(
+    () =>
+      shownDoc &&
+      textMatches(
         shownDoc.blocks
           .filter((b) => TRANSLATABLE.has(b.kind))
           .map((b) => b.text)
           .join("\n"),
         concepts,
         vocab,
-        openedAt,
-      )
-    : { concepts: [], vocab: [] };
+      ),
+    [shownDoc, concepts, vocab],
+  );
+  const answered = withEncounters(concepts, vocab, ops);
+  const met = matches ? metIn(matches, answered.concepts, answered.vocab, openedAt) : { concepts: [], vocab: [] };
   const due = met.concepts.filter((c) => c.due).length + met.vocab.length;
   const cards = shownDoc ? cardsOf(shownDoc.stickies, [], shownDoc.blocks) : [];
   const known = doc === null ? undefined : (row ?? (typeof doc === "object" ? doc.article : undefined));

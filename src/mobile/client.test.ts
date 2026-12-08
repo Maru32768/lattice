@@ -5,7 +5,7 @@ import type { ArticleRow, ChatMessage, GroupRow, Sticky, StickyKind } from "../b
 import { type LocalOp, answeredIn, answeredInChat, askStateOf, fragmentOf, inboxWaits, newOpId, resultOf, settled, settledByPc, withOps } from "./client.ts";
 import { savableUrl } from "./urls.ts";
 import { FIRST_VIEW, type ListView, importantUnread, isOldList, options, visibleArticles } from "./list.ts";
-import { isDue, metIn, nextInterval, withEncounters } from "./learn.ts";
+import { findLowered, isDue, metIn, nextInterval, textMatches, withEncounters } from "./learn.ts";
 import type { ConceptRow, MobileVocab } from "../bindings";
 import { NO_FACETS, NO_KEPT, keep, viewKey, type Facets } from "../library/library.ts";
 import { articleInHash } from "./route.ts";
@@ -361,12 +361,14 @@ const word = (id: number, headword: string, forms: string[] = [], more: Partial<
 test("the phone finds the notes and the due words an article names, as the PC does", () => {
   const now = 10 * 86_400;
   const text = "Raft elects a leader. The WAL keeps a quorum; Rafting is not Raft's word. Quorums again.";
-  const met = metIn(
-    text,
-    [concept(1, "quorum"), concept(2, "Raft", { last_seen_at: now - 3600 }), concept(3, "Paxos"), concept(4, "Write-ahead log", { aliases: ["WAL"] })],
-    [word(10, "elect", ["elects"]), word(11, "keep", ["keeps"], { last_seen_at: now - 3600 }), word(12, "Elect", ["elected"])],
-    now,
-  );
+  const concepts = [
+    concept(1, "quorum"),
+    concept(2, "Raft", { last_seen_at: now - 3600 }),
+    concept(3, "Paxos"),
+    concept(4, "Write-ahead log", { aliases: ["WAL"] }),
+  ];
+  const vocab = [word(10, "elect", ["elects"]), word(11, "keep", ["keeps"], { last_seen_at: now - 3600 }), word(12, "Elect", ["elected"])];
+  const met = metIn(textMatches(text, concepts, vocab), concepts, vocab, now);
   assert.deepEqual(
     met.concepts.map((c) => [c.concept.id, c.term, c.due]),
     [
@@ -418,4 +420,26 @@ test("an encounter answered on the phone moves the interval on as the PC will", 
   assert.ok(!isDue(got.vocab[0].last_seen_at, got.vocab[0].interval_days, 4 * day), "recalled offline, not asked again the next day");
   assert.equal(got.concepts[0].interval_days, 1);
   assert.ok(isDue(got.concepts[0].last_seen_at, got.concepts[0].interval_days, day), "forgotten offline, asked again the next day");
+});
+
+test("a term is found in the lowered text as the PC finds it: an ASCII term as a whole word, Japanese anywhere", () => {
+  const lower = "raftはwalを使う。rafting, _raft, raft2 and (raft).";
+  assert.equal(findLowered(lower, "Raft"), 0);
+  assert.equal(findLowered(lower, "WAL"), lower.indexOf("wal"));
+  assert.equal(findLowered("rafting raft_ x-raft", "raft"), "rafting raft_ x-".length);
+  assert.equal(findLowered("rafting", "raft"), -1);
+  assert.equal(findLowered("分散合意の話", "合意"), 2);
+  assert.equal(findLowered("anything", ""), -1);
+});
+
+test("the text is searched once; the encounters answered since only change what is due", () => {
+  const now = 10 * 86_400;
+  const concepts = [concept(1, "Raft")];
+  const vocab = [word(10, "elect", ["elects"])];
+  const matches = textMatches("Raft elects a leader.", concepts, vocab);
+  assert.deepEqual([...matches.concepts.keys(), ...matches.vocab.keys()], [1, 10]);
+  const ops: LocalOp[] = [{ id: "a", op: { kind: "vocab_encounter", entry_id: 10, recalled: true }, at: now * 1000, sent: false }];
+  const after = withEncounters(concepts, vocab, ops);
+  assert.equal(metIn(matches, concepts, vocab, now).vocab.length, 1);
+  assert.equal(metIn(matches, after.concepts, after.vocab, now).vocab.length, 0, "answered on the phone: no longer due");
 });

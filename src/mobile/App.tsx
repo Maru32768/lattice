@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { MobileIndex, MobileOp } from "../bindings";
+import type { ConceptRow, MobileIndex, MobileOp, MobileVocab } from "../bindings";
 import { isLang, setDisplayLang, useT } from "../i18n";
 import { ArticlePage } from "./ArticlePage";
 import { ChatPage } from "./ChatPage";
@@ -10,7 +10,6 @@ import { readingPlaces } from "../reader/useReadingPlace";
 import { keep, viewKey } from "../library/library";
 import { CHAT_HASH, articleInHash } from "./route";
 import { Crashed } from "./ErrorBoundary";
-import { withEncounters } from "./learn";
 import { QrScan, canScan } from "./QrScan";
 import {
   FormatMismatch,
@@ -36,6 +35,8 @@ const subscribeHash = (changed: () => void) => {
 };
 
 /** What a refusal should name, so that the reader knows what to do again. */
+const NO_CONCEPTS: ConceptRow[] = [];
+const NO_VOCAB: MobileVocab[] = [];
 const whatOf = ({ op }: MobileOp) => (op.kind === "vocab_add" ? op.capture.surface : op.kind === "save_url" ? op.url : "");
 
 /** Where the QR code cannot open the page (on iOS, the home screen's page has storage of its own): scan it here, or paste its link. */
@@ -300,7 +301,6 @@ export function App() {
     );
   }
   if (articleId != null) {
-    const learning = withEncounters(index?.concepts ?? [], index?.vocab ?? [], shownOps);
     return (
       <>
         {notice}
@@ -312,8 +312,8 @@ export function App() {
           unsent={unsent}
           writable={index != null && !index.read_only}
           ai={ai}
-          concepts={learning.concepts}
-          vocab={learning.vocab}
+          concepts={index?.concepts ?? NO_CONCEPTS}
+          vocab={index?.vocab ?? NO_VOCAB}
           onChat={toChat}
           onGone={() => void refresh()}
           onBack={(e) => {
