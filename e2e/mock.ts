@@ -29,6 +29,7 @@ import type {
   FolderRow,
   GroupRow,
   ImageSettings,
+  ImportSummary,
   NetworkSettings,
   OpmlFeed,
   Reevaluated,
@@ -139,6 +140,7 @@ export function createMockBackend(env: MockEnv = {}) {
     return envelope;
   };
   const mutated = <T>(value: T, changes: DataChange[]): Mutated<T> => ({ value, change: emitDataChange(changes) });
+  const unchanged = <T>(value: T): Mutated<T> => ({ value, change: { token: currentSyncToken(), changes: [] } });
   const mutatedVocab = <T>(value: T): Mutated<T> => mutated(value, [{ kind: "vocab" }]);
   const addVocabEntry = (c: VocabCapture): VocabAdded => {
     if (!/[A-Za-z]/.test(c.surface)) {
@@ -606,12 +608,79 @@ export function createMockBackend(env: MockEnv = {}) {
   }
 
   const none = () => null;
+  const doCreateGroup = (name: string): number => {
+    const n = name.trim();
+    if (!n) {
+      reject("groups.emptyName");
+    }
+    if (groups.some((g) => g.name.toLowerCase() === n.toLowerCase())) {
+      reject("groups.exists", { name: n });
+    }
+    const id = Math.max(0, ...groups.map((g) => g.id)) + 1;
+    groups.push({ id, name: n, created_at: new Date().toISOString(), count: 0, description: null });
+    return id;
+  };
+  const doRenameGroup = (id: number, name: string) => {
+    const n = name.trim();
+    if (groups.some((g) => g.id !== id && g.name.toLowerCase() === n.toLowerCase())) {
+      reject("groups.exists", { name: n });
+    }
+    groups.find((g) => g.id === id)!.name = n;
+  };
+  const doSetGroupDescription = (id: number, description: string) => {
+    const g = groups.find((g) => g.id === id);
+    if (!g) {
+      reject("groups.notFound");
+    }
+    g.description = description.trim() || null;
+  };
+  const doDeleteGroup = (id: number) => {
+    groups.splice(
+      groups.findIndex((g) => g.id === id),
+      1,
+    );
+    for (const a of articles) {
+      a.groups = a.groups.filter((g) => g !== id);
+    }
+  };
+  const doGroupAdd = (id: number, ids: number[]) => {
+    for (const a of articles) {
+      if (ids.includes(a.id) && !a.groups.includes(id)) {
+        a.groups = [...a.groups, id].sort((x, y) => x - y);
+      }
+    }
+  };
+  const doGroupRemove = (id: number, ids: number[]) => {
+    for (const a of articles) {
+      if (ids.includes(a.id)) {
+        a.groups = a.groups.filter((g) => g !== id);
+      }
+    }
+  };
+  const doSaveSitePage = (input: SaveSitePageInput): number => {
+    studySite(input.study_site_id);
+    const known = articles.find((a) => a.original_url === input.url);
+    if (known) {
+      known.study_site_id = input.study_site_id;
+      return known.id;
+    }
+    return addArticle(input.url, input.url, { extraction_status: "ok", fetch_status: "ok", kind: "site_page", study_site_id: input.study_site_id });
+  };
+  const doRecordStudySiteVisit = (id: number, url: string) => {
+    Object.assign(studySite(id), { last_visited_url: url, last_visited_at: new Date(NOW).toISOString() });
+  };
 
   const handlers = {
-    save_url: ({ url }: { url: string }): number => articles.find((a) => a.original_url === url)?.id ?? addArticle(url, null),
-    save_page: (): number => addArticle("https://example.com/page", "Saved page"),
-    reextract_article: ({ id }: { id: number }): number => id,
-    render_article: none,
+    save_url: ({ url }: { url: string }): Mutated<number> => {
+      const id = articles.find((a) => a.original_url === url)?.id ?? addArticle(url, null);
+      return mutated(id, [{ kind: "article", id }, { kind: "relevance" }]);
+    },
+    save_page: (): Mutated<number> => {
+      const id = addArticle("https://example.com/page", "Saved page");
+      return mutated(id, [{ kind: "article", id }, { kind: "relevance" }]);
+    },
+    reextract_article: ({ id }: { id: number }): Mutated<number> => mutated(id, [{ kind: "article", id }]),
+    render_article: ({ id }: { id: number }): Mutated<null> => mutated(null, [{ kind: "article", id }]),
     get_auto_render: (): boolean => store.autoRender,
     set_auto_render: ({ on }: { on: boolean }) => void (store.autoRender = on),
     log_ui_error: () => {},
@@ -631,8 +700,11 @@ export function createMockBackend(env: MockEnv = {}) {
       return articles.filter((a) => matches(a, filter)).sort(SORTERS[sort ?? "saved_desc"]);
     },
     list_tags: (): TagCount[] => counts(articles.flatMap((a) => a.tags)),
-    set_favorite: ({ id, favorite }: { id: number; favorite: boolean }) => void (article(id).favorite = favorite),
-    set_article_title: ({ id, title }: { id: number; title: string }) => {
+    set_favorite: ({ id, favorite }: { id: number; favorite: boolean }): Mutated<null> => {
+      article(id).favorite = favorite;
+      return mutated(null, [{ kind: "article", id }]);
+    },
+    set_article_title: ({ id, title }: { id: number; title: string }): Mutated<null> => {
       const a = article(id);
       const name = title.trim();
       if (a.auto_title != null && (!name || name === a.auto_title)) {
@@ -642,74 +714,52 @@ export function createMockBackend(env: MockEnv = {}) {
         a.auto_title ??= a.title ?? a.original_url;
         a.title = name;
       }
+      return mutated(null, [{ kind: "article", id }]);
     },
-    add_tag: ({ id, name }: { id: number; name: string }) => {
+    add_tag: ({ id, name }: { id: number; name: string }): Mutated<null> => {
       const a = article(id);
       if (!a.tags.includes(name)) {
         a.tags = [...a.tags, name];
       }
+      return mutated(null, [{ kind: "article", id }, { kind: "tags" }]);
     },
-    remove_tag: ({ id, name }: { id: number; name: string }) => {
+    remove_tag: ({ id, name }: { id: number; name: string }): Mutated<null> => {
       const a = article(id);
       a.tags = a.tags.filter((t) => t !== name);
+      return mutated(null, [{ kind: "article", id }, { kind: "tags" }]);
     },
     list_groups: (): GroupRow[] =>
       groups.map((g) => ({ ...g, count: articles.filter((a) => a.groups.includes(g.id)).length })).sort((a, b) => a.name.localeCompare(b.name)),
-    create_group: ({ name }: { name: string }): number => {
-      const n = name.trim();
-      if (!n) {
-        reject("groups.emptyName");
-      }
-      if (groups.some((g) => g.name.toLowerCase() === n.toLowerCase())) {
-        reject("groups.exists", { name: n });
-      }
-      const id = Math.max(0, ...groups.map((g) => g.id)) + 1;
-      groups.push({ id, name: n, created_at: new Date().toISOString(), count: 0, description: null });
-      return id;
+    create_group: ({ name }: { name: string }): Mutated<number> => mutated(doCreateGroup(name), [{ kind: "groups" }, { kind: "workbenches" }]),
+    rename_group: ({ id, name }: { id: number; name: string }): Mutated<null> => {
+      doRenameGroup(id, name);
+      return mutated(null, [{ kind: "groups" }, { kind: "workbenches" }]);
     },
-    rename_group: ({ id, name }: { id: number; name: string }) => {
-      const n = name.trim();
-      if (groups.some((g) => g.id !== id && g.name.toLowerCase() === n.toLowerCase())) {
-        reject("groups.exists", { name: n });
-      }
-      groups.find((g) => g.id === id)!.name = n;
+    set_group_description: ({ id, description }: { id: number; description: string }): Mutated<null> => {
+      doSetGroupDescription(id, description);
+      return mutated(null, [{ kind: "groups" }, { kind: "workbenches" }]);
     },
-    set_group_description: ({ id, description }: { id: number; description: string }) => {
-      const g = groups.find((g) => g.id === id);
-      if (!g) {
-        reject("groups.notFound");
-      }
-      g.description = description.trim() || null;
+    delete_group: ({ id }: { id: number }): Mutated<null> => {
+      doDeleteGroup(id);
+      return mutated(null, [{ kind: "groups" }, { kind: "workbenches" }, { kind: "articles" }]);
     },
-    delete_group: ({ id }: { id: number }) => {
-      groups.splice(
-        groups.findIndex((g) => g.id === id),
-        1,
-      );
-      for (const a of articles) {
-        a.groups = a.groups.filter((g) => g !== id);
-      }
+    group_add: ({ id, articles: ids }: { id: number; articles: number[] }): Mutated<null> => {
+      doGroupAdd(id, ids);
+      return mutated(null, [{ kind: "groups" }, { kind: "workbenches" }, { kind: "articles" }]);
     },
-    group_add: ({ id, articles: ids }: { id: number; articles: number[] }) => {
-      for (const a of articles) {
-        if (ids.includes(a.id) && !a.groups.includes(id)) {
-          a.groups = [...a.groups, id].sort((x, y) => x - y);
-        }
-      }
+    group_remove: ({ id, articles: ids }: { id: number; articles: number[] }): Mutated<null> => {
+      doGroupRemove(id, ids);
+      return mutated(null, [{ kind: "groups" }, { kind: "workbenches" }, { kind: "articles" }]);
     },
-    group_remove: ({ id, articles: ids }: { id: number; articles: number[] }) => {
-      for (const a of articles) {
-        if (ids.includes(a.id)) {
-          a.groups = a.groups.filter((g) => g !== id);
-        }
-      }
+    set_article_kind: ({ id, kind }: { id: number; kind: ArticleKind }): Mutated<null> => {
+      article(id).kind = kind;
+      return mutated(null, [{ kind: "article", id }]);
     },
-    set_article_kind: ({ id, kind }: { id: number; kind: ArticleKind }) => void (article(id).kind = kind),
-    archive_stale_inbox: (): number => 0,
+    archive_stale_inbox: (): Mutated<number> => unchanged(0),
     list_study_sites: (): StudySiteRow[] =>
       [...studySites].map((s) => ({ ...s, pages: articles.filter((a) => a.study_site_id === s.id).length })).sort((a, b) => a.name.localeCompare(b.name)),
     get_study_site: ({ id }: { id: number }): StudySiteRow => studySite(id),
-    create_study_site: ({ name, urlPrefix, profile }: { name: string; urlPrefix: string; profile: StudySiteProfile }): number => {
+    create_study_site: ({ name, urlPrefix, profile }: { name: string; urlPrefix: string; profile: StudySiteProfile }): Mutated<number> => {
       const url_prefix = sitePrefix(urlPrefix);
       if (studySites.some((s) => s.url_prefix === url_prefix)) {
         reject("studySites.exists", { prefix: url_prefix });
@@ -728,17 +778,18 @@ export function createMockBackend(env: MockEnv = {}) {
         updated_at: now,
         pages: 0,
       });
-      return id;
+      return mutated(id, [{ kind: "study_sites" }, { kind: "articles" }]);
     },
-    update_study_site: ({ id, update }: { id: number; update: StudySiteUpdate }) => {
+    update_study_site: ({ id, update }: { id: number; update: StudySiteUpdate }): Mutated<null> => {
       const s = studySite(id);
       Object.assign(s, {
         name: update.name == null ? s.name : siteName(update.name),
         url_prefix: update.url_prefix == null ? s.url_prefix : sitePrefix(update.url_prefix),
         profile: update.profile ?? s.profile,
       });
+      return mutated(null, [{ kind: "study_sites" }, { kind: "articles" }]);
     },
-    delete_study_site: ({ id }: { id: number }) => {
+    delete_study_site: ({ id }: { id: number }): Mutated<null> => {
       studySites.splice(
         studySites.findIndex((s) => s.id === id),
         1,
@@ -746,82 +797,94 @@ export function createMockBackend(env: MockEnv = {}) {
       for (const a of articles.filter((a) => a.study_site_id === id)) {
         a.study_site_id = null;
       }
+      return mutated(null, [{ kind: "study_sites" }, { kind: "articles" }]);
     },
-    set_study_site_resume: ({ id, url }: { id: number; url: string | null }) => void (studySite(id).resume_url = url),
-    record_study_site_visit: ({ id, url }: { id: number; url: string }) =>
-      void Object.assign(studySite(id), { last_visited_url: url, last_visited_at: new Date(NOW).toISOString() }),
-    save_site_page: ({ input }: { input: SaveSitePageInput }): number => {
-      studySite(input.study_site_id);
-      const known = articles.find((a) => a.original_url === input.url);
-      if (known) {
-        known.study_site_id = input.study_site_id;
-        return known.id;
-      }
-      return addArticle(input.url, input.url, { extraction_status: "ok", fetch_status: "ok", kind: "site_page", study_site_id: input.study_site_id });
+    set_study_site_resume: ({ id, url }: { id: number; url: string | null }): Mutated<null> => {
+      studySite(id).resume_url = url;
+      return mutated(null, [{ kind: "study_sites" }]);
     },
-    capture_site_page: ({ tab, studySiteId }: { tab: string; studySiteId: number }): number => {
+    record_study_site_visit: ({ id, url }: { id: number; url: string }): Mutated<null> => {
+      doRecordStudySiteVisit(id, url);
+      return mutated(null, [{ kind: "study_sites" }]);
+    },
+    save_site_page: ({ input }: { input: SaveSitePageInput }): Mutated<number> => {
+      const id = doSaveSitePage(input);
+      return mutated(id, [{ kind: "article", id }, { kind: "study_sites" }]);
+    },
+    capture_site_page: ({ tab, studySiteId }: { tab: string; studySiteId: number }): Mutated<number> => {
       const url = pageUrls.get(tab);
       if (!url) {
         throw new Error(`no page in ${tab}`);
       }
-      const id = handlers.save_site_page({ input: { study_site_id: studySiteId, url, html: "" } });
+      const id = doSaveSitePage({ study_site_id: studySiteId, url, html: "" });
       article(id).read_status = "read";
-      handlers.record_study_site_visit({ id: studySiteId, url });
+      doRecordStudySiteVisit(studySiteId, url);
       globals.__e2eCaptured = [...(globals.__e2eCaptured ?? []), url];
-      emit("article-changed", id);
-      return id;
+      return mutated(id, [{ kind: "article", id }, { kind: "study_sites" }]);
     },
     list_workbenches: (): WorkbenchRow[] => [desk(SCRATCH), ...groups.map((g) => desk(g.id))],
     get_workbench: ({ id }: { id: number }): WorkbenchRow => desk(id),
-    create_workbench: ({ name }: { name: string }): number => handlers.create_group({ name }),
-    rename_workbench: ({ id, name }: { id: number; name: string }) =>
-      id === SCRATCH ? reject("workbenches.scratchFixed") : handlers.rename_group({ id, name }),
-    set_workbench_description: ({ id, description }: { id: number; description: string }) => {
+    create_workbench: ({ name }: { name: string }): Mutated<number> => mutated(doCreateGroup(name), [{ kind: "workbenches" }, { kind: "groups" }]),
+    rename_workbench: ({ id, name }: { id: number; name: string }): Mutated<null> => {
+      if (id === SCRATCH) {
+        reject("workbenches.scratchFixed");
+      }
+      doRenameGroup(id, name);
+      return mutated(null, [{ kind: "workbenches" }, { kind: "groups" }]);
+    },
+    set_workbench_description: ({ id, description }: { id: number; description: string }): Mutated<null> => {
       desk(id);
       if (id === SCRATCH) {
         scratchDescription = description.trim() || null;
       } else {
-        handlers.set_group_description({ id, description });
+        doSetGroupDescription(id, description);
       }
+      return mutated(null, [{ kind: "workbenches" }, { kind: "groups" }]);
     },
-    set_workbench_layout: ({ id, layout }: { id: number; layout: string | null }) => void (deskState(id).layout_json = layout),
-    set_workbench_pad: ({ id, body, revision }: { id: number; body: string; revision: number }): PadSave => {
+    set_workbench_layout: ({ id, layout }: { id: number; layout: string | null }): Mutated<null> => {
+      deskState(id).layout_json = layout;
+      return mutated(null, [{ kind: "workbenches" }]);
+    },
+    set_workbench_pad: ({ id, body, revision }: { id: number; body: string; revision: number }): Mutated<PadSave> => {
       const d = deskState(id);
       const pad = (): Pad => ({ workbench_id: id, body: d.pad_body, revision: d.pad_revision });
       if (d.pad_revision !== revision) {
-        return { kind: "newer", ...pad() };
+        return unchanged({ kind: "newer", ...pad() });
       }
       Object.assign(d, { pad_body: body.trim() ? body : "", pad_revision: revision + 1 });
-      return { kind: "saved", ...pad() };
+      return mutated({ kind: "saved", ...pad() }, [{ kind: "workbenches" }]);
     },
-    append_workbench_pad: ({ id, text }: { id: number; text: string }): Pad => {
+    append_workbench_pad: ({ id, text }: { id: number; text: string }): Mutated<Pad> => {
       const d = deskState(id);
       const was = d.pad_body.trimEnd();
       Object.assign(d, { pad_body: was ? `${was}\n\n${text}` : text, pad_revision: d.pad_revision + 1 });
-      return { workbench_id: id, body: d.pad_body, revision: d.pad_revision };
+      return mutated({ workbench_id: id, body: d.pad_body, revision: d.pad_revision }, [{ kind: "workbenches" }]);
     },
-    delete_workbench: ({ id }: { id: number }) => {
+    delete_workbench: ({ id }: { id: number }): Mutated<null> => {
       desk(id);
       if (id === SCRATCH) {
         reject("workbenches.scratchFixed");
       }
-      handlers.delete_group({ id });
+      doDeleteGroup(id);
+      return mutated(null, [{ kind: "workbenches" }, { kind: "groups" }, { kind: "articles" }]);
     },
-    workbench_add_articles: ({ id, articles: ids }: { id: number; articles: number[] }) => {
+    workbench_add_articles: ({ id, articles: ids }: { id: number; articles: number[] }): Mutated<null> => {
       desk(id);
       if (id === SCRATCH) {
         ids.forEach((a) => scratchArticles.add(a));
       } else {
-        handlers.group_add({ id, articles: ids });
+        doGroupAdd(id, ids);
       }
+      return mutated(null, [{ kind: "workbenches" }, { kind: "groups" }, { kind: "articles" }]);
     },
-    workbench_remove_articles: ({ id, articles: ids }: { id: number; articles: number[] }) => {
+    workbench_remove_articles: ({ id, articles: ids }: { id: number; articles: number[] }): Mutated<null> => {
       desk(id);
       if (id === SCRATCH) {
         ids.forEach((a) => scratchArticles.delete(a));
       } else {
-        handlers.group_remove({ id, articles: ids });
+        doGroupRemove(id, ids);
       }
+      return mutated(null, [{ kind: "workbenches" }, { kind: "groups" }, { kind: "articles" }]);
     },
     list_concepts: (): ConceptRow[] => [...concepts].sort((a, b) => a.name.localeCompare(b.name)),
     get_concept: ({ id }: { id: number }): ConceptRow => concept(id),
@@ -852,9 +915,8 @@ export function createMockBackend(env: MockEnv = {}) {
       return c;
     },
     get_article: ({ id }: { id: number }): ArticleView | null => view(id),
-    delete_articles: ({ ids }: { ids: number[] }): number => {
-      const before = articles.length;
-      const deletedIds = new Set<number>();
+    delete_articles: ({ ids }: { ids: number[] }): Mutated<number> => {
+      const deletedIds: number[] = [];
       let touchedFeeds = false;
       for (const id of ids) {
         const i = articles.findIndex((a) => a.id === id);
@@ -864,38 +926,50 @@ export function createMockBackend(env: MockEnv = {}) {
           }
           articles.splice(i, 1);
           notes.delete(id);
-          deletedIds.add(id);
+          deletedIds.push(id);
         }
       }
-      if (deletedIds.size > 0) {
-        let touchedVocab = false;
-        for (const entry of vocab) {
-          for (const ctx of entry.contexts) {
-            if (ctx.article_id !== null && deletedIds.has(ctx.article_id)) {
-              ctx.article_id = null;
-              ctx.block_id = null;
-              touchedVocab = true;
-            }
+      if (deletedIds.length === 0) {
+        return unchanged(0);
+      }
+      const deletedSet = new Set(deletedIds);
+      let touchedVocab = false;
+      for (const entry of vocab) {
+        for (const ctx of entry.contexts) {
+          if (ctx.article_id !== null && deletedSet.has(ctx.article_id)) {
+            ctx.article_id = null;
+            ctx.block_id = null;
+            touchedVocab = true;
           }
         }
-        const changes: DataChange[] = [];
-        if (touchedVocab) {
-          changes.push({ kind: "vocab" });
-        }
-        if (touchedFeeds) {
-          changes.push({ kind: "feeds" });
-        }
-        if (changes.length > 0) {
-          emitDataChange(changes);
-        }
       }
-      return before - articles.length;
+      const changes: DataChange[] = [
+        { kind: "articles_deleted", ids: deletedIds },
+        { kind: "tags" },
+        { kind: "groups" },
+        { kind: "workbenches" },
+        { kind: "study_sites" },
+        { kind: "relevance" },
+      ];
+      if (touchedVocab) {
+        changes.push({ kind: "vocab" });
+      }
+      if (touchedFeeds) {
+        changes.push({ kind: "feeds" });
+      }
+      return mutated(deletedIds.length, changes);
     },
-    translate_article: ({ id }: { id: number }) => void translating.add(id),
-    set_translate_manual: ({ id, on }: { id: number; on: boolean }) => void (article(id).translate_manual = on),
+    translate_article: ({ id }: { id: number }): Mutated<null> => {
+      translating.add(id);
+      return mutated(null, [{ kind: "article", id }]);
+    },
+    set_translate_manual: ({ id, on }: { id: number; on: boolean }): Mutated<null> => {
+      article(id).translate_manual = on;
+      return mutated(null, [{ kind: "article", id }]);
+    },
     translation_status: () =>
       [...translating].map((id) => ({ article_id: id, running: false, done: 0, total: blocksOf(articles.find((a) => a.id === id)!).length })),
-    summarize_article: none,
+    summarize_article: ({ id }: { id: number }): Mutated<null> => mutated(null, [{ kind: "article", id }]),
     sync_token: (): SyncToken => currentSyncToken(),
     vocab_add: ({ capture: c }: { capture: VocabCapture }): Mutated<VocabAdded> => mutatedVocab(addVocabEntry(c)),
     vocab_list: (): VocabEntry[] => [...vocab].sort((a, b) => b.id - a.id),
@@ -1097,8 +1171,14 @@ export function createMockBackend(env: MockEnv = {}) {
         1,
       );
     },
-    set_read: ({ id, read }: { id: number; read: boolean }) => void (article(id).read_status = read ? "read" : "unread"),
-    mark_read: ({ ids }: { ids: number[] }): number => ids.filter((id) => article(id).read_status === "unread" && (article(id).read_status = "read")).length,
+    set_read: ({ id, read }: { id: number; read: boolean }): Mutated<null> => {
+      article(id).read_status = read ? "read" : "unread";
+      return mutated(null, [{ kind: "article", id }]);
+    },
+    mark_read: ({ ids }: { ids: number[] }): Mutated<number> => {
+      const n = ids.filter((id) => article(id).read_status === "unread" && (article(id).read_status = "read")).length;
+      return n > 0 ? mutated(n, [{ kind: "articles" }]) : unchanged(0);
+    },
     db_path: (): string => "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\lattice.db",
     get_settings: (): Settings => ({
       db_path: "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\lattice.db",
@@ -1123,17 +1203,20 @@ export function createMockBackend(env: MockEnv = {}) {
     set_api_key: none,
     backup_db: () => ({ path: "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\backups\\lattice-20261020.db", warning: null }),
     set_backup_keep: ({ keep }: { keep: number }) => void (store.backupKeep = keep),
-    import_urls: ({ text }: { text: string }) => {
+    import_urls: ({ text }: { text: string }): Mutated<ImportSummary> => {
       const urls = text.match(/https?:\/\/\S+/g) ?? [];
       const existing = urls.filter((u) => articles.some((a) => a.original_url === u)).length;
       const ids = urls.map((u) => articles.find((a) => a.original_url === u)?.id ?? addArticle(u, null));
-      return { found: urls.length, queued: urls.length - existing, existing, invalid: 0, ids };
+      const summary: ImportSummary = { found: urls.length, queued: urls.length - existing, existing, invalid: 0, ids };
+      return summary.queued > 0 ? mutated(summary, [{ kind: "articles" }, { kind: "relevance" }]) : unchanged(summary);
     },
-    import_markdown: ({ text }: { text: string }): number =>
-      addArticle(`local:md/${text.length}`, /^#\s+(.+)$/m.exec(text)?.[1] ?? null, { domain: "", fetch_status: "ok", extraction_status: "ok" }),
-    import_markdown_file: none,
+    import_markdown: ({ text }: { text: string }): Mutated<number> => {
+      const id = addArticle(`local:md/${text.length}`, /^#\s+(.+)$/m.exec(text)?.[1] ?? null, { domain: "", fetch_status: "ok", extraction_status: "ok" });
+      return mutated(id, [{ kind: "article", id }, { kind: "relevance" }]);
+    },
+    import_markdown_file: (): Mutated<number | null> => unchanged(null),
     // Like the backend, a body that is not raw bytes fails; one starting with %no-text stands for a scan without text.
-    import_pdf_bytes: (body: unknown): number => {
+    import_pdf_bytes: (body: unknown): Mutated<number> => {
       if (!(body instanceof Uint8Array)) {
         return reject("pdf.parseFailed");
       }
@@ -1144,10 +1227,10 @@ export function createMockBackend(env: MockEnv = {}) {
       const id =
         fileArticles.get(text) ?? addArticle("local:pdf/e2e-bytes", "Dropped Paper", { domain: "", fetch_status: "ok", extraction_status: "ok", pdf: true });
       fileArticles.set(text, id);
-      return id;
+      return mutated(id, [{ kind: "article", id }, { kind: "relevance" }]);
     },
     // A body starting with drm stands for a book under DRM.
-    import_epub_bytes: (body: unknown): number => {
+    import_epub_bytes: (body: unknown): Mutated<number> => {
       if (!(body instanceof Uint8Array)) {
         return reject("epub.unreadable");
       }
@@ -1157,7 +1240,7 @@ export function createMockBackend(env: MockEnv = {}) {
       }
       const id = fileArticles.get(text) ?? addArticle("local:epub/e2e-bytes", "Dropped Book", { domain: "", fetch_status: "ok", extraction_status: "ok" });
       fileArticles.set(text, id);
-      return id;
+      return mutated(id, [{ kind: "article", id }, { kind: "relevance" }]);
     },
     set_unread_badge: none,
     get_taskbar_badge: (): boolean => store.taskbarBadge,
@@ -1194,11 +1277,12 @@ export function createMockBackend(env: MockEnv = {}) {
       const was = noteOf(id).body.trimEnd();
       return writeNote(id, was ? `${was}\n\n${text}` : text);
     },
-    set_relevance: ({ id, score }: { id: number; score: number | null }) => {
+    set_relevance: ({ id, score }: { id: number; score: number | null }): Mutated<null> => {
       const a = article(id);
       a.relevance = score ?? a.relevance_ai;
       a.relevance_manual = score != null;
       a.relevance_stale = false;
+      return mutated(null, [{ kind: "article", id }, { kind: "relevance" }]);
     },
     get_translate_engine: (): EngineSettings => ({ engine: store.translateEngine, local_url: store.translateLocalUrl }),
     set_translate_engine: ({ engine, localUrl }: { engine: EngineKind; localUrl: string }): string => {
@@ -1230,9 +1314,15 @@ export function createMockBackend(env: MockEnv = {}) {
     get_translation_prompt: (): string =>
       "You translate English technical writing into natural Japanese. Keep code, identifiers and product names as they are.",
     get_custom_instructions: (): CustomInstructions => store.custom,
-    set_custom_instructions: ({ settings }: { settings: CustomInstructions }) => void (store.custom = settings),
-    classify_article: none,
-    classify_unclassified: (): number => articles.filter((a) => a.tags.length === 0).length,
+    set_custom_instructions: ({ settings }: { settings: CustomInstructions }) => {
+      store.custom = settings;
+      emitDataChange([{ kind: "relevance" }, { kind: "articles" }]);
+    },
+    classify_article: ({ id }: { id: number }): Mutated<null> => mutated(null, [{ kind: "article", id }]),
+    classify_unclassified: (): Mutated<number> => {
+      const n = articles.filter((a) => a.tags.length === 0).length;
+      return n > 0 ? mutated(n, [{ kind: "articles" }]) : unchanged(0);
+    },
     get_auto_classify: (): boolean => store.autoClassify,
     set_auto_classify: ({ on }: { on: boolean }) => void (store.autoClassify = on),
     relevance_status: (): RelevanceStatus => {
@@ -1246,13 +1336,20 @@ export function createMockBackend(env: MockEnv = {}) {
         unscored: done.filter((a) => a.relevance == null).length,
       };
     },
-    set_auto_relevance: ({ on }: { on: boolean }) => void (store.autoRelevance = on),
-    set_relevance_threshold: ({ min }: { min: number }) => void (store.relevanceThreshold = min),
-    rescore_relevance: ({ ids }: { ids: number[] | null }): number => {
+    set_auto_relevance: ({ on }: { on: boolean }): Mutated<null> => {
+      store.autoRelevance = on;
+      return mutated(null, [{ kind: "relevance" }]);
+    },
+    set_relevance_threshold: ({ min }: { min: number }): Mutated<null> => {
+      store.relevanceThreshold = min;
+      return mutated(null, [{ kind: "relevance" }]);
+    },
+    rescore_relevance: ({ ids }: { ids: number[] | null }): Mutated<number> => {
       if (!store.custom.profile.trim()) {
         reject("relevance.noProfile");
       }
-      return ids?.length ?? articles.filter((a) => a.extraction_status === "ok" && (a.relevance == null || a.relevance_stale)).length;
+      const n = ids?.length ?? articles.filter((a) => a.extraction_status === "ok" && (a.relevance == null || a.relevance_stale)).length;
+      return mutated(n, [{ kind: "relevance" }, { kind: "articles" }]);
     },
     // The backend's order: each folder's feeds in their order, then the feeds in none.
     list_feeds: () => {
@@ -1268,7 +1365,7 @@ export function createMockBackend(env: MockEnv = {}) {
         if (into != null) {
           toEnd([known.id], into);
         }
-        return mutated(known.id, [{ kind: "feeds" }, { kind: "feed_folders" }]);
+        return mutated(known.id, [{ kind: "feeds" }, { kind: "feed_folders" }, { kind: "articles" }]);
       }
       const id = Math.max(0, ...feeds.map((f) => f.id)) + 1;
       feeds.push({
@@ -1288,7 +1385,7 @@ export function createMockBackend(env: MockEnv = {}) {
         folder: null,
       });
       syncFolders();
-      return mutated(id, [{ kind: "feeds" }, { kind: "feed_folders" }]);
+      return mutated(id, [{ kind: "feeds" }, { kind: "feed_folders" }, { kind: "articles" }]);
     },
     list_feed_folders: (): FolderRow[] => folders.map((x) => ({ ...x, feeds: feeds.filter((f) => f.folder_id === x.id).length })),
     create_feed_folder: ({ name }: { name: string }): Mutated<number> => mutated(createFolder(name), [{ kind: "feed_folders" }]),
@@ -1308,7 +1405,7 @@ export function createMockBackend(env: MockEnv = {}) {
         }
       }
       syncFolders();
-      return mutated(null, [{ kind: "feed_folders" }, { kind: "feeds" }]);
+      return mutated(null, [{ kind: "feed_folders" }, { kind: "feeds" }, { kind: "articles" }]);
     },
     reorder_feed_folders: ({ ids }: { ids: number[] }): Mutated<null> => {
       folders.sort((a, b) => (ids.indexOf(a.id) + 1 || Infinity) - (ids.indexOf(b.id) + 1 || Infinity));
@@ -1319,7 +1416,7 @@ export function createMockBackend(env: MockEnv = {}) {
         folder(into);
       }
       toEnd(ids, into);
-      return mutated(null, [{ kind: "feeds" }, { kind: "feed_folders" }]);
+      return mutated(null, [{ kind: "feeds" }, { kind: "feed_folders" }, { kind: "articles" }]);
     },
     reorder_feeds: ({ folder: into, ids }: { folder: number | null; ids: number[] }): Mutated<null> => {
       if (into != null) {
@@ -1327,7 +1424,7 @@ export function createMockBackend(env: MockEnv = {}) {
       }
       feeds.splice(0, feeds.length, ...placeFeeds(feeds, { folder: into, ids }));
       syncFolders();
-      return mutated(null, [{ kind: "feeds" }, { kind: "feed_folders" }]);
+      return mutated(null, [{ kind: "feeds" }, { kind: "feed_folders" }, { kind: "articles" }]);
     },
     // Outlines with xmlUrl are feeds; their innermost enclosing outline without one is the folder.
     import_opml: ({ xml }: { xml: string }): Mutated<OpmlFeed[]> => {
@@ -1358,15 +1455,15 @@ export function createMockBackend(env: MockEnv = {}) {
         feeds.findIndex((f) => f.id === id),
         1,
       );
-      return mutated(null, [{ kind: "feeds" }, { kind: "feed_folders" }]);
+      return mutated(null, [{ kind: "feeds" }, { kind: "feed_folders" }, { kind: "articles" }]);
     },
-    refresh_feeds: (): Mutated<number> => mutated(feeds.length, [{ kind: "feeds" }]),
+    refresh_feeds: (): Mutated<number> => mutated(feeds.length, [{ kind: "feeds" }, { kind: "articles" }]),
     rename_feed: ({ id, name }: { id: number; name: string | null }): Mutated<null> => {
       const f = feeds.find((x) => x.id === id);
       if (f) {
         f.custom_title = name?.trim() || null;
       }
-      return mutated(null, [{ kind: "feeds" }]);
+      return mutated(null, [{ kind: "feeds" }, { kind: "articles" }]);
     },
     set_feed_icon: ({ id, bytes }: { id: number; bytes: number[] | null }): Mutated<null> => {
       const f = feeds.find((x) => x.id === id);
@@ -1412,7 +1509,7 @@ export function createMockBackend(env: MockEnv = {}) {
       );
       feeds.find((x) => x.id === feedId)!.rejected -= 1;
       addArticle(url, r.title, { feed_id: feedId });
-      return mutated(1, [{ kind: "feeds" }]);
+      return mutated(1, [{ kind: "feeds" }, { kind: "articles" }]);
     },
     // An exclusion whose rule is gone imports; everything else stays rejected.
     reevaluate_rejected: ({ feedId }: { feedId: number | null }): Mutated<Reevaluated> => {
@@ -1436,7 +1533,7 @@ export function createMockBackend(env: MockEnv = {}) {
         rejected.set(id, keep);
         feeds.find((x) => x.id === id)!.rejected = keep.length;
       }
-      return mutated(out, [{ kind: "feeds" }]);
+      return mutated(out, [{ kind: "feeds" }, { kind: "articles" }]);
     },
     feed_icon: ({ id }: { id: number }): string | null => feedIcons.get(id) ?? null,
     job_overview: () => jobs,
@@ -1674,7 +1771,18 @@ export function createMockBackend(env: MockEnv = {}) {
     return emitDataChange([{ kind: "feeds" }]);
   }
 
-  return { handlers, pluginHandlers, mcpActivity, mcpAgentError, mcpApprovals, handle, completeVocabJob, overlayVocabCapture, completeFeedPoll };
+  return {
+    handlers,
+    pluginHandlers,
+    mcpActivity,
+    mcpAgentError,
+    mcpApprovals,
+    handle,
+    emitDataChange,
+    completeVocabJob,
+    overlayVocabCapture,
+    completeFeedPoll,
+  };
 }
 
 export type MockBackend = ReturnType<typeof createMockBackend>;
@@ -1687,3 +1795,4 @@ export const mcpActivity = defaultBackend.mcpActivity;
 export const mcpAgentError = defaultBackend.mcpAgentError;
 export const mcpApprovals = defaultBackend.mcpApprovals;
 export const handle = defaultBackend.handle;
+export const emitDataChange = defaultBackend.emitDataChange;

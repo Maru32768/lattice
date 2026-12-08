@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, type GroupRow, type ImportSummary } from "../api";
+import { api, type GroupRow, type ImportSummary, type Mutated } from "../api";
+import { useCommitMutation } from "../queries/provider";
 import { GroupPicker } from "../library/GroupPicker";
 import { Icon } from "../ui/Icon";
 import "../ui/manage.css";
@@ -37,7 +38,6 @@ const SUB: Record<ImportTab, PlainKey> = {
 export function ImportView({
   tab,
   onTab,
-  onImported,
   onOpen,
   groups,
   initialGroups,
@@ -45,7 +45,6 @@ export function ImportView({
 }: {
   tab: ImportTab;
   onTab: (t: ImportTab) => void;
-  onImported: () => void;
   /** After a Markdown import or one PDF: the article it made (or already was). */
   onOpen: (id: number) => void;
   groups: GroupRow[];
@@ -54,6 +53,7 @@ export function ImportView({
   onCreateGroup: (name: string) => Promise<number>;
 }) {
   const t = useT();
+  const commitMutation = useCommitMutation();
   // Opened again mid-run, the screen shows the groups the run files into, not the list scope it was opened from.
   const [into, setInto] = useState(() => (currentPdfRun().progress ? currentPdfRun().groups : initialGroups));
   const [manual, setManualState] = useSynced(NO_AUTO_KEY, noAutoTranslate);
@@ -64,7 +64,7 @@ export function ImportView({
   };
   /** Puts imported articles into the chosen groups (already-saved ones too). */
   const fileInto = async (ids: number[]) => {
-    await Promise.all(into.map((g) => api.groupAdd(g, ids)));
+    await Promise.all(into.map((g) => commitMutation(api.groupAdd(g, ids))));
   };
   return (
     <main className="manage">
@@ -92,11 +92,11 @@ export function ImportView({
         {/* Made anew as the lock comes and goes: a picker left open closes, and does not come back by itself when the run ends. */}
         <GroupField key={pdfBusy ? "locked" : "open"} groups={groups} into={into} onInto={setInto} onCreate={onCreateGroup} disabled={pdfBusy} />
         {tab === "urls" ? (
-          <UrlImport onImported={onImported} fileInto={fileInto} />
+          <UrlImport fileInto={fileInto} />
         ) : tab === "markdown" ? (
           <MarkdownImport onOpen={onOpen} fileInto={fileInto} manual={manual} onManual={setManual} pdfBusy={pdfBusy} />
         ) : (
-          <PdfImport onOpen={onOpen} onImported={onImported} fileInto={fileInto} into={into} manual={manual} onManual={setManual} />
+          <PdfImport onOpen={onOpen} fileInto={fileInto} into={into} manual={manual} onManual={setManual} />
         )}
       </div>
     </main>
@@ -163,8 +163,9 @@ function NoAutoTranslate({ checked, onChange, disabled }: { checked: boolean; on
   );
 }
 
-function UrlImport({ onImported, fileInto }: { onImported: () => void; fileInto: FileInto }) {
+function UrlImport({ fileInto }: { fileInto: FileInto }) {
   const t = useT();
+  const commitMutation = useCommitMutation();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<(ImportSummary & ReturnType<typeof skippedLines>) | null>(null);
@@ -201,11 +202,10 @@ function UrlImport({ onImported, fileInto }: { onImported: () => void; fileInto:
     setBusy(true);
     setError(null);
     try {
-      const r = await api.importUrls(text);
+      const r = await commitMutation(api.importUrls(text));
       await fileInto(r.ids);
       setResult({ ...r, ...skippedLines(text) });
       setText("");
-      onImported();
     } catch (e) {
       setError(String(e));
     }
@@ -270,6 +270,7 @@ interface Manual {
 
 function MarkdownImport({ onOpen, fileInto, manual, onManual, pdfBusy }: { onOpen: (id: number) => void; fileInto: FileInto; pdfBusy: boolean } & Manual) {
   const t = useT();
+  const commitMutation = useCommitMutation();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -302,7 +303,7 @@ function MarkdownImport({ onOpen, fileInto, manual, onManual, pdfBusy }: { onOpe
         if (content === null) {
           throw new Error(t("be.file.notUtf8"));
         }
-        return api.importMarkdown(content, fileStem(file.name), manual);
+        return commitMutation(api.importMarkdown(content, fileStem(file.name), manual));
       }),
     onReject: () => setError(t("common.wrongFile")),
     disabled: busy,
@@ -311,7 +312,7 @@ function MarkdownImport({ onOpen, fileInto, manual, onManual, pdfBusy }: { onOpe
   return (
     <section className={`card add${dragging ? " dropping" : ""}`} aria-label="Markdown" {...zone}>
       <div className="line">
-        <button className="btn" onClick={() => run(() => api.importMarkdownFile(manual))} disabled={busy}>
+        <button className="btn" onClick={() => run(() => commitMutation(api.importMarkdownFile(manual)))} disabled={busy}>
           {t("importView.chooseFileEllipsis")}
         </button>
         <span className="muted drop-hint">{t("common.dropOrPaste")}</span>
@@ -326,7 +327,7 @@ function MarkdownImport({ onOpen, fileInto, manual, onManual, pdfBusy }: { onOpe
         spellCheck={false}
       />
       <div className="line">
-        <button className="btn pri lg" onClick={() => run(() => api.importMarkdown(text, undefined, manual))} disabled={busy || !text.trim()}>
+        <button className="btn pri lg" onClick={() => run(() => commitMutation(api.importMarkdown(text, undefined, manual)))} disabled={busy || !text.trim()}>
           {busy ? t("importView.importing") : t("importView.importMarkdown")}
         </button>
         {/* The box is the PDF tab's too: changed here mid-run, it would show the run a value it did not get. */}
@@ -376,11 +377,18 @@ async function importPdfs(
   {
     manual,
     tooLargeError,
+    commitMutation,
     fileInto,
     groups,
     onOpen,
-    onImported,
-  }: { manual: boolean; tooLargeError: string; fileInto: FileInto; groups: number[]; onOpen: (id: number) => void; onImported: () => void },
+  }: {
+    manual: boolean;
+    tooLargeError: string;
+    commitMutation: <T>(p: Promise<Mutated<T>>) => Promise<T>;
+    fileInto: FileInto;
+    groups: number[];
+    onOpen: (id: number) => void;
+  },
 ) {
   if (pdfRun.progress) {
     return;
@@ -401,7 +409,7 @@ async function importPdfs(
     beginPdfImportFile();
     try {
       await ensurePdfProgressListening();
-      ids.push(await (epub ? api.importEpubBytes : api.importPdfBytes)(new Uint8Array(await file.arrayBuffer()), fileStem(file.name), manual));
+      ids.push(await commitMutation((epub ? api.importEpubBytes : api.importPdfBytes)(new Uint8Array(await file.arrayBuffer()), fileStem(file.name), manual)));
     } catch (e) {
       failed.push({ name: file.name, error: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -431,19 +439,12 @@ async function importPdfs(
     return;
   }
   setPdfRun({ done: { imported: articles.length, failed }, error });
-  onImported();
 }
 
 /** One file opens in the Reader, as before; several (a book split into chapters) stay here with what came of each. */
-function PdfImport({
-  onOpen,
-  onImported,
-  fileInto,
-  into,
-  manual,
-  onManual,
-}: { onOpen: (id: number) => void; onImported: () => void; fileInto: FileInto; into: number[] } & Manual) {
+function PdfImport({ onOpen, fileInto, into, manual, onManual }: { onOpen: (id: number) => void; fileInto: FileInto; into: number[] } & Manual) {
   const t = useT();
+  const commitMutation = useCommitMutation();
   const picker = useRef<HTMLInputElement>(null);
   const { progress, done, error } = usePdfRun();
   const extractProgress = usePdfImportProgress();
@@ -457,7 +458,7 @@ function PdfImport({
     }
   }, []);
   const importAll = (files: File[]) =>
-    void importPdfs(files, { manual, tooLargeError: t("be.file.tooLarge", { max: PDF_MAX_MB }), fileInto, groups: into, onOpen, onImported });
+    void importPdfs(files, { manual, tooLargeError: t("be.file.tooLarge", { max: PDF_MAX_MB }), commitMutation, fileInto, groups: into, onOpen });
   // A refused file replaces the last batch's count: it is no longer the latest news.
   const refuse = () => setPdfRun({ error: t("common.wrongFile"), done: null });
 

@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { api, type GroupRow } from "../api";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api";
+import { EMPTY_GROUPS, groupListQueryOptions } from "../queries/library";
 import { SetRow } from "../ui/SetRow";
 import { useT } from "../i18n";
 
@@ -7,15 +9,11 @@ export function ExportSection() {
   const t = useT();
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [groups, setGroups] = useState<GroupRow[]>([]);
+  const groupsQuery = useQuery(groupListQueryOptions());
+  const groups = groupsQuery.data ?? EMPTY_GROUPS;
+  const loadError = groupsQuery.error != null ? String(groupsQuery.error) : null;
   /** Export only this group's articles; null for the whole library. */
   const [group, setGroup] = useState<number | null>(null);
-  useEffect(() => {
-    api
-      .listGroups()
-      .then(setGroups)
-      .catch((e: unknown) => setError(String(e)));
-  }, []);
 
   async function exportJson() {
     setError(null);
@@ -28,6 +26,7 @@ export function ExportSection() {
     }
   }
 
+  const shownError = error ?? loadError;
   return (
     <>
       <div className="grp">
@@ -57,9 +56,9 @@ export function ExportSection() {
           {status}
         </p>
       )}
-      {error && (
+      {shownError && (
         <p role="alert" className="msg error-text">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
     </>

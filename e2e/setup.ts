@@ -1,7 +1,7 @@
 // Runs in the page before the app: the real frontend over the mock backend.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit, listen } from "@tauri-apps/api/event";
-import { handle, mcpActivity, mcpAgentError, mcpApprovals } from "./mock.ts";
+import { emitDataChange, handle, mcpActivity, mcpAgentError, mcpApprovals } from "./mock.ts";
 import { api } from "../src/api.ts";
 
 declare global {
@@ -10,6 +10,7 @@ declare global {
       calls: { cmd: string; args: unknown }[];
       unmocked: string[];
       emit: typeof emit;
+      emitDataChange: typeof emitDataChange;
       listen: typeof listen;
       /** Delivers an event locally inside this page without bouncing back through the multi-window bridge. */
       deliverLocal: (event: string, payload?: unknown) => Promise<void>;
@@ -65,6 +66,7 @@ const e2e: Window["__e2e"] = {
   calls: [],
   unmocked: [],
   emit,
+  emitDataChange,
   listen,
   deliverLocal,
   fromPage,

@@ -11,17 +11,7 @@ import { Icon } from "../ui/Icon";
 import { useT } from "../i18n";
 
 /** The Feeds screen's folder list (H25): create, rename, reorder and delete feed folders. */
-export function FeedFoldersCard({
-  folders,
-  loaded,
-  onChanged,
-  onError,
-}: {
-  folders: FolderRow[];
-  loaded: boolean;
-  onChanged: () => void;
-  onError: (e: unknown) => void;
-}) {
+export function FeedFoldersCard({ folders, loaded, onError }: { folders: FolderRow[]; loaded: boolean; onError: (e: unknown) => void }) {
   const t = useT();
   const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
@@ -37,7 +27,6 @@ export function FeedFoldersCard({
       onError(e);
       ok = false;
     }
-    onChanged();
     return ok;
   }
   const rename = (f: FolderRow, value: string) => {

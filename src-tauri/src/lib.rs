@@ -100,20 +100,25 @@ fn err(e: impl ToString) -> String {
 // (UI) thread, and waiting there for the store lock held by a background job freezes the window.
 
 #[tauri::command]
-async fn save_url(app: State<'_, App>, url: String) -> Result<i64, String> {
+async fn save_url(handle: tauri::AppHandle, app: State<'_, App>, url: String) -> Result<Mutated<i64>, String> {
     let id = ingest::save_url(&app.store, &app.providers.http, &url).await?;
     if render::enqueue_if_auto(&app.store, id)? {
         app.wake_render.notify_one();
     }
-    indexed(&app, id)
+    let id = indexed(&app, id)?;
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// 「描画して取り込み直す」: loads the page in the hidden renderer and stores its DOM.
 #[tauri::command(async)]
-fn render_article(app: State<'_, App>, id: i64) -> Result<(), String> {
+fn render_article(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
     render::enqueue(&app.store, id)?;
     app.wake_render.notify_one();
-    Ok(())
+    Ok(finish_mutation_with(&app.store, (), vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[tauri::command(async)]
@@ -220,7 +225,7 @@ fn imported(app: &App, id: i64, manual: bool) -> Result<i64, String> {
 /// "Indexに追加" in the in-app browser: stores the page as rendered (JS-built pages have no
 /// content in their server HTML), or fetches it from the server if the page does not answer.
 #[tauri::command]
-async fn save_page(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, tab: String) -> Result<i64, String> {
+async fn save_page(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, tab: String) -> Result<Mutated<i64>, String> {
     let label = browser::label(&tab)?;
     // Before the waits below, during which the tab can go on to another page.
     let page = handle.get_webview(&label).as_ref().and_then(browser::page_key);
@@ -239,7 +244,10 @@ async fn save_page(app: State<'_, App>, browser: State<'_, Browser>, handle: tau
     {
         log::warn!("saving a page: keeping the translations it showed: {e}");
     }
-    indexed(&app, id)
+    let id = indexed(&app, id)?;
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -257,7 +265,7 @@ fn emit_pdf_progress(handle: &tauri::AppHandle, op: &'static str, article_id: Op
 
 /// Re-runs extraction on the stored snapshot (no network).
 #[tauri::command]
-async fn reextract_article(app: State<'_, App>, handle: tauri::AppHandle, id: i64) -> Result<i64, String> {
+async fn reextract_article(app: State<'_, App>, handle: tauri::AppHandle, id: i64) -> Result<Mutated<i64>, String> {
     let store = app.store.clone();
     let emit_handle = handle.clone();
     let id = tokio::task::spawn_blocking(move || {
@@ -270,33 +278,44 @@ async fn reextract_article(app: State<'_, App>, handle: tauri::AppHandle, id: i6
     })
     .await
     .map_err(err)??;
-    indexed(&app, id)
+    let id = indexed(&app, id)?;
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// Bulk import: any text containing URLs (list, bookmarks HTML, CSV, JSON). Fetching happens
 /// in the background; failures are recorded per article and never stop the rest.
 #[tauri::command(async)]
-fn import_urls(app: State<'_, App>, text: String) -> Result<ImportSummary, String> {
+fn import_urls(handle: tauri::AppHandle, app: State<'_, App>, text: String) -> Result<Mutated<ImportSummary>, String> {
     let summary = ingest::enqueue_urls(&app.store, &ingest::extract_urls(&text))?;
     app.wake_net.iter().for_each(|w| w.notify_one());
-    Ok(summary)
+    if summary.queued == 0 {
+        return unchanged_mutation(&app.store, summary);
+    }
+    Ok(finish_mutation_with(&app.store, summary, vec![DataChange::Articles, DataChange::Relevance], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// Markdown pasted into the import screen, or a file dropped or pasted there (`name` is then its
 /// name, and it has no folder to read relative images from); the same text again opens the article it made.
 #[tauri::command(async)]
-fn import_markdown(app: State<'_, App>, text: String, name: Option<String>, manual: bool) -> Result<i64, String> {
+fn import_markdown(handle: tauri::AppHandle, app: State<'_, App>, text: String, name: Option<String>, manual: bool) -> Result<Mutated<i64>, String> {
     if name.is_some() && text.len() as u64 > markdown::MAX_FILE_BYTES {
         return Err(msg!("file.tooLarge", max = markdown::MAX_FILE_BYTES / 1024 / 1024));
     }
     let id = markdown::import(&app.store, &text, name.as_deref(), None)?;
-    imported(&app, id, manual)
+    let id = imported(&app, id, manual)?;
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// Picks the file here rather than taking a path from the webview: relative images are read
 /// only from the folder of a file the user chose. `None` when the dialog is cancelled.
 #[tauri::command]
-async fn import_markdown_file(app: State<'_, App>, handle: tauri::AppHandle, manual: bool) -> Result<Option<i64>, String> {
+async fn import_markdown_file(app: State<'_, App>, handle: tauri::AppHandle, manual: bool) -> Result<Mutated<Option<i64>>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = tokio::sync::oneshot::channel();
     let mut dialog = handle.dialog().file().set_title(ui_text(&app, "Markdownを取り込む", "Import Markdown")).add_filter("Markdown", &["md", "markdown"]);
@@ -307,7 +326,7 @@ async fn import_markdown_file(app: State<'_, App>, handle: tauri::AppHandle, man
         let _ = tx.send(p);
     });
     let Some(picked) = rx.await.map_err(err)? else {
-        return Ok(None);
+        return unchanged_mutation(&app.store, None);
     };
     let path = picked.into_path().map_err(err)?;
     if std::fs::metadata(&path).map_err(err)?.len() > markdown::MAX_FILE_BYTES {
@@ -316,13 +335,16 @@ async fn import_markdown_file(app: State<'_, App>, handle: tauri::AppHandle, man
     let text = String::from_utf8(std::fs::read(&path).map_err(err)?).map_err(|_| msg!("file.notUtf8"))?;
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
     let id = markdown::import(&app.store, &text, name.as_deref(), path.parent())?;
-    imported(&app, id, manual).map(Some)
+    let id = imported(&app, id, manual)?;
+    Ok(finish_mutation_with(&app.store, Some(id), vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// A PDF picked, dropped or pasted on the import screen, one call per file. Sent as the raw request body (a JSON array of 50 MB
 /// would be several times that), with its percent-encoded name and `manual` in headers.
 #[tauri::command]
-async fn import_pdf_bytes(app: State<'_, App>, handle: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<i64, String> {
+async fn import_pdf_bytes(app: State<'_, App>, handle: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<Mutated<i64>, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(msg!("pdf.parseFailed"));
     };
@@ -330,12 +352,15 @@ async fn import_pdf_bytes(app: State<'_, App>, handle: tauri::AppHandle, request
         return Err(msg!("file.tooLarge", max = pdf::MAX_BYTES / 1024 / 1024));
     }
     let (name, manual) = file_headers(&request);
-    import_pdf(&app, &handle, bytes.clone(), name, manual).await
+    let id = import_pdf(&app, &handle, bytes.clone(), name, manual).await?;
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// An EPUB picked, dropped or pasted on the import screen, sent as a PDF is (`import_pdf_bytes`).
 #[tauri::command]
-async fn import_epub_bytes(app: State<'_, App>, request: tauri::ipc::Request<'_>) -> Result<i64, String> {
+async fn import_epub_bytes(handle: tauri::AppHandle, app: State<'_, App>, request: tauri::ipc::Request<'_>) -> Result<Mutated<i64>, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(msg!("epub.unreadable"));
     };
@@ -346,7 +371,10 @@ async fn import_epub_bytes(app: State<'_, App>, request: tauri::ipc::Request<'_>
     let (store, bytes) = (app.store.clone(), bytes.clone());
     // A book of many chapters takes a moment of CPU; keep it off the async runtime's threads.
     let id = tokio::task::spawn_blocking(move || epub::import(&store, &bytes, name.as_deref())).await.map_err(err)??;
-    imported(&app, id, manual)
+    let id = imported(&app, id, manual)?;
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// An imported file's name (sent percent-encoded) and whether automatic translation is off for it.
@@ -430,24 +458,33 @@ fn set_articles_on_screen(app: State<'_, App>, window: tauri::Window, ids: Vec<i
 
 /// The user's importance (1-5), pinned against rating runs; `None` goes back to the model's score.
 #[tauri::command(async)]
-fn set_relevance(app: State<'_, App>, id: i64, score: Option<i64>) -> Result<(), String> {
-    relevance::set_manual(&app.store, id, score)?;
+fn set_relevance(handle: tauri::AppHandle, app: State<'_, App>, id: i64, score: Option<i64>) -> Result<Mutated<()>, String> {
+    let out = exec_set_relevance(&app.store, id, score, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(())
+    Ok(out)
 }
 
 #[tauri::command(async)]
-fn classify_article(app: State<'_, App>, id: i64) -> Result<(), String> {
+fn classify_article(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
     classify::enqueue_manual(&app.store, id)?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(())
+    Ok(finish_mutation_with(&app.store, (), vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[tauri::command(async)]
-fn classify_unclassified(app: State<'_, App>) -> Result<usize, String> {
+fn classify_unclassified(handle: tauri::AppHandle, app: State<'_, App>) -> Result<Mutated<usize>, String> {
     let n = classify::enqueue_unclassified(&app.store)?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(n)
+    if n == 0 {
+        return unchanged_mutation(&app.store, 0);
+    }
+    Ok(finish_mutation_with(&app.store, n, vec![DataChange::Articles], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[tauri::command(async)]
@@ -466,22 +503,30 @@ fn relevance_status(app: State<'_, App>) -> Result<relevance::Status, String> {
 }
 
 #[tauri::command(async)]
-fn set_auto_relevance(app: State<'_, App>, on: bool) -> Result<(), String> {
-    relevance::set_auto(&app.store, on)
+fn set_auto_relevance(handle: tauri::AppHandle, app: State<'_, App>, on: bool) -> Result<Mutated<()>, String> {
+    relevance::set_auto(&app.store, on)?;
+    Ok(finish_mutation_with(&app.store, (), vec![DataChange::Relevance], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// The lowest score in 重要 (1-5).
 #[tauri::command(async)]
-fn set_relevance_threshold(app: State<'_, App>, min: i64) -> Result<(), String> {
-    relevance::set_threshold(&app.store, min)
+fn set_relevance_threshold(handle: tauri::AppHandle, app: State<'_, App>, min: i64) -> Result<Mutated<()>, String> {
+    relevance::set_threshold(&app.store, min)?;
+    Ok(finish_mutation_with(&app.store, (), vec![DataChange::Relevance], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// 「重要度を付け直す」: the picked articles (`ids`), or every article with a missing or stale score.
 #[tauri::command(async)]
-fn rescore_relevance(app: State<'_, App>, ids: Option<Vec<i64>>) -> Result<usize, String> {
+fn rescore_relevance(handle: tauri::AppHandle, app: State<'_, App>, ids: Option<Vec<i64>>) -> Result<Mutated<usize>, String> {
     let n = relevance::rescore(&app.store, ids.as_deref())?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(n)
+    Ok(finish_mutation_with(&app.store, n, vec![DataChange::Relevance, DataChange::Articles], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[tauri::command(async)]
@@ -582,8 +627,11 @@ fn get_custom_instructions(app: State<'_, App>) -> Result<instructions::Settings
 }
 
 #[tauri::command(async)]
-fn set_custom_instructions(app: State<'_, App>, settings: instructions::Settings) -> Result<(), String> {
-    instructions::save(&app.store, &settings)
+fn set_custom_instructions(handle: tauri::AppHandle, app: State<'_, App>, settings: instructions::Settings) -> Result<(), String> {
+    instructions::save(&app.store, &settings)?;
+    // Changing `profile` affects relevance status and `ArticleRow.relevance_stale`.
+    emit_change(&app.store, &handle, vec![DataChange::Relevance, DataChange::Articles]);
+    Ok(())
 }
 
 /// The built-in prompt the instructions extend: the AI engine's, in the current term mode and style, English to Japanese.
@@ -604,20 +652,167 @@ async fn discover_feeds(app: State<'_, App>, url: String) -> Result<Vec<feeds::C
     feeds::discover(&app.providers.http, &url).await
 }
 
+fn unchanged_mutation<T>(store: &Store, value: T) -> Result<Mutated<T>, String> {
+    Ok(Mutated { value, change: ChangeEnvelope { token: store.sync_token().map_err(err)?, changes: Vec::new() } })
+}
+
 fn finish_mutation_with<T>(store: &Store, value: T, changes: Vec<DataChange>, emit: impl FnOnce(&ChangeEnvelope)) -> Mutated<T> {
     let change = store.record_change(changes);
     emit(&change);
     Mutated { value, change }
 }
 
+fn exec_set_relevance(store: &Store, id: i64, score: Option<i64>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    relevance::set_manual(store, id, score)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Article { id }, DataChange::Relevance], emit))
+}
+
+fn exec_set_read(store: &Store, id: i64, read: bool, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    store.set_read_status(id, read).map_err(err)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Article { id }], emit))
+}
+
+fn exec_mark_read(store: &Store, ids: &[i64], emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<usize>, String> {
+    let n = store.mark_read(ids).map_err(err)?;
+    if n == 0 {
+        return unchanged_mutation(store, 0);
+    }
+    Ok(finish_mutation_with(store, n, vec![DataChange::Articles], emit))
+}
+
+fn exec_set_article_title(store: &Store, id: i64, title: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    store.set_title(id, title).map_err(err)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Article { id }], emit))
+}
+
+fn exec_set_favorite(store: &Store, id: i64, favorite: bool, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    store.set_favorite(id, favorite).map_err(err)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Article { id }], emit))
+}
+
+fn exec_set_article_kind(store: &Store, id: i64, kind: ArticleKind, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    if !store.set_article_kind(id, kind).map_err(err)? {
+        return Err(msg!("article.gone"));
+    }
+    Ok(finish_mutation_with(store, (), vec![DataChange::Article { id }], emit))
+}
+
+fn exec_archive_stale_inbox(store: &Store, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<usize>, String> {
+    let days = store.inbox_auto_archive_days().map_err(err)?;
+    let n = store.archive_stale_inbox(days).map_err(err)?;
+    if n == 0 {
+        return unchanged_mutation(store, 0);
+    }
+    Ok(finish_mutation_with(store, n, vec![DataChange::Articles], emit))
+}
+
+fn exec_add_tag(store: &Store, id: i64, name: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    store.add_tag(id, name).map_err(err)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Article { id }, DataChange::Tags], emit))
+}
+
+fn exec_remove_tag(store: &Store, id: i64, name: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    store.remove_tag(id, name).map_err(err)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Article { id }, DataChange::Tags], emit))
+}
+
+fn exec_create_group(store: &Store, name: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<i64>, String> {
+    let id = groups::create(store, name)?;
+    Ok(finish_mutation_with(store, id, vec![DataChange::Groups, DataChange::Workbenches], emit))
+}
+
+fn exec_rename_group(store: &Store, id: i64, name: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    groups::rename(store, id, name)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Groups, DataChange::Workbenches], emit))
+}
+
+fn exec_set_group_description(store: &Store, id: i64, description: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    groups::set_description(store, id, description)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Groups, DataChange::Workbenches], emit))
+}
+
+fn exec_delete_group(store: &Store, id: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    groups::delete(store, id)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Groups, DataChange::Workbenches, DataChange::Articles], emit))
+}
+
+fn exec_group_add(store: &Store, id: i64, articles: &[i64], emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    groups::add(store, id, articles)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Groups, DataChange::Workbenches, DataChange::Articles], emit))
+}
+
+fn exec_group_remove(store: &Store, id: i64, articles: &[i64], emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    groups::remove(store, id, articles)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Groups, DataChange::Workbenches, DataChange::Articles], emit))
+}
+
+fn exec_create_workbench(store: &Store, name: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<i64>, String> {
+    let id = workbenches::create(store, name)?;
+    Ok(finish_mutation_with(store, id, vec![DataChange::Workbenches, DataChange::Groups], emit))
+}
+
+fn exec_rename_workbench(store: &Store, id: i64, name: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    workbenches::rename(store, id, name)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Workbenches, DataChange::Groups], emit))
+}
+
+fn exec_set_workbench_description(store: &Store, id: i64, description: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    workbenches::set_description(store, id, description)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Workbenches, DataChange::Groups], emit))
+}
+
+fn exec_set_workbench_layout(store: &Store, id: i64, layout: Option<&str>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    workbenches::set_layout(store, id, layout)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Workbenches], emit))
+}
+
+fn exec_set_workbench_pad(store: &Store, id: i64, body: &str, revision: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<PadSave>, String> {
+    let save = workbenches::set_pad(store, id, body, revision)?;
+    if matches!(save, PadSave::Saved(_)) {
+        Ok(finish_mutation_with(store, save, vec![DataChange::Workbenches], emit))
+    } else {
+        unchanged_mutation(store, save)
+    }
+}
+
+fn exec_append_workbench_pad(store: &Store, id: i64, text: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<Pad>, String> {
+    let pad = workbenches::append_pad(store, id, text)?;
+    Ok(finish_mutation_with(store, pad, vec![DataChange::Workbenches], emit))
+}
+
+fn exec_delete_workbench(store: &Store, id: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    workbenches::delete(store, id)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Workbenches, DataChange::Groups, DataChange::Articles], emit))
+}
+
+fn exec_workbench_add_articles(store: &Store, id: i64, articles: &[i64], emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    workbenches::add(store, id, articles)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Workbenches, DataChange::Groups, DataChange::Articles], emit))
+}
+
+fn exec_workbench_remove_articles(store: &Store, id: i64, articles: &[i64], emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    workbenches::remove(store, id, articles)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::Workbenches, DataChange::Groups, DataChange::Articles], emit))
+}
+
+fn exec_set_study_site_resume(store: &Store, id: i64, url: Option<&str>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    study_sites::set_resume_url(store, id, url)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::StudySites], emit))
+}
+
+fn exec_record_study_site_visit(store: &Store, id: i64, url: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
+    study_sites::record_visit(store, id, url)?;
+    Ok(finish_mutation_with(store, (), vec![DataChange::StudySites], emit))
+}
+
 fn exec_remove_feed(store: &Store, id: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
     feeds::remove(store, id)?;
-    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::FeedFolders], emit))
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::FeedFolders, DataChange::Articles], emit))
 }
 
 fn exec_rename_feed(store: &Store, id: i64, name: Option<&str>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
     feeds::rename(store, id, name)?;
-    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds], emit))
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::Articles], emit))
 }
 
 fn exec_set_feed_icon(store: &Store, id: i64, bytes: Option<&[u8]>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
@@ -632,12 +827,12 @@ fn exec_set_feed_filter(store: &Store, feed_id: Option<i64>, filter: feed_filter
 
 fn exec_import_rejected(store: &Store, feed_id: i64, url: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<usize>, String> {
     let n = feed_filter::import_rejected(store, feed_id, url)?;
-    Ok(finish_mutation_with(store, n, vec![DataChange::Feeds], emit))
+    Ok(finish_mutation_with(store, n, vec![DataChange::Feeds, DataChange::Articles], emit))
 }
 
 fn exec_reevaluate_rejected(store: &Store, feed_id: Option<i64>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<feed_filter::Reevaluated>, String> {
     let r = feed_filter::reevaluate(store, feed_id)?;
-    Ok(finish_mutation_with(store, r, vec![DataChange::Feeds], emit))
+    Ok(finish_mutation_with(store, r, vec![DataChange::Feeds, DataChange::Articles], emit))
 }
 
 fn exec_create_feed_folder(store: &Store, name: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<i64>, String> {
@@ -652,7 +847,7 @@ fn exec_rename_feed_folder(store: &Store, id: i64, name: &str, emit: impl FnOnce
 
 fn exec_delete_feed_folder(store: &Store, id: i64, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
     feed_folders::delete(store, id)?;
-    Ok(finish_mutation_with(store, (), vec![DataChange::FeedFolders, DataChange::Feeds], emit))
+    Ok(finish_mutation_with(store, (), vec![DataChange::FeedFolders, DataChange::Feeds, DataChange::Articles], emit))
 }
 
 fn exec_reorder_feed_folders(store: &Store, ids: &[i64], emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
@@ -662,12 +857,12 @@ fn exec_reorder_feed_folders(store: &Store, ids: &[i64], emit: impl FnOnce(&Chan
 
 fn exec_reorder_feeds(store: &Store, folder: Option<i64>, ids: &[i64], emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
     feed_folders::reorder_feeds(store, folder, ids)?;
-    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::FeedFolders], emit))
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::FeedFolders, DataChange::Articles], emit))
 }
 
 fn exec_move_feeds_to_folder(store: &Store, feeds: &[i64], folder: Option<i64>, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<()>, String> {
     feed_folders::move_feeds(store, feeds, folder)?;
-    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::FeedFolders], emit))
+    Ok(finish_mutation_with(store, (), vec![DataChange::Feeds, DataChange::FeedFolders, DataChange::Articles], emit))
 }
 
 fn exec_import_opml(store: &Store, xml: &str, emit: impl FnOnce(&ChangeEnvelope)) -> Result<Mutated<Vec<feed_folders::OpmlFeed>>, String> {
@@ -681,7 +876,7 @@ fn exec_import_opml(store: &Store, xml: &str, emit: impl FnOnce(&ChangeEnvelope)
 async fn add_feed(handle: tauri::AppHandle, app: State<'_, App>, url: String, folder: Option<i64>) -> Result<Mutated<i64>, String> {
     let id = feeds::subscribe(&app.store, &app.providers.http, &url, folder).await?;
     app.wake_net.iter().for_each(|w| w.notify_one());
-    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Feeds, DataChange::FeedFolders], |envelope| {
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Feeds, DataChange::FeedFolders, DataChange::Articles], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -719,7 +914,7 @@ fn feed_icon(app: State<'_, App>, id: i64) -> Result<Option<String>, String> {
 async fn refresh_feeds(handle: tauri::AppHandle, app: State<'_, App>) -> Result<Mutated<usize>, String> {
     let n = feeds::refresh_all(&app.store, &app.providers.http).await;
     app.wake_net.iter().for_each(|w| w.notify_one());
-    Ok(finish_mutation_with(&app.store, n, vec![DataChange::Feeds], |envelope| {
+    Ok(finish_mutation_with(&app.store, n, vec![DataChange::Feeds, DataChange::Articles], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -838,49 +1033,60 @@ fn list_groups(app: State<'_, App>) -> Result<Vec<GroupRow>, String> {
 }
 
 #[tauri::command(async)]
-fn create_group(app: State<'_, App>, name: String) -> Result<i64, String> {
-    groups::create(&app.store, &name)
+fn create_group(handle: tauri::AppHandle, app: State<'_, App>, name: String) -> Result<Mutated<i64>, String> {
+    exec_create_group(&app.store, &name, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn rename_group(app: State<'_, App>, id: i64, name: String) -> Result<(), String> {
-    groups::rename(&app.store, id, &name)
+fn rename_group(handle: tauri::AppHandle, app: State<'_, App>, id: i64, name: String) -> Result<Mutated<()>, String> {
+    exec_rename_group(&app.store, id, &name, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn set_group_description(app: State<'_, App>, id: i64, description: String) -> Result<(), String> {
-    groups::set_description(&app.store, id, &description)
+fn set_group_description(handle: tauri::AppHandle, app: State<'_, App>, id: i64, description: String) -> Result<Mutated<()>, String> {
+    exec_set_group_description(&app.store, id, &description, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn delete_group(app: State<'_, App>, id: i64) -> Result<(), String> {
-    groups::delete(&app.store, id)
+fn delete_group(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
+    exec_delete_group(&app.store, id, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn group_add(app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<(), String> {
-    groups::add(&app.store, id, &articles)
+fn group_add(handle: tauri::AppHandle, app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<Mutated<()>, String> {
+    exec_group_add(&app.store, id, &articles, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn group_remove(app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<(), String> {
-    groups::remove(&app.store, id, &articles)
+fn group_remove(handle: tauri::AppHandle, app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<Mutated<()>, String> {
+    exec_group_remove(&app.store, id, &articles, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn set_article_kind(handle: tauri::AppHandle, app: State<'_, App>, id: i64, kind: ArticleKind) -> Result<(), String> {
-    if !app.store.set_article_kind(id, kind).map_err(err)? {
-        return Err(msg!("article.gone"));
-    }
-    let _ = handle.emit("article-changed", id);
-    Ok(())
+fn set_article_kind(handle: tauri::AppHandle, app: State<'_, App>, id: i64, kind: ArticleKind) -> Result<Mutated<()>, String> {
+    exec_set_article_kind(&app.store, id, kind, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// Archives the inbox entries left alone longer than the `inbox_auto_archive_days` setting.
 #[tauri::command(async)]
-fn archive_stale_inbox(app: State<'_, App>) -> Result<usize, String> {
-    let days = app.store.inbox_auto_archive_days().map_err(err)?;
-    app.store.archive_stale_inbox(days).map_err(err)
+fn archive_stale_inbox(handle: tauri::AppHandle, app: State<'_, App>) -> Result<Mutated<usize>, String> {
+    exec_archive_stale_inbox(&app.store, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
@@ -906,47 +1112,72 @@ fn create_study_site(
     name: String,
     url_prefix: String,
     profile: StudySiteProfile,
-) -> Result<i64, String> {
+) -> Result<Mutated<i64>, String> {
     let id = study_sites::create(&app.store, &name, &url_prefix, profile)?;
     study_sites_changed(&app, &browser, &handle)?;
-    Ok(id)
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::StudySites, DataChange::Articles], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[tauri::command(async)]
-fn update_study_site(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, id: i64, update: StudySiteUpdate) -> Result<(), String> {
+fn update_study_site(
+    app: State<'_, App>,
+    browser: State<'_, Browser>,
+    handle: tauri::AppHandle,
+    id: i64,
+    update: StudySiteUpdate,
+) -> Result<Mutated<()>, String> {
     study_sites::update(&app.store, id, &update)?;
-    study_sites_changed(&app, &browser, &handle)
+    study_sites_changed(&app, &browser, &handle)?;
+    Ok(finish_mutation_with(&app.store, (), vec![DataChange::StudySites, DataChange::Articles], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[tauri::command(async)]
-fn delete_study_site(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, id: i64) -> Result<(), String> {
+fn delete_study_site(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, id: i64) -> Result<Mutated<()>, String> {
     study_sites::delete(&app.store, id)?;
-    study_sites_changed(&app, &browser, &handle)
+    study_sites_changed(&app, &browser, &handle)?;
+    Ok(finish_mutation_with(&app.store, (), vec![DataChange::StudySites, DataChange::Articles], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[tauri::command(async)]
-fn set_study_site_resume(app: State<'_, App>, id: i64, url: Option<String>) -> Result<(), String> {
-    study_sites::set_resume_url(&app.store, id, url.as_deref())
+fn set_study_site_resume(handle: tauri::AppHandle, app: State<'_, App>, id: i64, url: Option<String>) -> Result<Mutated<()>, String> {
+    exec_set_study_site_resume(&app.store, id, url.as_deref(), |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn record_study_site_visit(app: State<'_, App>, id: i64, url: String) -> Result<(), String> {
-    study_sites::record_visit(&app.store, id, &url)
+fn record_study_site_visit(handle: tauri::AppHandle, app: State<'_, App>, id: i64, url: String) -> Result<Mutated<()>, String> {
+    exec_record_study_site_visit(&app.store, id, &url, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn save_site_page(handle: tauri::AppHandle, app: State<'_, App>, input: SaveSitePageInput) -> Result<i64, String> {
+fn save_site_page(handle: tauri::AppHandle, app: State<'_, App>, input: SaveSitePageInput) -> Result<Mutated<i64>, String> {
     let id = study_sites::save_site_page(&app.store, &input, app.providers.embedder.model_id())?;
     app.wake_local.notify_one();
-    let _ = handle.emit("article-changed", id);
-    Ok(id)
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::StudySites], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// A page of a study site the user has open in `tab`, kept from the DOM it shows (no request of its own), marked read (the
 /// path view's ✓) and recorded as the page last read. A page already kept under the site is not snapshotted again.
 /// Returns the article id.
 #[tauri::command]
-async fn capture_site_page(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, tab: String, study_site_id: i64) -> Result<i64, String> {
+async fn capture_site_page(
+    app: State<'_, App>,
+    browser: State<'_, Browser>,
+    handle: tauri::AppHandle,
+    tab: String,
+    study_site_id: i64,
+) -> Result<Mutated<i64>, String> {
     let wv = handle.get_webview(&browser::label(&tab)?).ok_or("the browser is not open")?;
     let url = wv.url().map_err(err)?.to_string();
     let kept = lattice_core::url_norm::normalize(&url)
@@ -970,8 +1201,9 @@ async fn capture_site_page(app: State<'_, App>, browser: State<'_, Browser>, han
             id
         }
     };
-    let _ = handle.emit("article-changed", id);
-    Ok(id)
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::StudySites], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[tauri::command(async)]
@@ -985,48 +1217,66 @@ fn get_workbench(app: State<'_, App>, id: i64) -> Result<WorkbenchRow, String> {
 }
 
 #[tauri::command(async)]
-fn create_workbench(app: State<'_, App>, name: String) -> Result<i64, String> {
-    workbenches::create(&app.store, &name)
+fn create_workbench(handle: tauri::AppHandle, app: State<'_, App>, name: String) -> Result<Mutated<i64>, String> {
+    exec_create_workbench(&app.store, &name, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn rename_workbench(app: State<'_, App>, id: i64, name: String) -> Result<(), String> {
-    workbenches::rename(&app.store, id, &name)
+fn rename_workbench(handle: tauri::AppHandle, app: State<'_, App>, id: i64, name: String) -> Result<Mutated<()>, String> {
+    exec_rename_workbench(&app.store, id, &name, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn set_workbench_description(app: State<'_, App>, id: i64, description: String) -> Result<(), String> {
-    workbenches::set_description(&app.store, id, &description)
+fn set_workbench_description(handle: tauri::AppHandle, app: State<'_, App>, id: i64, description: String) -> Result<Mutated<()>, String> {
+    exec_set_workbench_description(&app.store, id, &description, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn set_workbench_layout(app: State<'_, App>, id: i64, layout: Option<String>) -> Result<(), String> {
-    workbenches::set_layout(&app.store, id, layout.as_deref())
+fn set_workbench_layout(handle: tauri::AppHandle, app: State<'_, App>, id: i64, layout: Option<String>) -> Result<Mutated<()>, String> {
+    exec_set_workbench_layout(&app.store, id, layout.as_deref(), |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn set_workbench_pad(app: State<'_, App>, id: i64, body: String, revision: i64) -> Result<PadSave, String> {
-    workbenches::set_pad(&app.store, id, &body, revision)
+fn set_workbench_pad(handle: tauri::AppHandle, app: State<'_, App>, id: i64, body: String, revision: i64) -> Result<Mutated<PadSave>, String> {
+    exec_set_workbench_pad(&app.store, id, &body, revision, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn append_workbench_pad(app: State<'_, App>, id: i64, text: String) -> Result<Pad, String> {
-    workbenches::append_pad(&app.store, id, &text)
+fn append_workbench_pad(handle: tauri::AppHandle, app: State<'_, App>, id: i64, text: String) -> Result<Mutated<Pad>, String> {
+    exec_append_workbench_pad(&app.store, id, &text, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn delete_workbench(app: State<'_, App>, id: i64) -> Result<(), String> {
-    workbenches::delete(&app.store, id)
+fn delete_workbench(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
+    exec_delete_workbench(&app.store, id, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn workbench_add_articles(app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<(), String> {
-    workbenches::add(&app.store, id, &articles)
+fn workbench_add_articles(handle: tauri::AppHandle, app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<Mutated<()>, String> {
+    exec_workbench_add_articles(&app.store, id, &articles, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn workbench_remove_articles(app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<(), String> {
-    workbenches::remove(&app.store, id, &articles)
+fn workbench_remove_articles(handle: tauri::AppHandle, app: State<'_, App>, id: i64, articles: Vec<i64>) -> Result<Mutated<()>, String> {
+    exec_workbench_remove_articles(&app.store, id, &articles, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
@@ -1066,20 +1316,21 @@ fn record_concept_encounter(app: State<'_, App>, id: i64, recalled: bool) -> Res
 
 /// The user's name for the article; blank goes back to the title the app found.
 #[tauri::command(async)]
-fn set_article_title(handle: tauri::AppHandle, app: State<'_, App>, id: i64, title: String) -> Result<(), String> {
-    app.store.set_title(id, &title).map_err(err)?;
-    // The other windows show the title in their lists, tabs and window titles.
-    let _ = handle.emit("article-changed", id);
-    Ok(())
+fn set_article_title(handle: tauri::AppHandle, app: State<'_, App>, id: i64, title: String) -> Result<Mutated<()>, String> {
+    exec_set_article_title(&app.store, id, &title, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn set_favorite(app: State<'_, App>, id: i64, favorite: bool) -> Result<(), String> {
-    app.store.set_favorite(id, favorite).map_err(err)
+fn set_favorite(handle: tauri::AppHandle, app: State<'_, App>, id: i64, favorite: bool) -> Result<Mutated<()>, String> {
+    exec_set_favorite(&app.store, id, favorite, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 /// The memo beside the Reader, written from `revision` (`Store::set_note`). `note-changed` tells every window of a save
-/// that lands, not `article-changed`: that would reload the library too.
+/// that lands, not `data-changed`: that would reload the library too.
 #[tauri::command(async)]
 fn set_article_note(handle: tauri::AppHandle, app: State<'_, App>, id: i64, body: String, revision: i64) -> Result<NoteSave, String> {
     let save = app.store.set_note(id, &body, revision).map_err(err)?.ok_or_else(|| msg!("note.articleGone"))?;
@@ -1098,13 +1349,17 @@ fn append_article_note(handle: tauri::AppHandle, app: State<'_, App>, id: i64, t
 }
 
 #[tauri::command(async)]
-fn add_tag(app: State<'_, App>, id: i64, name: String) -> Result<(), String> {
-    app.store.add_tag(id, &name).map_err(err)
+fn add_tag(handle: tauri::AppHandle, app: State<'_, App>, id: i64, name: String) -> Result<Mutated<()>, String> {
+    exec_add_tag(&app.store, id, &name, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn remove_tag(app: State<'_, App>, id: i64, name: String) -> Result<(), String> {
-    app.store.remove_tag(id, &name).map_err(err)
+fn remove_tag(handle: tauri::AppHandle, app: State<'_, App>, id: i64, name: String) -> Result<Mutated<()>, String> {
+    exec_remove_tag(&app.store, id, &name, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
@@ -1112,24 +1367,19 @@ fn get_article(app: State<'_, App>, id: i64) -> Result<Option<ArticleView>, Stri
     translate::article_view(&app.store, id)
 }
 
-fn exec_delete_articles(
-    store: &Store,
-    ids: &[i64],
-    mut emit_article: impl FnMut(i64),
-    mut emit_data_change: impl FnMut(&ChangeEnvelope),
-) -> Result<usize, String> {
-    let mut deleted = 0;
+fn exec_delete_articles(store: &Store, ids: &[i64], mut emit_data_change: impl FnMut(&ChangeEnvelope)) -> Result<Mutated<usize>, String> {
+    let mut deleted_ids = Vec::new();
     let mut touched_vocab = false;
     let mut touched_feeds = false;
     let mut result = Ok(());
     for &id in ids {
         match store.delete_article_with_impact(id) {
             Ok(impact) => {
-                deleted += usize::from(impact.deleted);
+                if impact.deleted {
+                    deleted_ids.push(id);
+                }
                 touched_vocab |= impact.touched_vocab;
                 touched_feeds |= impact.touched_feeds;
-                // The other windows drop it from their lists and close its tabs.
-                emit_article(id);
             }
             Err(e) => {
                 result = Err(err(e));
@@ -1137,34 +1387,47 @@ fn exec_delete_articles(
             }
         }
     }
+    let deleted = deleted_ids.len();
     let mut changes = Vec::new();
+    if !deleted_ids.is_empty() {
+        changes.push(DataChange::ArticlesDeleted { ids: deleted_ids });
+        changes.push(DataChange::Tags);
+        changes.push(DataChange::Groups);
+        changes.push(DataChange::Workbenches);
+        changes.push(DataChange::StudySites);
+        changes.push(DataChange::Relevance);
+    }
     if touched_vocab {
         changes.push(DataChange::Vocab);
     }
     if touched_feeds {
         changes.push(DataChange::Feeds);
     }
-    if !changes.is_empty() {
-        let envelope = store.record_change(changes);
-        emit_data_change(&envelope);
+    match result {
+        Ok(()) => {
+            if changes.is_empty() {
+                unchanged_mutation(store, deleted)
+            } else {
+                Ok(finish_mutation_with(store, deleted, changes, emit_data_change))
+            }
+        }
+        Err(e) => {
+            if !changes.is_empty() {
+                let envelope = store.record_change(changes);
+                emit_data_change(&envelope);
+            }
+            Err(e)
+        }
     }
-    result.map(|()| deleted)
 }
 
 /// Removes the articles and everything derived from them (`Store::delete_article`), returning how many there were.
 /// One transaction each, so a long list never holds the store from the job runners.
 #[tauri::command(async)]
-fn delete_articles(handle: tauri::AppHandle, app: State<'_, App>, ids: Vec<i64>) -> Result<usize, String> {
-    exec_delete_articles(
-        &app.store,
-        &ids,
-        |id| {
-            let _ = handle.emit("article-changed", id);
-        },
-        |envelope| {
-            let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
-        },
-    )
+fn delete_articles(handle: tauri::AppHandle, app: State<'_, App>, ids: Vec<i64>) -> Result<Mutated<usize>, String> {
+    exec_delete_articles(&app.store, &ids, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
@@ -1264,7 +1527,7 @@ async fn overlay_translate(
             app.store.insert_segments(target, tr.prompt_version(), owner, &rows).map_err(err)?;
             // A paragraph that is a whole block is the Reader's translation too, and the article's ⋯ offers 訳し直す by what it has.
             if let Some(id) = article.filter(|_| !rows.is_empty()) {
-                let _ = webview.app_handle().emit("article-changed", id);
+                emit_change(&app.store, webview.app_handle(), vec![DataChange::Article { id }]);
             }
             for (&i, r) in misses.iter().zip(t.results) {
                 if let Some((units, _)) = r {
@@ -1280,10 +1543,12 @@ async fn overlay_translate(
 }
 
 #[tauri::command(async)]
-fn summarize_article(app: State<'_, App>, id: i64) -> Result<(), String> {
+fn summarize_article(handle: tauri::AppHandle, app: State<'_, App>, id: i64) -> Result<Mutated<()>, String> {
     summarize::enqueue(&app.store, id)?;
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(())
+    Ok(finish_mutation_with(&app.store, (), vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// Records a semantic store change and broadcasts it on `data-changed`.
@@ -1294,13 +1559,24 @@ pub(crate) fn emit_change(store: &Store, handle: &tauri::AppHandle, changes: Vec
 }
 
 fn job_data_changes(job: &JobRow, phase: jobs::JobPhase) -> Vec<DataChange> {
-    // Only notify after the job has written results (not when it is first claimed).
-    if phase == jobs::JobPhase::Claimed || job.article_id.is_some() {
+    if let Some(id) = job.article_id {
+        let mut changes = vec![DataChange::Article { id }];
+        if phase != jobs::JobPhase::Claimed {
+            if job.job_type == classify::JOB_TYPE {
+                changes.push(DataChange::Tags);
+            } else if job.job_type == relevance::JOB_TYPE {
+                changes.push(DataChange::Relevance);
+            }
+        }
+        return changes;
+    }
+    // Non-article jobs only mutate visible rows after writing results.
+    if phase == jobs::JobPhase::Claimed {
         return Vec::new();
     }
     match job.job_type.as_str() {
         vocab::JOB_TYPE => vec![DataChange::Vocab],
-        feed_filter::JOB_TYPE => vec![DataChange::Feeds],
+        feed_filter::JOB_TYPE => vec![DataChange::Feeds, DataChange::Articles],
         _ => Vec::new(),
     }
 }
@@ -1460,9 +1736,12 @@ fn export_vocab_csv(app: State<'_, App>) -> Result<String, String> {
 
 /// Turns automatic translation of one article off or back on; its open pages follow at once.
 #[tauri::command(async)]
-fn set_translate_manual(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, id: i64, on: bool) -> Result<(), String> {
+fn set_translate_manual(app: State<'_, App>, browser: State<'_, Browser>, handle: tauri::AppHandle, id: i64, on: bool) -> Result<Mutated<()>, String> {
     translate::set_manual(&app.store, id, on)?;
-    browser.reconfigure(&handle)
+    browser.reconfigure(&handle)?;
+    Ok(finish_mutation_with(&app.store, (), vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 /// Articles being translated or waiting to be, for the article list.
@@ -1472,7 +1751,7 @@ fn translation_status(app: State<'_, App>) -> Result<Vec<translate::Progress>, S
 }
 
 #[tauri::command(async)]
-fn translate_article(app: State<'_, App>, id: i64, fresh: Option<bool>) -> Result<(), String> {
+fn translate_article(handle: tauri::AppHandle, app: State<'_, App>, id: i64, fresh: Option<bool>) -> Result<Mutated<()>, String> {
     let target = translate::article_target(&app.store, id)?;
     if fresh == Some(true) {
         translate::retranslate(&app.store, id, &target)?;
@@ -1480,7 +1759,9 @@ fn translate_article(app: State<'_, App>, id: i64, fresh: Option<bool>) -> Resul
         translate::enqueue(&app.store, id, &target)?;
     }
     app.wake_llm.iter().for_each(|w| w.notify_one());
-    Ok(())
+    Ok(finish_mutation_with(&app.store, (), vec![DataChange::Article { id }], |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    }))
 }
 
 #[tauri::command]
@@ -1645,13 +1926,17 @@ fn set_auto_summarize(app: State<'_, App>, mode: summarize::Auto) -> Result<(), 
 }
 
 #[tauri::command(async)]
-fn set_read(app: State<'_, App>, id: i64, read: bool) -> Result<(), String> {
-    app.store.set_read_status(id, read).map_err(err)
+fn set_read(handle: tauri::AppHandle, app: State<'_, App>, id: i64, read: bool) -> Result<Mutated<()>, String> {
+    exec_set_read(&app.store, id, read, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command(async)]
-fn mark_read(app: State<'_, App>, ids: Vec<i64>) -> Result<usize, String> {
-    app.store.mark_read(&ids).map_err(err)
+fn mark_read(handle: tauri::AppHandle, app: State<'_, App>, ids: Vec<i64>) -> Result<Mutated<usize>, String> {
+    exec_mark_read(&app.store, &ids, |envelope| {
+        let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
+    })
 }
 
 #[tauri::command]
@@ -2017,9 +2302,9 @@ fn saved_pdf(handle: &tauri::AppHandle, label: &str, path: &str) -> tauri::http:
     }
 }
 
-fn translation_changed(handle: &tauri::AppHandle, job: &JobRow) {
+fn translation_changed(store: &Store, handle: &tauri::AppHandle, job: &JobRow) {
     if let Some(id) = job.article_id {
-        let _ = handle.emit("article-changed", id);
+        emit_change(store, handle, vec![DataChange::Article { id }]);
         handle.state::<Browser>().show_saved(handle, id);
     }
 }
@@ -2094,15 +2379,12 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let changes = job_data_changes(job, phase);
             if !changes.is_empty() {
                 emit_change(&job_store, &handle, changes);
-            } else {
-                let _ = match job.article_id {
-                    Some(id) => handle.emit("article-changed", id),
-                    // Favicon jobs are per domain, not per article.
-                    None => match job.params.as_deref().and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok()) {
-                        Some(p) if job.job_type == favicons::JOB_TYPE => handle.emit("favicon-changed", p["domain"].as_str()),
-                        _ => Ok(()),
-                    },
-                };
+            } else if job.article_id.is_none()
+                && job.job_type == favicons::JOB_TYPE
+                && let Some(p) = job.params.as_deref().and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+            {
+                // Favicon jobs are per domain, not per article.
+                let _ = handle.emit("favicon-changed", p["domain"].as_str());
             }
             // The LLM filter has queued the entries it let through.
             if phase != jobs::JobPhase::Claimed && job.job_type == feed_filter::JOB_TYPE {
@@ -2122,9 +2404,10 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         tauri::async_runtime::spawn(jobs::run_worker(store.clone(), providers.clone(), types, wake, on_change));
     }
     // Rendering is heavy and needs the webview, so it has its own single runner here.
-    let (handle, embedder_wake, llm_wake, net_wake) = (app.handle().clone(), wake_local.clone(), wake_llm.clone(), wake_net.clone());
+    let (handle, render_store, embedder_wake, llm_wake, net_wake) =
+        (app.handle().clone(), store.clone(), wake_local.clone(), wake_llm.clone(), wake_net.clone());
     let on_render = move |article_id: i64| {
-        let _ = handle.emit("article-changed", article_id);
+        emit_change(&render_store, &handle, vec![DataChange::Article { id: article_id }]);
         embedder_wake.notify_one();
         llm_wake.iter().for_each(|w| w.notify_one());
         net_wake.iter().for_each(|w| w.notify_one()); // the stored rendering has queued its images job
@@ -2132,8 +2415,8 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Translation's own pool: 並列実行数 of its runners take an article each, sharing one gate.
     let gate = Arc::new(translate::Gate::default());
     for (index, wake) in wake_llm[1..].iter().enumerate() {
-        let handle = app.handle().clone();
-        let on_change = move |job: &JobRow, _phase: jobs::JobPhase| translation_changed(&handle, job);
+        let (handle, translate_store) = (app.handle().clone(), store.clone());
+        let on_change = move |job: &JobRow, _phase: jobs::JobPhase| translation_changed(&translate_store, &handle, job);
         tauri::async_runtime::spawn(jobs::run_translate_worker(store.clone(), providers.clone(), index, gate.clone(), wake.clone(), on_change));
     }
     // The reserved slot for the articles on screen, beside the LLM runners above.
@@ -2145,8 +2428,8 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         ids.dedup();
         ids
     };
-    let handle = app.handle().clone();
-    let on_change = move |job: &JobRow, _phase: jobs::JobPhase| translation_changed(&handle, job);
+    let (handle, fg_store) = (app.handle().clone(), store.clone());
+    let on_change = move |job: &JobRow, _phase: jobs::JobPhase| translation_changed(&fg_store, &handle, job);
     tauri::async_runtime::spawn(jobs::run_foreground(store.clone(), providers.clone(), ids, wake_foreground.clone(), on_change));
 
     let embed_model = providers.embedder.model_id().to_string();
@@ -2160,10 +2443,13 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     let (handle, poll_store, fetchers) = (app.handle().clone(), store.clone(), wake_net.clone());
     tauri::async_runtime::spawn(feeds::poll_forever(store.clone(), providers.http.clone(), move |queued| {
-        if queued > 0 {
+        let changes = if queued > 0 {
             fetchers.iter().for_each(|w| w.notify_one());
-        }
-        emit_change(&poll_store, &handle, vec![DataChange::Feeds]);
+            vec![DataChange::Feeds, DataChange::Articles]
+        } else {
+            vec![DataChange::Feeds]
+        };
+        emit_change(&poll_store, &handle, changes);
     }));
 
     app.manage(App {
@@ -2566,20 +2852,21 @@ mod tests {
         assert_eq!(emitted.last().unwrap().token.seq, 9);
         assert_eq!(emitted.last().unwrap().changes, vec![DataChange::Vocab]);
 
-        // Deleting an article with no vocab contexts does not emit `DataChange::Vocab`.
-        let mut deleted_articles = Vec::new();
+        // Deleting an article with no vocab contexts emits library deletion changes without `DataChange::Vocab`.
         let count_before = emitted.len();
-        let n1 = exec_delete_articles(&store, &[a_without_vocab], |id| deleted_articles.push(id), |e| emitted.push(e.clone())).unwrap();
-        assert_eq!(n1, 1);
-        assert_eq!(deleted_articles, vec![a_without_vocab]);
-        assert_eq!(emitted.len(), count_before);
+        let n1 = exec_delete_articles(&store, &[a_without_vocab], |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(n1.value, 1);
+        assert_eq!(emitted.len(), count_before + 1);
+        assert!(!n1.change.changes.contains(&DataChange::Vocab));
+        assert!(n1.change.changes.contains(&DataChange::ArticlesDeleted { ids: vec![a_without_vocab] }));
 
         // Deleting an article referenced by `vocab_contexts` clears `article_id` via `ON DELETE SET NULL` and emits `DataChange::Vocab`.
-        let n2 = exec_delete_articles(&store, &[a_with_vocab], |id| deleted_articles.push(id), |e| emitted.push(e.clone())).unwrap();
-        assert_eq!(n2, 1);
-        assert_eq!(emitted.len(), count_before + 1);
-        assert_eq!(emitted.last().unwrap().token.seq, 10);
-        assert_eq!(emitted.last().unwrap().changes, vec![DataChange::Vocab]);
+        let n2 = exec_delete_articles(&store, &[a_with_vocab], |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(n2.value, 1);
+        assert_eq!(emitted.len(), count_before + 2);
+        assert_eq!(emitted.last().unwrap().token.seq, 11);
+        assert!(emitted.last().unwrap().changes.contains(&DataChange::Vocab));
+        assert!(emitted.last().unwrap().changes.contains(&DataChange::ArticlesDeleted { ids: vec![a_with_vocab] }));
         let refreshed = vocab::list(&store).unwrap().into_iter().find(|e| e.id == overlay.entry_id).unwrap();
         assert!(refreshed.contexts.iter().all(|c| c.article_id.is_none()));
 
@@ -2598,7 +2885,7 @@ mod tests {
 
         let filter_job = JobRow { job_type: feed_filter::JOB_TYPE.into(), ..vocab_job };
         assert!(job_data_changes(&filter_job, jobs::JobPhase::Claimed).is_empty());
-        assert_eq!(job_data_changes(&filter_job, jobs::JobPhase::Finished), vec![DataChange::Feeds]);
+        assert_eq!(job_data_changes(&filter_job, jobs::JobPhase::Finished), vec![DataChange::Feeds, DataChange::Articles]);
     }
 
     #[test]
@@ -2626,13 +2913,13 @@ mod tests {
         // Seed a feed row and an article belonging to it to exercise feed mutations & article-delete cross-domain impact.
         let (feed_id, _) = feeds::add(&store, "https://example.com/feed.xml", None).unwrap();
         let rn = exec_rename_feed(&store, feed_id, Some("Renamed Feed"), |e| emitted.push(e.clone())).unwrap();
-        assert_eq!(rn.change.changes, vec![DataChange::Feeds]);
+        assert_eq!(rn.change.changes, vec![DataChange::Feeds, DataChange::Articles]);
 
         let mv = exec_move_feeds_to_folder(&store, &[feed_id], Some(f1.value), |e| emitted.push(e.clone())).unwrap();
-        assert_eq!(mv.change.changes, vec![DataChange::Feeds, DataChange::FeedFolders]);
+        assert_eq!(mv.change.changes, vec![DataChange::Feeds, DataChange::FeedFolders, DataChange::Articles]);
 
         let rf = exec_reorder_feeds(&store, Some(f1.value), &[feed_id], |e| emitted.push(e.clone())).unwrap();
-        assert_eq!(rf.change.changes, vec![DataChange::Feeds, DataChange::FeedFolders]);
+        assert_eq!(rf.change.changes, vec![DataChange::Feeds, DataChange::FeedFolders, DataChange::Articles]);
 
         let icon = exec_set_feed_icon(&store, feed_id, None, |e| emitted.push(e.clone())).unwrap();
         assert_eq!(icon.change.changes, vec![DataChange::Feeds, DataChange::FeedIcon { id: feed_id }]);
@@ -2641,19 +2928,117 @@ mod tests {
         assert_eq!(flt.change.changes, vec![DataChange::Feeds]);
 
         let reev = exec_reevaluate_rejected(&store, Some(feed_id), |e| emitted.push(e.clone())).unwrap();
-        assert_eq!(reev.change.changes, vec![DataChange::Feeds]);
+        assert_eq!(reev.change.changes, vec![DataChange::Feeds, DataChange::Articles]);
 
         feeds::import(&store, feed_id, &[feeds::Entry { url: "https://example.com/p1".into(), title: Some("Post 1".into()), ..Default::default() }]).unwrap();
         let feed_article = store.find_article_by_url("https://example.com/p1").unwrap().unwrap();
         let count_before = emitted.len();
-        exec_delete_articles(&store, &[feed_article], |_| {}, |e| emitted.push(e.clone())).unwrap();
+        exec_delete_articles(&store, &[feed_article], |e| emitted.push(e.clone())).unwrap();
         assert_eq!(emitted.len(), count_before + 1);
-        assert_eq!(emitted.last().unwrap().changes, vec![DataChange::Feeds]);
+        assert!(emitted.last().unwrap().changes.contains(&DataChange::Feeds));
+        assert!(emitted.last().unwrap().changes.contains(&DataChange::ArticlesDeleted { ids: vec![feed_article] }));
 
         let del_folder = exec_delete_feed_folder(&store, f1.value, |e| emitted.push(e.clone())).unwrap();
-        assert_eq!(del_folder.change.changes, vec![DataChange::FeedFolders, DataChange::Feeds]);
+        assert_eq!(del_folder.change.changes, vec![DataChange::FeedFolders, DataChange::Feeds, DataChange::Articles]);
 
         let rm = exec_remove_feed(&store, feed_id, |e| emitted.push(e.clone())).unwrap();
-        assert_eq!(rm.change.changes, vec![DataChange::Feeds, DataChange::FeedFolders]);
+        assert_eq!(rm.change.changes, vec![DataChange::Feeds, DataChange::FeedFolders, DataChange::Articles]);
+    }
+
+    #[test]
+    fn article_group_workbench_and_study_site_mutations_emit_library_data_changes() {
+        let store = Store::open_in_memory().unwrap();
+        let mut emitted: Vec<ChangeEnvelope> = Vec::new();
+        let (a1, _) = store.upsert_pending("https://example.com/a1", "https://example.com/a1", "example.com").unwrap();
+        let (a2, _) = store.upsert_pending("https://example.com/a2", "https://example.com/a2", "example.com").unwrap();
+
+        let r = exec_set_read(&store, a1, true, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(r.change.changes, vec![DataChange::Article { id: a1 }]);
+        let fav = exec_set_favorite(&store, a1, true, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(fav.change.changes, vec![DataChange::Article { id: a1 }]);
+        let title = exec_set_article_title(&store, a1, "Custom Title", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(title.change.changes, vec![DataChange::Article { id: a1 }]);
+        let kind = exec_set_article_kind(&store, a1, ArticleKind::Library, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(kind.change.changes, vec![DataChange::Article { id: a1 }]);
+        let rel = exec_set_relevance(&store, a1, Some(5), |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(rel.change.changes, vec![DataChange::Article { id: a1 }, DataChange::Relevance]);
+        let tag_add = exec_add_tag(&store, a1, "rust", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(tag_add.change.changes, vec![DataChange::Article { id: a1 }, DataChange::Tags]);
+        let tag_rm = exec_remove_tag(&store, a1, "rust", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(tag_rm.change.changes, vec![DataChange::Article { id: a1 }, DataChange::Tags]);
+
+        // Bulk mark_read emits `Articles` when rows change, and is a no-op without bumping `seq` when none do.
+        let mr1 = exec_mark_read(&store, &[a2], |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(mr1.value, 1);
+        assert_eq!(mr1.change.changes, vec![DataChange::Articles]);
+        let count_before_noop = emitted.len();
+        let mr2 = exec_mark_read(&store, &[a2], |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(mr2.value, 0);
+        assert!(mr2.change.changes.is_empty());
+        assert_eq!(emitted.len(), count_before_noop);
+
+        // Groups (shared backing table with workbenches).
+        let g = exec_create_group(&store, "Systems", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(g.change.changes, vec![DataChange::Groups, DataChange::Workbenches]);
+        let gr = exec_rename_group(&store, g.value, "Distributed", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(gr.change.changes, vec![DataChange::Groups, DataChange::Workbenches]);
+        let gd = exec_set_group_description(&store, g.value, "Notes", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(gd.change.changes, vec![DataChange::Groups, DataChange::Workbenches]);
+        let ga = exec_group_add(&store, g.value, &[a1], |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(ga.change.changes, vec![DataChange::Groups, DataChange::Workbenches, DataChange::Articles]);
+        let gm = exec_group_remove(&store, g.value, &[a1], |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(gm.change.changes, vec![DataChange::Groups, DataChange::Workbenches, DataChange::Articles]);
+        let gdel = exec_delete_group(&store, g.value, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(gdel.change.changes, vec![DataChange::Groups, DataChange::Workbenches, DataChange::Articles]);
+
+        // Workbenches.
+        let wb = exec_create_workbench(&store, "Desk", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(wb.change.changes, vec![DataChange::Workbenches, DataChange::Groups]);
+        let wbr = exec_rename_workbench(&store, wb.value, "Desk 2", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(wbr.change.changes, vec![DataChange::Workbenches, DataChange::Groups]);
+        let wbd = exec_set_workbench_description(&store, wb.value, "Desc", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(wbd.change.changes, vec![DataChange::Workbenches, DataChange::Groups]);
+        let wbl = exec_set_workbench_layout(&store, wb.value, Some("{}"), |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(wbl.change.changes, vec![DataChange::Workbenches]);
+        let rev0 = workbenches::get(&store, wb.value).unwrap().pad_revision;
+        let wbp = exec_set_workbench_pad(&store, wb.value, "hello", rev0, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(wbp.change.changes, vec![DataChange::Workbenches]);
+        let count_before_conflict = emitted.len();
+        let wbp_conflict = exec_set_workbench_pad(&store, wb.value, "stale", rev0, |e| emitted.push(e.clone())).unwrap();
+        assert!(wbp_conflict.change.changes.is_empty());
+        assert_eq!(emitted.len(), count_before_conflict);
+        let wba_pad = exec_append_workbench_pad(&store, wb.value, "more", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(wba_pad.change.changes, vec![DataChange::Workbenches]);
+        let wba = exec_workbench_add_articles(&store, wb.value, &[a1], |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(wba.change.changes, vec![DataChange::Workbenches, DataChange::Groups, DataChange::Articles]);
+        let wbm = exec_workbench_remove_articles(&store, wb.value, &[a1], |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(wbm.change.changes, vec![DataChange::Workbenches, DataChange::Groups, DataChange::Articles]);
+        let wbdel = exec_delete_workbench(&store, wb.value, |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(wbdel.change.changes, vec![DataChange::Workbenches, DataChange::Groups, DataChange::Articles]);
+
+        // Study sites resume & visit.
+        let site_id = study_sites::create(&store, "Docs", "https://example.com/docs", StudySiteProfile::default()).unwrap();
+        let sr = exec_set_study_site_resume(&store, site_id, Some("https://example.com/docs/1"), |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(sr.change.changes, vec![DataChange::StudySites]);
+        let sv = exec_record_study_site_visit(&store, site_id, "https://example.com/docs/2", |e| emitted.push(e.clone())).unwrap();
+        assert_eq!(sv.change.changes, vec![DataChange::StudySites]);
+
+        // Article job changes across phases.
+        let classify_job = JobRow {
+            id: 1,
+            job_type: classify::JOB_TYPE.into(),
+            article_id: Some(a1),
+            params: None,
+            status: "running".into(),
+            attempt_count: 1,
+            last_error: None,
+            next_run_at: None,
+        };
+        assert_eq!(job_data_changes(&classify_job, jobs::JobPhase::Claimed), vec![DataChange::Article { id: a1 }]);
+        assert_eq!(job_data_changes(&classify_job, jobs::JobPhase::Finished), vec![DataChange::Article { id: a1 }, DataChange::Tags]);
+
+        let rel_job = JobRow { job_type: relevance::JOB_TYPE.into(), ..classify_job };
+        assert_eq!(job_data_changes(&rel_job, jobs::JobPhase::Claimed), vec![DataChange::Article { id: a1 }]);
+        assert_eq!(job_data_changes(&rel_job, jobs::JobPhase::Finished), vec![DataChange::Article { id: a1 }, DataChange::Relevance]);
     }
 }

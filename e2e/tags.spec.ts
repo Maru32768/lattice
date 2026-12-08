@@ -218,7 +218,6 @@ test("Tab completes the search to the highlighted tag, and Enter then toggles th
   await app.evaluate(async (id) => {
     const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
     await invoke("add_tag", { id, name: "stream" });
-    await window.__e2e.emit("article-changed", id);
   }, other.id);
   await openFilter(app);
   const pv = filter(app);
@@ -252,7 +251,6 @@ test("both tag popovers list thousands of tags, draw only those in view, and nam
   await app.evaluate(async (id) => {
     const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
     await Promise.all(Array.from({ length: 2000 }, (_, i) => invoke("add_tag", { id, name: `zz-${String(i).padStart(4, "0")}` })));
-    await window.__e2e.emit("article-changed", id);
   }, a.id);
   const pv = filter(app);
   const options = pv.getByRole("option");

@@ -29,7 +29,7 @@ const ICON_TYPES = ".png,.jpg,.jpeg,.gif,.webp,.svg,.ico,image/png,image/jpeg,im
 const OPML_TYPES = ".opml,.xml";
 
 /** Display name and icon of one feed, below its row in the table. */
-function FeedEditor({ feed: f, onSaved }: { feed: FeedRow; onSaved: () => void }) {
+function FeedEditor({ feed: f }: { feed: FeedRow }) {
   const t = useT();
   const commitMutation = useCommitMutation();
   const own = f.title ?? bare(f.url);
@@ -42,7 +42,6 @@ function FeedEditor({ feed: f, onSaved }: { feed: FeedRow; onSaved: () => void }
     setError(null);
     try {
       await task();
-      onSaved();
     } catch (e) {
       setError(String(e));
     }
@@ -129,17 +128,7 @@ function FeedEditor({ feed: f, onSaved }: { feed: FeedRow; onSaved: () => void }
 }
 
 /** RSS / Atom subscriptions. Polling runs in the background every 30 minutes and at startup. */
-export function FeedsView({
-  articles,
-  onChanged,
-  onShowFeed,
-  initialUrl,
-}: {
-  articles: ArticleRow[];
-  onChanged: () => void;
-  onShowFeed: (id: number) => void;
-  initialUrl?: string;
-}) {
+export function FeedsView({ articles, onShowFeed, initialUrl }: { articles: ArticleRow[]; onShowFeed: (id: number) => void; initialUrl?: string }) {
   const t = useT();
   const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
@@ -179,7 +168,6 @@ export function FeedsView({
       fail(e instanceof Error ? e.message : String(e));
     }
     setBusy(false);
-    onChanged();
   }
 
   // A site or article URL works too: the backend finds the feeds it links.
@@ -290,7 +278,6 @@ export function FeedsView({
     } catch (e) {
       setError(String(e));
     }
-    onChanged();
   }
 
   const unread = useMemo(() => {
@@ -452,7 +439,7 @@ export function FeedsView({
             {status}
           </p>
         )}
-        <FeedFoldersCard folders={folders} loaded={foldersLoaded} onChanged={onChanged} onError={(e) => setError(String(e))} />
+        <FeedFoldersCard folders={folders} loaded={foldersLoaded} onError={(e) => setError(String(e))} />
         {shownError && (
           <p role="alert" className="msg error-text">
             {t.msg(shownError)}
@@ -646,9 +633,9 @@ export function FeedsView({
                         <tr key={`${f.id}-edit`} className="edit">
                           <td colSpan={7}>
                             <div className="feed-edit">
-                              <FeedEditor feed={f} onSaved={onChanged} />
-                              <FilterEditor feedId={f.id} onSaved={onChanged} />
-                              <RejectedList feed={f} onChanged={onChanged} />
+                              <FeedEditor feed={f} />
+                              <FilterEditor feedId={f.id} />
+                              <RejectedList feed={f} />
                               <div>
                                 <button type="button" className="btn sm" onClick={() => setEditing(null)}>
                                   {t("common.close")}

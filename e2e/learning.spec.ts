@@ -233,7 +233,7 @@ test("学習 loads again when the article's text changes, as when it is extracte
   await expect(pane.getByLabel("Write skewを思い出す")).toHaveCount(0);
   await app.evaluate((id) => {
     (window as unknown as { __firstOnly: boolean }).__firstOnly = false;
-    return window.__e2e.emit("article-changed", id);
+    window.__e2e.emitDataChange([{ kind: "article", id }]);
   }, SNAPSHOT_ID);
   await expect(app.locator(`#b-${SNAPSHOT_ID * 100 + 6}`)).toBeVisible();
   await expect(pane.getByLabel("Write skewを思い出す")).toBeVisible();
@@ -252,7 +252,6 @@ async function exerciseSite(app: Page, passthrough: boolean) {
   const url = ((await invoke(app, "get_article", { id: SNAPSHOT_ID })) as ArticleView).article.original_url;
   const profile = { passthrough_keys: passthrough, default_translate: "inherit", skip_translate: false, requires_login: false };
   await invoke(app, "create_study_site", { name: "Exercises", urlPrefix: `${new URL(url).origin}/posts/`, profile });
-  await app.evaluate((id) => window.__e2e.emit("article-changed", id), SNAPSHOT_ID);
 }
 
 test("the hint ladder shows on a coding exercise site only", async ({ app }) => {

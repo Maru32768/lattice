@@ -449,7 +449,7 @@ test("メモ: a save waiting when the panel comes up again on a newer memo is dr
   await expect.poll(async () => (await stored(shell)).body).toBe("X");
   // The Reader reads the article again, and the panel comes up on that view.
   const reads = (await callsOf(shell, "get_article")).length;
-  await shell.evaluate((id) => window.__e2e.emit("article-changed", id), SNAPSHOT_ID);
+  await shell.evaluate((id) => window.__e2e.emitDataChange([{ kind: "article", id }]), SNAPSHOT_ID);
   await expect.poll(async () => (await callsOf(shell, "get_article")).length).toBeGreaterThan(reads);
   await shell.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
   await button.click();
@@ -563,7 +563,7 @@ test("メモ: a panel opened on a view read after another window's save, not hea
   await invoke(shell, "set_article_note", { id: SNAPSHOT_ID, body: "theirs", revision: 0 });
   const views = async () => (await callsOf(shell, "get_article")).length;
   const read = await views();
-  await shell.evaluate((id) => window.__e2e.emit("article-changed", id), SNAPSHOT_ID);
+  await shell.evaluate((id) => window.__e2e.emitDataChange([{ kind: "article", id }]), SNAPSHOT_ID);
   await expect.poll(views).toBeGreaterThan(read);
   await toggles[1].click();
   await expect(notes[1]).toHaveValue("theirs");

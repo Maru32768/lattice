@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { api, browser, isLocal, isPdfPage, type ArticleRow, type ArticleView, type Bounds, type OverlayLabels, type StudySiteRow } from "../api";
+import { api, browser, isLocal, isPdfPage, type ArticleRow, type ArticleView, type Bounds, type Mutated, type OverlayLabels, type StudySiteRow } from "../api";
 import type { LanguageMode } from "../reader/mixed";
 import type { PageTab } from "../layout/layout";
 import { ArticleTools, LangSeg, ViewSeg, type DocActions } from "../reader/Reader";
@@ -155,7 +155,6 @@ export function BrowserView({
   summaryRequest,
   lang,
   site,
-  onSites,
   onNavigate,
   onLang,
   onSave,
@@ -179,8 +178,6 @@ export function BrowserView({
   lang: PageLang;
   /** The study site the page is on (design-review §43): its pages are kept as they are read. */
   site: StudySiteRow | null;
-  /** A study site was registered or changed here. */
-  onSites: () => void;
   /** Opens an http(s) URL typed in the URL bar or the home page. */
   onNavigate: (url: string) => void;
   onLang: (l: PageLang) => void;
@@ -452,9 +449,9 @@ export function BrowserView({
     }
     captured.current = k;
     // Unasked for, so it fails quietly: a page that does not answer (busy, too large) is kept on a later visit.
-    api.captureSitePage(id, siteId).catch(() => {});
-  }, [id, loading, url, siteId, pdf]);
-  const siteAct = (task: Promise<unknown>) => void task.then(onSites, (e: unknown) => onError(String(e)));
+    commitMutation(api.captureSitePage(id, siteId)).catch(() => {});
+  }, [id, loading, url, siteId, pdf, commitMutation]);
+  const siteAct = (task: Promise<Mutated<unknown>>) => void commitMutation(task).catch((e: unknown) => onError(String(e)));
   const register = siteToRegister(url);
   const registerItem: MenuItem[] =
     site || !register || pdf

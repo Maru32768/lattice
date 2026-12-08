@@ -352,12 +352,30 @@ impl Effects {
     /// Converts the domains migrated to the unified `data-changed` stream into `DataChange` entries.
     pub fn to_data_changes(&self) -> Vec<crate::changes::DataChange> {
         let mut out = Vec::new();
+        if let Some(id) = self.article {
+            if id == 0 {
+                out.push(crate::changes::DataChange::Articles);
+                out.push(crate::changes::DataChange::Tags);
+                out.push(crate::changes::DataChange::Groups);
+                out.push(crate::changes::DataChange::Workbenches);
+                out.push(crate::changes::DataChange::StudySites);
+                out.push(crate::changes::DataChange::Relevance);
+            } else {
+                out.push(crate::changes::DataChange::Article { id });
+                out.push(crate::changes::DataChange::Tags);
+                out.push(crate::changes::DataChange::Groups);
+                out.push(crate::changes::DataChange::Workbenches);
+            }
+        }
         if self.vocab {
             out.push(crate::changes::DataChange::Vocab);
         }
         if self.feeds {
             out.push(crate::changes::DataChange::Feeds);
             out.push(crate::changes::DataChange::FeedFolders);
+            if self.article.is_none() {
+                out.push(crate::changes::DataChange::Articles);
+            }
         }
         out
     }

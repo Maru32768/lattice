@@ -117,19 +117,20 @@ async function holdingViews(shell: import("@playwright/test").Page) {
   });
   await shell.goto("/");
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
-  const reads = async (n: number) => expect.poll(async () => (await callsOf(shell, "get_article")).length).toBe(n);
-  return { reads, release: () => shell.evaluate(() => window.__e2e.release("get_article")) };
+  const requested = async (id: number) =>
+    expect.poll(async () => ((await callsOf(shell, "get_article")) as { id: number }[]).some((c) => c.id === id)).toBe(true);
+  return { requested, release: () => shell.evaluate(() => window.__e2e.release("get_article")) };
 }
 
 test("the Reader keeps the article before, toolbar and all, until the next one's view comes", async ({ shell }) => {
   const views = await holdingViews(shell);
   await (await listRow(shell, snapshot.title!)).click();
-  await views.reads(1);
+  await views.requested(snapshot.id);
   await views.release();
   await expect(shell.locator(".art-title")).toHaveText(snapshot.title!);
 
   await (await listRow(shell, other.title!)).click();
-  await views.reads(2);
+  await views.requested(other.id);
   await expect(shell.locator(".art-title")).toHaveText(snapshot.title!);
   await expect(shell.locator(".docbar")).toBeVisible();
   await views.release();
@@ -149,7 +150,7 @@ test("the Page view keeps the side panel's summary until the next article's view
   await expect(side.locator(".summary-body")).toContainText("MVCCで実装する");
 
   await (await listRow(shell, other.title!)).click();
-  await views.reads(2);
+  await views.requested(other.id);
   await expect(side.locator(".summary-body"), "the article before's, beside its page").toContainText("MVCCで実装する");
   await views.release();
   await expect(side, "the next article's, which has no summary yet").not.toContainText("MVCCで実装する");

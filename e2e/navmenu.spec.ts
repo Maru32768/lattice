@@ -95,7 +95,6 @@ test("a feed's menu renames it, back to its own title when blank, marks its arti
   await app.evaluate(async (id) => {
     const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
     await invoke("set_read", { id, read: false });
-    await window.__e2e.emit("article-changed", id);
   }, read.id);
   await toRoot(app);
   await expect(navItem(app, "Postgres Weekly"), "an article marked unread while the menu is open").toContainText(String(unread.length));

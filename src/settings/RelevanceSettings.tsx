@@ -1,27 +1,21 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { SetRow, Switch } from "../ui/SetRow";
-import { api, type RelevanceStatus } from "../api";
+import { api } from "../api";
+import { relevanceStatusQueryOptions } from "../queries/library";
+import { useCommitMutation } from "../queries/provider";
 import { useT } from "../i18n";
 
 const THRESHOLDS = [2, 3, 4, 5];
 
-export function RelevanceSettings({ onChanged }: { onChanged: () => void }) {
+export function RelevanceSettings() {
   const t = useT();
-  const [st, setSt] = useState<RelevanceStatus | null>(null);
+  const commitMutation = useCommitMutation();
+  const statusQuery = useQuery(relevanceStatusQueryOptions());
+  const st = statusQuery.data ?? null;
+  const loadError = statusQuery.error != null ? String(statusQuery.error) : null;
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const load = () =>
-    api
-      .relevanceStatus()
-      .then(setSt)
-      .catch((e: unknown) => setError(String(e)));
-  useEffect(() => {
-    api
-      .relevanceStatus()
-      .then(setSt)
-      .catch((e: unknown) => setError(String(e)));
-  }, []);
 
   async function run(task: () => Promise<string | null | void>) {
     setError(null);
@@ -29,14 +23,13 @@ export function RelevanceSettings({ onChanged }: { onChanged: () => void }) {
       (done) => setStatus(done ?? null),
       (e: unknown) => setError(String(e)),
     );
-    void load();
-    onChanged();
   }
 
+  const shownError = error ?? loadError;
   if (!st) {
-    return error ? (
+    return shownError ? (
       <p className="msg error-text" role="alert">
-        {t.msg(error)}
+        {t.msg(shownError)}
       </p>
     ) : null;
   }
@@ -49,10 +42,15 @@ export function RelevanceSettings({ onChanged }: { onChanged: () => void }) {
         </p>
       )}
       <SetRow title={t("relevanceSettings.auto")} htmlFor="auto-relevance" desc={t("relevanceSettings.autoDesc")}>
-        <Switch id="auto-relevance" checked={st.auto && st.has_profile} onChange={(on) => run(() => api.setAutoRelevance(on))} />
+        <Switch id="auto-relevance" checked={st.auto && st.has_profile} onChange={(on) => run(() => commitMutation(api.setAutoRelevance(on)))} />
       </SetRow>
       <SetRow title={t("relevanceSettings.threshold")} htmlFor="relevance-threshold" desc={t("relevanceSettings.thresholdDesc")}>
-        <select id="relevance-threshold" className="select" value={st.threshold} onChange={(e) => run(() => api.setRelevanceThreshold(Number(e.target.value)))}>
+        <select
+          id="relevance-threshold"
+          className="select"
+          value={st.threshold}
+          onChange={(e) => run(() => commitMutation(api.setRelevanceThreshold(Number(e.target.value))))}
+        >
           {THRESHOLDS.map((n) => (
             <option key={n} value={n}>
               {t("relevanceSettings.atLeast", { n })}
@@ -64,7 +62,7 @@ export function RelevanceSettings({ onChanged }: { onChanged: () => void }) {
         <button
           className="btn"
           disabled={!st.has_profile || outdated === 0}
-          onClick={() => run(async () => t("relevanceSettings.queued", { n: await api.rescoreRelevance(null) }))}
+          onClick={() => run(async () => t("relevanceSettings.queued", { n: await commitMutation(api.rescoreRelevance(null)) }))}
         >
           {t("relevanceSettings.rescoreAll")}
         </button>
@@ -74,9 +72,9 @@ export function RelevanceSettings({ onChanged }: { onChanged: () => void }) {
           {status}
         </p>
       )}
-      {error && (
+      {shownError && (
         <p className="msg error-text" role="alert">
-          {t.msg(error)}
+          {t.msg(shownError)}
         </p>
       )}
     </div>

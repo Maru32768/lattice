@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -11,16 +11,31 @@ import {
   windows,
   type ArticleKind,
   type ArticleRow,
+  type ArticleSort,
   type ArticleView,
   type Citation,
   type FeedRow,
   type FolderRow,
+  type Mutated,
   type SearchHit,
   type UserDocHit,
   type VocabContext,
   type WorkbenchRow,
 } from "../api";
 import { EMPTY_FEEDS, EMPTY_FOLDERS, feedFoldersQueryOptions, feedKeys, feedListQueryOptions } from "../queries/feeds";
+import {
+  EMPTY_ARTICLES,
+  EMPTY_GROUPS,
+  EMPTY_STUDY_SITES,
+  EMPTY_TAGS,
+  EMPTY_WORKBENCHES,
+  articleListQueryOptions,
+  groupListQueryOptions,
+  relevanceStatusQueryOptions,
+  studySiteListQueryOptions,
+  tagListQueryOptions,
+  workbenchListQueryOptions,
+} from "../queries/library";
 import { useCommitMutation } from "../queries/provider";
 import { BrowserView } from "../browser/BrowserView";
 import type { IconName } from "../ui/Icon";
@@ -156,7 +171,6 @@ import { HOST, IS_MAIN, type Where } from "./host";
 import { FirstRun, PrefixHint } from "./FirstRun";
 import { KeyHelp } from "./KeyHelp";
 import { PaneNumbers } from "./PaneNumbers";
-import { useLibrary } from "./useLibrary";
 import { importantMinOf, useLibraryView } from "./useLibraryView";
 import { useActivity, useTranslations, useUnreadBadge } from "./useActivity";
 import { useSearch } from "./useSearch";
@@ -226,13 +240,93 @@ export default function App() {
 
   const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
-  const feedsQuery = useQuery(feedListQueryOptions());
-  const foldersQuery = useQuery(feedFoldersQueryOptions());
+  const [sort, setSort] = useState<ArticleSort>("saved_desc");
+  /** The open palette's initial query. */
+  const [palette, setPalette] = useState<{ initial: string } | null>(null);
+  const openPalette = () => setPalette({ initial: "" });
+  /** グループに追加… / タグを編集… from a context menu: the picker under the row or tab. */
+  const [groupPick, setGroupPick] = useState<{ el: HTMLElement; ids: number[] } | null>(null);
+  const [tagPick, setTagPick] = useState<{ el: HTMLElement; ids: number[] } | null>(null);
+
+  const { layout, setLayout, layoutRef, views, viewsRef, viewError, refreshSaved, forgetPage } = useDocuments();
+  useScreen(layout);
+
+  // Pop-outs only fetch library-wide collections when a view or picker in that window actually needs them.
+  const openTabs = allTabs(layout);
+  const hasTool = (kinds: readonly ToolKind[]) => openTabs.some((t) => kinds.includes(t.kind as ToolKind));
+  const needArticles = IS_MAIN || palette != null || hasTool(["research", "feeds"]);
+  const needFeeds = IS_MAIN || palette != null || hasTool(["research", "feeds"]);
+  const needFolders = needFeeds;
+  const needTags = IS_MAIN || tagPick != null || hasTool(["research"]);
+  const needGroups =
+    IS_MAIN || palette != null || groupPick != null || hasTool(["research", "import", "organize"]) || openTabs.some((t) => t.kind === "reader");
+  const needWorkbenches = IS_MAIN || hasTool(["pad"]);
+  const needStudySites = IS_MAIN || openTabs.some((t) => t.kind === "reader" || t.kind === "page");
+  const needRelevance = IS_MAIN;
+
+  const articlesQuery = useQuery({ ...articleListQueryOptions(sort), enabled: needArticles, placeholderData: keepPreviousData });
+  const feedsQuery = useQuery({ ...feedListQueryOptions(), enabled: needFeeds });
+  const foldersQuery = useQuery({ ...feedFoldersQueryOptions(), enabled: needFolders });
+  const tagsQuery = useQuery({ ...tagListQueryOptions(), enabled: needTags });
+  const groupsQuery = useQuery({ ...groupListQueryOptions(), enabled: needGroups });
+  const desksQuery = useQuery({ ...workbenchListQueryOptions(), enabled: needWorkbenches });
+  const sitesQuery = useQuery({ ...studySiteListQueryOptions(), enabled: needStudySites });
+  const relevanceQuery = useQuery({ ...relevanceStatusQueryOptions(), enabled: needRelevance });
+
+  const articles = articlesQuery.data ?? EMPTY_ARTICLES;
   const feeds = feedsQuery.data ?? EMPTY_FEEDS;
   const folders = foldersQuery.data ?? EMPTY_FOLDERS;
+  const tags = tagsQuery.data ?? EMPTY_TAGS;
+  const groupRows = groupsQuery.data ?? EMPTY_GROUPS;
+  const desks = desksQuery.data ?? EMPTY_WORKBENCHES;
+  const sites = sitesQuery.data ?? EMPTY_STUDY_SITES;
+  const relevance = relevanceQuery.data ?? null;
+  const loaded = articlesQuery.data !== undefined;
+  const allSettled =
+    (!needArticles || !articlesQuery.isPending) &&
+    (!needFeeds || !feedsQuery.isPending) &&
+    (!needFolders || !foldersQuery.isPending) &&
+    (!needTags || !tagsQuery.isPending) &&
+    (!needGroups || !groupsQuery.isPending) &&
+    (!needWorkbenches || !desksQuery.isPending) &&
+    (!needStudySites || !sitesQuery.isPending) &&
+    (!needRelevance || !relevanceQuery.isPending);
 
-  const { articles, loaded, settled, ready, tags, groupRows, desks, sites, relevance, sort, setSort, now, refresh, refreshSoon } = useLibrary(fail);
-  const allSettled = settled && !feedsQuery.isPending && !foldersQuery.isPending;
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => setClockNow(Date.now());
+    const onVis = () => {
+      if (!document.hidden) {
+        tick();
+      }
+    };
+    window.addEventListener("focus", tick);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("focus", tick);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+  const now = Math.max(clockNow, articlesQuery.dataUpdatedAt);
+
+  const queryError =
+    articlesQuery.error ??
+    feedsQuery.error ??
+    foldersQuery.error ??
+    tagsQuery.error ??
+    groupsQuery.error ??
+    desksQuery.error ??
+    sitesQuery.error ??
+    relevanceQuery.error ??
+    viewError ??
+    null;
+  const queryErrorText = queryError == null ? null : String(queryError);
+  const [dismissedQueryError, setDismissedQueryError] = useState<string | null>(null);
+  if (queryErrorText === null && dismissedQueryError !== null) {
+    setDismissedQueryError(null);
+  }
+  const shownError = error ?? (queryErrorText !== null && queryErrorText !== dismissedQueryError ? queryErrorText : null);
+
   const articlesRef = useLatest(articles);
   const { jobFailures, loadJobs } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
@@ -240,8 +334,6 @@ export default function App() {
   const saveWord = () => setSaveWordSeq((n) => n + 1);
   // Puts the saved theme and text settings on the document, and follows another window's change of them.
   useTypography();
-  const { layout, setLayout, layoutRef, views, setViews, viewsRef, loadView, refreshSaved, forgetPage } = useDocuments(fail);
-  useScreen(layout);
   const bench = useWorkbench({ on: IS_MAIN, desks, layout, layoutRef, setLayout, fail });
   const deskName = (d: WorkbenchRow) => (d.is_scratch ? t("drawer.scratch") : d.name);
   const openPad = (id: number) => openView({ kind: "pad", workbenchId: id });
@@ -304,10 +396,10 @@ export default function App() {
   if (
     !placeChecked &&
     placeReady(currentPlace, {
-      group: ready.groups && ready.desks,
+      group: groupsQuery.data !== undefined && desksQuery.data !== undefined,
       feed: feedsQuery.data !== undefined,
       folder: foldersQuery.data !== undefined,
-      site: ready.sites,
+      site: sitesQuery.data !== undefined,
     })
   ) {
     setPlaceChecked(true);
@@ -354,9 +446,6 @@ export default function App() {
     setWidths(next);
     saveWidths(next);
   };
-  /** The open palette's initial query. */
-  const [palette, setPalette] = useState<{ initial: string } | null>(null);
-  const openPalette = () => setPalette({ initial: "" });
   const [keyHelp, setKeyHelp] = useState(false);
   const [paneNumbers, setPaneNumbers] = useState(false);
   const [deskMenu, setDeskMenu] = useState(false);
@@ -368,9 +457,6 @@ export default function App() {
   const [marking, setMarking] = useState<{ ids: number[]; desc: string } | null>(null);
   /** The items of the right-click menu, set by the row or tab it opens on. */
   const [ctxItems, setCtxItems] = useState<(MenuItem | string)[]>([]);
-  /** グループに追加… from a context menu: the picker under the row or tab. */
-  const [groupPick, setGroupPick] = useState<{ el: HTMLElement; ids: number[] } | null>(null);
-  const [tagPick, setTagPick] = useState<{ el: HTMLElement; ids: number[] } | null>(null);
   const [titleEdit, setTitleEdit] = useState<{ el: HTMLElement; article: ArticleRow } | null>(null);
   /** The page tab being added to the Index. */
   const [saving, setSaving] = useState<Id | null>(null);
@@ -418,7 +504,8 @@ export default function App() {
   // The focused pane's active tab is what shortcuts, the chat and the list selection refer to.
   const cur = activeTab(focusedPane(layout));
   const curView = cur?.kind === "reader" ? views.get(cur.articleId) : undefined;
-  const savedOf = (t: PageTab) => (t.saved == null ? null : (articleById.get(t.saved) ?? null));
+  const articleOf = (id: number) => views.get(id)?.article ?? articleById.get(id);
+  const savedOf = (t: PageTab) => (t.saved == null ? null : (articleOf(t.saved) ?? null));
   const current: ArticleRow | null =
     cur?.kind === "reader" ? (curView?.article ?? articleById.get(cur.articleId) ?? null) : cur?.kind === "page" ? savedOf(cur) : null;
   const selectedId = current?.id ?? null;
@@ -632,25 +719,27 @@ export default function App() {
   }
 
   // ---- article actions ----------------------------------------------------------------------
-  /** False when the task or the reload failed; the banner then says why. */
-  function act(task: () => Promise<unknown>, id?: number): Promise<boolean> {
-    return task()
-      .then(() => {
-        const pages = allTabs(layoutRef.current).filter((t): t is PageTab => t.kind === "page");
-        return Promise.all([refresh(), id != null && viewsRef.current.has(id) && loadView(id), ...pages.map((t) => refreshSaved(t.id, t.url))]);
-      })
-      .then(
-        () => true,
-        (e: unknown) => {
-          fail(e);
-          return false;
-        },
-      );
+  /** False when the task failed; the banner then says why. */
+  function act(task: () => Promise<unknown>): Promise<boolean> {
+    return task().then(
+      () => true,
+      (e: unknown) => {
+        fail(e);
+        return false;
+      },
+    );
   }
+  const refreshOpenPages = () =>
+    Promise.all(
+      allTabs(layoutRef.current)
+        .filter((t): t is PageTab => t.kind === "page")
+        .map((t) => refreshSaved(t.id, t.url)),
+    );
   // Opening an article reads it.
   const markRead = useEffectEvent((id: number) => {
-    if (articleById.get(id)?.read_status === "unread") {
-      void act(() => api.setRead(id, true), id);
+    const a = viewsRef.current.get(id)?.article ?? articleById.get(id);
+    if (a?.read_status === "unread") {
+      void act(() => commitMutation(api.setRead(id, true)));
     }
   });
   useEffect(() => {
@@ -658,14 +747,13 @@ export default function App() {
       markRead(selectedId);
     }
   }, [selectedId]);
-  const toggleFavorite = (a: ArticleRow) => act(() => api.setFavorite(a.id, !a.favorite), a.id);
-  const toggleRead = (a: ArticleRow) => act(() => api.setRead(a.id, a.read_status !== "read"), a.id);
-  /** A bulk change from a context menu; the open Readers of those articles reload too. */
-  const actOn = (ids: number[], task: (id: number) => Promise<unknown>) =>
-    act(() => Promise.all(ids.map(task))).then(() => ids.forEach((id) => viewsRef.current.has(id) && void loadView(id)));
+  const toggleFavorite = (a: ArticleRow) => act(() => commitMutation(api.setFavorite(a.id, !a.favorite)));
+  const toggleRead = (a: ArticleRow) => act(() => commitMutation(api.setRead(a.id, a.read_status !== "read")));
+  /** A bulk change from a context menu. */
+  const actOn = (ids: number[], task: (id: number) => Promise<unknown>) => act(() => Promise.all(ids.map(task)));
   const copyUrl = (url: string) => void navigator.clipboard.writeText(url).catch(fail);
   /** 受信箱から整理: out of 届いたもの into the library or the archive (or back). */
-  const moveKind = (ids: number[], kind: ArticleKind) => void actOn(ids, (id) => api.setArticleKind(id, kind));
+  const moveKind = (ids: number[], kind: ArticleKind) => void actOn(ids, (id) => commitMutation(api.setArticleKind(id, kind)));
   /** A hit in the user's own writing: its article, else the desk or concept it belongs to. */
   function openDoc(d: UserDocHit) {
     leaveOverlay();
@@ -678,21 +766,19 @@ export default function App() {
       openView({ kind: "knowledge", tab: "concepts", concept: d.title });
     }
   }
-  /** A newer pad is not saved over: the refresh brings it to the header, which asks which to keep. */
+  /** A newer pad is not saved over: returning it brings it to the header, which asks which to keep. */
   async function savePad(desk: WorkbenchRow, body: string, revision: number) {
-    const saved = await api.setWorkbenchPad(desk.id, body, revision);
-    void refresh();
-    return saved;
+    return commitMutation(api.setWorkbenchPad(desk.id, body, revision));
   }
 
   /** What an article's context menu does; `from` is the row or tab it opened on. */
   const articleActions = (from: HTMLElement): ArticleActions => ({
-    favorite: (ids, on) => void actOn(ids, (id) => api.setFavorite(id, on)),
-    read: (ids, read) => void actOn(ids, (id) => api.setRead(id, read)),
+    favorite: (ids, on) => void actOn(ids, (id) => commitMutation(api.setFavorite(id, on))),
+    read: (ids, read) => void actOn(ids, (id) => commitMutation(api.setRead(id, read))),
     group: (ids) => setGroupPick({ el: from, ids }),
     tags: (ids) => setTagPick({ el: from, ids }),
     rename: (a) => setTitleEdit({ el: from, article: a }),
-    relevance: (ids, score) => void actOn(ids, (id) => api.setRelevance(id, score)),
+    relevance: (ids, score) => void actOn(ids, (id) => commitMutation(api.setRelevance(id, score))),
     openNew: (a) => openArticle(a, "new"),
     popOut: IS_MAIN ? (a) => void win.popOutDoc({ kind: "reader", articleId: a.id }) : undefined,
     page: (a) => openPage(pageUrl(a), undefined, a),
@@ -705,25 +791,17 @@ export default function App() {
 
   // ---- groups (G53) -------------------------------------------------------------------------
   async function createGroup(name: string) {
-    const id = await api.createGroup(name);
-    await refresh();
-    return id;
+    return commitMutation(api.createGroup(name));
   }
   async function groupMembers(group: number, ids: number[], add: boolean) {
-    await act(() => (add ? api.groupAdd(group, ids) : api.groupRemove(group, ids)));
-    for (const id of ids) {
-      if (viewsRef.current.has(id)) {
-        void loadView(id);
-      }
-    }
+    await act(() => commitMutation(add ? api.groupAdd(group, ids) : api.groupRemove(group, ids)));
   }
   /** Rejects when the group stays, so Organize › Groups reports the failure rather than a deletion. */
   async function deleteGroup(id: number) {
-    await api.deleteGroup(id);
+    await commitMutation(api.deleteGroup(id));
     if (scope.kind === "group" && scope.id === id) {
       setScope({ kind: "all" });
     }
-    await refresh();
   }
 
   // ---- feed folders (H25) --------------------------------------------------------------------
@@ -766,17 +844,14 @@ export default function App() {
   async function deleteArticles(rows: ArticleRow[]) {
     setDeleting(null);
     const gone = new Set(rows.map((a) => a.id));
-    await api
-      .deleteArticles([...gone])
+    await commitMutation(api.deleteArticles([...gone]))
       .then(() => {
-        setViews((m) => new Map([...m].filter(([id]) => !gone.has(id))));
         setLayout((l) => {
           const kept = closeWhere(l, (t) => t.kind === "reader" && gone.has(t.articleId));
           return allTabs(kept)
             .filter((t) => t.kind === "page" && t.saved != null && gone.has(t.saved))
             .reduce((acc, t) => update(acc, t.id, { saved: null }), kept);
         });
-        return refresh();
       })
       .catch(fail);
   }
@@ -785,13 +860,12 @@ export default function App() {
   const saveGroup = IS_MAIN && scope.kind === "group" ? scope.id : null;
   async function savePage(t: PageTab, group: number | null) {
     setSaving(t.id);
-    await api
-      .savePage(t.key)
-      .then((id) => (group == null ? undefined : api.groupAdd(group, [id])))
+    await commitMutation(api.savePage(t.key))
+      .then((id) => (group == null ? undefined : commitMutation(api.groupAdd(group, [id]))))
       .then(() => {
         // The page may have moved within the document while it was being saved: look up where it is now.
         const now = tabById(layoutRef.current, t.id)?.tab;
-        return Promise.all([refresh(), now?.kind === "page" && refreshSaved(now.id, now.url)]);
+        return now?.kind === "page" ? refreshSaved(now.id, now.url) : undefined;
       })
       .catch(fail);
     setSaving(null);
@@ -818,7 +892,7 @@ export default function App() {
         v.jobs.find((j) => j.type === "translate"),
       )
     ) {
-      void act(() => api.translateArticle(v.article.id), v.article.id);
+      void act(() => commitMutation(api.translateArticle(v.article.id)));
     }
   }
 
@@ -957,10 +1031,11 @@ export default function App() {
       const where = whereFromPalette();
       setIndexing((n) => n + 1);
       void act(async () => {
-        const id = await api.saveUrl(url);
+        const id = await commitMutation(api.saveUrl(url));
         if (group != null) {
-          await api.groupAdd(group, [id]);
+          await commitMutation(api.groupAdd(group, [id]));
         }
+        void refreshOpenPages();
         openReader(id, undefined, where);
       }).then(() => setIndexing((n) => Math.max(0, n - 1)));
     },
@@ -973,7 +1048,7 @@ export default function App() {
     importPdf,
     chat: openChat,
     lang: setLang,
-    translate: current ? () => void act(() => api.translateArticle(current.id), current.id) : null,
+    translate: current ? () => void act(() => commitMutation(api.translateArticle(current.id))) : null,
     addToGroup: cur?.kind === "reader" ? () => setGroupRequest((r) => ({ tab: cur.id, seq: (r?.seq ?? 0) + 1 })) : null,
   };
 
@@ -1413,7 +1488,7 @@ export default function App() {
           .then((id) => setScope({ kind: "group", id }))
           .catch(fail)
       }
-      onRenameGroup={(id, name) => act(() => api.renameGroup(id, name))}
+      onRenameGroup={(id, name) => act(() => commitMutation(api.renameGroup(id, name)))}
       onDeleteGroup={(id) => void deleteGroup(id).catch(fail)}
       onRenameFolder={(id, name) => act(() => commitMutation(api.renameFeedFolder(id, name)))}
       onDeleteFolder={deleteFolder}
@@ -1436,13 +1511,13 @@ export default function App() {
         leaveOverlay();
         openPage(url);
       }}
-      onCreate={(name, prefix) => api.createStudySite(name, prefix, NEW_SITE_PROFILE).then(refresh)}
-      onUpdate={(id, update) => api.updateStudySite(id, update).then(refresh)}
+      onCreate={(name, prefix) => commitMutation(api.createStudySite(name, prefix, NEW_SITE_PROFILE)).then(() => {})}
+      onUpdate={(id, update) => commitMutation(api.updateStudySite(id, update)).then(() => {})}
       onDelete={(id) => {
         if (siteFocus === id) {
           drawerUp();
         }
-        void api.deleteStudySite(id).then(refresh, fail);
+        void commitMutation(api.deleteStudySite(id)).catch(fail);
       }}
     />
   ) : (
@@ -1482,7 +1557,7 @@ export default function App() {
       onDescribe={(id) => openView({ kind: "organize", describing: id })}
       onSavePad={savePad}
       importantMin={importantMin}
-      onRescore={relevance?.has_profile ? (ids) => api.rescoreRelevance(ids) : undefined}
+      onRescore={relevance?.has_profile ? (ids) => commitMutation(api.rescoreRelevance(ids)) : undefined}
       noProfile={relevance != null && !relevance.has_profile}
       loaded={loaded}
       onMarkRead={() =>
@@ -1601,7 +1676,6 @@ export default function App() {
             block={tab.block}
             ask={tab.ask}
             onFeeds={() => openView({ kind: "feeds" })}
-            onChanged={refresh}
             onOpenUrl={(url) => openPage(url, undefined, undefined, "new")}
           />
         );
@@ -1610,33 +1684,21 @@ export default function App() {
           <ImportView
             tab={tab.tab ?? "urls"}
             onTab={(t) => change({ tab: t })}
-            onImported={refresh}
-            onOpen={(id) => {
-              void refresh();
-              openReader(id, undefined, "new");
-            }}
+            onOpen={(id) => openReader(id, undefined, "new")}
             groups={groupRows}
             initialGroups={scope.kind === "group" ? [scope.id] : []}
             onCreateGroup={createGroup}
           />
         );
       case "feeds":
-        return (
-          <FeedsView
-            key={tab.ask}
-            articles={articles}
-            onChanged={refreshSoon}
-            initialUrl={tab.initialUrl}
-            onShowFeed={(id) => setScope({ kind: "feed", id })}
-          />
-        );
+        return <FeedsView key={tab.ask} articles={articles} initialUrl={tab.initialUrl} onShowFeed={(id) => setScope({ kind: "feed", id })} />;
       case "organize":
         return (
           <OrganizeView
             groups={groupRows}
             onCreateGroup={createGroup}
-            onRenameGroup={(id, name) => api.renameGroup(id, name).then(refresh)}
-            onDescribeGroup={(id, description) => api.setGroupDescription(id, description).then(refresh)}
+            onRenameGroup={(id, name) => commitMutation(api.renameGroup(id, name)).then(() => {})}
+            onDescribeGroup={(id, description) => commitMutation(api.setGroupDescription(id, description)).then(() => {})}
             describing={tab.describing ?? null}
             onDescribed={() => change({ describing: null })}
             onDeleteGroup={deleteGroup}
@@ -1654,7 +1716,7 @@ export default function App() {
   const renderPane = (pane: Pane) => {
     const tab = activeTab(pane);
     if (!tab) {
-      if (!loaded) {
+      if (!IS_MAIN || !loaded) {
         return null;
       }
       if (articles.length || layout.root.kind === "split") {
@@ -1681,14 +1743,14 @@ export default function App() {
     }
     /** What both toolbars do with the article `a` (H14); `page`: asked from the Page view. */
     const articleActs = (a: ArticleRow, page: boolean): DocActions => {
-      const vAct = (task: (id: number) => Promise<unknown>) => () => void act(() => task(a.id), a.id);
+      const vAct = (task: (id: number) => Promise<Mutated<unknown>>) => () => void act(() => commitMutation(task(a.id)));
       return {
         focusMode: layout.zoomed === pane.id,
         onFocusMode: () => setLayout((l) => toggleZoom(focusLayout(l, pane.id))),
         onFavorite: () => void toggleFavorite(a),
         onToggleRead: () => void toggleRead(a),
         onAsk: () => openChat("article"),
-        onReextract: () => void runReextract(a.id, () => act(() => api.reextractArticle(a.id), a.id)),
+        onReextract: () => void runReextract(a.id, () => act(() => commitMutation(api.reextractArticle(a.id)))),
         onRender: vAct(api.renderArticle),
         onClassify: vAct(api.classifyArticle),
         onRetranslate: vAct(api.retranslateArticle),
@@ -1716,7 +1778,6 @@ export default function App() {
           saving={saving === tab.id}
           lang={pageLang}
           site={studySiteOf(sites, tab.url)}
-          onSites={() => void refresh()}
           onNavigate={(url) => openPage(url, undefined, undefined, "active", pane.id)}
           onLang={setPageLang}
           onSave={() => savePage(tab, saved ? null : saveGroup)}
@@ -1734,7 +1795,7 @@ export default function App() {
       return null;
     }
     const a = v.article;
-    const vAct = (task: (id: number) => Promise<unknown>) => () => act(() => task(a.id), a.id);
+    const vAct = (task: (id: number) => Promise<Mutated<unknown>>) => () => act(() => commitMutation(task(a.id)));
     return (
       <Reader
         key={a.id}
@@ -1753,8 +1814,8 @@ export default function App() {
         onLink={(href, nt) => openPage(href, undefined, undefined, nt ? "behind" : "active", pane.id)}
         onRetry={vAct(() => api.saveUrl(a.original_url))}
         onTranslate={vAct(api.translateArticle)}
-        onTag={(name, add) => act(() => (add ? api.addTag(a.id, name) : api.removeTag(a.id, name)), a.id)}
-        onRelevance={(score) => act(() => api.setRelevance(a.id, score), a.id)}
+        onTag={(name, add) => act(() => commitMutation(add ? api.addTag(a.id, name) : api.removeTag(a.id, name)))}
+        onRelevance={(score) => act(() => commitMutation(api.setRelevance(a.id, score)))}
         saveWordSeq={saveWordSeq}
         groups={groupRows}
         onGroup={(id, add) => groupMembers(id, [a.id], add)}
@@ -1766,10 +1827,20 @@ export default function App() {
     );
   };
 
-  const banner = error && (
+  const banner = shownError && (
     <div className="banner" role="alert">
-      <span className="grow">{t.msg(error)}</span>
-      <button className="ib" onClick={() => setError(null)} aria-label={t("common.close")}>
+      <span className="grow">{t.msg(shownError)}</span>
+      <button
+        className="ib"
+        onClick={() => {
+          if (error !== null) {
+            setError(null);
+          } else if (queryErrorText !== null) {
+            setDismissedQueryError(queryErrorText);
+          }
+        }}
+        aria-label={t("common.close")}
+      >
         ×
       </button>
     </div>
@@ -1907,7 +1978,7 @@ export default function App() {
                 confirm={t("listPane.markRead")}
                 onConfirm={() => {
                   setMarking(null);
-                  void act(() => api.markRead(marking.ids)).then(() => marking.ids.forEach((id) => viewsRef.current.has(id) && void loadView(id)));
+                  void act(() => commitMutation(api.markRead(marking.ids)));
                 }}
                 onCancel={() => setMarking(null)}
               >
@@ -1921,7 +1992,7 @@ export default function App() {
                 anchor={groupPick.el}
                 onCreate={createGroup}
                 onClose={() => setGroupPick(null)}
-                selected={groupRows.filter((g) => groupPick.ids.every((id) => articleById.get(id)?.groups.includes(g.id))).map((g) => g.id)}
+                selected={groupRows.filter((g) => groupPick.ids.every((id) => articleOf(id)?.groups.includes(g.id))).map((g) => g.id)}
                 onToggle={(g, on) => void groupMembers(g, groupPick.ids, on)}
               />
             )}
@@ -1930,8 +2001,8 @@ export default function App() {
                 tags={tags}
                 anchor={tagPick.el}
                 onClose={() => setTagPick(null)}
-                selected={tags.filter((g) => tagPick.ids.every((id) => articleById.get(id)?.tags.includes(g.name))).map((g) => g.name)}
-                onToggle={(name, on) => void actOn(tagPick.ids, (id) => (on ? api.addTag(id, name) : api.removeTag(id, name)))}
+                selected={tags.filter((g) => tagPick.ids.every((id) => articleOf(id)?.tags.includes(g.name))).map((g) => g.name)}
+                onToggle={(name, on) => void actOn(tagPick.ids, (id) => commitMutation(on ? api.addTag(id, name) : api.removeTag(id, name)))}
               />
             )}
             {titleEdit && (
@@ -1940,7 +2011,7 @@ export default function App() {
                 article={titleEdit.article}
                 anchor={titleEdit.el}
                 onClose={() => setTitleEdit(null)}
-                onSave={(title) => void act(() => api.setArticleTitle(titleEdit.article.id, title), titleEdit.article.id)}
+                onSave={(title) => void act(() => commitMutation(api.setArticleTitle(titleEdit.article.id, title)))}
               />
             )}
           </div>

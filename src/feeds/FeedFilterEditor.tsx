@@ -22,7 +22,7 @@ function ruleKey(r: FilterRule) {
 }
 
 /** The rules, length and LLM settings of one import filter: a feed's own (`feedId`) or the global defaults (null). */
-export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSaved: () => void }) {
+export function FilterEditor({ feedId }: { feedId: number | null }) {
   const t = useT();
   const queryClient = useQueryClient();
   const commitMutation = useCommitMutation();
@@ -81,7 +81,6 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
       await queryClient.refetchQueries({ queryKey: feedKeys.filter(feedId) });
       setDraft((cur) => (cur === submitted ? null : cur));
       setOfferReevaluate(true);
-      onSaved();
       return t("common.saved");
     });
   };
@@ -92,7 +91,6 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
     void run(async () => {
       const r = await commitMutation(api.reevaluateRejected(feedId));
       setOfferReevaluate(false);
-      onSaved();
       return reevaluatedText(r, t);
     });
   };
@@ -242,7 +240,7 @@ export function FilterEditor({ feedId, onSaved }: { feedId: number | null; onSav
 }
 
 /** 「除外された記事」: what a feed's filters kept out, with 取り込む and, for a rule, このルールを外す. */
-export function RejectedList({ feed, onChanged }: { feed: FeedRow; onChanged: () => void }) {
+export function RejectedList({ feed }: { feed: FeedRow }) {
   const t = useT();
   const commitMutation = useCommitMutation();
   const rejectedQuery = useQuery(feedRejectedQueryOptions(feed.id));
@@ -258,7 +256,6 @@ export function RejectedList({ feed, onChanged }: { feed: FeedRow; onChanged: ()
     } catch (e) {
       setError(String(e));
     }
-    onChanged();
   }
   const importOne = (r: RejectedEntry) =>
     run(async () => {

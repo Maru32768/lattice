@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { api, type JobIssue, type JobOverview, type JobState, type ProviderHealth } from "../api";
+import { listenBroadcast } from "../queries/events";
 import { ProviderHealthNotice } from "../settings/ProviderHealth";
 import { relTime } from "../lib/time";
 import { InfoTip } from "../ui/InfoTip";
@@ -60,7 +60,7 @@ export function JobsView({ onChanged }: { onChanged: () => void }) {
     const poll = window.setInterval(() => !document.hidden && reload(), POLL_MS);
     const shown = () => !document.hidden && reload();
     document.addEventListener("visibilitychange", shown);
-    const sub = listen("article-changed", () => {
+    const sub = listenBroadcast("data-changed", () => {
       clearTimeout(timer);
       timer = window.setTimeout(() => reload(), 1000);
     });

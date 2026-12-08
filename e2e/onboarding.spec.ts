@@ -6,7 +6,6 @@ test("the empty library explains AI defaults and data sharing, and opens provide
   await app.evaluate(
     async (ids) => {
       await window.__e2e.deleteArticles(ids);
-      await window.__e2e.emit("article-changed", 0);
     },
     ARTICLES.map((article) => article.id),
   );
@@ -34,12 +33,11 @@ test("a library read overtaken by a later one does not show the first run over t
   await expect(list(shell), "the list shows while the library is read").toBeVisible();
   await expect(list(shell).locator(".list-body"), "nothing read yet is not an empty library").toBeEmpty();
   await expect(list(shell).locator(".count")).toHaveCount(0);
-  await shell.evaluate(() => window.__e2e.emit("article-changed", 1));
-  await expect.poll(reads).toBeGreaterThan(first);
+  await shell.evaluate(() => window.__e2e.emitDataChange([{ kind: "article", id: 1 }]));
   await shell.evaluate((n) => window.__e2e.release("list_articles", n), first);
-  await shell.waitForTimeout(300);
+  await expect.poll(reads).toBeGreaterThan(first);
   const firstRun = shell.getByRole("region", { name: "最初の記事を入れる" });
-  await expect(firstRun, "the overtaken read's articles are dropped, and the later read is still out").toBeHidden();
+  await expect(firstRun, "the first-run screen never flashes while the follow-up read is still out").toBeHidden();
   await shell.evaluate(() => window.__e2e.release("list_articles"));
   await expect(list(shell).locator(".row").first()).toBeVisible();
   await expect(firstRun).toBeHidden();
@@ -53,7 +51,6 @@ async function firstRunWith(shell: Page, init: () => void) {
   await shell.evaluate(
     async (ids) => {
       await window.__e2e.deleteArticles(ids);
-      await window.__e2e.emit("article-changed", 0);
     },
     ARTICLES.map((article) => article.id),
   );

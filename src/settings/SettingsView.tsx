@@ -26,7 +26,7 @@ import "../ui/manage.css";
 import { useT } from "../i18n";
 import { BLOCKS, SECTIONS, type SettingsBlock, type SettingsSection } from "./sections";
 
-function Body({ id, onChanged, onOpenUrl, onFeeds }: { id: SettingsBlock; onChanged: () => void; onOpenUrl: (url: string) => void; onFeeds: () => void }) {
+function Body({ id, onOpenUrl, onFeeds }: { id: SettingsBlock; onOpenUrl: (url: string) => void; onFeeds: () => void }) {
   const t = useT();
   switch (id) {
     case "provider":
@@ -34,8 +34,7 @@ function Body({ id, onChanged, onOpenUrl, onFeeds }: { id: SettingsBlock; onChan
     case "translation":
       return <TranslationSettings />;
     case "profile":
-      // The library reads whether there is a profile to rate importance against.
-      return <InstructionSettings fields={["profile"]} onSaved={onChanged} />;
+      return <InstructionSettings fields={["profile"]} />;
     case "instructions":
       return (
         <>
@@ -47,14 +46,14 @@ function Body({ id, onChanged, onOpenUrl, onFeeds }: { id: SettingsBlock; onChan
     case "classify":
       return <ClassifySettings />;
     case "relevance":
-      return <RelevanceSettings onChanged={onChanged} />;
+      return <RelevanceSettings />;
     case "render":
       return <RenderSettings />;
     case "feedFilter":
       return (
         <div className="grp">
           <div className="set wide">
-            <FilterEditor feedId={null} onSaved={onChanged} />
+            <FilterEditor feedId={null} />
           </div>
           <div className="set">
             <div className="h">{t("settingsView.perFeedFilters")}</div>
@@ -103,7 +102,6 @@ export function SettingsView({
   block,
   ask,
   onFeeds,
-  onChanged,
   onOpenUrl,
 }: {
   section: SettingsSection;
@@ -113,7 +111,6 @@ export function SettingsView({
   block?: SettingsBlock;
   ask?: number;
   onFeeds: () => void;
-  onChanged: () => void;
   /** Opens a web page (release notes) in the Page view. */
   onOpenUrl: (url: string) => void;
 }) {
@@ -193,7 +190,7 @@ export function SettingsView({
             <section key={b.id} id={`stg-${b.id}`} className="stg-block">
               <h2>{t(b.title)}</h2>
               {b.lead && <p className="lead">{typeof b.lead === "function" ? b.lead(t) : t(b.lead)}</p>}
-              <Body id={b.id} onChanged={onChanged} onOpenUrl={onOpenUrl} onFeeds={onFeeds} />
+              <Body id={b.id} onOpenUrl={onOpenUrl} onFeeds={onFeeds} />
             </section>
           ))}
         </div>

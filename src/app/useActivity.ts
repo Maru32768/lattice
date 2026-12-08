@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { api, type Progress } from "../api";
+import { listenBroadcast } from "../queries/events";
 
 const POLL_MS = 10_000;
 
@@ -28,7 +28,7 @@ export function useActivity(enabled: boolean) {
     loadJobs();
     const poll = window.setInterval(loadJobs, POLL_MS);
     let jobTimer = 0;
-    const sub = listen<number>("article-changed", () => {
+    const sub = listenBroadcast("data-changed", () => {
       clearTimeout(jobTimer);
       jobTimer = window.setTimeout(loadJobs, 1000);
     });
@@ -60,9 +60,11 @@ export function useTranslations(enabled: boolean) {
     load();
     const poll = window.setInterval(load, POLL_MS);
     let timer = 0;
-    const sub = listen<number>("article-changed", () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(load, 500);
+    const sub = listenBroadcast("data-changed", (env) => {
+      if (env.changes.some((c) => c.kind === "article" || c.kind === "articles" || c.kind === "articles_deleted")) {
+        clearTimeout(timer);
+        timer = window.setTimeout(load, 500);
+      }
     });
     return () => {
       clearInterval(poll);

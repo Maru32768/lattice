@@ -351,7 +351,7 @@ impl Op {
     /// not compile until it says.
     pub fn effects(&self) -> Effects {
         let article = |id: i64| Effects { article: Some(id), ..Effects::default() };
-        // `article-changed` with no article of that id still reloads every list.
+        // `article: Some(0)` maps to a full library invalidation on `data-changed`.
         let lists = Effects { article: Some(0), ..Effects::default() };
         let feeds = Effects { feeds: true, ..lists };
         match self {

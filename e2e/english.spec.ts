@@ -112,7 +112,6 @@ test("the empty library explains AI defaults and data sharing in English", async
   await app.evaluate(
     async (ids) => {
       await window.__e2e.deleteArticles(ids);
-      await window.__e2e.emit("article-changed", 0);
     },
     ARTICLES.map((article) => article.id),
   );

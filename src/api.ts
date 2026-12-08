@@ -102,12 +102,12 @@ export const pageUrl = (a: Pick<ArticleRow, "id" | "pdf" | "original_url">) => (
 export const siteOf = (a: Pick<ArticleRow, "domain">, t: T) => a.domain || t("common.local");
 
 export const api = {
-  saveUrl: (url: string) => invoke<number>("save_url", { url }),
+  saveUrl: (url: string) => invoke<Mutated<number>>("save_url", { url }),
   /** Saves the page a browser tab (by its webview key) shows, as rendered. */
-  savePage: (tab: string) => invoke<number>("save_page", { tab }),
-  reextractArticle: (id: number) => invoke<number>("reextract_article", { id }),
+  savePage: (tab: string) => invoke<Mutated<number>>("save_page", { tab }),
+  reextractArticle: (id: number) => invoke<Mutated<number>>("reextract_article", { id }),
   /** Re-saves the article from its page as rendered in a hidden webview (background job). */
-  renderArticle: (id: number) => invoke<void>("render_article", { id }),
+  renderArticle: (id: number) => invoke<Mutated<null>>("render_article", { id }),
   autoRender: () => invoke<boolean>("get_auto_render"),
   setAutoRender: (on: boolean) => invoke<void>("set_auto_render", { on }),
   logUiError: (message: string) => invoke<void>("log_ui_error", { message }),
@@ -121,51 +121,51 @@ export const api = {
   setNetworkSettings: (settings: NetworkSettings) => invoke<void>("set_network_settings", { settings }),
   listArticles: (filter: ArticleFilter, sort?: ArticleSort) => invoke<ArticleRow[]>("list_articles", { filter, sort: sort ?? null }),
   listTags: () => invoke<TagCount[]>("list_tags"),
-  setFavorite: (id: number, favorite: boolean) => invoke<void>("set_favorite", { id, favorite }),
+  setFavorite: (id: number, favorite: boolean) => invoke<Mutated<null>>("set_favorite", { id, favorite }),
   /** A blank title goes back to the one the app found. */
-  setArticleTitle: (id: number, title: string) => invoke<void>("set_article_title", { id, title }),
-  addTag: (id: number, name: string) => invoke<void>("add_tag", { id, name }),
-  removeTag: (id: number, name: string) => invoke<void>("remove_tag", { id, name }),
+  setArticleTitle: (id: number, title: string) => invoke<Mutated<null>>("set_article_title", { id, title }),
+  addTag: (id: number, name: string) => invoke<Mutated<null>>("add_tag", { id, name }),
+  removeTag: (id: number, name: string) => invoke<Mutated<null>>("remove_tag", { id, name }),
   listGroups: () => invoke<GroupRow[]>("list_groups"),
-  createGroup: (name: string) => invoke<number>("create_group", { name }),
-  renameGroup: (id: number, name: string) => invoke<void>("rename_group", { id, name }),
+  createGroup: (name: string) => invoke<Mutated<number>>("create_group", { name }),
+  renameGroup: (id: number, name: string) => invoke<Mutated<null>>("rename_group", { id, name }),
   /** A blank description removes it. */
-  setGroupDescription: (id: number, description: string) => invoke<void>("set_group_description", { id, description }),
+  setGroupDescription: (id: number, description: string) => invoke<Mutated<null>>("set_group_description", { id, description }),
   /** The group's articles stay in the library. */
-  deleteGroup: (id: number) => invoke<void>("delete_group", { id }),
-  groupAdd: (id: number, articles: number[]) => invoke<void>("group_add", { id, articles }),
-  groupRemove: (id: number, articles: number[]) => invoke<void>("group_remove", { id, articles }),
-  setArticleKind: (id: number, kind: ArticleKind) => invoke<void>("set_article_kind", { id, kind }),
+  deleteGroup: (id: number) => invoke<Mutated<null>>("delete_group", { id }),
+  groupAdd: (id: number, articles: number[]) => invoke<Mutated<null>>("group_add", { id, articles }),
+  groupRemove: (id: number, articles: number[]) => invoke<Mutated<null>>("group_remove", { id, articles }),
+  setArticleKind: (id: number, kind: ArticleKind) => invoke<Mutated<null>>("set_article_kind", { id, kind }),
   /** Archives inbox entries left alone longer than the setting; returns how many moved. */
-  archiveStaleInbox: () => invoke<number>("archive_stale_inbox"),
+  archiveStaleInbox: () => invoke<Mutated<number>>("archive_stale_inbox"),
   listStudySites: () => invoke<StudySiteRow[]>("list_study_sites"),
   getStudySite: (id: number) => invoke<StudySiteRow>("get_study_site", { id }),
-  createStudySite: (name: string, urlPrefix: string, profile: StudySiteProfile) => invoke<number>("create_study_site", { name, urlPrefix, profile }),
+  createStudySite: (name: string, urlPrefix: string, profile: StudySiteProfile) => invoke<Mutated<number>>("create_study_site", { name, urlPrefix, profile }),
   /** Fields left out stay. */
-  updateStudySite: (id: number, update: StudySiteUpdate) => invoke<void>("update_study_site", { id, update }),
+  updateStudySite: (id: number, update: StudySiteUpdate) => invoke<Mutated<null>>("update_study_site", { id, update }),
   /** The site's pages stay, unlinked. */
-  deleteStudySite: (id: number) => invoke<void>("delete_study_site", { id }),
+  deleteStudySite: (id: number) => invoke<Mutated<null>>("delete_study_site", { id }),
   /** "Continue from here"; null clears it. */
-  setStudySiteResume: (id: number, url: string | null) => invoke<void>("set_study_site_resume", { id, url }),
+  setStudySiteResume: (id: number, url: string | null) => invoke<Mutated<null>>("set_study_site_resume", { id, url }),
   /** The page last read; never moves the resume point. */
-  recordStudySiteVisit: (id: number, url: string) => invoke<void>("record_study_site_visit", { id, url }),
+  recordStudySiteVisit: (id: number, url: string) => invoke<Mutated<null>>("record_study_site_visit", { id, url }),
   /** Keeps a page read on a study site from its DOM; returns the article id. */
-  saveSitePage: (input: SaveSitePageInput) => invoke<number>("save_site_page", { input }),
+  saveSitePage: (input: SaveSitePageInput) => invoke<Mutated<number>>("save_site_page", { input }),
   /** Keeps the study site's page open in the tab from the DOM it shows, and records the visit. */
-  captureSitePage: (tab: string, studySiteId: number) => invoke<number>("capture_site_page", { tab, studySiteId }),
+  captureSitePage: (tab: string, studySiteId: number) => invoke<Mutated<number>>("capture_site_page", { tab, studySiteId }),
   listWorkbenches: () => invoke<WorkbenchRow[]>("list_workbenches"),
   getWorkbench: (id: number) => invoke<WorkbenchRow>("get_workbench", { id }),
-  createWorkbench: (name: string) => invoke<number>("create_workbench", { name }),
-  renameWorkbench: (id: number, name: string) => invoke<void>("rename_workbench", { id, name }),
-  setWorkbenchDescription: (id: number, description: string) => invoke<void>("set_workbench_description", { id, description }),
-  setWorkbenchLayout: (id: number, layout: string | null) => invoke<void>("set_workbench_layout", { id, layout }),
+  createWorkbench: (name: string) => invoke<Mutated<number>>("create_workbench", { name }),
+  renameWorkbench: (id: number, name: string) => invoke<Mutated<null>>("rename_workbench", { id, name }),
+  setWorkbenchDescription: (id: number, description: string) => invoke<Mutated<null>>("set_workbench_description", { id, description }),
+  setWorkbenchLayout: (id: number, layout: string | null) => invoke<Mutated<null>>("set_workbench_layout", { id, layout }),
   /** Saves the pad written from `revision`, unless a newer save landed (`newer`). */
-  setWorkbenchPad: (id: number, body: string, revision: number) => invoke<PadSave>("set_workbench_pad", { id, body, revision }),
-  appendWorkbenchPad: (id: number, text: string) => invoke<Pad>("append_workbench_pad", { id, text }),
+  setWorkbenchPad: (id: number, body: string, revision: number) => invoke<Mutated<PadSave>>("set_workbench_pad", { id, body, revision }),
+  appendWorkbenchPad: (id: number, text: string) => invoke<Mutated<Pad>>("append_workbench_pad", { id, text }),
   /** The desk's articles stay in the library; the scratch desk is refused. */
-  deleteWorkbench: (id: number) => invoke<void>("delete_workbench", { id }),
-  workbenchAddArticles: (id: number, articles: number[]) => invoke<void>("workbench_add_articles", { id, articles }),
-  workbenchRemoveArticles: (id: number, articles: number[]) => invoke<void>("workbench_remove_articles", { id, articles }),
+  deleteWorkbench: (id: number) => invoke<Mutated<null>>("delete_workbench", { id }),
+  workbenchAddArticles: (id: number, articles: number[]) => invoke<Mutated<null>>("workbench_add_articles", { id, articles }),
+  workbenchRemoveArticles: (id: number, articles: number[]) => invoke<Mutated<null>>("workbench_remove_articles", { id, articles }),
   listConcepts: () => invoke<ConceptRow[]>("list_concepts"),
   getConcept: (id: number) => invoke<ConceptRow>("get_concept", { id }),
   createConcept: (input: ConceptInput) => invoke<number>("create_concept", { input }),
@@ -176,15 +176,15 @@ export const api = {
   recordConceptEncounter: (id: number, recalled: boolean) => invoke<ConceptRow>("record_concept_encounter", { id, recalled }),
   getArticle: (id: number) => invoke<ArticleView | null>("get_article", { id }),
   /** Removes the article with its HTML, blocks, translations only it uses, summaries, images and jobs. */
-  deleteArticles: (ids: number[]) => invoke<number>("delete_articles", { ids }),
-  translateArticle: (id: number) => invoke<void>("translate_article", { id }),
+  deleteArticles: (ids: number[]) => invoke<Mutated<number>>("delete_articles", { ids }),
+  translateArticle: (id: number) => invoke<Mutated<null>>("translate_article", { id }),
   /** Articles with a translate job queued or running, for the list's label. */
   translationStatus: () => invoke<Progress[]>("translation_status"),
   /** Drops the article's translations for its current target and translates every block again. */
-  retranslateArticle: (id: number) => invoke<void>("translate_article", { id, fresh: true }),
+  retranslateArticle: (id: number) => invoke<Mutated<null>>("translate_article", { id, fresh: true }),
   /** `on`: automatic translation of this article is off, and what it has queued or running is taken back. */
-  setTranslateManual: (id: number, on: boolean) => invoke<void>("set_translate_manual", { id, on }),
-  summarizeArticle: (id: number) => invoke<void>("summarize_article", { id }),
+  setTranslateManual: (id: number, on: boolean) => invoke<Mutated<null>>("set_translate_manual", { id, on }),
+  summarizeArticle: (id: number) => invoke<Mutated<null>>("summarize_article", { id }),
   syncToken: () => invoke<SyncToken>("sync_token"),
   vocabAdd: (capture: VocabCapture) => invoke<Mutated<VocabAdded>>("vocab_add", { capture }),
   vocabList: () => invoke<VocabEntry[]>("vocab_list"),
@@ -242,8 +242,8 @@ export const api = {
   setChatBudget: (budget: ChatBudget) => invoke<void>("set_chat_budget", { budget }),
   autoSummarize: () => invoke<AutoSummarize>("get_auto_summarize"),
   setAutoSummarize: (mode: AutoSummarize) => invoke<void>("set_auto_summarize", { mode }),
-  setRead: (id: number, read: boolean) => invoke<void>("set_read", { id, read }),
-  markRead: (ids: number[]) => invoke<number>("mark_read", { ids }),
+  setRead: (id: number, read: boolean) => invoke<Mutated<null>>("set_read", { id, read }),
+  markRead: (ids: number[]) => invoke<Mutated<number>>("mark_read", { ids }),
   dbPath: () => invoke<string>("db_path"),
   settings: () => invoke<Settings>("get_settings"),
   llmSettings: () => invoke<LlmSettings>("get_llm_settings"),
@@ -263,17 +263,17 @@ export const api = {
   setDataDir: (copy: boolean) => invoke<string>("set_data_dir", { copy }),
   restart: () => invoke<void>("restart_app"),
   setBackupKeep: (keep: number) => invoke<void>("set_backup_keep", { keep }),
-  importUrls: (text: string) => invoke<ImportSummary>("import_urls", { text }),
+  importUrls: (text: string) => invoke<Mutated<ImportSummary>>("import_urls", { text }),
   /** Imports Markdown as an article; the same text again returns the existing one. `name`: the file it came from, dropped or pasted. */
-  importMarkdown: (text: string, name?: string, manual = false) => invoke<number>("import_markdown", { text, name, manual }),
+  importMarkdown: (text: string, name?: string, manual = false) => invoke<Mutated<number>>("import_markdown", { text, name, manual }),
   /** Opens a file dialog (in the backend); null when cancelled. */
-  importMarkdownFile: (manual = false) => invoke<number | null>("import_markdown_file", { manual }),
+  importMarkdownFile: (manual = false) => invoke<Mutated<number | null>>("import_markdown_file", { manual }),
   /** A PDF picked, dropped or pasted: the raw bytes as the body, the name in a header (headers are ASCII). */
   importPdfBytes: (bytes: Uint8Array, name: string, manual = false) =>
-    invoke<number>("import_pdf_bytes", bytes, { headers: { "x-file-name": encodeURIComponent(name), "x-translate-manual": String(manual) } }),
+    invoke<Mutated<number>>("import_pdf_bytes", bytes, { headers: { "x-file-name": encodeURIComponent(name), "x-translate-manual": String(manual) } }),
   /** An EPUB, sent as a PDF is. */
   importEpubBytes: (bytes: Uint8Array, name: string, manual = false) =>
-    invoke<number>("import_epub_bytes", bytes, { headers: { "x-file-name": encodeURIComponent(name), "x-translate-manual": String(manual) } }),
+    invoke<Mutated<number>>("import_epub_bytes", bytes, { headers: { "x-file-name": encodeURIComponent(name), "x-translate-manual": String(manual) } }),
   /** The unread count for the taskbar badge (shown unless switched off). */
   setUnreadBadge: (count: number) => invoke<void>("set_unread_badge", { count }),
   taskbarBadge: () => invoke<boolean>("get_taskbar_badge"),
@@ -297,7 +297,7 @@ export const api = {
   setArticleNote: (id: number, body: string, revision: number) => invoke<NoteSave>("set_article_note", { id, body, revision }),
   /** `text` after the memo as stored, a blank line between; `note-changed` follows. */
   appendArticleNote: (id: number, text: string) => invoke<Note>("append_article_note", { id, text }),
-  setRelevance: (id: number, score: number | null) => invoke<void>("set_relevance", { id, score }),
+  setRelevance: (id: number, score: number | null) => invoke<Mutated<null>>("set_relevance", { id, score }),
   /** 翻訳エンジン and the local translation server's URL. */
   translateEngine: () => invoke<EngineSettings>("get_translate_engine"),
   /** Resolves to the URL as stored, without a trailing / or /v1. */
@@ -324,15 +324,15 @@ export const api = {
   translationPrompt: () => invoke<string>("get_translation_prompt"),
   customInstructions: () => invoke<CustomInstructions>("get_custom_instructions"),
   setCustomInstructions: (settings: CustomInstructions) => invoke<void>("set_custom_instructions", { settings }),
-  classifyArticle: (id: number) => invoke<void>("classify_article", { id }),
-  classifyUnclassified: () => invoke<number>("classify_unclassified"),
+  classifyArticle: (id: number) => invoke<Mutated<null>>("classify_article", { id }),
+  classifyUnclassified: () => invoke<Mutated<number>>("classify_unclassified"),
   autoClassify: () => invoke<boolean>("get_auto_classify"),
   setAutoClassify: (on: boolean) => invoke<void>("set_auto_classify", { on }),
   relevanceStatus: () => invoke<RelevanceStatus>("relevance_status"),
-  setAutoRelevance: (on: boolean) => invoke<void>("set_auto_relevance", { on }),
-  setRelevanceThreshold: (min: number) => invoke<void>("set_relevance_threshold", { min }),
+  setAutoRelevance: (on: boolean) => invoke<Mutated<null>>("set_auto_relevance", { on }),
+  setRelevanceThreshold: (min: number) => invoke<Mutated<null>>("set_relevance_threshold", { min }),
   /** The given articles, or (null) every article whose score is missing or stale. Returns how many were queued. */
-  rescoreRelevance: (ids: number[] | null) => invoke<number>("rescore_relevance", { ids }),
+  rescoreRelevance: (ids: number[] | null) => invoke<Mutated<number>>("rescore_relevance", { ids }),
   listFeeds: () => invoke<FeedRow[]>("list_feeds"),
   /** `folder` puts the feed in it, new or already subscribed. */
   addFeed: (url: string, folder: number | null = null) => invoke<Mutated<number>>("add_feed", { url, folder }),

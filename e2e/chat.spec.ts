@@ -239,7 +239,6 @@ test("in the chat scope the mouse moves the highlight but never the list, nor ta
   await app.evaluate(async (id) => {
     const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
     await Promise.all(Array.from({ length: 200 }, (_, i) => invoke("add_tag", { id, name: `zz-${String(i).padStart(4, "0")}` })));
-    await window.__e2e.emit("article-changed", id);
   }, id);
   await app.locator(".rail").getByRole("button", { name: "対話" }).click();
   await openScopeUntil(app, async () => expect(await setSize(app)).toBeGreaterThan(200));
@@ -282,7 +281,6 @@ test("an open scope list holds still while the library changes, and lists the ch
         for (const id of ids) {
           await invoke("add_tag", { id, name });
         }
-        await window.__e2e.emit("article-changed", ids[0]);
       },
       { ids, name },
     );
@@ -348,7 +346,6 @@ test("a scope picked from the open list after it left the library is the one the
       async ({ cmd, id }) => {
         const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
         await invoke(cmd, { id, name: "solo" });
-        await window.__e2e.emit("article-changed", id);
       },
       { cmd, id },
     );
@@ -434,7 +431,6 @@ test("the chat scope lists thousands of tags while drawing only the ones in view
   const last = await app.evaluate(async (id) => {
     const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
     await Promise.all(Array.from({ length: 2000 }, (_, i) => invoke("add_tag", { id, name: `zz-${String(i).padStart(4, "0")}` })));
-    await window.__e2e.emit("article-changed", id);
     return ((await invoke("list_tags")) as { name: string }[]).at(-1)!.name;
   }, id);
   await app.locator(".rail").getByRole("button", { name: "対話" }).click();

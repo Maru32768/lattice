@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { SetRow, Switch } from "../ui/SetRow";
 import { api } from "../api";
+import { useCommitMutation } from "../queries/provider";
 import { useT } from "../i18n";
 
 export function ClassifySettings() {
   const t = useT();
+  const commitMutation = useCommitMutation();
   const [on, setOn] = useState(true);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +31,7 @@ export function ClassifySettings() {
   async function classifyAll() {
     setError(null);
     try {
-      setStatus(t("classifySettings.queued", { x: await api.classifyUnclassified() }));
+      setStatus(t("classifySettings.queued", { x: await commitMutation(api.classifyUnclassified()) }));
     } catch (e) {
       setError(String(e));
     }

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { api, browser, isPdfPage, type ArticleView } from "../api";
 import { forgetOpened } from "../browser/BrowserView";
@@ -21,41 +22,59 @@ import {
   type Tab,
 } from "../layout/layout";
 import { useLatest } from "../lib/useLatest";
+import { articleViewQueryOptions } from "../queries/library";
 import { forgetTabPlace, readingPlaces } from "../reader/useReadingPlace";
 import { STORAGE } from "./host";
 
 /** The documents: the pane tree with its tabs, the article views its Reader and saved Page tabs show, and the pages' webviews. */
-export function useDocuments(fail: (e: unknown) => void) {
+export function useDocuments() {
   const [layout, setLayout] = useState<Workspace>(() => loadLayout(STORAGE));
   useEffect(() => {
     saveLayout(layout, STORAGE);
   }, [layout]);
   const layoutRef = useLatest(layout);
-  /** Article views of the open Reader tabs, by article id. */
-  const [views, setViews] = useState<Map<number, ArticleView>>(() => new Map());
+
+  // Reader tabs and saved Page tabs (their summary, H13) subscribe to their per-article queries.
+  const readerIds = useMemo(
+    () => [...new Set(allTabs(layout).flatMap((t) => (t.kind === "reader" ? [t.articleId] : t.kind === "page" && t.saved != null ? [t.saved] : [])))],
+    [layout],
+  );
+  const viewQueries = useQueries({
+    queries: readerIds.map((id) => articleViewQueryOptions(id)),
+  });
+
+  const views = new Map<number, ArticleView>();
+  const goneIds: number[] = [];
+  let viewError: Error | null = null;
+  for (const [i, id] of readerIds.entries()) {
+    const q = viewQueries[i];
+    if (q?.data) {
+      views.set(id, q.data);
+    } else if (q?.isFetched && q.data === null && !q.isFetching) {
+      goneIds.push(id);
+    }
+    if (viewError === null && q?.error != null) {
+      viewError = q.error;
+    }
+  }
   const viewsRef = useLatest(views);
 
-  /** Grows with each read per article: an older one that lands last must not replace a newer view. */
-  const viewSeq = useRef(new Map<number, number>());
-  const loadView = (id: number) => {
-    const seq = (viewSeq.current.get(id) ?? 0) + 1;
-    viewSeq.current.set(id, seq);
-    return api
-      .getArticle(id)
-      .then((v) => {
-        if (seq !== viewSeq.current.get(id)) {
-          return;
-        }
-        if (v) {
-          setViews((m) => new Map(m).set(id, v));
-        }
-        // Gone from the library (deleted elsewhere): its tabs go too.
-        else {
-          setLayout((l) => closeWhere(l, (t) => t.kind === "reader" && t.articleId === id));
-        }
-      })
-      .catch(fail);
-  };
+  // Gone from the library (deleted here or in another window): close Reader tabs and clear Page saved badges.
+  const goneKey = goneIds.join(",");
+  const [closedGoneKey, setClosedGoneKey] = useState("");
+  if (goneKey !== closedGoneKey) {
+    setClosedGoneKey(goneKey);
+    if (goneKey) {
+      const gone = new Set(goneIds);
+      setLayout((l) => {
+        const kept = closeWhere(l, (t) => t.kind === "reader" && gone.has(t.articleId));
+        return allTabs(kept)
+          .filter((t) => t.kind === "page" && t.saved != null && gone.has(t.saved))
+          .reduce((acc, t) => update(acc, t.id, { saved: null }), kept);
+      });
+    }
+  }
+
   /** Each Page tab's last lookup that answered for the page it was still at. */
   const savedFor = useRef(new Map<Id, { url: string; saved: number | null }>());
   /** Whether the page a tab shows is in the Index. */
@@ -80,23 +99,6 @@ export function useDocuments(fail: (e: unknown) => void) {
       return t ? f(l, t) : l;
     });
 
-  // A translate job reports every saved batch: reload an open article at most once per 500 ms, as the
-  // library throttles its list (user actions reload their article directly).
-  const reloadTimers = useRef(new Map<number, number>());
-  const onArticleChanged = useEffectEvent((id: number) => {
-    if (!views.has(id) || reloadTimers.current.has(id)) {
-      return;
-    }
-    reloadTimers.current.set(
-      id,
-      window.setTimeout(() => {
-        reloadTimers.current.delete(id);
-        if (viewsRef.current.has(id)) {
-          void loadView(id);
-        }
-      }, 500),
-    );
-  });
   const onBrowserPage = useEffectEvent((p: { tab: string; url: string; loading: boolean; can_go_back: boolean; can_go_forward: boolean }) => {
     const { tab, url, loading, can_go_back: canGoBack, can_go_forward: canGoForward } = p;
     onPage(tab, (l, t) => navigated(l, t.id, { url, loading, canGoBack, canGoForward }));
@@ -122,7 +124,6 @@ export function useDocuments(fail: (e: unknown) => void) {
   const onNewTab = useEffectEvent((p: { tab: string; url: string }) => onPage(p.tab, (l, t) => openBehind(l, { kind: "page", url: p.url }, t.id)));
   useEffect(() => {
     const subs = [
-      listen<number>("article-changed", (e) => onArticleChanged(e.payload)),
       listen<{ tab: string; url: string; loading: boolean; can_go_back: boolean; can_go_forward: boolean }>("browser-page", (e) => onBrowserPage(e.payload)),
       listen<{ tab: string; done: number; total: number }>("browser-translate", ({ payload: p }) =>
         setLayout((l) => {
@@ -142,26 +143,6 @@ export function useDocuments(fail: (e: unknown) => void) {
     ];
     return () => subs.forEach((s) => void s.then((f) => f()));
   }, []);
-
-  // Reader tabs and saved Page tabs (their summary, H13) need their article views; views of closed tabs are dropped.
-  const readerIds = useMemo(
-    () => [...new Set(allTabs(layout).flatMap((t) => (t.kind === "reader" ? [t.articleId] : t.kind === "page" && t.saved != null ? [t.saved] : [])))],
-    [layout],
-  );
-  const readerKey = readerIds.join(",");
-  const [viewsFor, setViewsFor] = useState(readerKey);
-  if (viewsFor !== readerKey) {
-    setViewsFor(readerKey);
-    setViews((m) => ([...m.keys()].every((id) => readerIds.includes(id)) ? m : new Map([...m].filter(([id]) => readerIds.includes(id)))));
-  }
-  const loadMissing = useEffectEvent((ids: number[]) => {
-    for (const id of ids) {
-      if (!views.has(id)) {
-        void loadView(id);
-      }
-    }
-  });
-  useEffect(() => loadMissing(readerKey ? readerKey.split(",").map(Number) : []), [readerKey]);
 
   // The article in front in each pane: the backend's reserved job slot translates it before the queue.
   const onScreenKey = [
@@ -203,5 +184,5 @@ export function useDocuments(fail: (e: unknown) => void) {
     forgetOpened(t.key);
   }
 
-  return { layout, setLayout, layoutRef, views, setViews, viewsRef, loadView, refreshSaved, forgetPage };
+  return { layout, setLayout, layoutRef, views, viewsRef, viewError, refreshSaved, forgetPage };
 }

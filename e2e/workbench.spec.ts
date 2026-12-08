@@ -149,7 +149,6 @@ test("Vim: the Pad tab takes a pad saved elsewhere while nothing is written, and
   await expect(editor).toBeVisible();
 
   await invoke(shell, "set_workbench_pad", { id: MVCC, body: "theirs", revision: 1 });
-  await shell.evaluate(() => window.__e2e.emit("article-changed", 0));
   await expect(editor).toHaveText("theirs");
 
   await editor.focus();

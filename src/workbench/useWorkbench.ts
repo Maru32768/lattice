@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { api, type WorkbenchRow } from "../api";
 import { parseDesk, serialize, type Workspace } from "../layout/layout";
+import { useCommitMutation } from "../queries/provider";
 
 /** The main window's workbench, to come back to after a restart. */
 const ACTIVE_KEY = "lattice.workbench";
@@ -35,6 +36,7 @@ export function useWorkbench({
   setLayout: (l: Workspace) => void;
   fail: (e: unknown) => void;
 }) {
+  const commitMutation = useCommitMutation();
   const [chosen, setChosen] = useState(() => (on ? storedId() : null));
   const scratch = desks.find((d) => d.is_scratch);
   const known = chosen != null && desks.some((d) => d.id === chosen);
@@ -60,11 +62,11 @@ export function useWorkbench({
     const id = active;
     timer.current = window.setTimeout(
       // A desk deleted meanwhile refuses it; the window's own copy (localStorage) is what matters until then.
-      () => void api.setWorkbenchLayout(id, json).catch(() => {}),
+      () => void commitMutation(api.setWorkbenchLayout(id, json)).catch(() => {}),
       SAVE_MS,
     );
     return () => clearTimeout(timer.current);
-  }, [on, active, json]);
+  }, [on, active, json, commitMutation]);
 
   /** Counts switches: only the last one asked puts its layout on screen. */
   const seq = useRef(0);
@@ -75,7 +77,7 @@ export function useWorkbench({
     const stored = serialize(layoutRef.current);
     // Stored before the next desk is read, so switching straight back finds this layout.
     if (current != null) {
-      await api.setWorkbenchLayout(current, stored);
+      await commitMutation(api.setWorkbenchLayout(current, stored));
     }
     const desk = await api.getWorkbench(next);
     if (n === seq.current) {
@@ -83,7 +85,7 @@ export function useWorkbench({
       // Changed while the next desk was read: the save that change set off was just cleared.
       const latest = serialize(layoutRef.current);
       if (current != null && latest !== stored) {
-        api.setWorkbenchLayout(current, latest).catch(fail);
+        commitMutation(api.setWorkbenchLayout(current, latest)).catch(fail);
       }
       setLayout(parseDesk(desk.layout_json));
       setChosen(next);

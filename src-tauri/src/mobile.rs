@@ -86,7 +86,6 @@ fn base_url(s: &MobileSettings) -> Option<String> {
 pub(crate) fn on_applied(handle: &AppHandle, effects: &Effects) {
     let app = handle.state::<App>();
     if let Some(id) = effects.article {
-        let _ = handle.emit("article-changed", id);
         // `article: Some(0)` stands for the lists, a study site among them, whose profile its open pages take.
         if id == 0
             && let Err(e) = lattice_core::study_sites::list(&app.store).and_then(|s| handle.state::<crate::browser::Browser>().set_study_sites(handle, s))

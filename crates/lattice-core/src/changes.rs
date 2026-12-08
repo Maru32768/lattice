@@ -9,7 +9,7 @@ use ts_rs::TS;
 pub const DATA_CHANGED_EVENT: &str = "data-changed";
 
 /// Semantic domain change carried in responses and events.
-/// Future slices (1c–1d) extend this enum with articles, settings, etc.
+/// Future slices (1d) extend this enum with operational settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export)]
@@ -18,6 +18,14 @@ pub enum DataChange {
     Feeds,
     FeedFolders,
     FeedIcon { id: i64 },
+    Article { id: i64 },
+    Articles,
+    ArticlesDeleted { ids: Vec<i64> },
+    Tags,
+    Groups,
+    Workbenches,
+    StudySites,
+    Relevance,
 }
 
 /// Monotonic version token for missed-event recovery (design-review §44 D2).
@@ -94,6 +102,14 @@ mod tests {
     fn effects_maps_migrated_flags_to_data_changes() {
         assert_eq!(Effects::default().to_data_changes(), vec![]);
         assert_eq!(Effects { vocab: true, ..Effects::default() }.to_data_changes(), vec![DataChange::Vocab]);
-        assert_eq!(Effects { feeds: true, ..Effects::default() }.to_data_changes(), vec![DataChange::Feeds, DataChange::FeedFolders]);
+        assert_eq!(Effects { feeds: true, ..Effects::default() }.to_data_changes(), vec![DataChange::Feeds, DataChange::FeedFolders, DataChange::Articles]);
+        assert_eq!(
+            Effects { article: Some(7), ..Effects::default() }.to_data_changes(),
+            vec![DataChange::Article { id: 7 }, DataChange::Tags, DataChange::Groups, DataChange::Workbenches]
+        );
+        assert_eq!(
+            Effects { article: Some(0), ..Effects::default() }.to_data_changes(),
+            vec![DataChange::Articles, DataChange::Tags, DataChange::Groups, DataChange::Workbenches, DataChange::StudySites, DataChange::Relevance,]
+        );
     }
 }

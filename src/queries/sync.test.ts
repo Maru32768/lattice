@@ -6,6 +6,7 @@ import { QueryObserver } from "@tanstack/react-query";
 import { createQueryClient } from "./client.ts";
 import { ChangeCoordinator } from "./sync.ts";
 import { feedKeys } from "./feeds.ts";
+import { libraryKeys } from "./library.ts";
 import { vocabKeys } from "./vocab.ts";
 import type { ChangeEnvelope, DataChange, SyncToken } from "../bindings/index.ts";
 
@@ -437,4 +438,63 @@ test("feed_icon changes notify the icon callback once and reconcile clears all f
   assert.deepEqual(seen, [7, null]);
 
   coord.dispose();
+});
+
+test("library dispatch scopes single-article and deletion changes without refetching unrelated open articles", async () => {
+  const qc = createQueryClient();
+  const counts = { list: 0, a1: 0, a2: 0, tags: 0, groups: 0, workbenches: 0, sites: 0, relevance: 0 };
+  const observe = (queryKey: readonly unknown[], field: keyof typeof counts) =>
+    new QueryObserver(qc, {
+      queryKey,
+      queryFn: () => {
+        counts[field] += 1;
+        return Promise.resolve([`${field}:${counts[field]}`]);
+      },
+    }).subscribe(() => {});
+
+  const unsubs = [
+    observe(libraryKeys.articles("saved_desc"), "list"),
+    observe(libraryKeys.article(1), "a1"),
+    observe(libraryKeys.article(2), "a2"),
+    observe(libraryKeys.tags(), "tags"),
+    observe(libraryKeys.groups(), "groups"),
+    observe(libraryKeys.workbenches(), "workbenches"),
+    observe(libraryKeys.studySites(), "sites"),
+    observe(libraryKeys.relevance(), "relevance"),
+  ];
+  await new Promise((r) => setTimeout(r, 20));
+  for (const k of Object.keys(counts) as (keyof typeof counts)[]) {
+    counts[k] = 0;
+  }
+
+  const coord = new ChangeCoordinator(qc, { coalesceMs: 0 });
+  coord.seedToken({ data_version: 1, seq: 0 });
+
+  // Single-article change invalidates the list and ONLY article 1, leaving article 2 untouched.
+  coord.applyChange(envelope(1, [{ kind: "article", id: 1 }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { list: 1, a1: 1, a2: 0, tags: 0, groups: 0, workbenches: 0, sites: 0, relevance: 0 });
+
+  // Tag change on article 1 invalidates list, article 1, and tags.
+  coord.applyChange(envelope(2, [{ kind: "article", id: 1 }, { kind: "tags" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { list: 2, a1: 2, a2: 0, tags: 1, groups: 0, workbenches: 0, sites: 0, relevance: 0 });
+
+  // Deletion of article 2 invalidates list and article 2, leaving article 1 untouched.
+  coord.applyChange(
+    envelope(3, [{ kind: "articles_deleted", ids: [2] }, { kind: "groups" }, { kind: "workbenches" }, { kind: "study_sites" }, { kind: "relevance" }]),
+    {
+      immediate: true,
+    },
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { list: 3, a1: 2, a2: 1, tags: 1, groups: 1, workbenches: 1, sites: 1, relevance: 1 });
+
+  // Bulk `articles` invalidates the list and all open article detail views.
+  coord.applyChange(envelope(4, [{ kind: "articles" }]), { immediate: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(counts, { list: 4, a1: 3, a2: 2, tags: 1, groups: 1, workbenches: 1, sites: 1, relevance: 1 });
+
+  coord.dispose();
+  unsubs.forEach((u) => u());
 });

@@ -177,9 +177,7 @@ test("a group deleted and made again by an agent, seen in one refresh, starts bl
   await screen(app)
     .getByRole("textbox", { name: `${last.name}の説明` })
     .fill("古い説明");
-  await invoke(app, "delete_group", { id: last.id });
-  await invoke(app, "create_group", { name: "新規" });
-  await app.evaluate(() => window.__e2e.emit("article-changed", 0));
+  await Promise.all([invoke(app, "delete_group", { id: last.id }), invoke(app, "create_group", { name: "新規" })]);
   await toRoot(app);
   await expect(navItem(app, "新規")).toBeVisible();
   expect(

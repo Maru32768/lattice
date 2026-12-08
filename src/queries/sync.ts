@@ -2,6 +2,7 @@
 import { hashKey, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import type { ChangeEnvelope, DataChange, SyncToken } from "../bindings/index.ts";
 import { feedKeys } from "./feeds.ts";
+import { libraryKeys } from "./library.ts";
 import { vocabKeys } from "./vocab.ts";
 
 export interface ChangeDispatch {
@@ -20,11 +21,27 @@ function resolveChange(change: DataChange, onFeedIconChanged?: (id: number | nul
       return { invalidate: [feedKeys.folders()] };
     case "feed_icon":
       return { invalidate: [], patch: () => onFeedIconChanged?.(change.id) };
+    case "article":
+      return { invalidate: [libraryKeys.articlesAll(), libraryKeys.article(change.id)] };
+    case "articles":
+      return { invalidate: [libraryKeys.articlesAll(), libraryKeys.articleAll()] };
+    case "articles_deleted":
+      return { invalidate: [libraryKeys.articlesAll(), ...change.ids.map((id) => libraryKeys.article(id))] };
+    case "tags":
+      return { invalidate: [libraryKeys.tags()] };
+    case "groups":
+      return { invalidate: [libraryKeys.groups()] };
+    case "workbenches":
+      return { invalidate: [libraryKeys.workbenches()] };
+    case "study_sites":
+      return { invalidate: [libraryKeys.studySites()] };
+    case "relevance":
+      return { invalidate: [libraryKeys.relevance()] };
   }
 }
 
 /** Top-level managed query key prefixes invalidated on external-process drift or missed-event reconciliation. */
-const ALL_MANAGED_KEYS: readonly QueryKey[] = [vocabKeys.all, feedKeys.all];
+const ALL_MANAGED_KEYS: readonly QueryKey[] = [vocabKeys.all, feedKeys.all, libraryKeys.all];
 const MAX_SEEN_TOKENS = 512;
 
 export interface ChangeCoordinatorOptions {
