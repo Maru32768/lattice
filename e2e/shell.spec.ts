@@ -224,10 +224,11 @@ async function tools(app: Page) {
 
 test("the Reader and the Page toolbars carry the same article actions in the same order (H14)", async ({ app }) => {
   await list(app).locator(".row", { hasText: snapshot.title! }).click();
+  await expect(app.locator(".docbar .docbar-r").getByRole("button", { name: "未読に戻す(m)" })).toBeVisible();
   const reader = await tools(app);
   await openPage(app, snapshot.title!);
   const page = await tools(app);
-  expect(reader.buttons).toEqual(["お気に入り(s)", "既読にする(m)", "質問", "サイドパネル", "フォーカスモード(Ctrl A › z)", expect.stringMatching(/^その他/)]);
+  expect(reader.buttons).toEqual(["お気に入り(s)", "未読に戻す(m)", "質問", "サイドパネル", "フォーカスモード(Ctrl A › z)", expect.stringMatching(/^その他/)]);
   expect(page.buttons).toEqual(reader.buttons);
   expect(reader.items[1]).toBe("描画して取り込み直す");
   expect(page.items[1]).toBe("表示中のページで取り込み直す");

@@ -1,21 +1,10 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { api, type WorkbenchRow } from "../api";
 import { fireAndForget } from "../lib/fireAndForget";
 import { parseDesk, serialize, type Workspace } from "../layout/layout";
 import { useCommitMutation } from "../queries/provider";
 
-/** The main window's workbench, to come back to after a restart. */
-const ACTIVE_KEY = "lattice.workbench";
 const SAVE_MS = 800;
-
-function storedId(): number | null {
-  try {
-    const v = Number(localStorage.getItem(ACTIVE_KEY));
-    return Number.isInteger(v) && v > 0 ? v : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * The workbench whose tabs and panes the main window shows (design-review §43): its layout is stored with it as it
@@ -23,6 +12,8 @@ function storedId(): number | null {
  */
 export function useWorkbench({
   on,
+  chosen,
+  setChosen,
   desks,
   layout,
   layoutRef,
@@ -30,6 +21,9 @@ export function useWorkbench({
   fail,
 }: {
   on: boolean;
+  /** Selected workbench id owned by the main drawer store (null before first pick). */
+  chosen: number | null;
+  setChosen: (id: number | null) => void;
   /** Empty until the library loads; the scratch desk is always among them then. */
   desks: WorkbenchRow[];
   layout: Workspace;
@@ -38,21 +32,16 @@ export function useWorkbench({
   fail: (e: unknown) => void;
 }) {
   const commitMutation = useCommitMutation();
-  const [chosen, setChosen] = useState(() => (on ? storedId() : null));
   const scratch = desks.find((d) => d.is_scratch);
   const known = chosen != null && desks.some((d) => d.id === chosen);
   // None while the desks load, or while a deleted desk's layout is still on screen: that is stored with no desk.
   const active = known ? chosen : chosen == null ? (scratch?.id ?? null) : null;
 
   useEffect(() => {
-    if (on && active != null) {
-      try {
-        localStorage.setItem(ACTIVE_KEY, String(active));
-      } catch {
-        // Blocked storage: the scratch desk comes back after a restart.
-      }
+    if (on && chosen == null && active != null) {
+      setChosen(active);
     }
-  }, [on, active]);
+  }, [on, chosen, active, setChosen]);
 
   const json = useMemo(() => serialize(layout), [layout]);
   const timer = useRef(0);

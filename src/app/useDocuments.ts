@@ -1,20 +1,17 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
+import { useStore } from "zustand";
 import { api, browser, isPdfPage, type ArticleView } from "../api";
 import { fireAndForget } from "../lib/fireAndForget";
 import { forgetOpened } from "../browser/BrowserView";
 import {
-  activeTab,
   allTabs,
-  applyTransferHandoff,
   closeWhere,
-  load as loadLayout,
   navigated,
   newKey,
   openBehind,
   pageByKey,
-  panes,
   save as saveLayout,
   tabById,
   update,
@@ -24,28 +21,32 @@ import {
   type PageTab,
   type Tab,
 } from "../layout/layout";
-import { useLatest } from "../lib/useLatest";
+import { attachWorkspaceEffects } from "../layout/workspaceStore";
 import { articleViewQueryOptions } from "../queries/library";
 import { forgetTabPlace, readingPlaces } from "../reader/useReadingPlace";
-import { HOST, STORAGE } from "./host";
-import { consumeWindowHandoff } from "./windows";
+import { STORAGE } from "./host";
+import { workspaceStore } from "./workspace";
 
-function loadInitialLayout(): Workspace {
-  const loaded = loadLayout(STORAGE);
-  if (HOST.kind !== "doc") {
-    return loaded;
-  }
-  const handoff = consumeWindowHandoff(HOST.label);
-  return handoff ? applyTransferHandoff(loaded, handoff.transfer) : loaded;
-}
+const layoutRef = {
+  get current(): Workspace {
+    return workspaceStore.getState().layout;
+  },
+};
 
-/** The documents: the pane tree with its tabs, the article views its Reader and saved Page tabs show, and the pages' webviews. */
+const setLayout = (next: Workspace | ((l: Workspace) => Workspace)) => workspaceStore.getState().setLayout(next);
+
+/** The documents: adapter over `workspaceStore` plus per-article queries and page webview lifecycle. */
 export function useDocuments() {
-  const [layout, setLayout] = useState<Workspace>(loadInitialLayout);
-  useEffect(() => {
-    saveLayout(layout, STORAGE);
-  }, [layout]);
-  const layoutRef = useLatest(layout);
+  const layout = useStore(workspaceStore, (s) => s.layout);
+
+  useEffect(
+    () =>
+      attachWorkspaceEffects(workspaceStore, {
+        onSave: (l) => saveLayout(l, STORAGE),
+        onScreenChange: (ids) => fireAndForget(api.setArticlesOnScreen(ids)),
+      }),
+    [],
+  );
 
   // Reader tabs and saved Page tabs (their summary, H13) subscribe to their per-article queries.
   const readerIds = useMemo(
@@ -83,19 +84,23 @@ export function useDocuments() {
 
   // Gone from the library (deleted here or in another window): close Reader tabs and clear Page saved badges.
   const goneKey = goneIds.join(",");
-  const [closedGoneKey, setClosedGoneKey] = useState("");
-  if (goneKey !== closedGoneKey) {
-    setClosedGoneKey(goneKey);
-    if (goneKey) {
-      const gone = new Set(goneIds);
-      setLayout((l) => {
-        const kept = closeWhere(l, (t) => t.kind === "reader" && gone.has(t.articleId));
-        return allTabs(kept)
-          .filter((t) => t.kind === "page" && t.saved != null && gone.has(t.saved))
-          .reduce((acc, t) => update(acc, t.id, { saved: null }), kept);
-      });
+  const closedGoneKey = useRef("");
+  useEffect(() => {
+    if (goneKey === closedGoneKey.current) {
+      return;
     }
-  }
+    closedGoneKey.current = goneKey;
+    if (!goneKey) {
+      return;
+    }
+    const gone = new Set(goneKey.split(",").map(Number));
+    setLayout((l) => {
+      const kept = closeWhere(l, (t) => t.kind === "reader" && gone.has(t.articleId));
+      return allTabs(kept)
+        .filter((t) => t.kind === "page" && t.saved != null && gone.has(t.saved))
+        .reduce((acc, t) => update(acc, t.id, { saved: null }), kept);
+    });
+  }, [goneKey]);
 
   /** Each Page tab's last lookup that answered for the page it was still at. */
   const savedFor = useRef(new Map<Id, { url: string; saved: number | null }>());
@@ -124,14 +129,14 @@ export function useDocuments() {
   const onBrowserPage = useEffectEvent((p: { tab: string; url: string; loading: boolean; can_go_back: boolean; can_go_forward: boolean }) => {
     const { tab, url, loading, can_go_back: canGoBack, can_go_forward: canGoForward } = p;
     onPage(tab, (l, t) => navigated(l, t.id, { url, loading, canGoBack, canGoForward }));
-    const t = pageByKey(layout, tab);
+    const t = pageByKey(layoutRef.current, tab);
     if (!loading && t) {
       fireAndForget(refreshSaved(t.id, url));
     }
   });
   /** Where a saved article's page is being read (null: at its top), for the Reader and the page opened again. Only once `saved` is known to name this page. */
   const onBrowserPlace = useEffectEvent((p: { tab: string; place: { text: string; at: number } | null }) => {
-    const t = pageByKey(layout, p.tab);
+    const t = pageByKey(layoutRef.current, p.tab);
     // The lookup's answer, and the layout's too: they differ for a render after a lookup, and after the article is deleted.
     const found = t && !t.loading ? savedFor.current.get(t.id) : undefined;
     if (t && found?.url === t.url && found.saved != null && found.saved === t.saved) {
@@ -168,21 +173,6 @@ export function useDocuments() {
     ];
     return () => subs.forEach((s) => void s.then((f) => f()));
   }, []);
-
-  // The article in front in each pane: the backend's reserved job slot translates it before the queue.
-  const onScreenKey = [
-    ...new Set(
-      panes(layout.root).flatMap((p) => {
-        const t = activeTab(p);
-        return t?.kind === "reader" ? [t.articleId] : t?.kind === "page" && t.saved != null ? [t.saved] : [];
-      }),
-    ),
-  ]
-    .sort((a, b) => a - b)
-    .join(",");
-  useEffect(() => {
-    fireAndForget(api.setArticlesOnScreen(onScreenKey ? onScreenKey.split(",").map(Number) : []));
-  }, [onScreenKey]);
 
   // Tabs that closed give up their webview.
   const pageKey = useMemo(() => webviewKeys(layout), [layout]).join(",");

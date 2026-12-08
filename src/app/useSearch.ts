@@ -1,29 +1,21 @@
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
-import { api, type ArticleRow, type KnowledgeSearchResult, type SearchHit, type SearchKind, type UserDocHit } from "../api";
+import { useStore } from "zustand";
+import { api, type ArticleRow, type KnowledgeSearchResult, type SearchHit, type UserDocHit } from "../api";
 import { filterHits, groupHits } from "../search/search";
-
-const RECENT_KEY = "lattice.recentSearches";
-type Request = { query: string; kind: SearchKind };
-function loadRecent(): string[] {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
+import type { SearchRequest } from "./drawerStore";
+import { drawerStore } from "./workspace";
 
 /**
- * The drawer's search: the query and its hits among the `shown` articles (blocks, and the user's own writing about them),
- * the selected hit, recent queries.
+ * The drawer's search: reads search mode, query, kind, selection, and recent queries from `drawerStore`,
+ * and pairs them with the latest async IPC hits narrowed to `shown`.
  */
 export function useSearch(shown: ArticleRow[], fail: (e: unknown) => void) {
-  const [request, setRequest] = useState<Request | "idle" | null>(null);
-  const [response, setResponse] = useState<{ request: Request; articleIds: string; result: KnowledgeSearchResult | null } | null>(null);
-  const [kind, setKindState] = useState<SearchKind>("all");
-  const [hitSel, setHitSel] = useState(0);
-  const [searchFocus, setSearchFocus] = useState(0);
-  const [recent, setRecent] = useState<string[]>(loadRecent);
+  const request = useStore(drawerStore, (s) => s.searchRequest);
+  const kind = useStore(drawerStore, (s) => s.searchKind);
+  const hitSel = useStore(drawerStore, (s) => s.searchHitSel);
+  const searchFocus = useStore(drawerStore, (s) => s.searchFocus);
+  const recent = useStore(drawerStore, (s) => s.recentSearches);
+  const [response, setResponse] = useState<{ request: SearchRequest; articleIds: string; result: KnowledgeSearchResult | null } | null>(null);
 
   const articleIds = shown
     .map((a) => a.id)
@@ -45,9 +37,9 @@ export function useSearch(shown: ArticleRow[], fail: (e: unknown) => void) {
       return;
     }
     let active = true;
-    const { query, kind } = submitted;
+    const { query, kind: reqKind } = submitted;
     const articles = articleIds ? articleIds.split(",").map(Number) : [];
-    void api.searchKnowledge(query, kind, articles).then(
+    void api.searchKnowledge(query, reqKind, articles).then(
       (result) => {
         if (active) {
           setResponse({ request: submitted, articleIds, result });
@@ -65,30 +57,6 @@ export function useSearch(shown: ArticleRow[], fail: (e: unknown) => void) {
     };
   }, [submitted, articleIds]);
 
-  function start(q: string) {
-    setHitSel(0);
-    setRequest({ query: q, kind });
-    const next = [q, ...recent.filter((x) => x !== q)].slice(0, 5);
-    setRecent(next);
-    try {
-      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-    } catch {
-      // Blocked storage: recent searches are simply not kept.
-    }
-  }
-
-  /** Into search mode, focusing its field. */
-  function enter() {
-    setRequest((current) => current ?? "idle");
-    setSearchFocus((n) => n + 1);
-  }
-
-  function setKind(k: SearchKind) {
-    setKindState(k);
-    setHitSel(0);
-    setRequest((r) => (r && r !== "idle" ? { ...r, kind: k } : r));
-  }
-
   const hitGroups = useMemo(() => {
     if (!search?.result) {
       return [];
@@ -100,9 +68,20 @@ export function useSearch(shown: ArticleRow[], fail: (e: unknown) => void) {
   const docs = useMemo(() => search?.result?.hits.flatMap((h): UserDocHit[] => (h.type === "doc" ? [h] : [])) ?? [], [search]);
   const flatHits = useMemo(() => hitGroups.flatMap((g) => g.hits), [hitGroups]);
 
-  function exit() {
-    setRequest(null);
-  }
-
-  return { search, exit, kind, setKind, docs, hitSel, setHitSel, searchFocus, recent, start, enter, hitGroups, flatHits };
+  const state = drawerStore.getState();
+  return {
+    search,
+    exit: state.exitSearch,
+    kind,
+    setKind: state.setSearchKind,
+    docs,
+    hitSel,
+    setHitSel: state.setSearchHitSel,
+    searchFocus,
+    recent,
+    start: state.startSearch,
+    enter: state.enterSearch,
+    hitGroups,
+    flatHits,
+  };
 }

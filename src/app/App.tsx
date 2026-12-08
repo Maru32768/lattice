@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useStore } from "zustand";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -47,25 +48,19 @@ import { ChatPane } from "../chat/ChatPane";
 import { openDocs } from "../chat/chat";
 import { filterGroups, filterKey } from "../library/scopes";
 import {
-  DEFAULT_PLACE,
   NO_FACETS,
   NO_KEPT,
   activeDims,
   followThreshold,
   goneKeys,
   groupName,
-  isFacets,
   keep,
-  loadDrawerPlace,
   placeGone,
   placeReady,
-  saveDrawerPlace,
-  scopeKey,
   scopeLabel,
   toFilter,
   viewKey,
   withoutGone,
-  type Facets,
   type Gone,
   type Kept,
   type Scope,
@@ -76,8 +71,8 @@ import { runReextract } from "../lib/pdfProgress";
 import { MATCH_LABEL, SearchPane } from "../search/SearchPane";
 import { Reader, type DocActions, type Focus } from "../reader/Reader";
 import { IconRail, type AddActions, type RailEntry } from "../library/IconRail";
-import { DrawerRoot, ListDrawer, StudySites, loadPinned, savePinned, type DrawerLevel, type SiteFocus } from "../library/ListDrawer";
-import { ListPane, type Grouping } from "../library/ListPane";
+import { DrawerRoot, ListDrawer, StudySites } from "../library/ListDrawer";
+import { ListPane } from "../library/ListPane";
 import { PathView, type PathOf } from "../library/PathView";
 import { NEW_SITE_PROFILE, studySiteOf } from "../library/studySites";
 import { getEngine, homeOf } from "../browser/engines";
@@ -146,7 +141,6 @@ import { DEFAULT_PREFIX, type DocActionId } from "../lib/keymap";
 import { articleRef } from "../lib/articleRef";
 import { getPrefix } from "../lib/keys";
 import { syncPrefs } from "../lib/prefs";
-import { placeStore } from "../lib/places";
 import { useLatest } from "../lib/useLatest";
 import { isTabDirty, TabIdContext } from "../lib/dirty";
 
@@ -189,6 +183,8 @@ import { MENU_TARGETS, focusApp, useKeySeq, usePaneFocus, useShortcuts, type Act
 import { useDocNav } from "./useDocNav";
 import { useWorkbench } from "../workbench/useWorkbench";
 import { PadView } from "../workbench/PadView";
+import { attachDrawerPersistence, facetsOfScope, persistScopeFacets, scopeFacets } from "./drawerStore";
+import { drawerStore } from "./workspace";
 import "./App.css";
 
 /** What a tab of the app's own views is called, and its icon. */
@@ -221,10 +217,7 @@ const clampIndex = (i: number, n: number) => Math.max(0, Math.min(n - 1, i));
 const GROW_SHARE = 0.04;
 const GROW_PX = 32;
 
-/** The facets last used in each scope on this device: choosing a scope shows them again, also after a restart. */
-const scopeFacets = placeStore<Facets>("lattice.scopeFacets", 100, isFacets);
-/** A pop-out shows no list: the main window's filters would narrow its palette and Shift+J unseen. */
-const facetsOf = (s: Scope) => (IS_MAIN ? (scopeFacets.get(scopeKey(s)) ?? NO_FACETS) : NO_FACETS);
+const facetsOf = (s: Scope) => facetsOfScope(s, IS_MAIN);
 
 export default function App() {
   // Also subscribes the whole tree to the display language: a switch re-renders everything below.
@@ -252,7 +245,7 @@ export default function App() {
   const [tagPick, setTagPick] = useState<{ el: HTMLElement; ids: number[] } | null>(null);
 
   const { layout, setLayout, layoutRef, views, staleViews, viewError, refreshSaved, forgetPage } = useDocuments();
-  useScreen(layout);
+  useScreen();
 
   // Pop-outs only fetch library-wide collections when a view or picker in that window actually needs them.
   const openTabs = allTabs(layout);
@@ -343,7 +336,34 @@ export default function App() {
   const saveWord = () => setSaveWordSeq((n) => n + 1);
   // Puts the saved theme and text settings on the document, and follows another window's change of them.
   useTypography();
-  const bench = useWorkbench({ on: IS_MAIN, desks, layout, layoutRef, setLayout, fail });
+  useEffect(() => attachDrawerPersistence(drawerStore), []);
+  const activeWorkbench = useStore(drawerStore, (s) => s.activeWorkbench);
+  const pinned = useStore(drawerStore, (s) => s.pinned);
+  const drawerOpen = useStore(drawerStore, (s) => s.drawerOpen);
+  const level = useStore(drawerStore, (s) => s.level);
+  const siteFocus = useStore(drawerStore, (s) => s.siteFocus);
+  const scopeState = useStore(drawerStore, (s) => s.scopeState);
+  const facetsKept = useStore(drawerStore, (s) => s.facetsKept);
+  const group = useStore(drawerStore, (s) => s.group);
+  const pathShown = useStore(drawerStore, (s) => s.pathShown);
+  const cursor = useStore(drawerStore, (s) => s.cursor);
+  const drawerActions = drawerStore.getState();
+  const {
+    setPinned,
+    setDrawerOpen,
+    showDrawer,
+    showSite,
+    leaveOverlay,
+    setLevel,
+    setScopeState,
+    setFacets,
+    setGroup,
+    setPathShown,
+    setCursor,
+    setActiveWorkbench,
+  } = drawerActions;
+
+  const bench = useWorkbench({ on: IS_MAIN, chosen: activeWorkbench, setChosen: setActiveWorkbench, desks, layout, layoutRef, setLayout, fail });
   const deskName = (d: WorkbenchRow) => (d.is_scratch ? t("drawer.scratch") : d.name);
   const openPad = (id: number) => openView({ kind: "pad", workbenchId: id });
   const [pageLang, setPageLang] = usePageLang(t, fail);
@@ -352,23 +372,16 @@ export default function App() {
   const [groupRequest, setGroupRequest] = useState<{ tab: Id; seq: number } | null>(null);
   /** The summary shortcut, for the focused Reader or Page tab. */
   const [summaryRequest, setSummaryRequest] = useState<{ tab: Id; seq: number } | null>(null);
-  const [group, setGroup] = useState<Grouping>("none");
-  // Only the main window's drawer is remembered: a pop-out's scope goes to the main window.
-  const [savedPlace] = useState(() => (IS_MAIN ? loadDrawerPlace() : null) ?? DEFAULT_PLACE);
-  const [scopeState, setScopeState] = useState<Scope>(savedPlace.scope);
   const importantMin = importantMinOf(relevance);
   // 重要 always uses the current threshold, also when it was picked under an earlier one.
-  const scope: Scope =
-    scopeState.kind === "important" && importantMin != null && scopeState.min !== importantMin ? { kind: "important", min: importantMin } : scopeState;
-  const [facetsKept, setFacets] = useState(() => facetsOf(scopeState));
-  const facets = followThreshold(facetsKept, importantMin);
-  const facetsKey = scopeKey(scope);
+  const scope: Scope = useMemo(
+    () => (scopeState.kind === "important" && importantMin != null && scopeState.min !== importantMin ? { kind: "important", min: importantMin } : scopeState),
+    [scopeState, importantMin],
+  );
+  const facets = useMemo(() => followThreshold(facetsKept, importantMin), [facetsKept, importantMin]);
   useEffect(() => {
-    // What a pop-out holds would overwrite what the main window keeps.
-    if (IS_MAIN) {
-      scopeFacets.set(facetsKey, activeDims(facets).length > 0 ? facets : null);
-    }
-  }, [facetsKey, facets]);
+    persistScopeFacets(scope, facets, IS_MAIN);
+  }, [scope, facets]);
   // A deletion (from the sidebar or the feeds screen) shows as an id gone from the next lists. Its list and its
   // filter values leave what is kept: SQLite gives the highest id to the next group, feed or folder made.
   const listedIds = useRef<Gone | null>(null);
@@ -389,29 +402,29 @@ export default function App() {
       const next = withoutGone(f, gone);
       return lists.has(key) || activeDims(next).length === 0 ? null : next;
     });
-    setFacets((f) => withoutGone(f, gone));
+    drawerStore.getState().setFacets((f) => withoutGone(f, gone));
   }, [groupRows, feeds, folders]);
   const [kept, setKept] = useState<Kept>(NO_KEPT);
   /** The app's own views are tabs (design-review §43): the one of a kind this window has, or a new one; `beside`: in a pane split off. */
   const openView = (doc: ToolDoc, beside?: Dir) => setLayout((l) => openTool(l, doc, beside));
-  // The list drawer (design-review §43): pinned beside the documents (per window), or opened over them when asked.
-  const [pinned, setPinned] = useState(loadPinned);
-  const [drawerOpen, setDrawerOpen] = useState(pinned);
-  const [level, setLevel] = useState<DrawerLevel>(savedPlace.level);
-  const [siteFocus, setSiteFocus] = useState<SiteFocus>(savedPlace.site);
   // The lists name what the place points at only once their read succeeds: a failed startup read leaves the saved place intact.
-  const [placeChecked, setPlaceChecked] = useState(!IS_MAIN);
-  const currentPlace = { scope: scopeState, level, site: typeof siteFocus === "number" ? siteFocus : null };
-  if (
-    !placeChecked &&
-    placeReady(currentPlace, {
-      group: groupsQuery.data !== undefined && desksQuery.data !== undefined,
-      feed: feedsQuery.data !== undefined,
-      folder: foldersQuery.data !== undefined,
-      site: sitesQuery.data !== undefined,
-    })
-  ) {
-    setPlaceChecked(true);
+  const placeCheckedRef = useRef(!IS_MAIN);
+  useEffect(() => {
+    if (placeCheckedRef.current) {
+      return;
+    }
+    const currentPlace = { scope: scopeState, level, site: typeof siteFocus === "number" ? siteFocus : null };
+    if (
+      !placeReady(currentPlace, {
+        group: groupsQuery.data !== undefined && desksQuery.data !== undefined,
+        feed: feedsQuery.data !== undefined,
+        folder: foldersQuery.data !== undefined,
+        site: sitesQuery.data !== undefined,
+      })
+    ) {
+      return;
+    }
+    placeCheckedRef.current = true;
     const live = {
       group: new Set([...groupRows, ...desks].map((g) => g.id)),
       feed: new Set(feeds.map((f) => f.id)),
@@ -419,36 +432,24 @@ export default function App() {
       site: new Set(sites.map((s) => s.id)),
     };
     if (placeGone(currentPlace, live)) {
-      setScopeState(DEFAULT_PLACE.scope);
-      setFacets(facetsOf(DEFAULT_PLACE.scope));
-      setLevel(DEFAULT_PLACE.level);
-      setSiteFocus(DEFAULT_PLACE.site);
+      drawerStore.getState().resetPlace();
     }
-  }
-  useEffect(() => {
-    if (IS_MAIN) {
-      saveDrawerPlace({ scope: scopeState, level, site: siteFocus === "new" ? null : siteFocus });
-    }
-  }, [scopeState, level, siteFocus]);
-  /** The drawer shows the path of the document open rather than the lists. */
-  const [pathShown, setPathShown] = useState(false);
+  }, [
+    scopeState,
+    level,
+    siteFocus,
+    groupsQuery.data,
+    desksQuery.data,
+    feedsQuery.data,
+    foldersQuery.data,
+    sitesQuery.data,
+    groupRows,
+    desks,
+    feeds,
+    folders,
+    sites,
+  ]);
   const overlay = drawerOpen && !pinned;
-  const showDrawer = (l?: DrawerLevel) => {
-    setDrawerOpen(true);
-    if (l) {
-      setLevel(l);
-    }
-  };
-  const showSite = (f: SiteFocus) => {
-    setSiteFocus(f);
-    showDrawer("sites");
-  };
-  /** An article opened from the drawer over the documents closes it: the article is what was wanted. */
-  const leaveOverlay = () => {
-    if (!pinned) {
-      setDrawerOpen(false);
-    }
-  };
   const [widths, setWidths] = useState<PaneWidths>(loadWidths);
   const setWidth = (pane: keyof PaneWidths, w: number) => {
     const next = { ...widths, [pane]: w };
@@ -491,7 +492,7 @@ export default function App() {
     now,
     t,
   });
-  useUnreadBadge(counts.unread, loaded && IS_MAIN);
+  useUnreadBadge(IS_MAIN);
   const {
     search,
     exit: exitSearch,
@@ -548,18 +549,19 @@ export default function App() {
     setKeptKey(keptFor);
     setKept(NO_KEPT);
   }
-  const [cursor, setCursor] = useState<number | null>(null);
   const [openedId, setOpenedId] = useState<number | null>(null);
   if (openedId !== selectedId) {
     setOpenedId(selectedId);
     const a = selectedId == null ? undefined : articleById.get(selectedId);
-    if (selectedId != null) {
-      setCursor(selectedId);
-    }
     if (a?.read_status === "unread" && shown.some((x) => x.id === a.id)) {
       setKept((k) => keep(k, listView, a.id));
     }
   }
+  useEffect(() => {
+    if (selectedId != null) {
+      drawerStore.getState().setCursor(selectedId);
+    }
+  }, [selectedId]);
 
   // ---- navigation -------------------------------------------------------------------------
   function runSearch(q: string) {
@@ -1602,7 +1604,7 @@ export default function App() {
       group={group}
       onGroup={setGroup}
       selectedId={selectedId}
-      cursorId={cursor}
+      cursorId={cursor ?? selectedId}
       onCursor={setCursor}
       translating={translatingLabel}
       onOpen={(a, newTab) => {
@@ -1650,10 +1652,7 @@ export default function App() {
         <ListDrawer
           overlay={overlay}
           pinned={pinned}
-          onPin={() => {
-            savePinned(!pinned);
-            setPinned(!pinned);
-          }}
+          onPin={() => setPinned(!pinned)}
           level={level}
           onUp={drawerUp}
           onClose={() => setDrawerOpen(false)}
