@@ -1193,14 +1193,21 @@ export default function App() {
     }
   };
 
-  const stepArticle = (d: number) => {
+  const stepArticle = (d: number, tabId?: Id) => {
+    const hit = tabId != null ? tabById(workspaceStore.getState().layout, tabId) : null;
+    const tab = hit ? hit.tab : cur;
+    const fromId = tab?.kind === "reader" ? tab.articleId : tab?.kind === "page" ? tab.saved : tabId != null ? null : selectedId;
     // A page that is no article has no place in the list to step from.
-    if (cur?.kind === "page" && selectedId === null) {
+    if (tab?.kind === "page" && fromId === null) {
       return;
     }
-    const a = articleFrom(selectedId, d);
-    if (a && a.id !== selectedId) {
-      openArticle(a);
+    const a = articleFrom(fromId, d);
+    if (a && a.id !== fromId) {
+      if (tab?.kind === "page") {
+        openPage(pageUrl(a), undefined, a, "active", hit?.pane.id);
+      } else {
+        openReader(a.id, undefined, "active", hit?.pane.id);
+      }
     }
   };
 
@@ -1278,8 +1285,8 @@ export default function App() {
     pageUp: docAction("pageUp"),
     docTop: docAction("docTop"),
     docBottom: docAction("docBottom"),
-    nextArticle: (n) => stepArticle(n),
-    prevArticle: (n) => stepArticle(-n),
+    nextArticle: (n, _seq, tabId) => stepArticle(n, tabId),
+    prevArticle: (n, _seq, tabId) => stepArticle(-n, tabId),
     favorite: (_n, _seq, tabId) => {
       const target = articleTargetFor(tabId);
       if (target !== null) {

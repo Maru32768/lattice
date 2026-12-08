@@ -236,19 +236,36 @@ test("the next article key on a page that is no article stays on the page", asyn
   expect(await shell.evaluate(() => localStorage.getItem("lattice.layout")), "an article would open over it").toContain("https://example.com/p");
 });
 
-test("what a page sends runs by its whole sequence, with its count", async ({ app }) => {
-  const fromPage = (key: string, count = 1) =>
-    app.evaluate(({ key, count }) => window.__e2e.fromPage("browser-key", { tab: "none", key, count }), { key, count });
-  await (await listRow(app, label(0))).click();
-  await expect(app.locator(".art-title")).toHaveText(label(0));
-  await fromPage("Shift+J", 3);
-  await expect(app.locator(".art-title")).toHaveText(label(3));
+test("what a page sends runs by its whole sequence, with its count", async ({ shell }) => {
+  const LAYOUT = {
+    root: {
+      kind: "pane",
+      id: 1,
+      tabs: [{ kind: "page", id: 3, key: "k1", url: order[0].original_url, title: label(0), saved: order[0].id }],
+      active: 3,
+    },
+    focused: 1,
+  };
+  await shell.addInitScript((l) => localStorage.setItem("lattice.layout", l), JSON.stringify(LAYOUT));
+  await shell.goto("/");
+  await expect(shell.locator(".page-host")).toBeVisible();
+  await expect(list(shell).locator(".row").first()).toBeVisible();
+  const fromPage = (tab: string, key: string, count = 1) =>
+    shell.evaluate(({ tab, key, count }) => window.__e2e.fromPage("browser-key", { tab, key, count }), { tab, key, count });
 
-  await fromPage("Ctrl+A");
-  await expect(hint(app)).toBeVisible();
-  await expect(hint(app), "a page's keys are the document's").toContainText("ビジュアルモード");
-  await fromPage("");
-  await expect(hint(app), "the page ended it").toBeHidden();
+  await fromPage("k1", "Ctrl+A");
+  await expect(hint(shell)).toBeVisible();
+  await expect(hint(shell), "a page's keys are the document's").toContainText("ビジュアルモード");
+  await fromPage("k1", "");
+  await expect(hint(shell), "the page ended it").toBeHidden();
+
+  await fromPage("k1", "Shift+J", 3);
+  await expect(shell.locator(".tab.on .tab-t")).toHaveText(label(3));
+
+  // A queued key from a page that has already closed does not act on the active tab.
+  await fromPage("closed-k", "Shift+J", 1);
+  await shell.waitForTimeout(200);
+  await expect(shell.locator(".tab.on .tab-t")).toHaveText(label(3));
 });
 
 test("a document window has no list: with nothing focused, j scrolls its document", async ({ shell }) => {

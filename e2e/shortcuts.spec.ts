@@ -116,15 +116,22 @@ test("a bound Space leaves the Reader where it is and waits for its second key",
   await expect(app.getByRole("dialog", { name: "キー一覧" })).toBeVisible();
 });
 
-test("keys forwarded from a focused page start and complete a two-key binding", async ({ app }) => {
-  const fromPage = (key: string) => app.evaluate((k) => window.__e2e.fromPage("browser-key", { tab: "none", key: k, count: 1 }), key);
-  await expect(list(app)).toBeVisible();
-  const panes = app.locator("[data-pane-id]");
+test("keys forwarded from a focused page start and complete a two-key binding", async ({ shell }) => {
+  const LAYOUT = {
+    root: { kind: "pane", id: 1, tabs: [{ kind: "page", id: 3, key: "k1", url: "https://example.com/p", title: "P" }], active: 3 },
+    focused: 1,
+  };
+  await shell.addInitScript((l) => localStorage.setItem("lattice.layout", l), JSON.stringify(LAYOUT));
+  await shell.goto("/");
+  await expect(shell.locator(".page-host")).toBeVisible();
+  await expect(list(shell)).toBeVisible();
+  const fromPage = (key: string) => shell.evaluate((k) => window.__e2e.fromPage("browser-key", { tab: "k1", key: k, count: 1 }), key);
+  const panes = shell.locator("[data-pane-id]");
   await expect(panes).toHaveCount(1);
   await fromPage("Ctrl+A");
-  await expect(app.locator(".prefix-hint")).toBeVisible();
+  await expect(shell.locator(".prefix-hint")).toBeVisible();
   await fromPage('Ctrl+A "');
-  await expect(app.locator(".prefix-hint")).toBeHidden();
+  await expect(shell.locator(".prefix-hint")).toBeHidden();
   await expect(panes).toHaveCount(2);
 });
 

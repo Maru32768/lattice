@@ -103,8 +103,8 @@ test("CommandRegistry separates declarations from execution, targets unfocused/m
 test("CommandRegistry rejects tab.toggleSummary on unsaved Page tabs and allows it on saved Pages", () => {
   const reg = createCommandRegistry();
   let toggled = 0;
-  const unsavedPage = { kind: "page" as const, id: 30, key: "p1", url: "https://example.com", title: "P", saved: null, seq: 0 };
-  const savedPage = { kind: "page" as const, id: 31, key: "p2", url: "https://example.com/2", title: "P2", saved: 5, seq: 0 };
+  const unsavedPage = { kind: "page" as const, id: 30, key: "p1", url: "https://example.com", title: "P", saved: null, loading: false, seq: 0 };
+  const savedPage = { kind: "page" as const, id: 31, key: "p2", url: "https://example.com/2", title: "P2", saved: 5, loading: false, seq: 0 };
   reg.setResolver({
     resolveArticle: () => undefined,
     focusedArticle: () => null,
