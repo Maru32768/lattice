@@ -50,4 +50,4 @@
 - [41. 記事の付箋と、providerに渡す道具(O1〜O3、2026-11-22)](design-review/41-stickies-provider-tools.md)
 - [42. タスクトレイに残る(2026-11-18)](design-review/42-tray.md)
 - [43. UI/UX抜本リデザイン(2026-12-07、実装済)](design-review/43-ui-redesign.md)
-- [44. フロントエンドの再設計(2026-12-08、設計中)](design-review/44-frontend-architecture.md)
+- [44. フロントエンドの再設計(2026-12-08、暫定)](design-review/44-frontend-architecture.md)
