@@ -10,6 +10,7 @@ import "@fontsource/jetbrains-mono/500.css";
 import "./theme.css";
 import App from "./app/App";
 import { HOST } from "./app/host";
+import { hydrateWorkspace } from "./app/workspace";
 import { api, windows } from "./api";
 import { ja } from "./i18n/ja";
 import { guardDrops } from "./lib/files";
@@ -34,14 +35,16 @@ window.addEventListener("unhandledrejection", (e) => logUiError(e.reason));
 // and never when it is closed unused (the wait fails then). design-review §29.
 const adopted = HOST.kind === "doc" ? windows.adopted() : Promise.resolve();
 adopted.then(
-  () =>
+  () => {
+    hydrateWorkspace();
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <React.StrictMode>
         <DataProvider>
           <App />
         </DataProvider>
       </React.StrictMode>,
-    ),
+    );
+  },
   () => {},
 );
 

@@ -299,3 +299,38 @@ test("the main window sends the Page language to the pages, and a choice made in
   await app.evaluate(() => window.__e2e.emit("page-lang", { mode: "translated", percent: 70 }));
   await expect.poll(async () => (await callsOf(app, "browser_set_translation")).at(-1)).toMatchObject({ enabled: true, percent: null });
 });
+
+test("a pre-warmed spare window loads its layout and handoff only after adoption, then acknowledges the transfer", async ({ shell }) => {
+  await shell.addInitScript(() => {
+    window.__e2eHold = ["window_adopted"];
+  });
+  await shell.goto("/?window=doc-1");
+  await expect.poll(async () => (await callsOf(shell, "window_adopted")).length).toBe(1);
+
+  // Opener writes the adopted layout and transfer handoff after the spare already imported App.
+  const layout = { root: { kind: "pane", id: 1, tabs: [{ kind: "reader", id: 2, articleId: a.id }], active: 2 }, focused: 1 };
+  const handoff = {
+    transfer: { kind: "reader", articleId: a.id, companion: { open: true, tab: "summary" } },
+    transferId: "spare-handoff-1",
+    from: "main",
+  };
+  await shell.evaluate(
+    ([l, h]) => {
+      localStorage.setItem("lattice.window.doc-1", l);
+      localStorage.setItem("lattice.transfer.doc-1", h);
+      window.__e2e.release("window_adopted");
+    },
+    [JSON.stringify(layout), JSON.stringify(handoff)] as const,
+  );
+
+  await expect(shell.locator(".art-title")).toHaveText(a.title!);
+  await expect(shell.getByRole("complementary", { name: "サイドパネル" })).toBeVisible();
+  expect(await stored(shell, "lattice.transfer.doc-1")).toBeNull();
+  await expect
+    .poll(async () =>
+      ((await callsOf(shell, "plugin:event|emit_to")) as { target: { label: string }; event: string; payload: unknown }[])
+        .filter((c) => c.event === "tab-transfer-ack" && c.target.label === "main")
+        .map((c) => c.payload),
+    )
+    .toContainEqual({ transferId: "spare-handoff-1", ok: true });
+});
