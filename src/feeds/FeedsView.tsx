@@ -149,7 +149,7 @@ export function FeedsView({
   /** Feeds ticked for 「フォルダへ移動」. */
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [url, setUrl] = useState(initialUrl ?? "");
-  useDirty(url.trim() !== (initialUrl ?? "").trim());
+  useDirty(url.trim() !== "" && url.trim() !== (initialUrl ?? "").trim());
   const [candidates, setCandidates] = useState<FeedCandidate[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
