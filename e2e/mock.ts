@@ -34,6 +34,7 @@ import type {
   Reevaluated,
   RejectedEntry,
   LlmSettings,
+  DetectedCli,
   ProviderHealth,
   McpApproval,
   McpEdit,
@@ -183,6 +184,7 @@ const store = {
     openai_key: "env",
     gemini_key: null,
     anthropic_key: "stored",
+    configured: false,
   } as LlmSettings,
   mobile: {
     settings: { mode: "off", port: 8787, public_url: "", ai: false },
@@ -1020,8 +1022,10 @@ export const handlers = {
         ? { provider: "codex-cli", model: c.model, error: "provider unavailable: codex: not found", failed_secs_ago: 30, cooling: true }
         : { provider: c.kind, model: c.model, error: null, failed_secs_ago: null, cooling: false },
     ),
-  get_llm_settings: (): LlmSettings => store.llm,
-  set_llm_chain: ({ chain }: { chain: ChainEntry[] }) => void (store.llm = { ...store.llm, chain }),
+  // Saved unless a test starts from a fresh install (`__e2eLlmUnset`).
+  get_llm_settings: (): LlmSettings => ({ ...store.llm, configured: store.llm.configured || !window.__e2eLlmUnset }),
+  set_llm_chain: ({ chain }: { chain: ChainEntry[] }) => void (store.llm = { ...store.llm, chain, configured: true }),
+  detect_local_clis: (): DetectedCli[] => window.__e2eLocalClis ?? [],
   set_api_key: none,
   backup_db: () => ({ path: "C:\\Users\\e2e\\AppData\\Roaming\\Lattice\\backups\\lattice-20261020.db", warning: null }),
   set_backup_keep: ({ keep }: { keep: number }) => void (store.backupKeep = keep),

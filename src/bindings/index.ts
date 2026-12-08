@@ -24,6 +24,7 @@ export type * from "./ConceptMatch";
 export type * from "./ConceptRow";
 export type * from "./ConceptSourceRef";
 export type * from "./CustomInstructions";
+export type * from "./DetectedCli";
 export type * from "./Effort";
 export type * from "./EncounterConcept";
 export type * from "./EncounterVocab";

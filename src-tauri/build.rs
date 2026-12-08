@@ -166,6 +166,7 @@ const COMMANDS: &[&str] = &[
     "get_llm_settings",
     "set_llm_chain",
     "llm_health",
+    "detect_local_clis",
     "set_api_key",
     "backup_db",
     "set_backup_keep",

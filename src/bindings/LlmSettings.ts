@@ -4,4 +4,8 @@ import type { ChainEntry } from "./ChainEntry";
 /**
  * Fallback chain plus where each API key comes from ("stored" / "env"); never the keys.
  */
-export type LlmSettings = { chain: Array<ChainEntry>, openai_key: "stored" | "env" | null, gemini_key: "stored" | "env" | null, anthropic_key: "stored" | "env" | null, };
+export type LlmSettings = { chain: Array<ChainEntry>, 
+/**
+ * Whether a chain was saved; otherwise `chain` is the default.
+ */
+configured: boolean, openai_key: "stored" | "env" | null, gemini_key: "stored" | "env" | null, anthropic_key: "stored" | "env" | null, };

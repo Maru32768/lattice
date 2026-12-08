@@ -109,6 +109,29 @@ pub fn save_config(store: &Store, entries: Vec<ChainEntry>) -> Result<Vec<ChainE
     Ok(entries)
 }
 
+/// A CLI provider whose program is on PATH, offered by the first-run screen.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct DetectedCli {
+    pub provider: ProviderKind,
+    /// Where the program was found.
+    pub command: String,
+}
+
+/// The CLI providers whose programs are in `path` (PATH's value), found as `Command::new` finds them: Windows adds
+/// only `.exe`, so an npm `.cmd` shim, which the adapters could not start, does not count. Runs nothing.
+pub fn detect_local_clis(path: Option<&std::ffi::OsStr>) -> Vec<DetectedCli> {
+    let dirs: Vec<_> = path.map(|p| std::env::split_paths(p).collect()).unwrap_or_default();
+    [(ProviderKind::ClaudeCli, ClaudeCli::default().program), (ProviderKind::CodexCli, CodexCli::default().program)]
+        .into_iter()
+        .filter_map(|(provider, program)| {
+            let file = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+            let found = dirs.iter().map(|d: &std::path::PathBuf| d.join(&file)).find(|p| p.is_file())?;
+            Some(DetectedCli { provider, command: found.to_string_lossy().into_owned() })
+        })
+        .collect()
+}
+
 /// API key from settings, else the environment. Returns the key and where it came from.
 pub fn api_key(store: &Store, kind: ProviderKind) -> Result<Option<(String, &'static str)>, String> {
     let Some((setting, env)) = kind.key_names() else {
@@ -357,6 +380,29 @@ impl<P: LlmProvider> LlmProvider for LlmChain<P> {
 mod tests {
     use super::*;
     use crate::segments::tests::Fake;
+
+    #[test]
+    fn detects_only_the_cli_programs_on_path() {
+        assert!(detect_local_clis(None).is_empty());
+        let dir = std::env::temp_dir().join(format!("lattice-detect-{}", std::process::id()));
+        let (empty, bin) = (dir.join("empty"), dir.join("bin"));
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        let exe = |n: &str| bin.join(format!("{n}{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(exe("claude"), "").unwrap();
+        std::fs::create_dir_all(exe("codex")).unwrap(); // a directory by the name is no program
+        let path = std::env::join_paths([&empty, &bin]).unwrap();
+        let found = detect_local_clis(Some(&path));
+        assert_eq!(
+            found.iter().map(|c| (c.provider, c.command.clone())).collect::<Vec<_>>(),
+            [(ProviderKind::ClaudeCli, exe("claude").to_string_lossy().into_owned())]
+        );
+        std::fs::remove_dir(exe("codex")).unwrap();
+        std::fs::write(exe("codex"), "").unwrap();
+        assert_eq!(detect_local_clis(Some(&path)).len(), 2);
+        assert!(detect_local_clis(Some(&std::env::join_paths([&empty]).unwrap())).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[tokio::test]
     async fn falls_back_and_cools_down_failed_entry() {

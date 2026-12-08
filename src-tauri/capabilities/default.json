@@ -193,6 +193,7 @@
     "allow-get-llm-settings",
     "allow-set-llm-chain",
     "allow-llm-health",
+    "allow-detect-local-clis",
     "allow-set-api-key",
     "allow-backup-db",
     "allow-set-backup-keep",

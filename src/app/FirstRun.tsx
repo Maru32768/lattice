@@ -1,9 +1,14 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { api, type DetectedCli } from "../api";
 import { ActionKey, Kbd } from "../ui/Icon";
 import { useCover } from "../ui/Popover";
 import { useT } from "../i18n";
 import { useBindings } from "../lib/keys";
 import { actionLabel, afterFirst, keyLabel, type KeyScope } from "../lib/keymap";
+import { LangSeg } from "../reader/Reader";
+import { dropsGap, shownTranslation, translatedSentences, useSmartMix, type LanguageMode } from "../reader/mixed";
+import { PROVIDERS } from "../settings/providers";
+import { SAMPLE, SAMPLE_BLOCK } from "./firstRunSample";
 
 /** States board #8: an empty library. */
 export function FirstRun({
@@ -44,18 +49,121 @@ export function FirstRun({
           <span className="muted">{t("app.markdownHint")}</span>
         </button>
       </div>
+      <SamplePreview />
       <p className="muted">{t("app.localFeatures")}</p>
-      <p className="muted">
-        {t.rich("app.needsProvider", {
-          link: (
-            <button className="linkish" onClick={onSettings}>
-              {t("app.setUp")}
-            </button>
-          ),
-        })}
-      </p>
+      <ProviderSetup onSettings={onSettings} />
       <p className="muted">{t("app.aiPrivacy")}</p>
     </section>
+  );
+}
+
+/** The mixed and side-by-side views tried on a bundled translation, with no AI. */
+function SamplePreview() {
+  const t = useT();
+  const [mode, setMode] = useState<LanguageMode>("mixed");
+  const [percent, setPercent] = useState(50);
+  const [smart] = useSmartMix();
+  const shown = translatedSentences([SAMPLE_BLOCK], mode, percent, "lattice:first-run", { smart });
+  const { text, pieces } = SAMPLE_BLOCK;
+  const isShown = (i: number) => shown.has(`0:${i}`);
+  return (
+    <section className="first-sample" aria-label={t("app.sample")}>
+      <h2>{t("app.sample")}</h2>
+      <p className="muted">{t("app.sampleHint")}</p>
+      <div className="first-sample-bar">
+        <LangSeg
+          mode={mode}
+          percent={percent}
+          bilingual
+          onChange={(m, p) => {
+            setMode(m);
+            setPercent(p);
+          }}
+        />
+      </div>
+      {mode === "bilingual" ? (
+        <div className="first-sample-text">
+          {SAMPLE.map((s) => (
+            <div className="first-sample-pair" key={s.en}>
+              <p lang="en">{s.en}</p>
+              <p lang="ja">{s.ja}</p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="first-sample-text" lang="en">
+          {pieces.map((p, i) =>
+            p.translation != null && isShown(i) ? (
+              <span key={i} lang="ja" className="tr">
+                {shownTranslation(p.translation)}
+              </span>
+            ) : dropsGap(text, pieces, i, isShown) ? null : (
+              <span key={i}>{text.slice(p.start, p.end)}</span>
+            ),
+          )}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** Offers a CLI found on PATH as the provider in one click while none was chosen; otherwise points to the settings. */
+function ProviderSetup({ onSettings }: { onSettings: () => void }) {
+  const t = useT();
+  const [found, setFound] = useState<DetectedCli | null>(null);
+  const [state, setState] = useState<"offer" | "saving" | "done">("offer");
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    Promise.all([api.llmSettings(), api.detectLocalClis()])
+      .then(([llm, clis]) => {
+        if (live && !llm.configured) {
+          setFound(clis[0] ?? null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const link = (
+    <button className="linkish" onClick={onSettings}>
+      {t("app.setUp")}
+    </button>
+  );
+  if (!found) {
+    return <p className="muted">{t.rich("app.needsProvider", { link })}</p>;
+  }
+  const name = PROVIDERS.find((p) => p.value === found.provider)?.label ?? found.provider;
+  const use = async () => {
+    setError(null);
+    setState("saving");
+    try {
+      await api.setLlmChain([{ kind: found.provider, model: null }]);
+      setState("done");
+    } catch (e) {
+      setError(String(e));
+      setState("offer");
+    }
+  };
+  return (
+    <div className="first-cli">
+      {state === "done" ? (
+        <p role="status">{t.rich("app.cliSet", { name, link })}</p>
+      ) : (
+        <>
+          <p>{t("app.cliFound", { name })}</p>
+          <button className="btn pri" onClick={() => void use()} disabled={state === "saving"}>
+            {t("app.useCli", { name })}
+          </button>
+        </>
+      )}
+      {error && (
+        <p role="alert" className="error-text">
+          {t.msg(error)}
+        </p>
+      )}
+    </div>
   );
 }
 

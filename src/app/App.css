@@ -552,6 +552,13 @@ input.url-pill { border: 0; outline: none; color: var(--ink); box-shadow: 0 0 0 
 .first-cards .h { font-weight: 500; }
 .first-cards .muted { font-size: 12px; }
 .first-run p { margin: 0; font-size: 12px; }
+.first-sample { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
+.first-sample h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.first-sample-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.first-run .first-sample-text { font-size: 14px; line-height: 1.7; }
+.first-sample-text .tr { color: var(--ink2); }
+.first-sample-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 6px; }
+.first-cli { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
 .linkish { padding: 0; border: 0; background: none; color: var(--acc); text-decoration: underline; font-size: inherit; }
 
 /* Printing the Reader: the focused document alone, at its full length. */

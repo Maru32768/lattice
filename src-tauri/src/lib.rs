@@ -1567,6 +1567,8 @@ fn set_autostart(handle: tauri::AppHandle, on: bool) -> Result<(), String> {
 #[ts(export)]
 struct LlmSettings {
     chain: Vec<ChainEntry>,
+    /// Whether a chain was saved; otherwise `chain` is the default.
+    configured: bool,
     #[ts(type = "\"stored\" | \"env\" | null")]
     openai_key: Option<&'static str>,
     #[ts(type = "\"stored\" | \"env\" | null")]
@@ -1580,10 +1582,17 @@ fn get_llm_settings(app: State<'_, App>) -> Result<LlmSettings, String> {
     let source = |k| chain::api_key(&app.store, k).map(|o| o.map(|(_, s)| s));
     Ok(LlmSettings {
         chain: chain::load_config(&app.store)?,
+        configured: app.store.setting(chain::CHAIN_SETTING).map_err(|e| e.to_string())?.is_some(),
         openai_key: source(ProviderKind::Openai)?,
         gemini_key: source(ProviderKind::Gemini)?,
         anthropic_key: source(ProviderKind::Anthropic)?,
     })
+}
+
+/// The CLI providers on PATH, for the first-run screen's one-click setup.
+#[tauri::command(async)]
+fn detect_local_clis() -> Vec<chain::DetectedCli> {
+    chain::detect_local_clis(std::env::var_os("PATH").as_deref())
 }
 
 /// How each chain step fared on its last call: a step that fails while a later one answers is
@@ -2158,6 +2167,7 @@ pub fn run() {
             get_llm_settings,
             set_llm_chain,
             llm_health,
+            detect_local_clis,
             set_api_key,
             backup_db,
             set_backup_keep,

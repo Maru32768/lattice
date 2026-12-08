@@ -26,6 +26,10 @@ declare global {
     __e2eFail?: string[];
     /** Tabs (by key) whose webview the backend closed (evicted while hidden), until one is opened for them again. */
     __e2eNoWebview?: string[];
+    /** Set by an init script: the CLI providers `detect_local_clis` finds. */
+    __e2eLocalClis?: import("../src/api.ts").DetectedCli[];
+    /** Set by an init script: no provider chain saved yet, as on a fresh install. */
+    __e2eLlmUnset?: boolean;
     /** Set by an init script: tabs (by key) whose webview already shows their page, as after a pop-out or a reload of the UI. */
     __e2eShowing?: string[];
     /** The pages `capture_site_page` kept, in order. */

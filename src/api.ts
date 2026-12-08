@@ -32,6 +32,7 @@ import type {
   JobCount,
   JobOverview,
   LlmSettings,
+  DetectedCli,
   ProviderHealth,
   LocalBackup,
   NetworkSettings,
@@ -244,6 +245,8 @@ export const api = {
   settings: () => invoke<Settings>("get_settings"),
   llmSettings: () => invoke<LlmSettings>("get_llm_settings"),
   llmHealth: () => invoke<ProviderHealth[]>("llm_health"),
+  /** CLI providers whose programs are on PATH; only looks for the files. */
+  detectLocalClis: () => invoke<DetectedCli[]>("detect_local_clis"),
   setLlmChain: (chain: ChainEntry[]) => invoke<void>("set_llm_chain", { chain }),
   setApiKey: (kind: "openai" | "gemini" | "anthropic", key: string | null) => invoke<void>("set_api_key", { kind, key }),
   backup: () => invoke<LocalBackup>("backup_db"),
