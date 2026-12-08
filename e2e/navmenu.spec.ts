@@ -42,10 +42,9 @@ test("a group's, a folder's and a feed's menus copy the reference an agent's sco
   await expect.poll(() => clipboard(app)).toBe(`lattice:folder/${folder}`);
 });
 
-test("named workbenches have a ⋯ button, folders none; the menu key opens a workbench's menu", async ({ app }) => {
+test("workbenches and folders have no ⋯ button; the menu key opens a workbench's menu", async ({ app }) => {
   await toRoot(app);
-  await expect(app.locator(".nav").getByRole("button", { name: /の操作$/ })).toHaveText(GROUPS.map(() => ""));
-  await expect(app.locator(".nav").getByRole("button", { name: `${GROUPS[0].name}の操作` })).toBeVisible();
+  await expect(app.locator(".nav").getByRole("button", { name: /の操作$/ })).toHaveCount(0);
   await navItem(app, GROUPS[0].name).focus();
   await app.keyboard.press("Shift+F10");
   await expect(menu(app).getByRole("menuitem", { name: "エージェント用にコピー" })).toBeVisible();

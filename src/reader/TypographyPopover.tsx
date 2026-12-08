@@ -50,7 +50,7 @@ export function TypographyButton() {
         Aa
       </button>
       {anchor && (
-        <Popover anchor={anchor} label={t("typography.title")} width={340} onClose={() => setAnchor(null)}>
+        <Popover anchor={anchor} label={t("typography.title")} width={450} onClose={() => setAnchor(null)}>
           <div className="ty-pop">
             <Choices label={t("typography.theme")} of={THEMES} value={ty.theme} name={(v) => t(`typography.${v}`)} onPick={(theme) => set({ theme })} />
             <Choices

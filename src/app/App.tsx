@@ -1258,7 +1258,14 @@ export default function App() {
     }
     if (e === "desks") {
       showDrawer("root");
-      return requestAnimationFrame(() => document.getElementById("drawer-desks")?.scrollIntoView({ block: "start" }));
+      // The drawer's list alone: scrollIntoView would also scroll the app's overflow-hidden ancestors when the list cannot bring it to its top.
+      return requestAnimationFrame(() => {
+        const el = document.getElementById("drawer-desks");
+        const nav = el?.closest(".nav");
+        if (el && nav) {
+          nav.scrollTop += el.getBoundingClientRect().top - nav.getBoundingClientRect().top;
+        }
+      });
     }
     setScope({ kind: "kind", article_kind: e === "inbox" ? "feed_inbox" : "library" });
   }

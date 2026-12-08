@@ -133,23 +133,27 @@ export function SettingsView({
   useEffect(() => {
     const el = block ? document.getElementById(`stg-${block}`) : null;
     const body = el?.parentElement;
-    if (!el || !body) {
+    const main = body?.closest("main");
+    if (!el || !body || !main) {
       return;
     }
-    el.scrollIntoView({ block: "start" });
+    // Not scrollIntoView: it also scrolls the app's overflow-hidden ancestors, which pushes the whole window up past its bottom edge.
+    const toTop = () => {
+      main.scrollTop += el.getBoundingClientRect().top - main.getBoundingClientRect().top;
+    };
+    toTop();
     // The blocks above grow as their settings load: the block stays at the top until then, or until the user scrolls.
-    const keep = new ResizeObserver(() => el.scrollIntoView({ block: "start" }));
+    const keep = new ResizeObserver(toTop);
     keep.observe(body);
     const stop = () => keep.disconnect();
     const timer = window.setTimeout(stop, 2000);
-    const main = body.closest("main");
-    main?.addEventListener("wheel", stop, { once: true });
-    main?.addEventListener("pointerdown", stop, { once: true });
+    main.addEventListener("wheel", stop, { once: true });
+    main.addEventListener("pointerdown", stop, { once: true });
     return () => {
       stop();
       window.clearTimeout(timer);
-      main?.removeEventListener("wheel", stop);
-      main?.removeEventListener("pointerdown", stop);
+      main.removeEventListener("wheel", stop);
+      main.removeEventListener("pointerdown", stop);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `ask` asks again for the same block
   }, [block, ask]);

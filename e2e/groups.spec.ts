@@ -37,9 +37,7 @@ test("a drawer workbench is a scope; workbenches are renamed and deleted there (
   await name.fill(rust.name);
   await name.press("Enter");
   await expect(app.getByRole("alert")).toContainText(`グループ「${rust.name}」はすでにあります`);
-  // The row's ⋯ holds the same menu as its right click.
-  await navItem(app, "論文").hover();
-  await nav(app).getByRole("button", { name: "論文の操作" }).click();
+  await navItem(app, "論文").click({ button: "right" });
   await app.getByRole("menuitem", { name: "名前を変更" }).click();
   await name.fill("論文2026");
   await name.press("Enter");

@@ -565,7 +565,6 @@ export const ja = {
   "drawer.allSites": "登録したサイト",
   "drawer.workbenches": "Workbenches",
   "drawer.scratch": "自由机(Scratch)",
-  "drawer.deskMenu": "{name}の操作",
   "drawer.addSite": "サイトを登録",
   "drawer.siteName": "サイト名",
   "drawer.sitePrefix": "URLプレフィックス",

@@ -574,7 +574,6 @@ export const en = {
   "drawer.allSites": "Registered sites",
   "drawer.workbenches": "Workbenches",
   "drawer.scratch": "Scratch",
-  "drawer.deskMenu": "Actions for {name}",
   "drawer.addSite": "Register a site",
   "drawer.siteName": "Site name",
   "drawer.sitePrefix": "URL prefix",

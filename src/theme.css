@@ -114,6 +114,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 .ni.on { background: var(--active); color: var(--ink); font-weight: 500; }
 .ni.dim { color: var(--ink3); }
 .sec { display: flex; align-items: center; gap: 6px; padding: 16px 8px 4px; font-size: 11px; color: var(--ink3); letter-spacing: .06em; }
+/* A text button: links in a row of text (説明を編集, a detour), never the browser's raised button. */
+.link { padding: 0; border: 0; background: none; color: var(--acc); font-size: inherit; text-align: inherit; }
+.link:hover { text-decoration: underline; }
 .sec .link { margin-left: auto; padding: 0; border: 0; background: none; font-size: 11px; color: var(--ink3); letter-spacing: 0; }
 .sec .link:hover { color: var(--ink); text-decoration: underline; }
 .sw { width: 7px; height: 7px; border-radius: 2px; flex: none; display: inline-block; }

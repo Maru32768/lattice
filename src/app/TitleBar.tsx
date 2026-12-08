@@ -141,7 +141,7 @@ function DeskSwitcher({ desks, active, onSwitch, onCreate }: DeskSwitch) {
   return (
     <span ref={setBox}>
       <Menu
-        className="ib tb-desk"
+        className="tb tb-desk"
         label={t("workbench.switcher")}
         trigger={
           <>
@@ -159,6 +159,7 @@ function DeskSwitcher({ desks, active, onSwitch, onCreate }: DeskSwitch) {
       {naming && box && (
         <Popover anchor={box} label={t("workbench.create")} width={240} onClose={() => setNaming(false)}>
           <form
+            className="tb-desk-new"
             onSubmit={(e) => {
               e.preventDefault();
               const name = (new FormData(e.currentTarget).get("name") as string).trim();

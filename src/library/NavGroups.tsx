@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { GroupRow, WorkbenchRow } from "../api";
 import { sameScope, type Scope } from "./library";
-import { Menu, type MenuItem } from "../ui/Popover";
+import { type MenuItem } from "../ui/Popover";
 import { scopeRef } from "../lib/articleRef";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -106,27 +106,19 @@ export function NavGroups({
         const s: Scope = { kind: "group", id: g.id };
         const on = !!scope && sameScope(scope, s);
         return (
-          <div className="ni-row desk" key={g.id}>
-            <button
-              className={`ni${on ? " on" : ""}`}
-              onClick={() => onScope(s)}
-              aria-current={on ? "page" : undefined}
-              data-group={g.id}
-              title={g.description ?? g.name}
-              onContextMenu={() => onMenu(menu(g))}
-            >
-              <Icon name="folder" />
-              <span className="label">{g.name}</span>
-              <span className="n">{g.count.toLocaleString()}</span>
-            </button>
-            <Menu
-              className="ib sm ni-more"
-              label={t("drawer.deskMenu", { name: g.name })}
-              trigger={<Icon name="more" size="sm" />}
-              items={menu(g)}
-              align="right"
-            />
-          </div>
+          <button
+            key={g.id}
+            className={`ni${on ? " on" : ""}`}
+            onClick={() => onScope(s)}
+            aria-current={on ? "page" : undefined}
+            data-group={g.id}
+            title={g.description ?? g.name}
+            onContextMenu={() => onMenu(menu(g))}
+          >
+            <Icon name="folder" />
+            <span className="label">{g.name}</span>
+            <span className="n">{g.count.toLocaleString()}</span>
+          </button>
         );
       })}
       {naming?.id === null && nameField(null)}

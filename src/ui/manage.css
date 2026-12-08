@@ -54,6 +54,8 @@
 .manage .cands label > span:first-of-type { font-weight: 500; }
 .manage .filter { display: flex; align-items: center; gap: 8px; }
 .manage .filter .input { margin-left: auto; width: 260px; }
+/* A search that leads the bar (Knowledge, the word book) stays at the left; .acts takes the right. */
+.manage .filter > .input:first-child { margin-left: 0; }
 .manage .st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
 .manage .st i { width: 7px; height: 7px; flex: none; border-radius: 50%; display: block; background: var(--ok); }
 .manage .st.err { color: var(--err); align-items: baseline; white-space: normal; max-width: 300px; overflow-wrap: anywhere; }
