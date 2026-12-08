@@ -120,7 +120,10 @@ fn learning_vocab(store: &Store) -> Result<Vec<MobileVocab>, String> {
 fn summary_lines(store: &Store) -> Result<BTreeMap<i64, String>, String> {
     let c = store.conn();
     let mut st = c
-        .prepare("SELECT article_id, text FROM summaries s WHERE type = 'normal' AND id = (SELECT max(id) FROM summaries WHERE article_id = s.article_id AND type = 'normal')")
+        .prepare(
+            "SELECT article_id, text FROM summaries s WHERE type = 'normal' AND id = (SELECT max(id) FROM summaries WHERE article_id = s.article_id AND type = 'normal')
+             AND article_id IN (SELECT id FROM articles WHERE kind != 'archived')",
+        )
         .map_err(err)?;
     let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(err)?;
     let mut out = BTreeMap::new();
@@ -909,6 +912,8 @@ Second line.",
         ids.sort_unstable();
         assert_eq!(ids, [kept, page]);
         assert_eq!(i.summaries.get(&kept).map(String::as_str), Some("First line."));
+        s.insert_summary(gone, "normal", "Archived.", None, "h", "p", None, "v").unwrap();
+        assert_eq!(index(&s).unwrap().summaries.keys().copied().collect::<Vec<_>>(), [kept], "an archived article's summary stays off the phone");
         assert_eq!(i.study_sites.iter().map(|x| x.id).collect::<Vec<_>>(), [site]);
         assert_eq!(i.concepts.iter().map(|c| (c.id, c.definition.as_str())).collect::<Vec<_>>(), [(concept, "A consensus algorithm.")]);
         assert_eq!(i.vocab.iter().map(|v| (v.headword.as_str(), v.meaning.as_str())).collect::<Vec<_>>(), [("word", "語")]);
