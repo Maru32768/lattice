@@ -225,7 +225,7 @@ test("Esc stops recording a prefix and keeps it, Undo after Reset all brings it 
 
 test("actions are in a tab each by what they are for, the row names where it runs, and the same key in two places is no conflict", async ({ app }) => {
   await openShortcuts(app);
-  await expect(keys(app).getByRole("tab")).toHaveText(["全般 8", "一覧 15", "記事 12", "本文 22", "タブ 7", "ペイン 19"]);
+  await expect(keys(app).getByRole("tab")).toHaveText(["全般 8", "一覧 15", "記事 11", "本文 22", "タブ 7", "ペイン 19"]);
   await expect(tab(app, "全般")).toHaveAttribute("aria-selected", "true");
   const panel = app.getByRole("tabpanel");
   await expect(panel).toHaveAccessibleName("全般 8");
@@ -382,7 +382,7 @@ test("a key bound to two actions is flagged on the rows and their tabs, and Esc 
     "jは「お気に入り」にも割り当てられていて、そちらが働きます",
   );
   await tab(app, "記事").click();
-  await expect(tab(app, "記事")).toHaveAccessibleName("記事 12 変更あり 重なりあり");
+  await expect(tab(app, "記事")).toHaveAccessibleName("記事 11 変更あり 重なりあり");
   await expect(tab(app, "一覧")).toHaveAccessibleName("一覧 15 重なりあり");
   await expect(tab(app, "本文")).toHaveAccessibleName("本文 22 重なりあり");
   await expect(tab(app, "全般")).toHaveAccessibleName("全般 8");

@@ -53,7 +53,6 @@ export type ActionId =
   | "less"
   | "more"
   | "saveWord"
-  | "speak"
   | "back"
   | "forward"
   | "moveUp"
@@ -178,7 +177,6 @@ export const ACTIONS: ActionDef[] = [
   { id: "less", group: "article", keys: ["-"] },
   { id: "more", group: "article", keys: ["="] },
   { id: "saveWord", group: "article", keys: ["W"] },
-  { id: "speak", group: "article", keys: ["R"] },
   { id: "back", group: "app", keys: ["Alt+ArrowLeft"] },
   { id: "forward", group: "app", keys: ["Alt+ArrowRight"] },
   { id: "fullscreen", group: "app", keys: ["F11"], inFields: true },
@@ -256,9 +254,9 @@ export const scopesOverlap = (a: ActionDef, b: ActionDef) => !a.scope || !b.scop
 
 /**
  * Keys a focused page keeps: its Alt+← / Alt+→ (and mouse side buttons) are its own history, and
- * the word card's `speak` and the sidebar's row moves have nothing to do there.
+ * the sidebar's row moves have nothing to do there.
  */
-const PAGE_OWN = new Set<ActionId>(["saveWord", "speak", "back", "forward", "moveUp", "moveDown"]);
+const PAGE_OWN = new Set<ActionId>(["saveWord", "back", "forward", "moveUp", "moveDown"]);
 
 export type Bindings = Record<ActionId, string[]>;
 /** The action's name in Settings, the palette and the shortcut help (`keys.<id>` in the catalogs). */

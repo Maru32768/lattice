@@ -1427,7 +1427,6 @@ export const en = {
   "keys.fullscreen": "Full screen",
   "keys.moveUp": "Move a feed or folder up (sidebar)",
   "keys.moveDown": "Move a feed or folder down (sidebar)",
-  "keys.speak": "Hear the word card again",
   "titleBar.back": "Back",
   "titleBar.forward": "Forward",
   "keys.popOut": "Open the tab in a new window / move it back to the main window",
@@ -1555,7 +1554,7 @@ export const en = {
   "mcpSettings.registrationsDesc":
     "Make a registration for each agent. Registering turns the MCP server on. For all of Claude Code and for Codex, Lattice adds the registration to that agent's own settings too. Every project uses it, and each takes one registration. For one Claude Code project, press Copy command and run the copied command in that project's folder. Claude Code then uses it instead of the one for all of Claude Code, across the whole repository in a Git repository and in that folder only elsewhere; each repository or folder holds one. For another agent, press Copy settings and paste the copied settings into that agent's MCP settings. A role change holds from the next call, but the tools an agent sees change only when it reconnects.",
   "mcpSettings.rolesDesc":
-    "Read lets an agent read articles and feeds and ask the AI about them; each question uses AI credits and stays in Chat as a conversation. Edit also lets it save URLs, subscribe to feeds, tag, mark read and favorite, and change titles, groups, genres and feeds. The articles it saves, and those from feeds it subscribes to, use AI credits too, for auto-classification and the like. Delete also lets it delete articles, groups, feeds and folders and merge genres; for each deletion, Lattice asks you first and refuses if you do not answer within 2 minutes.",
+    "Read lets an agent read articles and feeds and ask the AI about them; each question uses AI credits and stays in Chat as a conversation. Edit also lets it save URLs, subscribe to feeds, tag, mark read and favorite, and change titles, workbenches, concepts, study sites and feeds. The articles it saves, and those from feeds it subscribes to, use AI credits too, for auto-classification and the like. Delete also lets it delete articles, workbenches, concepts, study sites, feeds and folders; for each deletion, Lattice asks you first and refuses if you do not answer within 2 minutes.",
   "mcpSettings.none": "No registrations yet",
   "mcpSettings.new": "New registration",
   "mcpSettings.role": "Role",

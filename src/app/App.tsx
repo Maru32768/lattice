@@ -23,7 +23,6 @@ import type { IconName } from "../ui/Icon";
 import { autoTranslates, translateOnSwitch, type LanguageMode } from "../reader/mixed";
 import { useTypography } from "../reader/typography";
 
-import { replayWord } from "../vocab/speech";
 import { ChatPane } from "../chat/ChatPane";
 import { openDocs } from "../chat/chat";
 import { filterGroups, filterKey } from "../library/scopes";
@@ -1180,7 +1179,6 @@ export default function App() {
     paneSwapNext: () => setLayout((l) => swap(l, 1)),
     paneEven: () => setLayout(even),
     saveWord,
-    speak: replayWord,
     popOut: () => {
       const t = activeTab(focusedPane(layout));
       if (t) {

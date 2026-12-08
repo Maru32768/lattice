@@ -821,7 +821,6 @@ These are the default keys. Change them in **Settings › Shortcuts**.
 | Read / unread | `m` |
 | Focus mode | `Ctrl+A z` |
 | Save the selected English word to Vocabulary | `w` |
-| Hear the word card again | `r` |
 
 `-` and `=` change the share shown in the display language (English). The same share gives as much English in a Japanese article as in an English one. For the keys that scroll and find in a document, see [Read with the keyboard](#read-with-the-keyboard).
 
