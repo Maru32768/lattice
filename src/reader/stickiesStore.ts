@@ -81,8 +81,13 @@ export interface StickiesStoreState {
 export type StickiesStore = StoreApi<StickiesStoreState>;
 
 export function createStickiesStore(backend: StickiesBackend): StickiesStore {
-  /** Grows with each read per article: an older one that lands last must not replace a newer one. */
+  /** Grows with each read or completed mutation per article: an older read that lands last must not undo a newer read or mutation. */
   const reads = new Map<number, number>();
+  const bumpRead = (article: number) => {
+    const seq = (reads.get(article) ?? 0) + 1;
+    reads.set(article, seq);
+    return seq;
+  };
   let keys = 0;
 
   return createStore<StickiesStoreState>((set, get) => {
@@ -153,6 +158,7 @@ export function createStickiesStore(backend: StickiesBackend): StickiesStore {
       changeAsk(article, key, { step: "pending" });
       try {
         const sticky = await answerTo(article, ask);
+        bumpRead(article);
         const { saved, asks, answers, folded, undo } = of(article);
         // One that a list read since it was stored has is as new, or has another window's follow-up already: a sticky only gets
         // more messages.
@@ -180,8 +186,7 @@ export function createStickiesStore(backend: StickiesBackend): StickiesStore {
     return {
       byArticle: {},
       load: async (article) => {
-        const seq = (reads.get(article) ?? 0) + 1;
-        reads.set(article, seq);
+        const seq = bumpRead(article);
         const read: Partial<Stickies> = await backend.listStickies(article).then(
           (saved): Partial<Stickies> => ({ saved, error: null }),
           (e: unknown): Partial<Stickies> => ({ error: String(e) }),
@@ -253,6 +258,7 @@ export function createStickiesStore(backend: StickiesBackend): StickiesStore {
       },
       deleteSticky: async (article, id) => {
         await backend.deleteSticky(id);
+        bumpRead(article);
         put(article, { saved: of(article).saved.filter((s) => s.id !== id) });
       },
     };

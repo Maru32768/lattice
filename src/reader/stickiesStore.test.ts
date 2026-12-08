@@ -105,3 +105,62 @@ test("stickiesStore keeps stable per-article snapshots, suppresses no-ops, and r
   store.getState().changeDraft(2, 5, "updated");
   assert.equal(notifications, beforeUnsub);
 });
+
+test("stickiesStore ignores stale in-flight list reads that resolve after deleteSticky or sendAsk", async () => {
+  const pendingReads: Array<(s: Sticky[]) => void> = [];
+  const store = createStickiesStore(
+    makeBackend({
+      listStickies: () =>
+        new Promise<Sticky[]>((resolve) => {
+          pendingReads.push(resolve);
+        }),
+      stickyAsk: ({ articleId }) => Promise.resolve(makeSticky(20, articleId)),
+    }),
+  );
+
+  // Seed article 1 with sticky 10.
+  const initialLoad = store.getState().load(1);
+  pendingReads.shift()!([makeSticky(10)]);
+  await initialLoad;
+  assert.deepEqual(
+    store.getState().byArticle[1]?.saved.map((s) => s.id),
+    [10],
+  );
+
+  // Start a read, delete sticky 10 while the read is in flight, then resolve the stale read with [10].
+  const staleBeforeDelete = store.getState().load(1);
+  await store.getState().deleteSticky(1, 10);
+  assert.deepEqual(store.getState().byArticle[1]?.saved, []);
+  pendingReads.shift()!([makeSticky(10)]);
+  await staleBeforeDelete;
+  assert.deepEqual(store.getState().byArticle[1]?.saved, [], "stale read must not resurrect a deleted sticky");
+
+  // Start a read, complete sendAsk (sticky 20) while the read is in flight, then resolve the stale read with [].
+  const staleBeforeAsk = store.getState().load(1);
+  const askKey = store.getState().openAsk(1, {
+    blockId: 1,
+    parent: null,
+    origin: "text",
+    kind: "question",
+    quote: "hello",
+    quotePrefix: "",
+    quoteSuffix: "",
+  });
+  const ask = store.getState().byArticle[1]?.asks.find((a) => a.key === askKey);
+  assert.ok(ask);
+  await store.getState().sendAsk(1, ask);
+  assert.deepEqual(
+    store.getState().byArticle[1]?.saved.map((s) => s.id),
+    [20],
+  );
+  assert.equal(store.getState().byArticle[1]?.answers.get(askKey), 20);
+
+  pendingReads.shift()!([]);
+  await staleBeforeAsk;
+  assert.deepEqual(
+    store.getState().byArticle[1]?.saved.map((s) => s.id),
+    [20],
+    "stale read must not erase a newly answered sticky",
+  );
+  assert.equal(store.getState().byArticle[1]?.answers.get(askKey), 20, "stale read must not prune the answer mapping");
+});
