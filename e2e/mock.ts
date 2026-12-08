@@ -1865,7 +1865,7 @@ export function createMockBackend(env: MockEnv = {}) {
     // Results cross the IPC boundary as JSON: callers never share the mock's objects.
     const out = h(args);
     if (out instanceof Promise) {
-      return out.then((v) => structuredClone(v ?? null));
+      return out.then((v: unknown): unknown => structuredClone(v ?? null));
     }
     return structuredClone(out ?? null);
   }
