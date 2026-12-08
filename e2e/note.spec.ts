@@ -574,3 +574,18 @@ test("メモ: a panel opened on a view read after another window's save, not hea
   await letEventsGo();
   await expect(panels[0].getByRole("alert")).toHaveCount(0);
 });
+
+test("メモ: typing in one pane shows in a second open pane of the same article, so the second pane never overwrites it", async ({ shell }) => {
+  const { notes } = await twoPanels(shell);
+  await notes[0].fill("from pane A");
+  await expect(notes[1]).toHaveValue("from pane A");
+  await notes[0].blur();
+  await expect.poll(async () => (await stored(shell)).body).toBe("from pane A");
+
+  await notes[1].focus();
+  await notes[1].press("Control+End");
+  await notes[1].pressSequentially(" + pane B");
+  await expect(notes[0]).toHaveValue("from pane A + pane B");
+  await notes[1].blur();
+  await expect.poll(async () => (await stored(shell)).body).toBe("from pane A + pane B");
+});

@@ -9,6 +9,9 @@ import { createNoteStore, previewNote, type NoteEntry, type NoteSaveOutcome } fr
 /** Typing pauses this long before the memo is saved. */
 const SAVE_MS = 800;
 
+let nextPanelId = 0;
+const allocPanelId = () => ++nextPanelId;
+
 export const noteStore = createNoteStore(api);
 
 // Every article's, not only those open: a panel that opens later starts from the copy here. Behind the saves on their
@@ -32,24 +35,27 @@ export function addToNote(view: ArticleView, text: string) {
 export function NotePanel({ view, onClose }: { view: ArticleView; onClose: () => void }) {
   const t = useT();
   const id = view.article.id;
+  const [panelId] = useState(allocPanelId);
   const entry = useStore(noteStore, (s) => s.byArticle[id]);
   const [initial] = useState(() => previewNote(noteStore.getState().byArticle[id], view.note));
-  const [text, setText] = useState(initial.text);
-  const [theirs, setTheirs] = useState(initial.theirs);
+  const text = entry ? entry.text : initial.text;
+  const theirs = entry ? entry.theirs : initial.theirs;
+  const error = entry ? entry.error : initial.error;
   /**
    * How many times the Vim editor came up again, and whether it takes the keyboard then: it takes its text only as it
    * comes up, and the keyboard only then.
    */
   const [shown, setShown] = useState({ n: 0, focus: true });
   const [status, setStatus] = useState<"saving" | "saved" | null>(null);
-  const [error, setError] = useState(initial.error);
   const vimOn = useVimEnabled();
   const [vimMode, setVimMode] = useState("INSERT");
   const timer = useRef(0);
   const panel = useRef<HTMLDivElement>(null);
-  /** Text typed but not yet sent. */
+  /** Text typed in this panel (or held for retry) not yet sent. */
   const pending = useRef<string | null>(initial.error ? initial.text : null);
-  const seenExternal = useRef(noteStore.getState().byArticle[id]?.externalSeq ?? 0);
+  /** Last text shown by this panel's Vim editor instance, to avoid needless remounts that would drop Vim undo. */
+  const vimText = useRef(initial.text);
+  const seenText = useRef(noteStore.getState().byArticle[id]?.textSeq ?? 0);
   const seenSave = useRef(noteStore.getState().byArticle[id]?.lastSave?.seq ?? 0);
 
   const flush = () => {
@@ -75,7 +81,6 @@ export function NotePanel({ view, onClose }: { view: ArticleView; onClose: () =>
   }, [id]);
 
   const onSaveOutcome = useEffectEvent((cur: NoteEntry, outcome: NoteSaveOutcome) => {
-    setError(outcome.error);
     if (outcome.error === null) {
       setStatus(cur.theirs ? null : "saved");
       return;
@@ -95,37 +100,34 @@ export function NotePanel({ view, onClose }: { view: ArticleView; onClose: () =>
     onSaveOutcome(entry, outcome);
   }, [entry]);
 
-  // Nothing waiting to be sent is lost: text added to has it and saves it first, another window's save replaces only
-  // text with nothing unsent, and loading the saved memo drops it on purpose.
-  const onExternalChange = useEffectEvent((cur: NoteEntry) => {
-    setTheirs(cur.theirs);
-    if (cur.theirs) {
-      setStatus(null);
+  // Peer typing, `addToNote`, remote saves, or loading the saved memo update the store; sync peer editors and drop stale timers.
+  const onStoreTextChange = useEffectEvent((cur: NoteEntry) => {
+    if (cur.lastEditor === panelId) {
+      return;
     }
-    if (cur.error === null && !cur.theirs) {
-      setError(null);
-    }
-    if (cur.text !== text) {
-      clearTimeout(timer.current);
-      pending.current = null;
-      setText(cur.text);
-      // Where the keyboard was: text added from a sticky leaves it there.
+    clearTimeout(timer.current);
+    pending.current = null;
+    setStatus(null);
+    if (cur.text !== vimText.current) {
+      vimText.current = cur.text;
+      // Where the keyboard was: text added from a sticky or typed in another pane leaves it there.
       const focus = panel.current?.contains(document.activeElement) ?? false;
       setShown((s) => ({ n: s.n + 1, focus }));
     }
   });
   useEffect(() => {
-    if (!entry || entry.externalSeq === seenExternal.current) {
+    if (!entry) {
       return;
     }
-    seenExternal.current = entry.externalSeq;
-    onExternalChange(entry);
+    if (entry.textSeq !== seenText.current) {
+      seenText.current = entry.textSeq;
+      onStoreTextChange(entry);
+    }
   }, [entry]);
 
   const typed = (value: string) => {
-    noteStore.getState().setText(id, value, initial.saved);
-    setText(value);
-    setError(null);
+    vimText.current = value;
+    noteStore.getState().setText(id, value, initial.saved, panelId);
     setStatus(null);
     pending.current = value;
     clearTimeout(timer.current);
@@ -150,11 +152,13 @@ export function NotePanel({ view, onClose }: { view: ArticleView; onClose: () =>
   const flushOnLeave = useEffectEvent(flush);
   useEffect(() => () => flushOnLeave(), []);
 
+  const shownStatus = theirs ? null : status;
+
   return (
     <div ref={panel} className="note-panel">
       <div className="note-h">
         <span className="qz-n" role="status">
-          {status === "saving" ? t("notePanel.saving") : status === "saved" ? t("notePanel.saved") : ""}
+          {shownStatus === "saving" ? t("notePanel.saving") : shownStatus === "saved" ? t("notePanel.saved") : ""}
         </span>
         {vimOn && <VimMode mode={vimMode} />}
       </div>

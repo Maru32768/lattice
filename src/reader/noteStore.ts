@@ -24,8 +24,10 @@ export interface NoteEntry {
    * The error of an article's last save that failed: its text is only here, so the panel that comes up next says so and saves again.
    */
   error: string | null;
-  /** Increments when text or conflict changes outside local typing (`addToNote`, another window's save, `keepMine`, `loadSaved`, newer view). */
-  externalSeq: number;
+  /** Increments on every text change (local or external) so peer panels stay synchronized. */
+  textSeq: number;
+  /** Panel instance id that performed the latest local `setText`, or null when text changed externally. */
+  lastEditor: number | null;
   /** Last save/add outcome for this article, observed by mounted panels. */
   lastSave: NoteSaveOutcome | null;
 }
@@ -51,8 +53,8 @@ export interface NoteStoreState {
   byArticle: Readonly<Record<number, NoteEntry>>;
   /** Seeds or advances an article's copy from a loaded `ArticleView`'s `note`. */
   syncView: (note: Note) => NoteEntry;
-  /** Records locally typed text without incrementing `externalSeq`. */
-  setText: (id: number, value: string, fallbackNote: Note) => void;
+  /** Records locally typed text from `editorId` so peer panels sync without remounting the originating editor. */
+  setText: (id: number, value: string, fallbackNote: Note, editorId?: number) => void;
   /** Saves after earlier queued saves/adds, from the revision they leave; resolves to the error, or null. */
   save: (id: number, body: string) => Promise<string | null>;
   /** Adds `text` to the end of the article's memo as stored, after a blank line; panels show it at once. */
@@ -91,7 +93,8 @@ export function createNoteStore(backend: NoteBackend): NoteStore {
         saved: note,
         theirs: null,
         error: null,
-        externalSeq: existing ? existing.externalSeq + 1 : 0,
+        textSeq: existing ? existing.textSeq + 1 : 0,
+        lastEditor: null,
         lastSave: existing?.lastSave ?? null,
       };
       setEntry(id, next);
@@ -112,14 +115,15 @@ export function createNoteStore(backend: NoteBackend): NoteStore {
           saved: note,
           theirs: null,
           error: existing?.error ?? null,
-          externalSeq: (existing?.externalSeq ?? 0) + 1,
+          textSeq: (existing?.textSeq ?? 0) + 1,
+          lastEditor: null,
           lastSave: existing?.lastSave ?? null,
         });
       } else {
         setEntry(id, {
           ...existing,
           theirs: note,
-          externalSeq: existing.externalSeq + 1,
+          lastEditor: null,
         });
       }
     };
@@ -144,7 +148,8 @@ export function createNoteStore(backend: NoteBackend): NoteStore {
           text: note.body,
           saved: note,
           theirs: null,
-          externalSeq: cur.externalSeq + 1,
+          textSeq: cur.textSeq + 1,
+          lastEditor: null,
         });
       } else {
         // A save came between, or the copy changed meanwhile: the memo as stored is news to it.
@@ -201,13 +206,19 @@ export function createNoteStore(backend: NoteBackend): NoteStore {
     return {
       byArticle: {},
       syncView,
-      setText: (id, value, fallbackNote) => {
+      setText: (id, value, fallbackNote, editorId) => {
         const existing = entryOf(id);
         if (existing) {
           if (existing.text === value && existing.error === null) {
             return;
           }
-          setEntry(id, { ...existing, text: value, error: null });
+          setEntry(id, {
+            ...existing,
+            text: value,
+            error: null,
+            textSeq: existing.textSeq + 1,
+            lastEditor: editorId ?? null,
+          });
           return;
         }
         setEntry(id, {
@@ -216,7 +227,8 @@ export function createNoteStore(backend: NoteBackend): NoteStore {
           saved: fallbackNote,
           theirs: null,
           error: null,
-          externalSeq: 0,
+          textSeq: 1,
+          lastEditor: editorId ?? null,
           lastSave: null,
         });
       },
@@ -233,7 +245,7 @@ export function createNoteStore(backend: NoteBackend): NoteStore {
         const was = before.trimEnd();
         const shown = was ? `${was}\n\n${text}` : text;
         const latest = entryOf(id) ?? entry;
-        setEntry(id, { ...latest, text: shown, externalSeq: latest.externalSeq + 1 });
+        setEntry(id, { ...latest, text: shown, textSeq: latest.textSeq + 1, lastEditor: null });
         const ended = queue
           .then(async () => {
             // The text before the add is stored, or behind what is: the memo the text goes after holds all of it then. Of the
@@ -274,7 +286,7 @@ export function createNoteStore(backend: NoteBackend): NoteStore {
         if (!cur?.theirs) {
           return null;
         }
-        setEntry(id, { ...cur, saved: cur.theirs, theirs: null, externalSeq: cur.externalSeq + 1 });
+        setEntry(id, { ...cur, saved: cur.theirs, theirs: null, lastEditor: null });
         return save(id, cur.text);
       },
       loadSaved: (id) => {
@@ -289,7 +301,8 @@ export function createNoteStore(backend: NoteBackend): NoteStore {
           saved: cur.theirs,
           theirs: null,
           error: null,
-          externalSeq: cur.externalSeq + 1,
+          textSeq: cur.textSeq + 1,
+          lastEditor: null,
         });
       },
       onRemoteNote: (note) => {
