@@ -2555,11 +2555,11 @@ test("the bottom bar lists what arrived, the library, and the study sites with t
   await expect(page.getByRole("link", { name: /First article/ })).toContainText("What the first article says, in a line.");
   await expect(page.getByRole("link", { name: /Kept article/ })).toHaveCount(0);
 
-  await tabs.getByRole("button", { name: "Library" }).click();
+  await tabs.getByRole("button", { name: "ライブラリ" }).click();
   await expect(page.getByRole("link", { name: /Kept article/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /First article/ })).toHaveCount(0);
 
-  await tabs.getByRole("button", { name: "Study Sites" }).click();
+  await tabs.getByRole("button", { name: "学習サイト" }).click();
   await expect(page.getByRole("button", { name: "絞り込み", exact: true }), "the library's filters are not the sites'").toHaveCount(0);
   await page.getByRole("button", { name: /Docs/ }).click();
   await expect(page.getByRole("link", { name: /Chapter 1/ })).toBeVisible();
@@ -2567,13 +2567,13 @@ test("the bottom bar lists what arrived, the library, and the study sites with t
   await page.reload();
   await expect(page.getByRole("link", { name: /Chapter 2/ }), "the phone keeps the list it showed").toBeVisible();
   await page.getByRole("button", { name: "サイト一覧" }).click();
-  await page.getByRole("button", { name: /Conceptsのメモ/ }).click();
-  await expect(page.getByRole("dialog", { name: "Conceptsのメモ" })).toContainText("合意の仕組み");
+  await page.getByRole("button", { name: /概念のメモ/ }).click();
+  await expect(page.getByRole("dialog", { name: "概念のメモ" })).toContainText("合意の仕組み");
 });
 
 test("a study site resumes at its page however the resume address ends, as on the PC", async ({ page }) => {
   await start(page, { index: triageIndex({ study_sites: [{ ...SITE, resume_url: "http://docs.example/ch2/#part-3" }] }) });
-  await page.getByRole("navigation", { name: "一覧の切り替え" }).getByRole("button", { name: "Study Sites" }).click();
+  await page.getByRole("navigation", { name: "一覧の切り替え" }).getByRole("button", { name: "学習サイト" }).click();
   await page.getByRole("button", { name: /Docs/ }).click();
   await expect(page.getByRole("link", { name: /Chapter 2/ })).toContainText("続きから");
   await expect(page.getByRole("link", { name: /Chapter 1/ })).not.toContainText("続きから");
@@ -2589,13 +2589,13 @@ test("a row pulled right goes into the library and one pulled left is archived; 
     for (let x = 1; x <= 6; x++) {
       await page.mouse.move(195 + (by * x) / 6, y);
     }
-    await expect(page.locator(".m-swipe")).toHaveText(by > 0 ? "Libraryへ" : "アーカイブ");
+    await expect(page.locator(".m-swipe")).toHaveText(by > 0 ? "ライブラリへ" : "アーカイブ");
     await page.mouse.up();
   };
   await pull(/First article/, 150);
   await expect(page.getByRole("link", { name: /First article/ })).toHaveCount(0);
   expect(page.url(), "a pull opens nothing").not.toContain("#/a/");
-  await page.getByRole("navigation", { name: "一覧の切り替え" }).getByRole("button", { name: "Library" }).click();
+  await page.getByRole("navigation", { name: "一覧の切り替え" }).getByRole("button", { name: "ライブラリ" }).click();
   await expect(page.getByRole("link", { name: /First article/ }), "at once, before the PC answers").toBeVisible();
   await pull(/Kept article/, -150);
   await expect(page.getByRole("link", { name: /Kept article/ })).toHaveCount(0);

@@ -43,7 +43,7 @@ test("the Reader's 学習 shows what is due on the page once: recalled or forgot
   expect(await callsOf(app, "vocab_record_encounter")).toEqual([{ id: WRITE_SKEW_WORD, recalled: false }]);
   await expect.poll(() => underlined(app), "answered: no longer underlined").toEqual([]);
 
-  await pane.getByLabel("このページの既習Concept").getByRole("button", { name: "Snapshot isolation" }).click();
+  await pane.getByLabel("このページの既習の概念").getByRole("button", { name: "Snapshot isolation" }).click();
   await expect(app.getByRole("tab", { name: "知識" })).toHaveAttribute("aria-selected", "true");
   await expect(app.getByRole("searchbox", { name: "名前･別名･定義で検索" }), "the concept it opens").toHaveValue("Snapshot isolation");
   await expect(app.locator(".concept h3")).toHaveText(["Snapshot isolation"]);
@@ -169,8 +169,8 @@ test("the one-question check: a question, the answer evaluated with what is beyo
     edgeCasePrompt: "長いトランザクションが古い版を持ち続けたら、何が起きますか。",
   });
 
-  await expect(pane.getByRole("combobox", { name: "残すConcept" }), "the concept the question was about").toHaveValue(String(mvcc));
-  await pane.getByRole("button", { name: "Conceptに追記" }).click();
+  await expect(pane.getByRole("combobox", { name: "残す概念" }), "the concept the question was about").toHaveValue(String(mvcc));
+  await pane.getByRole("button", { name: "概念に追記" }).click();
   await expect(pane.getByRole("status")).toHaveText("MVCCに残しました");
   expect(await callsOf(app, "append_concept_note")).toEqual([{ id: mvcc, text: "読み手はスナップショットを読む。古い版はvacuumで消える。" }]);
 });
@@ -190,7 +190,7 @@ test("a second click while the draft is being kept keeps it once", async ({ app 
   const mvcc = await concept(app, "MVCC", ["multi-version concurrency control"]);
   const pane = await evaluated(app);
   const letGo = await holdCommand(app, "append_concept_note");
-  const append = pane.getByRole("button", { name: "Conceptに追記" });
+  const append = pane.getByRole("button", { name: "概念に追記" });
   await append.click();
   await expect(append).toBeDisabled();
   await append.click({ force: true });
@@ -202,9 +202,9 @@ test("a second click while the draft is being kept keeps it once", async ({ app 
 test("a concept the check names that is not kept yet is made anew, not mixed into another the article names", async ({ app }) => {
   await concept(app, "Write skew");
   const pane = await evaluated(app);
-  await expect(pane.getByRole("combobox", { name: "残すConcept" })).toHaveValue("new");
+  await expect(pane.getByRole("combobox", { name: "残す概念" })).toHaveValue("new");
   await expect(pane.getByRole("textbox", { name: "名前" })).toHaveValue("MVCC");
-  await pane.getByRole("button", { name: "Conceptを作成" }).click();
+  await pane.getByRole("button", { name: "概念を作成" }).click();
   await expect(pane.getByRole("status")).toHaveText("MVCCに残しました");
   expect(await callsOf(app, "append_concept_note")).toEqual([]);
 });
@@ -242,7 +242,7 @@ test("学習 loads again when the article's text changes, as when it is extracte
 test("keeping the check's draft in a concept loads 学習 again", async ({ app }) => {
   const pane = await evaluated(app);
   const before = (await callsOf(app, "article_encounters")).length;
-  await pane.getByRole("button", { name: "Conceptを作成" }).click();
+  await pane.getByRole("button", { name: "概念を作成" }).click();
   await expect(pane.getByRole("status")).toHaveText("MVCCに残しました");
   await expect.poll(async () => (await callsOf(app, "article_encounters")).length).toBe(before + 1);
   expect((await callsOf(app, "related_knowledge")).length).toBe(before + 1);

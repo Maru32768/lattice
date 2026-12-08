@@ -125,7 +125,7 @@
 .list-h > .list-note { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A workbench's mini header: what it is for, and its pad. */
 .desk-h { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
-.desk-row { display: flex; align-items: center; gap: 8px; }
+.desk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .desk-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desk-pad textarea { width: 100%; resize: vertical; font: 12.5px/1.5 var(--sans); }
 .desk-pad-tools { display: flex; gap: 6px; margin-top: 4px; }

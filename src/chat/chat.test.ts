@@ -100,7 +100,7 @@ test("the scope options: この記事, all open, 全記事 and the list's scope 
           { key: "article", label: "この記事(WAL)", disabled: false },
           { key: OPEN_ALL, label: "開いている記事すべて(2件)", disabled: false },
           { key: "all", label: "全記事" },
-          { key: group, label: "このグループ: DB" },
+          { key: group, label: "このワークスペース: DB" },
         ],
       },
       {

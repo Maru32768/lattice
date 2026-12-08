@@ -22,7 +22,7 @@ test("search groups hits by article, searches by kind, and Esc leaves it", async
   await kind.getByRole("button", { name: "記事" }).click();
   await expect.poll(async () => (await callsOf(app, "search_knowledge")).at(-1)).toMatchObject({ query: "mvcc", kind: "articles" });
   await expect(pane.locator(".sgrp .at")).toHaveText(groups);
-  await kind.getByRole("button", { name: "Concepts" }).click();
+  await kind.getByRole("button", { name: "概念" }).click();
   await expect(pane.locator(".hit")).toHaveCount(0);
   await kind.getByRole("button", { name: "すべて" }).click();
   await expect(pane.locator(".hit")).toHaveCount(4);
@@ -63,7 +63,7 @@ test("the search scope picker shows the list's scope, with the chat's groups but
   const scope = app.getByLabel("検索範囲");
   await expect(scope.locator("option:checked")).toHaveText("届いたもの");
   const labels = await scope.locator("optgroup").evaluateAll((gs) => gs.map((g) => g.getAttribute("label")));
-  expect(labels).toEqual(["グループ", "ソース"]);
+  expect(labels).toEqual(["ワークスペース", "ソース"]);
   await scope.selectOption({ label: "手動追加" });
   await expect(scope.locator("option:checked")).toHaveText("手動追加");
 });

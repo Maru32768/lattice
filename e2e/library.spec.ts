@@ -11,7 +11,7 @@ test("the drawer counts each list, and a list narrows to it", async ({ app }) =>
   await toRoot(app);
   await expect(navItem(app, "すべての記事").locator(".n")).toHaveText(String(all));
   await expect(navItem(app, "お気に入り").locator(".n")).toHaveText(String(favorites));
-  await expect(navItem(app, "Library").locator(".n")).toHaveText(String(count((a) => a.kind === "library")));
+  await expect(navItem(app, "ライブラリ").locator(".n")).toHaveText(String(count((a) => a.kind === "library")));
   await expect(navItem(app, "アーカイブ").locator(".n")).toHaveText("0");
 
   await showUnread(app);

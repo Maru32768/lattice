@@ -178,7 +178,7 @@ test("one PDF whose group could not be added to stays on the import screen with 
   await failGroupAdd(app);
   await openPdfTab(app);
   await picker(app).setInputFiles(pdf("paper.pdf"));
-  await expect(app.getByRole("alert")).toHaveText("グループがありません(削除された可能性があります)");
+  await expect(app.getByRole("alert")).toHaveText("ワークスペースがありません(削除された可能性があります)");
   await expect(app.locator("h1.art-title")).toHaveCount(0);
 });
 
@@ -218,7 +218,7 @@ test("a group picker left open when PDFs start going in closes, and stays closed
   await holdImports(app);
   await openPdfTab(app);
   await app.locator(".import-groups").getByRole("button").click();
-  await expect(app.getByRole("dialog", { name: "グループ" })).toBeVisible();
+  await expect(app.getByRole("dialog", { name: "ワークスペース" })).toBeVisible();
   await app.getByRole("region", { name: "PDF" }).evaluate((el) => {
     const dataTransfer = new DataTransfer();
     for (const name of ["1 a.pdf", "2 b.pdf"]) {
@@ -227,10 +227,10 @@ test("a group picker left open when PDFs start going in closes, and stays closed
     el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer }));
     el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
   });
-  await expect(app.getByRole("dialog", { name: "グループ" })).toHaveCount(0);
+  await expect(app.getByRole("dialog", { name: "ワークスペース" })).toHaveCount(0);
   await releaseImports(app);
   await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
-  await expect(app.getByRole("dialog", { name: "グループ" }), "it stays closed when the run ends").toHaveCount(0);
+  await expect(app.getByRole("dialog", { name: "ワークスペース" }), "it stays closed when the run ends").toHaveCount(0);
   await expect(app.locator(".import-groups").getByRole("button")).toHaveAttribute("aria-expanded", "false");
 });
 
@@ -258,7 +258,7 @@ test("several PDFs whose group could not be added to show the count and the erro
   await openPdfTab(app);
   await picker(app).setInputFiles([pdf("1 a.pdf"), pdf("2 b.pdf")]);
   await expect(app.getByRole("status")).toHaveText("2件のファイルを取り込みました");
-  await expect(app.getByRole("alert")).toHaveText("グループがありません(削除された可能性があります)");
+  await expect(app.getByRole("alert")).toHaveText("ワークスペースがありません(削除された可能性があります)");
 });
 
 test("a new import clears what the last one left: its count, and an error while the new run goes on", async ({ app }) => {

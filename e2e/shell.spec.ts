@@ -246,7 +246,7 @@ test("an unsaved page's ⋯ copies its URL (H14) and registers its site as a Stu
   await app.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await app.evaluate(() => window.__e2e.emit("main-request", { kind: "open", docs: [{ kind: "page", url: "https://example.com/unsaved" }] }));
   await more(app).click();
-  await expect(app.getByRole("menu").getByRole("menuitem")).toHaveText(["URLをコピー", "このサイトをStudy Siteに登録"]);
+  await expect(app.getByRole("menu").getByRole("menuitem")).toHaveText(["URLをコピー", "このサイトを学習サイトに登録"]);
   await app.getByRole("menuitem", { name: "URLをコピー" }).click();
   await expect.poll(() => app.evaluate(() => navigator.clipboard.readText())).toBe("https://example.com/unsaved");
 });

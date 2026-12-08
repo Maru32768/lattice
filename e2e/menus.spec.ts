@@ -126,8 +126,8 @@ test("a menu over no webview is drawn in the frame it first appears (H22)", asyn
 test("a press outside in the app DOM closes the group picker and a menu (H23)", async ({ app }) => {
   const a = ARTICLES.find((x) => x.groups.includes(GROUPS[0].id))!;
   await list(app).locator(".row", { hasText: a.title! }).click();
-  const chip = (await sidePanel(app, "情報")).getByRole("button", { name: "＋ グループ" });
-  const picker = app.getByRole("dialog", { name: "グループ" });
+  const chip = (await sidePanel(app, "情報")).getByRole("button", { name: "＋ ワークスペース" });
+  const picker = app.getByRole("dialog", { name: "ワークスペース" });
   await chip.click();
   await expect(picker.getByRole("combobox")).toBeFocused();
   await app.locator(".art-title").click();
@@ -162,8 +162,8 @@ test("a click in a page in another pane closes a popover; the focus a page gets 
   await app.keyboard.press("Control+\\");
   await expect(app.locator(".dpane")).toHaveCount(2);
   await list(app).locator(".row").nth(1).click();
-  const chip = (await sidePanel(app.locator(".dpane").nth(1), "情報")).getByRole("button", { name: "＋ グループ" });
-  const picker = app.getByRole("dialog", { name: "グループ" });
+  const chip = (await sidePanel(app.locator(".dpane").nth(1), "情報")).getByRole("button", { name: "＋ ワークスペース" });
+  const picker = app.getByRole("dialog", { name: "ワークスペース" });
   await chip.click();
   await expect(picker).toBeVisible();
   await app.evaluate((t) => window.__e2e.emit("browser-focus", { tab: t }), tab);

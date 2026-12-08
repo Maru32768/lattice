@@ -81,14 +81,14 @@ test("articles opened in the focused tab come back in order; a tab switch is und
 
 test("filters are no step of their own: back and forward show each list with the filters last used in it", async ({ app }) => {
   await toRoot(app);
-  await navItem(app, "Library").click();
+  await navItem(app, "ライブラリ").click();
   await filterByTag(app, "rust");
   await toRoot(app);
   await navItem(app, "お気に入り").click();
   await filterByTag(app, "postgres");
 
   await back(app).click();
-  await expect(listTitle(app)).toHaveText("Library");
+  await expect(listTitle(app)).toHaveText("ライブラリ");
   await expect(chips(app)).toHaveText("タグrust");
   await forward(app).click();
   await expect(listTitle(app)).toHaveText("お気に入り");

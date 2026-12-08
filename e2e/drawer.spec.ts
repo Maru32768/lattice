@@ -11,14 +11,14 @@ test("the drawer goes up with ← and h, down with l, and the mouse's back butto
   await expect(list(app)).toBeHidden();
 
   // l opens the list of the focused entry; h comes back up to it.
-  await navItem(app, "Library").focus();
+  await navItem(app, "ライブラリ").focus();
   await app.keyboard.press("l");
-  await expect(listTitle(app)).toHaveText("Library");
+  await expect(listTitle(app)).toHaveText("ライブラリ");
   const library = ARTICLES.filter((a) => a.kind === "library").length;
   await expect(listCount(app)).toHaveText(`${library} / ${library}`);
   await list(app).locator(".row").first().focus();
   await app.keyboard.press("h");
-  await expect(navItem(app, "Library")).toBeFocused();
+  await expect(navItem(app, "ライブラリ")).toBeFocused();
 
   // An article opened from the list is a visit the history could go back from; over the drawer, XButton1 goes up instead.
   await navItem(app, "お気に入り").click();
@@ -43,8 +43,8 @@ test("unpinned, the drawer opens over the documents from the rail and closes on 
   await app.keyboard.press("Escape");
   await expect(drawer(app)).toBeHidden();
 
-  await rail(app).getByRole("button", { name: "Library" }).click();
-  await expect(listTitle(app)).toHaveText("Library");
+  await rail(app).getByRole("button", { name: "ライブラリ" }).click();
+  await expect(listTitle(app)).toHaveText("ライブラリ");
   await list(app).locator(".row").nth(1).click();
   await expect(drawer(app)).toBeHidden();
 
@@ -102,7 +102,7 @@ test("届いたもの takes its rows out to the library or the archive", async (
       .filter({ has: app.locator(`.row[data-id='${a.id}']`) });
 
   await row(first).hover();
-  await row(first).getByRole("button", { name: "Libraryへ整理" }).click();
+  await row(first).getByRole("button", { name: "ライブラリへ整理" }).click();
   await expect.poll(() => callsOf(app, "set_article_kind")).toEqual([{ id: first.id, kind: "library" }]);
   await expect(list(app).locator(`.row[data-id='${first.id}']`)).toHaveCount(0);
 
@@ -120,7 +120,7 @@ test("届いたもの takes its rows out to the library or the archive", async (
     .click({ modifiers: ["Shift"] });
   await list(app).locator(".row").nth(1).click();
   const tools = list(app).getByRole("toolbar", { name: "選択した記事の操作" });
-  await tools.getByRole("button", { name: "Libraryへ整理" }).click();
+  await tools.getByRole("button", { name: "ライブラリへ整理" }).click();
   await expect.poll(async () => (await callsOf(app, "set_article_kind")).length).toBe(4);
   await expect(listCount(app)).toHaveText(`${inbox.length - 4} / ${inbox.length - 4}`);
 });
@@ -144,8 +144,8 @@ test("the search box searches in place, by kind, and Esc goes back to the list",
 });
 
 test("Study Sites lists the registered sites and registers another", async ({ app }) => {
-  await rail(app).getByRole("button", { name: "Study Sites" }).click();
-  const sites = drawer(app).getByRole("region", { name: "Study Sites" });
+  await rail(app).getByRole("button", { name: "学習サイト" }).click();
+  const sites = drawer(app).getByRole("region", { name: "学習サイト" });
   await expect(sites.getByText("登録したサイトはまだありません。", { exact: false })).toBeVisible();
   await sites.getByRole("button", { name: "サイトを登録" }).click();
   await sites.getByRole("textbox", { name: "サイト名" }).fill("Kernel Internals");
@@ -167,21 +167,21 @@ test("the rail's jobs show a red dot only on failure, and retry them all from th
 
 test("a workbench's list shows its description, and its pad saves in place", async ({ app }) => {
   await toRoot(app);
-  await drawer(app).getByRole("button", { name: "自由机(Scratch)" }).click();
-  const head = list(app).getByRole("group", { name: "自由机(Scratch)の説明とPad" });
-  await head.getByRole("button", { name: "Pad" }).click();
-  await head.getByRole("textbox", { name: "Pad" }).fill("今日の論点");
+  await drawer(app).getByRole("button", { name: "通常" }).click();
+  const head = list(app).getByRole("group", { name: "通常の説明とまとめメモ" });
+  await head.getByRole("button", { name: "まとめメモ" }).click();
+  await head.getByRole("textbox", { name: "まとめメモ" }).fill("今日の論点");
   await head.getByRole("button", { name: "保存" }).click();
   await expect.poll(async () => (await callsOf(app, "set_workbench_pad")).at(-1)).toMatchObject({ body: "今日の論点", revision: 1 });
-  await expect(head.getByRole("textbox", { name: "Pad" })).toBeHidden();
+  await expect(head.getByRole("textbox", { name: "まとめメモ" })).toBeHidden();
 });
 
 test("a pad saved elsewhere since it was opened is not saved over until the user picks which to keep", async ({ app }) => {
   await toRoot(app);
-  await drawer(app).getByRole("button", { name: "自由机(Scratch)" }).click();
-  const head = list(app).getByRole("group", { name: "自由机(Scratch)の説明とPad" });
-  const pad = head.getByRole("textbox", { name: "Pad" });
-  await head.getByRole("button", { name: "Pad" }).click();
+  await drawer(app).getByRole("button", { name: "通常" }).click();
+  const head = list(app).getByRole("group", { name: "通常の説明とまとめメモ" });
+  const pad = head.getByRole("textbox", { name: "まとめメモ" });
+  await head.getByRole("button", { name: "まとめメモ" }).click();
   await pad.fill("mine");
   const id = ((await invoke(app, "list_workbenches", {})) as { id: number; is_scratch: boolean }[]).find((d) => d.is_scratch)!.id;
   await invoke(app, "set_workbench_pad", { id, body: "theirs", revision: 1 });
@@ -192,7 +192,7 @@ test("a pad saved elsewhere since it was opened is not saved over until the user
   await expect(head.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
   expect((await callsOf(app, "set_workbench_pad")).filter((c) => (c as { body: string }).body === "mine")).toEqual([{ id, body: "mine", revision: 1 }]);
 
-  await banner.getByRole("button", { name: "保存されたPadを読み込む" }).click();
+  await banner.getByRole("button", { name: "保存されたまとめメモを読み込む" }).click();
   await expect(pad).toHaveValue("theirs");
   await expect(banner).toBeHidden();
   await pad.fill("mine again");
@@ -207,12 +207,12 @@ test("unpinned, a pad being written stays through the drawer closing and opening
   await list(app).locator(".row").first().click();
   await drawer(app).getByRole("button", { name: "一覧ドロワーを固定" }).click();
   await toRoot(app);
-  await drawer(app).getByRole("button", { name: "自由机(Scratch)" }).click();
-  const head = list(app).getByRole("group", { name: "自由机(Scratch)の説明とPad" });
-  await head.getByRole("button", { name: "Pad" }).click();
-  await head.getByRole("textbox", { name: "Pad" }).fill("書きかけ");
+  await drawer(app).getByRole("button", { name: "通常" }).click();
+  const head = list(app).getByRole("group", { name: "通常の説明とまとめメモ" });
+  await head.getByRole("button", { name: "まとめメモ" }).click();
+  await head.getByRole("textbox", { name: "まとめメモ" }).fill("書きかけ");
   await app.locator(".art-title").click();
   await expect(drawer(app)).toBeHidden();
   await rail(app).getByRole("button", { name: "一覧ドロワーを開く" }).click();
-  await expect(head.getByRole("textbox", { name: "Pad" })).toHaveValue("書きかけ");
+  await expect(head.getByRole("textbox", { name: "まとめメモ" })).toHaveValue("書きかけ");
 });

@@ -400,9 +400,9 @@ test("another dimension's chip pressed while a filter is open opens its filter u
   await bar.getByRole("button", { name: "ソース", exact: true }).click();
   await expect(app.getByRole("dialog", { name: "ソースで絞り込む" })).toBeInViewport();
   // A chip far enough left for its popover to fit the list, which would otherwise shift it in.
-  const chip = bar.getByRole("button", { name: "グループ", exact: true });
+  const chip = bar.getByRole("button", { name: "ワークスペース", exact: true });
   await chip.click();
-  const pv = app.getByRole("dialog", { name: "グループで絞り込む" });
+  const pv = app.getByRole("dialog", { name: "ワークスペースで絞り込む" });
   await expect(pv).toBeInViewport();
   await expect
     .poll(async () => {

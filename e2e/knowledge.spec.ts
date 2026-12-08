@@ -10,10 +10,10 @@ test("concepts are added, found, edited and deleted in the Knowledge tab", async
   await expect(app.locator("main.manage h1")).toHaveText("単語帳");
   await expect(list(app), "the library stays beside it").toBeVisible();
 
-  await app.getByRole("group", { name: "知識" }).getByRole("button", { name: "Concept" }).click();
-  await expect(app.getByText("Conceptはまだありません。", { exact: false })).toBeVisible();
-  await app.getByRole("button", { name: "Conceptを追加" }).click();
-  const form = app.getByRole("form", { name: "Conceptを追加" });
+  await app.getByRole("group", { name: "知識" }).getByRole("button", { name: "概念" }).click();
+  await expect(app.getByText("概念はまだありません。", { exact: false })).toBeVisible();
+  await app.getByRole("button", { name: "概念を追加" }).click();
+  const form = app.getByRole("form", { name: "概念を追加" });
   await form.getByLabel("名前").fill("MVCC");
   await form.getByLabel("別名(カンマ区切り)").fill("multi-version concurrency control, 多版型同時実行制御");
   await form.getByLabel("定義").fill("Readers see a snapshot; writers make new versions.");
@@ -33,10 +33,10 @@ test("concepts are added, found, edited and deleted in the Knowledge tab", async
   const card = app.locator(".concept", { hasText: "MVCC" });
   await expect(card).toContainText("multi-version concurrency control, 多版型同時実行制御");
 
-  await app.getByRole("button", { name: "Conceptを追加" }).click();
+  await app.getByRole("button", { name: "概念を追加" }).click();
   await form.getByLabel("名前").fill("mvcc");
   await form.getByRole("button", { name: "保存" }).click();
-  await expect(app.getByRole("alert"), "the backend refuses a second of the same name").toHaveText("Concept「mvcc」はすでにあります");
+  await expect(app.getByRole("alert"), "the backend refuses a second of the same name").toHaveText("概念「mvcc」はすでにあります");
   await form.getByLabel("名前").fill("Write skew");
   await form.getByRole("button", { name: "保存" }).click();
   await expect(app.locator(".concept h3")).toHaveText(["MVCC", "Write skew"]);
@@ -45,7 +45,7 @@ test("concepts are added, found, edited and deleted in the Knowledge tab", async
   await search.fill("snapshot");
   await expect(app.locator(".concept h3")).toHaveText(["MVCC"]);
   await search.fill("nothing like it");
-  await expect(app.getByText("一致するConceptはありません。")).toBeVisible();
+  await expect(app.getByText("一致する概念はありません。")).toBeVisible();
   await search.fill("");
 
   await card.getByRole("button", { name: "MVCCの操作" }).click();
@@ -58,7 +58,7 @@ test("concepts are added, found, edited and deleted in the Knowledge tab", async
 
   await app.locator(".concept", { hasText: "Write skew" }).getByRole("button", { name: "Write skewの操作" }).click();
   await app.getByRole("menuitem", { name: "削除" }).click();
-  await app.getByRole("alertdialog", { name: "Concept「Write skew」を削除しますか？" }).getByRole("button", { name: "削除" }).click();
+  await app.getByRole("alertdialog", { name: "概念「Write skew」を削除しますか？" }).getByRole("button", { name: "削除" }).click();
   await expect(app.locator(".concept h3")).toHaveText(["MVCC"]);
   expect(await callsOf(app, "delete_concept")).toHaveLength(1);
 
@@ -70,9 +70,9 @@ test("concepts are added, found, edited and deleted in the Knowledge tab", async
 test("the rail's Knowledge opens Concepts, and pressed again keeps the part shown and a concept being written", async ({ app }) => {
   const rail = app.locator(".rail").getByRole("button", { name: "知識" });
   await rail.click();
-  await expect(app.getByRole("button", { name: "Conceptを追加" })).toBeVisible();
-  await app.getByRole("button", { name: "Conceptを追加" }).click();
-  const form = app.getByRole("form", { name: "Conceptを追加" });
+  await expect(app.getByRole("button", { name: "概念を追加" })).toBeVisible();
+  await app.getByRole("button", { name: "概念を追加" }).click();
+  const form = app.getByRole("form", { name: "概念を追加" });
   await form.getByLabel("名前").fill("MVCC");
   await rail.click();
   await expect(form.getByLabel("名前")).toHaveValue("MVCC");

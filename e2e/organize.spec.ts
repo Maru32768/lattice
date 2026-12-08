@@ -12,17 +12,17 @@ const screen = (app: Page) => app.locator("main.organize");
 test("each drawer section's 管理 opens its screen", async ({ app }) => {
   await toRoot(app);
   await expect(app.locator(".nav .sec .link")).toHaveText(["管理", "管理"]);
-  for (const [i, name] of ["グループを管理", "ソースを管理"].entries()) {
+  for (const [i, name] of ["ワークスペースを管理", "ソースを管理"].entries()) {
     await expect(app.locator(".nav .sec .link").nth(i)).toHaveAccessibleName(name);
   }
 
-  await (await manage(app, "グループ")).click();
+  await (await manage(app, "ワークスペース")).click();
   await expect(screen(app).locator("h1")).toHaveText("分類の管理");
   for (const g of GROUPS) {
     await expect(screen(app).getByRole("textbox", { name: `${g.name}の新しい名前` })).toHaveValue(g.name);
   }
 
-  await expect(screen(app).getByRole("textbox", { name: "グループを作成" })).toBeVisible();
+  await expect(screen(app).getByRole("textbox", { name: "ワークスペースを作成" })).toBeVisible();
 
   await (await manage(app, "ソース")).click();
   await expect(app.locator("main.manage h1")).toHaveText("フィードを管理");
@@ -30,8 +30,8 @@ test("each drawer section's 管理 opens its screen", async ({ app }) => {
 
 test("the groups screen creates, renames and deletes groups", async ({ app }) => {
   const [mvcc, rust] = GROUPS;
-  await (await manage(app, "グループ")).click();
-  const add = screen(app).getByRole("textbox", { name: "グループを作成" });
+  await (await manage(app, "ワークスペース")).click();
+  const add = screen(app).getByRole("textbox", { name: "ワークスペースを作成" });
   await add.fill(rust.name.toUpperCase());
   await expect(screen(app)).toContainText(`「${rust.name}」はすでにあります`);
   await expect(screen(app).getByRole("button", { name: "追加" })).toBeDisabled();
@@ -51,7 +51,7 @@ test("the groups screen creates, renames and deletes groups", async ({ app }) =>
   expect(await callsOf(app, "rename_group")).toEqual([{ id: mvcc.id, name: "MVCC" }]);
 
   await screen(app).getByRole("button", { name: "MVCCを削除" }).click();
-  await app.getByRole("alertdialog", { name: "グループ「MVCC」を削除しますか？" }).getByRole("button", { name: "削除", exact: true }).click();
+  await app.getByRole("alertdialog", { name: "ワークスペース「MVCC」を削除しますか？" }).getByRole("button", { name: "削除", exact: true }).click();
   await toRoot(app);
   await expect(navItem(app, "MVCC")).toHaveCount(0);
   expect(await callsOf(app, "delete_group")).toEqual([{ id: mvcc.id }]);
@@ -70,7 +70,7 @@ test("a group's description is edited on the groups screen, opened from its nav 
   const save = about.locator("xpath=..").getByRole("button", { name: "説明を保存" });
   await expect(save).toBeDisabled();
   await (await manage(app, "ソース")).click();
-  await (await manage(app, "グループ")).click();
+  await (await manage(app, "ワークスペース")).click();
   await expect(about, "the menu's focus is taken once, not on every return to the screen").not.toBeFocused();
 
   const other = screen(app).getByRole("textbox", { name: `${mvcc.name}の説明` });
@@ -96,7 +96,7 @@ test("a group's description is edited on the groups screen, opened from its nav 
   await expect(about).toHaveValue("");
 
   await app.keyboard.press("Escape");
-  await (await manage(app, "グループ")).click();
+  await (await manage(app, "ワークスペース")).click();
   await expect(screen(app).getByRole("textbox", { name: `${rust.name}の説明` }), "管理 opens the screen without taking the focus").not.toBeFocused();
 });
 
@@ -104,7 +104,7 @@ test("typing in a description while its save is on its way keeps the newer text"
   const rust = GROUPS[1];
   await shell.addInitScript(() => void (window.__e2eHold = ["set_group_description", "rename_group"]));
   await shell.goto("/");
-  await (await manage(shell, "グループ")).click();
+  await (await manage(shell, "ワークスペース")).click();
   const about = screen(shell).getByRole("textbox", { name: `${rust.name}の説明` });
   const save = about.locator("xpath=..").getByRole("button", { name: "説明を保存" });
   await about.fill("first");
@@ -143,7 +143,7 @@ async function expectKeptDrafts(app: Page, name: string) {
 
 test("a deleted group's unsaved drafts do not come back on the next group, which can take its id", async ({ app }) => {
   const [, kept, last] = GROUPS;
-  await (await manage(app, "グループ")).click();
+  await (await manage(app, "ワークスペース")).click();
   await keptDrafts(app, kept.name);
   await screen(app)
     .getByRole("textbox", { name: `${last.name}の新しい名前` })
@@ -157,7 +157,7 @@ test("a deleted group's unsaved drafts do not come back on the next group, which
   await app.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
   await toRoot(app);
   await expect(navItem(app, last.name)).toHaveCount(0);
-  await screen(app).getByRole("textbox", { name: "グループを作成" }).fill("新規");
+  await screen(app).getByRole("textbox", { name: "ワークスペースを作成" }).fill("新規");
   await screen(app).getByRole("button", { name: "追加" }).click();
   await toRoot(app);
   await expect(navItem(app, "新規")).toBeVisible();
@@ -172,7 +172,7 @@ test("a deleted group's unsaved drafts do not come back on the next group, which
 
 test("a group deleted and made again by an agent, seen in one refresh, starts blank too", async ({ app }) => {
   const [, kept, last] = GROUPS;
-  await (await manage(app, "グループ")).click();
+  await (await manage(app, "ワークスペース")).click();
   await keptDrafts(app, kept.name);
   await screen(app)
     .getByRole("textbox", { name: `${last.name}の説明` })

@@ -68,7 +68,7 @@ test("saving a page while a group's list is open puts it in that group too", asy
   await toRoot(shell);
   await navItem(shell, group.name).click();
   const save = shell.getByRole("button", { name: "オフライン用に保存" });
-  await expect(save).toHaveAttribute("title", new RegExp(`開いているグループ「${group.name}」にも入れます`));
+  await expect(save).toHaveAttribute("title", new RegExp(`開いているワークスペース「${group.name}」にも入れます`));
   await save.click();
   await expect.poll(async () => (await callsOf(shell, "group_add")).at(-1)).toMatchObject({ id: group.id });
   await expect(list(shell).locator(".row", { hasText: "Saved page" })).toBeVisible();

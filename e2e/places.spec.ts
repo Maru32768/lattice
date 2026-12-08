@@ -310,8 +310,8 @@ test("a Page view place the Reader lacks gives way once the reader moves, also b
 /** The Library list, from the drawer's upper level. */
 const showLibrary = async (page: Page) => {
   await toRoot(page);
-  await navItem(page, "Library").click();
-  await expect(listTitle(page)).toHaveText("Library");
+  await navItem(page, "ライブラリ").click();
+  await expect(listTitle(page)).toHaveText("ライブラリ");
 };
 
 test("each list shows the filters last used in it: after the settings, another list, and a restart", async ({ app }) => {
@@ -400,7 +400,7 @@ test("a deleted group leaves no filters behind, in its own list, in the others, 
   ];
   await keepFacets(shell, kept);
   await shell.goto("/");
-  await expect(chips(shell)).toHaveText("グループRust勉強会");
+  await expect(chips(shell)).toHaveText("ワークスペースRust勉強会");
   const remove = async (name: string) => {
     await toRoot(shell);
     await navItem(shell, name).click();
@@ -408,7 +408,7 @@ test("a deleted group leaves no filters behind, in its own list, in the others, 
     await navItem(shell, name).click({ button: "right" });
     await shell.getByRole("menuitem", { name: "削除" }).click();
     await shell
-      .getByRole("alertdialog", { name: `グループ「${name}」を削除しますか？` })
+      .getByRole("alertdialog", { name: `ワークスペース「${name}」を削除しますか？` })
       .getByRole("button", { name: "削除", exact: true })
       .click();
   };
@@ -421,12 +421,12 @@ test("a deleted group leaves no filters behind, in its own list, in the others, 
   await expect(chips(shell)).toHaveCount(0);
 
   // With 空のグループ gone too, the next group gets Rust勉強会's id, as SQLite gives out the highest one again.
-  await remove("空のグループ");
+  await remove("空のワークスペース");
   await toRoot(shell);
-  await expect(navItem(shell, "空のグループ")).toHaveCount(0);
-  await shell.locator(".nav").getByRole("button", { name: "グループを管理" }).click();
-  await shell.getByRole("textbox", { name: "グループを作成" }).fill("新規");
-  await shell.getByRole("textbox", { name: "グループを作成" }).press("Enter");
+  await expect(navItem(shell, "空のワークスペース")).toHaveCount(0);
+  await shell.locator(".nav").getByRole("button", { name: "ワークスペースを管理" }).click();
+  await shell.getByRole("textbox", { name: "ワークスペースを作成" }).fill("新規");
+  await shell.getByRole("textbox", { name: "ワークスペースを作成" }).press("Enter");
   await toRoot(shell);
   await navItem(shell, "新規").click();
   await expect(listTitle(shell)).toHaveText("新規");

@@ -29,7 +29,7 @@ async function registerSite(app: Page) {
   const tab = await pageTab(app);
   await goTo(app, tab, INTRO);
   await docbar(app).getByRole("button", { name: "その他(URLをコピー)" }).click();
-  await app.getByRole("menuitem", { name: "このサイトをStudy Siteに登録" }).click();
+  await app.getByRole("menuitem", { name: "このサイトを学習サイトに登録" }).click();
   await expect
     .poll(() => callsOf(app, "create_study_site"))
     .toEqual([
@@ -70,14 +70,14 @@ test("continue is set on purpose and the last page read is kept apart, each open
   await expect(here).toBeEnabled();
   await expect.poll(async () => (await invoke(app, "get_study_site", { id: 1 })) as object).toMatchObject({ resume_url: INTRO, last_visited_url: CH2 });
 
-  await rail(app).getByRole("button", { name: "Study Sites" }).click();
-  const sites = drawer(app).getByRole("region", { name: "Study Sites" });
+  await rail(app).getByRole("button", { name: "学習サイト" }).click();
+  const sites = drawer(app).getByRole("region", { name: "学習サイト" });
   const site = sites.locator(".site", { hasText: "learn.example.dev" });
   await expect(site.getByRole("button", { name: "続きから" })).toHaveAttribute("title", INTRO);
   await expect(site.getByRole("button", { name: "最近見たページ" })).toHaveAttribute("title", CH2);
   await site.getByRole("button", { name: "続きから" }).click();
   await expect.poll(async () => ((await callsOf(app, "browser_open")).at(-1) as { url: string }).url).toBe(INTRO);
-  await rail(app).getByRole("button", { name: "Study Sites" }).click();
+  await rail(app).getByRole("button", { name: "学習サイト" }).click();
   await site.getByRole("button", { name: "最近見たページ" }).click();
   await expect.poll(async () => ((await callsOf(app, "browser_open")).at(-1) as { url: string }).url).toBe(CH2);
 });
@@ -87,8 +87,8 @@ test("a site's profile is edited in Study Sites, and its key guard toggled from 
   const guard = docbar(app).getByRole("button", { name: "キー保護" });
   await expect(guard).toHaveAttribute("aria-pressed", "false");
 
-  await rail(app).getByRole("button", { name: "Study Sites" }).click();
-  const site = drawer(app).getByRole("region", { name: "Study Sites" }).locator(".site", { hasText: "learn.example.dev" });
+  await rail(app).getByRole("button", { name: "学習サイト" }).click();
+  const site = drawer(app).getByRole("region", { name: "学習サイト" }).locator(".site", { hasText: "learn.example.dev" });
   await site.getByRole("button", { name: "サイトの設定" }).click();
   const form = site.getByRole("form", { name: "サイトの設定" });
   await form.getByRole("textbox", { name: "サイト名" }).fill("Learn");
@@ -114,7 +114,7 @@ test("a site's profile is edited in Study Sites, and its key guard toggled from 
   await expect(guard).toHaveAttribute("aria-pressed", "false");
 
   // Deleting asks first; the pages kept stay.
-  await rail(app).getByRole("button", { name: "Study Sites" }).click();
+  await rail(app).getByRole("button", { name: "学習サイト" }).click();
   await site.getByRole("button", { name: "サイトの設定" }).click();
   await site.getByRole("button", { name: "サイトを削除" }).click();
   await app.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
@@ -128,8 +128,8 @@ test("the drawer's path lists a site's pages with what is read, shown and contin
   await goTo(app, tab, CH2);
   await expect.poll(() => captured(app)).toEqual([INTRO, CH2]);
 
-  await drawer(app).getByRole("button", { name: "道筋" }).click();
-  const path = drawer(app).getByRole("region", { name: "道筋" });
+  await drawer(app).getByRole("button", { name: "目次･進捗" }).click();
+  const path = drawer(app).getByRole("region", { name: "目次･進捗" });
   const rows = path.locator(".path-row");
   await expect(rows.locator(".path-mark")).toHaveText(["✓", "●"]);
   await expect(rows.nth(0)).toContainText("続き");
@@ -157,7 +157,7 @@ test("the drawer's path lists a site's pages with what is read, shown and contin
   await list(app).locator(".row", { hasText: snapshot.title! }).click();
   await app.locator(".docbar").getByRole("button", { name: "Reader" }).click();
   await expect(app.locator(".art-title")).toHaveText(snapshot.title!);
-  await drawer(app).getByRole("button", { name: "道筋" }).click();
+  await drawer(app).getByRole("button", { name: "目次･進捗" }).click();
   await expect(path.getByRole("navigation", { name: "目次" }).getByRole("button")).toHaveText(["Snapshot isolation"]);
   await path.getByRole("region", { name: "付箋の箇所" }).getByRole("button", { name: "consistent snapshot" }).click();
   await expect(app.locator(`#b-${block.id}`)).toBeInViewport();

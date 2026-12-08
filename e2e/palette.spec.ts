@@ -98,7 +98,7 @@ test("a pasted URL of a saved article offers its Reader view first", async ({ ap
 test("closing the palette gives the focus back without scrolling the article to it", async ({ app }) => {
   await app.setViewportSize({ width: 1440, height: 400 });
   await list(app).locator(".row", { hasText: ARTICLES[0].title! }).click();
-  const add = (await sidePanel(app, "情報")).getByRole("button", { name: "＋ グループ" });
+  const add = (await sidePanel(app, "情報")).getByRole("button", { name: "＋ ワークスペース" });
   await add.click();
   await app.keyboard.press("Escape");
   await expect(add).toBeFocused();

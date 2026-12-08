@@ -14,11 +14,11 @@ test("right-click on a row: favorite, read state, a new tab, and delete with con
   await expect(m.getByRole("menuitem")).toHaveText([
     a.favorite ? "お気に入りを解除" : "お気に入り",
     a.read_status === "read" ? "未読に戻す" : "既読にする",
-    "グループに追加…",
+    "ワークスペースに追加…",
     "タグを編集…",
     "タイトルを変更…",
     "重要度",
-    "Libraryへ整理",
+    "ライブラリへ整理",
     "アーカイブ",
     "新しいタブで開く",
     "別ウィンドウで開く",
@@ -138,8 +138,8 @@ test("the menu key and Shift+F10 open the cursor row's menu; Esc returns to the 
 test("Esc on the group picker opened from a row's menu gives the focus back to the row", async ({ app }) => {
   const r = row(app, shown[0].title!);
   await r.click({ button: "right" });
-  await menu(app).getByRole("menuitem", { name: "グループに追加…" }).click();
-  const picker = app.getByRole("dialog", { name: "グループ" });
+  await menu(app).getByRole("menuitem", { name: "ワークスペースに追加…" }).click();
+  const picker = app.getByRole("dialog", { name: "ワークスペース" });
   await expect(picker).toBeVisible();
   await app.keyboard.press("Escape");
   await expect(picker).toBeHidden();
@@ -155,7 +155,7 @@ test("with rows picked, the menu applies the bulk actions to all of them", async
   const m = menu(app);
   await expect(m).toContainText("2件");
   await expect(m.getByRole("menuitem")).toHaveCount(8);
-  await m.getByRole("menuitem", { name: "グループに追加…" }).click();
+  await m.getByRole("menuitem", { name: "ワークスペースに追加…" }).click();
   await expect(app.getByRole("dialog")).toBeVisible();
   await app.keyboard.press("Escape");
 

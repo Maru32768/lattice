@@ -178,10 +178,10 @@ test("each kind of deletion says what goes and what stays, and the time left cou
   const dialog = dialogOf(app);
   const deny = dialog.getByRole("button", { name: "拒否" });
   const expected = [
-    [["Reading"], "Padは消え、中の記事2件はライブラリに残ります。"],
+    [["Reading"], "まとめメモは消え、中の記事2件はライブラリに残ります。"],
     [["Example feed", "https://example.com/feed.xml"], "記事5件は削除されず「手動追加」に移ります。"],
     [["Tech"], "中のフィード3件は残り、フォルダなしになります。"],
-    [["MVCC"], "このConceptに書いた定義･別名･エッジケースは元に戻せません。"],
+    [["MVCC"], "この概念に書いた定義･別名･エッジケースは元に戻せません。"],
     [["Kernel book", "https://example.com/book/"], "このサイトで保存したページ4件はライブラリに残ります。"],
   ] as const;
   for (const [names, stays] of expected) {

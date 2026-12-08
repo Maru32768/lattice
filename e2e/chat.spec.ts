@@ -195,7 +195,7 @@ test("in the chat scope the arrows pass over headings and disabled options, a se
   await app.keyboard.press("ArrowUp");
   await expect(active, "nothing above it can be picked").toHaveAccessibleName("全記事");
   await app.keyboard.press("ArrowDown");
-  await expect(active, "past the グループ heading").toHaveAccessibleName(/^MVCC調査\(/);
+  await expect(active, "past the ワークスペース heading").toHaveAccessibleName(/^MVCC調査\(/);
   await app.keyboard.press("ArrowUp");
   await expect(active).toHaveAccessibleName("全記事");
   await picker.getByRole("option", { name: "この記事(記事を開いていません)" }).click({ force: true });
@@ -204,14 +204,14 @@ test("in the chat scope the arrows pass over headings and disabled options, a se
   await search.dispatchEvent("keydown", { key: "Enter", isComposing: true });
   await expect(picker, "neither a disabled option nor the Enter that ends a conversion picks").toBeVisible();
 
-  await picker.getByText("グループ", { exact: true }).click();
+  await picker.getByText("ワークスペース", { exact: true }).click();
   await expect(search, "a click on a heading leaves the keyboard in the search").toBeFocused();
 
   await search.fill("KAF");
   await expect(options).toHaveText([`#kafka(${ARTICLES.filter((x) => x.tags.includes("kafka")).length}件)`]);
   await expect(picker.locator("mark")).toHaveText("kaf");
   await expect(picker.getByText("タグ", { exact: true })).toBeVisible();
-  await expect(picker.getByText("グループ", { exact: true }), "a section with no match goes").toHaveCount(0);
+  await expect(picker.getByText("ワークスペース", { exact: true }), "a section with no match goes").toHaveCount(0);
   const box = (await search.boundingBox())!;
   await search.click({ position: { x: 1, y: box.height / 2 } });
   await app.keyboard.type("#");
