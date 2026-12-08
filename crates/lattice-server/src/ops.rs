@@ -380,9 +380,10 @@ impl Op {
             | Op::Favorite { id }
             | Op::Unfavorite { id }
             | Op::RenameArticle { id, .. }
-            | Op::DeleteArticle { id }
             | Op::AddToWorkbench { article: id, .. }
             | Op::RemoveFromWorkbench { article: id, .. } => article(*id),
+            // Deleting an article can decrement a feed's article_count and null out `vocab_contexts.article_id`.
+            Op::DeleteArticle { id } => Effects { article: Some(*id), feeds: true, vocab: true, ..Effects::default() },
             Op::CreateWorkbench { .. }
             | Op::RenameWorkbench { .. }
             | Op::SetWorkbenchDescription { .. }
@@ -1932,11 +1933,11 @@ pub(crate) mod tests {
         for op in reads(7) {
             assert_eq!(op.effects(), Effects::default(), "{op:?}");
         }
-        // The article itself, every list (an id no article has), and whether fetchers or the feed screen must hear.
-        let (one, lists, feeds) = ((7, false, false), (0, false, false), (0, false, true));
-        let none = (-1, false, false);
+        // The article itself, every list (an id no article has), and whether fetchers, feeds or vocab must hear.
+        let (one, lists, feeds) = ((7, false, false, false), (0, false, false, false), (0, false, true, false));
+        let none = (-1, false, false, false);
         let expected = [
-            (0, true, false),
+            (0, true, false, false),
             one,
             one,
             one,
@@ -1957,11 +1958,11 @@ pub(crate) mod tests {
             lists,
             lists,
             lists,
-            (0, true, true),
+            (0, true, true, false),
             feeds,
             feeds,
             feeds,
-            one,
+            (7, false, true, true),
             lists,
             none,
             lists,
@@ -1970,9 +1971,9 @@ pub(crate) mod tests {
         ];
         let ops: Vec<Op> = edits(7).into_iter().chain(deletions(7)).collect();
         assert_eq!(ops.len(), expected.len());
-        for (op, (article, fetch, feeds)) in ops.iter().zip(expected) {
+        for (op, (article, fetch, feeds, vocab)) in ops.iter().zip(expected) {
             let article = (article >= 0).then_some(article);
-            assert_eq!(op.effects(), Effects { article, fetch, feeds, ..Effects::default() }, "{op:?}");
+            assert_eq!(op.effects(), Effects { article, fetch, feeds, vocab, ..Effects::default() }, "{op:?}");
         }
     }
 
