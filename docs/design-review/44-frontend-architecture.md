@@ -15,8 +15,8 @@ Reactコンポーネント、スタイル、設計一般のベストプラクテ
 - **スタイルの閉じ込め方にCSS Modulesを採る**(決定)。クラス名は`[name]_[local]`に固定する。スマホのページは17.4より前のiOSでも動かすので(`e2e/mobile.spec.ts:2416`)共有するCSSに`@scope`を使えず、`@scope`では詳細度が近さより先に効くため外側の文脈のセレクタによる上書きを仕組みで防げない。CSS Modulesなら親は子のクラス名を書けず、名前を読める形に固定すればe2eのロケータ(約200種類)も部品を移すたびに機械的に置換できる。
 - **ワークスペースのストアにZustand v5を採る**(決定)。配列を作って返すセレクタの比較と、レイアウトの保存･閉じたタブのwebviewを閉じる処理をReactのeffectでなくストアの購読に置く仕組み(セレクタつきの購読)を備える。
 - **この設計とスライス表で着手する**(決定)。スライス表は承認済みとして使い、スライス0からworktreeで順に着地させる。
-- **変更の記述を応答に載せる形(D2、スライス1aで決定):** 変更コマンドの戻り値を`Mutated<T> = { value: T, change: ChangeEnvelope }`のエンベロープにし、`ChangeEnvelope = { token: SyncToken, changes: DataChange[] }`をコマンド応答とブロードキャストイベント(`data-changed`)の両方で共有する。フロントエンドはどちらから来ても同じ1つの冪等な`ChangeCoordinator.applyChange`で適用し、自分の変更は応答で即座に反映して同一`SyncToken`のイベントを重複排除する。第三者ページから呼ばれる`overlay_*`コマンド(`overlay_vocab`)は信頼境界(D6)のため内部トークンを返さず`VocabAdded`のままにし、アプリ側ウィンドウへは`data-changed`イベントのみで届ける。`SyncToken`はSQLiteの`PRAGMA data_version`とプロセス内の単調連番`seq`の組とし、イベント欠落や別プロセス(`lattice-cli`)の書き込みは前面復帰時の`sync_token`照合で回復する。
-- **TanStack Query v5とReact Compiler 1.0、StrictModeの組み合わせ(スライス1aで決定):** 既存の`scripts/react-compiler.ts`の検査をそのまま維持でき、`useQuery`･`useMutation`･`QueryClientProvider`を使う`VocabView`･`Reader`･`DataProvider`を含め全関数が0スキップでコンパイルされる。ただしReact Compiler 1.0は`const { data: x = [] } = useQuery(...)`のようにリネームと既定値を兼ねた分割代入(`ObjectProperty`の値が`AssignmentPattern`)を`BuildHIR::lowerAssignment`でスキップするため、`const query = useQuery(...); const x = query.data ?? EMPTY;`の形(参照安定なモジュール定数フォールバック)を規約とする。StrictModeのmount→unmount→remountに対しては、`QueryClient`と`ChangeCoordinator`をウィンドウごとに1つ保ち、`DataProvider`のeffect内で`data-changed`購読と`QueryCache`購読の開始･解除･再購読(`attach`/`detach`および`cancelled`フラグ)を行うことで二重購読とリークを防ぐ。
+- **変更の記述は`Mutated<T>`エンベロープと`data-changed`イベントで共有する**(決定、D2･スライス1a)。変更コマンドの戻り値を`Mutated<T> = { value: T, change: ChangeEnvelope }`にし、`ChangeEnvelope = { token: SyncToken, changes: DataChange[] }`をコマンド応答とブロードキャストイベント(`data-changed`)の両方で共有する。フロントエンドはどちらから来ても同じ1つの冪等な`ChangeCoordinator.applyChange`で適用し、自分の変更は応答で即座に反映して同一`SyncToken`のイベントを重複排除する(イベントが応答より先に届いて間引き待ちになっていた場合は、応答で即座に昇格して1回だけ読む)。第三者ページから呼ばれる`overlay_*`コマンド(`overlay_vocab`)は信頼境界(D6)のため内部トークンを返さず`VocabAdded`のままにし、アプリ側ウィンドウへは`data-changed`イベントのみで届ける。`SyncToken`はSQLiteの`PRAGMA data_version`とプロセス内の単調連番`seq`の組とし、イベント欠落や別プロセス(`lattice-cli`)の書き込みは`data_version`変化の検知と前面復帰時の`sync_token`照合で回復する。
+- **TanStack Query v5とReact Compiler 1.0、StrictModeは規約つきで併用する**(決定、スライス1a)。既存の`scripts/react-compiler.ts`の検査をそのまま維持でき、`useQuery`･`useMutation`･`QueryClientProvider`を使う`VocabView`･`Reader`･`DataProvider`を含め全関数が0スキップでコンパイルされる。React Compiler 1.0では、(1)`const { data = [] } = useQuery(...)`や`const { data: x = [] } = useQuery(...)`のように既定値つきのオブジェクト分割代入(`AssignmentPattern`)が`BuildHIR::lowerAssignment`でスキップされるため、`const query = useQuery(...); const x = query.data ?? EMPTY;`の形(参照安定なモジュール定数フォールバック)を規約とし、(2)`useMutation(...)`の戻り値オブジェクト自体は毎レンダー新しく作られるため、メモ化を保てるよう`const { mutate: runX } = useMutation(...)`で参照安定な`mutate`をトップレベルで取り出す。StrictModeのmount→unmount→remountに対しては、`QueryClient`と`ChangeCoordinator`をウィンドウごとに1つ保ち、`DataProvider`のeffect内で`data-changed`購読(失敗時はバックオフ付き再試行)と`QueryCache`購読の開始･解除･再購読(`attach`/`detach`および`cancelled`フラグ)を行う。初回取得を購読成立まで待たせる処理は`src/queries/gate.ts`に閉じ、プロバイダの状態更新でアプリ全体を再描画しない。
 
 ## 未決事項
 
@@ -68,7 +68,7 @@ Reactコンポーネント、スタイル、設計一般のベストプラクテ
 
 ### キャッシュ
 
-- `QueryClient`はウィンドウごとに1つ。既定は`networkMode: "always"`、`staleTime: Infinity`、`retry: false`。
+- `QueryClient`はウィンドウごとに1つ。既定は`networkMode: "always"`、`staleTime: Infinity`、`gcTime: Infinity`、`retry: false`。
 - クエリは`queryOptions`とキーの工場で定義する。`useXQuery`の1行ラッパーは作らない。
 - キャッシュには確定した読み取り結果だけを置く。｢空｣｢未取得｣｢一度も成功していない｣｢編集中｣を区別する(保存した表示場所を捨てる判定は、該当する一覧が一度成功するまで待つ。`App.tsx:308`)。裏の再取得が失敗したら、直前の成功値を残す。
 
@@ -228,7 +228,7 @@ mobileはTanStack Queryに載せない(U8)。端末に先に記録して順に�
 
 - 本文の文字サイズを最大の22pxにすると、21pxに固定された見出しより大きくなる(`src/app/App.css:441`)。見出しとキャプションを`em`にすれば、本文に追従する。
 - Readerの遭遇のポップアップ(`.enc-pop`)、選択バー(`.vw-cap`)、`InfoTip`は、子webviewを隠す処理を通らない。Pageのペインに重なると、下に隠れるはず。
-- `vocab_delete`、`vocab_set_meaning`、`set_read`、`set_favorite`、`add_tag`、`set_relevance`は、イベントを出さない。呼んだウィンドウは読み直すが、ほかのウィンドウは古いまま残る。
+- `set_read`、`set_favorite`、`add_tag`、`set_relevance`は、イベントを出さない。呼んだウィンドウは読み直すが、ほかのウィンドウは古いまま残る。
 - MCPからの概念の作成、変更、追記、削除は、`Op::effects()`で｢変更なし｣に分類されている(`ops.rs:352`)。
 - 新しいウィンドウのラベルは、各ウィンドウがlocalStorageを列挙して選ぶ。同時に開くと、同じラベルを選びうる。
 

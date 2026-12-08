@@ -27,7 +27,7 @@ M4まで実装した。Workerは実際のCloudflareにはデプロイしてお�
 - **混在は`src/reader/mixed.ts`を共有する。** `blockPieces`と`translatedSentences`は純粋な関数で、選ぶ文は記事のアドレスと本文で決まるので、PCと同じ文が訳文になる。blockの描画は`Reader.tsx`から`src/reader/BlockView.tsx`に移して共有する(IPCに依存する画像だけ呼び出し側が渡す)。スマホの画面は`Reader.tsx`のものを使わない。
 - **操作は1つの型で、適用は1か所。** `MobileOp { id, op }`で、`id`はスマホが作る乱数(平文のHTTPでも使えるよう`crypto.randomUUID`は使わない)、`op`は`vocab_add`・`set_read`・`set_favorite`・`save_url`の4種類。A・B・再送のどの経路でも`mobile::apply`を通る。
 - **二重適用は`id`で防ぐ。** `mobile_ops_applied(id, applied_at)`に適用済みの`id`を残し(90日で消す)、同じ`id`は何もせず成功を返す。順序は「適用、記録、inboxから削除」。記録の前に落ちると再適用になるが、同じ文の単語登録は増えず(§22)、既読とお気に入りは同じ値の上書きで、`enqueue_urls`も重複を積まないので結果は変わらない。記録が要るのは、応答を失って後から再送された操作が、その間にPCで変えた状態を戻さないようにするため。
-- **入力は信頼しない。** 単語は`vocab::capture`の検証を通し、URLはbulk importと同じ`enqueue_urls`に渡す。消えた記事を指す操作は、単語ならURLだけを残し、既読とお気に入りなら何もしない。`apply`はjobを積むだけで、runnerは30秒以内に拾う(`IDLE_POLL`、§23)。`src-tauri`は`apply`の戻り値を見てrunnerを起こし、`article-changed`と`vocab-changed`を出す。
+- **入力は信頼しない。** 単語は`vocab::capture`の検証を通し、URLはbulk importと同じ`enqueue_urls`に渡す。消えた記事を指す操作は、単語ならURLだけを残し、既読とお気に入りなら何もしない。`apply`はjobを積むだけで、runnerは30秒以内に拾う(`IDLE_POLL`、§23)。`src-tauri`は`apply`の戻り値を見てrunnerを起こし、`article-changed`と`data-changed`を出す。
 - **LLMの処理はPCに残す。** 単語の意味は既存の`vocab` jobがPCで調べる。それまでスマホには処理待ちと出す。
 
 ## 認証
