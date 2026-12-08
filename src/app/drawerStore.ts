@@ -69,7 +69,6 @@ export interface DrawerState {
   searchRequest: SearchRequest | "idle" | null;
   searchKind: SearchKind;
   searchHitSel: number;
-  searchFocus: number;
   recentSearches: string[];
 
   setPinned: (on: boolean) => void;
@@ -118,7 +117,6 @@ export function createDrawerStore(isMain: boolean): DrawerStore {
     searchRequest: null,
     searchKind: "all",
     searchHitSel: 0,
-    searchFocus: 0,
     recentSearches: isMain ? loadRecentSearches() : [],
 
     setPinned: (on) => {
@@ -230,10 +228,9 @@ export function createDrawerStore(isMain: boolean): DrawerStore {
     },
     enterSearch: () => {
       const cur = get();
-      set({
-        searchRequest: cur.searchRequest ?? "idle",
-        searchFocus: cur.searchFocus + 1,
-      });
+      if (cur.searchRequest === null) {
+        set({ searchRequest: "idle" });
+      }
     },
     exitSearch: () => {
       if (get().searchRequest === null) {

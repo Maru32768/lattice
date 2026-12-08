@@ -7,7 +7,7 @@ import { fireAndForget } from "../lib/fireAndForget";
 import { getBindings, useBindings } from "../lib/keys";
 import { IDLE, actionFor, chordFrom, keyOf, pageKeys, passesOn, scopeOf, stepKeys, type ActionId, type KeyScope, type KeySeq } from "../lib/keymap";
 import { focusPane, isPaneMove, paneAfter, paneOf, type PaneMove } from "../layout/panes";
-import { focus as focusLayout, pageByKey, tabById, unzoom, type Workspace } from "../layout/layout";
+import { activeTab, focus as focusLayout, focusedPane, pageByKey, tabById, unzoom, type Id, type Workspace } from "../layout/layout";
 import { openOverlays, pageClickable } from "../ui/Popover";
 import { vimBridge } from "../vim/vim";
 import { IS_MAIN } from "./host";
@@ -193,7 +193,7 @@ export function useKeySeq() {
   return { seq, hint, track };
 }
 
-export type ActionHandlers = Record<Exclude<ActionId, PaneMove>, (count: number, sequence: string) => void>;
+export type ActionHandlers = Record<Exclude<ActionId, PaneMove>, (count: number, sequence: string, tabId?: Id) => void>;
 
 /**
  * The app's shortcuts: keys pressed in the app, and the ones a page's overlay forwards. A key runs
@@ -208,6 +208,7 @@ export function useShortcuts({
   focus,
   docKeys,
   drawer,
+  searching,
 }: {
   actions: ActionHandlers;
   keySeq: ReturnType<typeof useKeySeq>;
@@ -216,6 +217,8 @@ export function useShortcuts({
   focus: ReturnType<typeof usePaneFocus>;
   /** The list drawer is on screen: without it, a key no pane claims is the documents'. */
   drawer: boolean;
+  /** Whether the drawer is currently in search mode. */
+  searching?: boolean;
   /** Whether the document's mode took the key: it hears each key first. */
   docKeys: (key: string) => boolean;
 }) {
@@ -283,7 +286,8 @@ export function useShortcuts({
     const inField = !!t.closest("input, textarea, select, [contenteditable='true'], [data-lattice-field]");
     // A pop-out has no list for the keys to mean, and under the zoom none is on screen.
     const scope = scopeOf(focus.keyPane()?.dataset.pane ?? (IS_MAIN && layout.zoomed == null && drawer ? "list" : "doc"));
-    const step = stepKeys(getBindings(), seq, key, { scope, inField, now: Date.now() });
+    const focusedTabKind = activeTab(focusedPane(layout))?.kind ?? null;
+    const step = stepKeys(getBindings(), seq, key, { scope, inField, now: Date.now(), drawerOpen: drawer, searching: !!searching, focusedTabKind });
     // An open popover, menu or the palette owns the keys (j / k move inside it); the palette's own key still toggles it.
     if (!seq.first && openOverlays() && !(step.kind === "run" && step.action.id === "palette")) {
       return;
@@ -373,7 +377,7 @@ export function useShortcuts({
     if (LEAVES_PAGE.has(action.id)) {
       void focusApp();
     }
-    actions[action.id](count, key);
+    actions[action.id](count, key, page?.id);
   });
 
   // The engine in a Vim editor would use the app's keys and stop them (the default prefix Ctrl+A is its increment), and the find bar stops what

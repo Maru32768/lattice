@@ -34,6 +34,9 @@ import { ActionKey, Icon, Kbd, useKeyTitle } from "../ui/Icon";
 import { Favicon } from "../ui/Favicon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { useCompanion, type CompanionSnapshot, type CompanionTab } from "./sidePanel";
+import { commands } from "../shell/commands";
+import { tabHandles } from "../shell/handles";
+import type { Id } from "../layout/layout";
 import { CompanionPanel, InfoPane, SummaryPane, TldrCard, busy } from "./CompanionPanel";
 import { TypographyButton } from "./TypographyPopover";
 import { NotePanel, addToNote, useHasNote } from "./NotePanel";
@@ -395,10 +398,6 @@ function useRetranslate(done: number, onRetranslate: () => void): [() => void, R
 /** What a saved article's toolbar does, the same from the Reader and the Page view (H14). */
 export interface DocActions {
   focusMode: boolean;
-  onFavorite: () => void;
-  onToggleRead: () => void;
-  onAsk: () => void;
-  onFocusMode: () => void;
   /** Re-runs extraction on the stored HTML (no network). */
   onReextract: () => void;
   onRender: () => void;
@@ -408,10 +407,6 @@ export interface DocActions {
   /** `on`: this article stops translating by itself. */
   onTranslateManual: (on: boolean) => void;
   onSummarize: () => void;
-  onCopyUrl: () => void;
-  onCopyRef: () => void;
-  /** Asks for confirmation, then removes the article from the Index. */
-  onDelete: () => void;
   /** Shows a block in the Reader, marked as the source of a summary item or a sticky's. */
   onFocusBlock: (block: number, from: "summary" | "sticky") => void;
   /** Opens the user's earlier writing: its article, desk or concept. */
@@ -426,6 +421,8 @@ export interface DocActions {
  * Page view takes the page as shown.
  */
 export function ArticleTools({
+  tabId,
+  page,
   view,
   act,
   companion,
@@ -433,6 +430,9 @@ export function ArticleTools({
   stickies,
   rerender,
 }: {
+  tabId: Id;
+  /** Whether this toolbar belongs to a Page view (controls delete confirmation copy). */
+  page?: boolean;
   view: ArticleView;
   act: DocActions;
   /** Whether the companion is open beside the article. */
@@ -467,18 +467,23 @@ export function ArticleTools({
       )}
       <button
         className={`tb${a.favorite ? " on" : ""}`}
-        onClick={act.onFavorite}
+        onClick={() => commands.execute("article.favorite", { kind: "articles", ids: [a.id] })}
         aria-pressed={a.favorite}
         aria-label={keyTitle("favorite", t("browserView.favorite"))}
         title={keyTitle("favorite", t("browserView.favorite"))}
       >
         <Icon name="star" />
       </button>
-      <button className="tb" onClick={act.onToggleRead} title={keyTitle("read", readLabel)} aria-label={keyTitle("read", readLabel)}>
+      <button
+        className="tb"
+        onClick={() => commands.execute("article.read", { kind: "articles", ids: [a.id] })}
+        title={keyTitle("read", readLabel)}
+        aria-label={keyTitle("read", readLabel)}
+      >
         <Icon name="check" />
         <span className="lbl">{readLabel}</span>
       </button>
-      <button className="tb" onClick={act.onAsk} title={t("reader.chatAbout")} aria-label={t("reader.ask")}>
+      <button className="tb" onClick={() => commands.execute("tab.ask", { kind: "tab", tabId })} title={t("reader.chatAbout")} aria-label={t("reader.ask")}>
         <Icon name="chat" />
         <span className="lbl">{t("reader.ask")}</span>
       </button>
@@ -493,7 +498,7 @@ export function ArticleTools({
       </button>
       <button
         className="tb"
-        onClick={act.onFocusMode}
+        onClick={() => commands.execute("tab.toggleFocusMode", { kind: "tab", tabId })}
         aria-pressed={act.focusMode}
         aria-label={keyTitle("focus", t("reader.focus"))}
         title={keyTitle("focus", t("reader.focus"))}
@@ -535,10 +540,14 @@ export function ArticleTools({
           },
           { label: view.summary ? t("reader.resummarize") : t("reader.summarize"), onSelect: act.onSummarize, disabled: failed || job("summarize") },
           "-",
-          { label: t("articleMenu.copyUrl"), onSelect: act.onCopyUrl, disabled: local },
-          { label: t("articleMenu.copyRef"), onSelect: act.onCopyRef },
+          { label: t("articleMenu.copyUrl"), onSelect: () => commands.execute("article.copyUrl", { kind: "articles", ids: [a.id] }), disabled: local },
+          { label: t("articleMenu.copyRef"), onSelect: () => commands.execute("article.copyRef", { kind: "articles", ids: [a.id] }) },
           "-",
-          { label: t("browserView.remove"), onSelect: act.onDelete, danger: true },
+          {
+            label: t("browserView.remove"),
+            onSelect: () => commands.execute("article.delete", { kind: "articles", ids: [a.id] }, { page: !!page }),
+            danger: true,
+          },
         ]}
       />
       {dialog}
@@ -663,12 +672,9 @@ export function Reader({
   onTranslate,
   onTag,
   onRelevance,
-  saveWordSeq,
   groups,
   onGroup,
   onCreateGroup,
-  groupRequest,
-  summaryRequest,
   site,
   initialCompanion,
 }: {
@@ -689,16 +695,10 @@ export function Reader({
   onTranslate: () => void;
   onTag: (name: string, add: boolean) => void;
   onRelevance: (score: number | null) => void;
-  /** Bumped by the 単語を登録 shortcut: saves the word selected in this article, if any. */
-  saveWordSeq: number;
   /** Every group, for the article's group chips and picker. */
   groups: GroupRow[];
   onGroup: (id: number, add: boolean) => void;
   onCreateGroup: (name: string) => Promise<number>;
-  /** Opens the group picker, in the companion's 情報, when it grows (palette). */
-  groupRequest: number;
-  /** Grows when the summary shortcut asks this tab to open or close the companion's summary. */
-  summaryRequest: number;
   /** The study site the article was kept from, if any. */
   site: StudySiteRow | null;
   /** Companion panel state seeded when this tab arrives from another window. */
@@ -724,22 +724,6 @@ export function Reader({
   const [encPop, setEncPop] = useState<{ term: string; x: number; y: number } | null>(null);
   /** The palette asked for the group picker, which the companion's 情報 opens. */
   const [pickGroups, setPickGroups] = useState(false);
-  const seenGroup = useRef(groupRequest);
-  const seenSummary = useRef(summaryRequest);
-  const onRequests = useEffectEvent(() => {
-    // Only a request made while mounted: the Reader remounts per article, and other tabs see it drop to 0.
-    if (groupRequest > seenGroup.current) {
-      companion.show("info");
-      setPickGroups(true);
-    }
-    if (summaryRequest > seenSummary.current) {
-      companion.toggleTab("summary");
-    }
-    seenGroup.current = groupRequest;
-    seenSummary.current = summaryRequest;
-  });
-  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a grown request is the trigger
-  useEffect(() => onRequests(), [groupRequest, summaryRequest]);
   // A summary's source shown: the summary beside it, to read both together.
   const summarySeq = focus?.summary ? focus.seq : 0;
   const onSummaryFocus = useEffectEvent(() => companion.showFor(summarySeq, "summary"));
@@ -1060,11 +1044,18 @@ export function Reader({
       void saveWord(c);
     }
   });
-  useEffect(() => {
-    if (saveWordSeq) {
-      onSaveWordKey();
-    }
-  }, [saveWordSeq]);
+  const onOpenGroupPicker = useEffectEvent(() => {
+    companion.show("info");
+    setPickGroups(true);
+  });
+  useEffect(
+    () =>
+      tabHandles.registerReader(tabId, {
+        saveWord: () => onSaveWordKey(),
+        openGroupPicker: () => onOpenGroupPicker(),
+      }),
+    [tabId],
+  );
 
   function setLang(m: LanguageMode, p: number) {
     onLang(m, p);
@@ -1267,7 +1258,7 @@ export function Reader({
           </span>
         )}
         <TypographyButton />
-        <ArticleTools view={view} act={act} companion={companion.open} onCompanion={companion.toggle} />
+        <ArticleTools tabId={tabId} view={view} act={act} companion={companion.open} onCompanion={companion.toggle} />
       </div>
 
       <div className="doc-body">

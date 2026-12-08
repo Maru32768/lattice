@@ -356,3 +356,21 @@ test("pageKeys: sequences are the app's actions, first the chords' first keys", 
   assert.deepEqual(custom.bindings.summary, ["Shift+Space Y"]);
   assert.ok(custom.first.includes("Shift+Space"), "a Space chord's first key brings the hint");
 });
+
+test("stepKeys: inapplicable when conditions do not swallow the key and fall through to the next candidate", () => {
+  // saveWord only applies on a reader tab; on a settings tab it returns none instead of swallowing W.
+  assert.equal(stepKeys(DEFAULT_BINDINGS, IDLE, "W", { scope: "doc", inField: false, now: NOW, focusedTabKind: "settings" }).kind, "none");
+  assert.deepEqual(ran(stepKeys(DEFAULT_BINDINGS, IDLE, "W", { scope: "doc", inField: false, now: NOW, focusedTabKind: "reader" })), ["saveWord", 1, "W"]);
+
+  // When two actions share a key, a false when condition falls through to the next matching action.
+  const shared = merge({ saveWord: ["S"], favorite: ["S"] });
+  assert.deepEqual(
+    ran(stepKeys(shared, IDLE, "S", { scope: "doc", inField: false, now: NOW, focusedTabKind: "page" })),
+    ["favorite", 1, "S"],
+    "falls through from reader-only saveWord to page-capable favorite",
+  );
+
+  // List drawer actions require drawerOpen when context specifies it.
+  assert.equal(stepKeys(DEFAULT_BINDINGS, IDLE, "/", { scope: "list", inField: false, now: NOW, drawerOpen: false }).kind, "none");
+  assert.deepEqual(ran(stepKeys(DEFAULT_BINDINGS, IDLE, "/", { scope: "list", inField: false, now: NOW, drawerOpen: true })), ["search", 1, "/"]);
+});

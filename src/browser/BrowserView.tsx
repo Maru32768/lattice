@@ -2,7 +2,8 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, browser, isLocal, isPdfPage, type ArticleRow, type ArticleView, type Bounds, type Mutated, type OverlayLabels, type StudySiteRow } from "../api";
 import type { LanguageMode } from "../reader/mixed";
-import type { PageTab } from "../layout/layout";
+import type { Id, PageTab } from "../layout/layout";
+import { tabHandles } from "../shell/handles";
 import { ArticleTools, LangSeg, ViewSeg, type DocActions } from "../reader/Reader";
 import { useCompanion, type CompanionTab } from "../reader/sidePanel";
 import { CompanionPanel, SummaryPane } from "../reader/CompanionPanel";
@@ -46,9 +47,9 @@ function boundsOf(el: HTMLElement | null): Bounds | null {
 const PAGE_TABS: readonly CompanionTab[] = ["note", "summary", "learn", "stickies"];
 
 /** The saved article's tools on the Page toolbar, the companion marked when the article has stickies for its deck. */
-function SavedTools(props: { view: ArticleView; act: DocActions; companion: boolean; onCompanion: () => void; rerender?: MenuItem }) {
+function SavedTools(props: { tabId: Id; view: ArticleView; act: DocActions; companion: boolean; onCompanion: () => void; rerender?: MenuItem }) {
   const stickies = useStickies(props.view.article.id).saved.length > 0;
-  return <ArticleTools {...props} stickies={stickies} />;
+  return <ArticleTools {...props} page stickies={stickies} />;
 }
 
 export interface PageLang {
@@ -84,15 +85,18 @@ export const overlayLabels = (t: T): OverlayLabels => ({
   find: t("keys.docFind"),
 });
 
-/** https:// + host emphasized + the rest; a click (or a change of `editAt`) edits it, with the whole URL selected. */
-function UrlBar({ url, editAt, onGo }: { url: string; editAt: number; onGo: (input: string) => void }) {
+/** https:// + host emphasized + the rest; a click (or `tabHandles.urlBar(tabId)?.focusAndSelect()`) edits it, with the whole URL selected. */
+function UrlBar({ tabId, url, onGo }: { tabId: Id; url: string; onGo: (input: string) => void }) {
   const t = useT();
   const [draft, setDraft] = useState<string | null>(null);
-  const [edited, setEdited] = useState(editAt);
-  if (edited !== editAt) {
-    setEdited(editAt);
-    setDraft(url);
-  }
+  const startEdit = useEffectEvent(() => setDraft(url));
+  useEffect(
+    () =>
+      tabHandles.registerUrlBar(tabId, {
+        focusAndSelect: () => startEdit(),
+      }),
+    [tabId],
+  );
   const input = useRef<HTMLInputElement>(null);
   const editing = draft != null;
   useEffect(() => {
@@ -153,7 +157,6 @@ export function BrowserView({
   act,
   saving,
   saveGroup,
-  summaryRequest,
   lang,
   site,
   onNavigate,
@@ -174,8 +177,6 @@ export function BrowserView({
   saving: boolean;
   /** The group a save also puts the page in (the one whose list is open). */
   saveGroup: string | null;
-  /** Grows when the summary shortcut asks this tab to show or hide the companion's summary. */
-  summaryRequest: number;
   lang: PageLang;
   /** The study site the page is on (design-review §43): its pages are kept as they are read. */
   site: StudySiteRow | null;
@@ -196,15 +197,6 @@ export function BrowserView({
   const covered = useCovered(host);
   const [still, setStill] = useState<string | null>(null);
   const companion = useCompanion(tab.id, PAGE_TABS, tab.companion);
-  const seenSummary = useRef(summaryRequest);
-  const onSummaryKey = useEffectEvent(() => companion.toggleTab("summary"));
-  useEffect(() => {
-    if (summaryRequest > seenSummary.current) {
-      onSummaryKey();
-    }
-    seenSummary.current = summaryRequest;
-  }, [summaryRequest]);
-  const [editAt, setEditAt] = useState(0);
   /** The page as drawn now, decoded; null while it loads or off Windows. */
   const grab = useEffectEvent(async () => {
     const png = tab.loading ? null : await browser.capture(id).catch(() => null);
@@ -326,11 +318,11 @@ export function BrowserView({
         await getCurrentWebview()
           .setFocus()
           .catch(() => {});
-        setEditAt((n) => n + 1);
+        tabHandles.urlBar(tab.id)?.focusAndSelect();
       }
       return ok ? sync() : undefined;
     });
-  }, [id, tab.seq, tab.focus, tab.edit]);
+  }, [id, tab.id, tab.seq, tab.focus, tab.edit]);
 
   useEffect(() => {
     let live = true;
@@ -492,8 +484,8 @@ export function BrowserView({
           <Icon name="home" />
         </button>
         <UrlBar
+          tabId={tab.id}
           url={shownUrl}
-          editAt={editAt}
           onGo={(input) => {
             // What the bar shows for a saved PDF is no address of the page: unchanged, it asks for nothing.
             if (pdf && input === shownUrl) {
@@ -539,6 +531,7 @@ export function BrowserView({
         )}
         {shown && shownAct ? (
           <SavedTools
+            tabId={tab.id}
             view={shown}
             act={shownAct}
             companion={companion.open}

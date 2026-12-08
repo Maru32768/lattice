@@ -13,7 +13,6 @@ export function useSearch(shown: ArticleRow[], fail: (e: unknown) => void) {
   const request = useStore(drawerStore, (s) => s.searchRequest);
   const kind = useStore(drawerStore, (s) => s.searchKind);
   const hitSel = useStore(drawerStore, (s) => s.searchHitSel);
-  const searchFocus = useStore(drawerStore, (s) => s.searchFocus);
   const recent = useStore(drawerStore, (s) => s.recentSearches);
   const [response, setResponse] = useState<{ request: SearchRequest; articleIds: string; result: KnowledgeSearchResult | null } | null>(null);
 
@@ -77,7 +76,6 @@ export function useSearch(shown: ArticleRow[], fail: (e: unknown) => void) {
     docs,
     hitSel,
     setHitSel: state.setSearchHitSel,
-    searchFocus,
     recent,
     start: state.startSearch,
     enter: state.enterSearch,

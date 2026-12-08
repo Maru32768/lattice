@@ -8,6 +8,7 @@ import type { FeedOrder } from "../feeds/feedFolders";
 import { coverStyle, useCover, type MenuItem } from "../ui/Popover";
 import { useT, type PlainKey } from "../i18n";
 import { useLatest } from "../lib/useLatest";
+import { tabHandles } from "../shell/handles";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { resumeOf } from "./studySites";
 
@@ -93,7 +94,6 @@ export function ListDrawer({
   onClose,
   searching,
   query,
-  focusSeq,
   onSearch,
   onExitSearch,
   onStep,
@@ -111,8 +111,6 @@ export function ListDrawer({
   searching: boolean;
   /** The query searched, which the box shows again when another window or the palette asks. */
   query: string;
-  /** Bumped to move focus into the search box (the `/` key). */
-  focusSeq: number;
   onSearch: (q: string) => void;
   onExitSearch: () => void;
   /** Moves the hit cursor while searching. */
@@ -135,12 +133,16 @@ export function ListDrawer({
     setPrevQuery(query);
     setQ(query);
   }
-  useEffect(() => {
-    if (focusSeq > 0) {
-      input.current?.focus();
-      input.current?.select();
-    }
-  }, [focusSeq]);
+  useEffect(
+    () =>
+      tabHandles.registerDrawerSearch({
+        focusAndSelect: () => {
+          input.current?.focus();
+          input.current?.select();
+        },
+      }),
+    [],
+  );
 
   // The mouse's back button over the drawer (or with the keyboard in it) goes up a level before it goes back in the app's history.
   const up = useLatest(level === "root" ? null : onUp);

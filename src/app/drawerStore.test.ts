@@ -26,7 +26,6 @@ test("drawerStore maintains stable snapshots, skips no-op notifications, and sup
   // Search mode & recent history deduplicate and cap at 5.
   store.getState().enterSearch();
   assert.equal(store.getState().searchRequest, "idle");
-  assert.equal(store.getState().searchFocus, 1);
   for (const q of ["a", "b", "c", "d", "e", "f", "b"]) {
     store.getState().startSearch(q);
   }

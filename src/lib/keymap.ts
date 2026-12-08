@@ -107,12 +107,29 @@ export type KeyScope = "list" | "doc";
 export const KEY_GROUPS = ["app", "list", "article", "doc", "tabs", "panes"] as const;
 export type KeyGroup = (typeof KEY_GROUPS)[number];
 
+/** Serializable UI context condition checked by `stepKeys`: false falls through instead of swallowing the key. */
+export interface KeyWhen {
+  drawerOpen?: boolean;
+  tabKinds?: readonly string[];
+}
+
+export interface KeyContext {
+  scope: KeyScope;
+  inField: boolean;
+  now: number;
+  drawerOpen?: boolean;
+  searching?: boolean;
+  focusedTabKind?: string | null;
+}
+
 export interface ActionDef {
   id: ActionId;
   group: KeyGroup;
   keys: string[];
   /** Where the keyboard must be for these keys to run. Undefined: everywhere. */
   scope?: KeyScope;
+  /** Optional serializable UI context condition evaluated by `stepKeys`. */
+  when?: KeyWhen;
   /** Also runs while focus is in a text field. */
   inFields?: boolean;
   /** Takes a count: 5j. */
@@ -170,23 +187,23 @@ export const ACTIONS: ActionDef[] = [
   { id: "tabByNumber", group: "tabs", keys: [..."1234567890"].map((d) => `<prefix> ${d}`), inFields: true },
   { id: "tabList", group: "tabs", keys: ["<prefix> W"], inFields: true },
   { id: "popOut", group: "tabs", keys: ["Ctrl+Shift+N", "<prefix> !"], inFields: true },
-  { id: "favorite", group: "article", keys: ["S"] },
-  { id: "read", group: "article", keys: ["M"] },
-  { id: "view", group: "article", keys: ["G V"] },
-  { id: "summary", group: "article", keys: ["G Y"] },
-  { id: "less", group: "article", keys: ["-"] },
-  { id: "more", group: "article", keys: ["="] },
-  { id: "saveWord", group: "article", keys: ["W"] },
+  { id: "favorite", group: "article", keys: ["S"], when: { tabKinds: ["reader", "page"] } },
+  { id: "read", group: "article", keys: ["M"], when: { tabKinds: ["reader", "page"] } },
+  { id: "view", group: "article", keys: ["G V"], when: { tabKinds: ["reader", "page"] } },
+  { id: "summary", group: "article", keys: ["G Y"], when: { tabKinds: ["reader", "page"] } },
+  { id: "less", group: "article", keys: ["-"], when: { tabKinds: ["reader", "page"] } },
+  { id: "more", group: "article", keys: ["="], when: { tabKinds: ["reader", "page"] } },
+  { id: "saveWord", group: "article", keys: ["W"], when: { tabKinds: ["reader"] } },
   { id: "back", group: "app", keys: ["Alt+ArrowLeft"] },
   { id: "forward", group: "app", keys: ["Alt+ArrowRight"] },
   { id: "fullscreen", group: "app", keys: ["F11"], inFields: true },
   // tmux's choose-session: a workbench is the session its tabs belong to.
   { id: "switchWorkbench", group: "app", keys: ["<prefix> S"], inFields: true },
 
-  { id: "search", group: "list", keys: ["/"], scope: "list" },
+  { id: "search", group: "list", keys: ["/"], scope: "list", when: { drawerOpen: true } },
   { id: "drawer", group: "panes", keys: ["Ctrl+Shift+B", "<prefix> B"], inFields: true },
-  { id: "drawerUp", group: "list", keys: ["H"], scope: "list" },
-  { id: "drawerIn", group: "list", keys: ["L"], scope: "list" },
+  { id: "drawerUp", group: "list", keys: ["H"], scope: "list", when: { drawerOpen: true } },
+  { id: "drawerIn", group: "list", keys: ["L"], scope: "list", when: { drawerOpen: true } },
   { id: "next", group: "list", keys: ["J", "ArrowDown"], scope: "list", counted: true },
   { id: "prev", group: "list", keys: ["K", "ArrowUp"], scope: "list", counted: true },
   { id: "listFirst", group: "list", keys: ["G G"], scope: "list" },
@@ -225,7 +242,7 @@ export const ACTIONS: ActionDef[] = [
   { id: "focusInput", group: "doc", keys: ["G I"], scope: "doc", local: true },
   { id: "docBack", group: "doc", keys: ["Shift+H"], scope: "doc", local: true },
   { id: "docForward", group: "doc", keys: ["Shift+L"], scope: "doc", local: true },
-  { id: "copyUrl", group: "article", keys: ["Y Y"], scope: "doc" },
+  { id: "copyUrl", group: "article", keys: ["Y Y"], scope: "doc", when: { tabKinds: ["reader", "page"] } },
   { id: "print", group: "article", keys: ["Ctrl+Shift+P"], scope: "doc", local: true },
 ];
 
@@ -249,7 +266,22 @@ export const EX_ALIASES: Record<string, ActionId> = {
 /** The keyboard's scope in pane `pane` (a `data-pane`): documents and the chat log are read, everything else is a list. */
 export const scopeOf = (pane: string | null | undefined): KeyScope => (pane === "doc" || pane === "chat" ? "doc" : "list");
 
-const applies = (a: ActionDef, scope?: KeyScope) => !scope || !a.scope || a.scope === scope;
+type KeyWhenContext = Pick<KeyContext, "drawerOpen" | "searching" | "focusedTabKind">;
+
+function matchesWhen(when: KeyWhen | undefined, ctx?: KeyWhenContext): boolean {
+  if (!when || !ctx) {
+    return true;
+  }
+  if (when.drawerOpen !== undefined && ctx.drawerOpen !== undefined && ctx.drawerOpen !== when.drawerOpen) {
+    return false;
+  }
+  if (when.tabKinds !== undefined && ctx.focusedTabKind !== undefined && (ctx.focusedTabKind === null || !when.tabKinds.includes(ctx.focusedTabKind))) {
+    return false;
+  }
+  return true;
+}
+
+const applies = (a: ActionDef, scope?: KeyScope, ctx?: KeyWhenContext) => (!scope || !a.scope || a.scope === scope) && matchesWhen(a.when, ctx);
 export const scopesOverlap = (a: ActionDef, b: ActionDef) => !a.scope || !b.scope || a.scope === b.scope;
 
 /**
@@ -308,9 +340,9 @@ export function keyLabel(k: string): string {
   return [...mods, name].join(" ");
 }
 
-/** The action a key runs in `scope` (omitted: in any): the first in registry order that has it. */
-export function actionFor(b: Bindings, key: string, scope?: KeyScope): ActionDef | undefined {
-  return ACTIONS.find((a) => applies(a, scope) && b[a.id].includes(key));
+/** The action a key runs in `scope` (omitted: in any): the first in registry order that matches `ctx`. */
+export function actionFor(b: Bindings, key: string, scope?: KeyScope, ctx?: KeyWhenContext): ActionDef | undefined {
+  return ACTIONS.find((a) => applies(a, scope, ctx) && b[a.id].includes(key));
 }
 
 /**
@@ -318,8 +350,8 @@ export function actionFor(b: Bindings, key: string, scope?: KeyScope): ActionDef
  * fields so the first key works there if any of them does. Such a key waits for its second key:
  * alone, it never runs an action it is also bound to.
  */
-export function chordFrom(b: Bindings, key: string, scope?: KeyScope): ActionDef | undefined {
-  const all = ACTIONS.filter((a) => applies(a, scope) && b[a.id].some((k) => k.startsWith(`${key} `)));
+export function chordFrom(b: Bindings, key: string, scope?: KeyScope, ctx?: KeyWhenContext): ActionDef | undefined {
+  const all = ACTIONS.filter((a) => applies(a, scope, ctx) && b[a.id].some((k) => k.startsWith(`${key} `)));
   return all.find((a) => a.inFields) ?? all[0];
 }
 
@@ -408,7 +440,7 @@ function running(action: ActionDef, sequence: string, first: string | null, coun
  * app for its own keys and by the page overlay for a page's. A pending first key has no timeout: it
  * stays until the next key, Esc or a pointer press.
  */
-export function stepKeys(b: Bindings, seq: KeySeq, key: string, ctx: { scope: KeyScope; inField: boolean; now: number }): KeyStep {
+export function stepKeys(b: Bindings, seq: KeySeq, key: string, ctx: KeyContext): KeyStep {
   const { scope, inField, now } = ctx;
   const none: KeyStep = { kind: "none", seq: IDLE };
   const cancel: KeyStep = { kind: "cancel", seq: IDLE };
@@ -416,12 +448,12 @@ export function stepKeys(b: Bindings, seq: KeySeq, key: string, ctx: { scope: Ke
 
   if (seq.first) {
     const sequence = `${seq.first} ${key}`;
-    const a = key === "Escape" ? undefined : actionFor(b, sequence, scope);
+    const a = key === "Escape" ? undefined : actionFor(b, sequence, scope, ctx);
     return a && allowed(a) ? running(a, sequence, seq.first, seq.count, now) : cancel;
   }
   if (seq.repeat && now < seq.repeat.until) {
     const sequence = `${seq.repeat.first} ${key}`;
-    const a = actionFor(b, sequence, scope);
+    const a = actionFor(b, sequence, scope, ctx);
     if (a?.repeat && allowed(a)) {
       return running(a, sequence, seq.repeat.first, 1, now);
     }
@@ -433,11 +465,11 @@ export function stepKeys(b: Bindings, seq: KeySeq, key: string, ctx: { scope: Ke
   if (seq.count && key === "Escape") {
     return cancel;
   }
-  const chord = chordFrom(b, key, scope);
+  const chord = chordFrom(b, key, scope, ctx);
   if (chord) {
     return allowed(chord) ? { kind: "wait", seq: { ...IDLE, first: key, count: seq.count } } : none;
   }
-  const action = actionFor(b, key, scope);
+  const action = actionFor(b, key, scope, ctx);
   if (action) {
     return allowed(action) ? running(action, key, null, seq.count, now) : none;
   }

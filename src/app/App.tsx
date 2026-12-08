@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "zustand";
 import { emit, listen } from "@tauri-apps/api/event";
@@ -184,7 +184,10 @@ import { useDocNav } from "./useDocNav";
 import { useWorkbench } from "../workbench/useWorkbench";
 import { PadView } from "../workbench/PadView";
 import { attachDrawerPersistence, facetsOfScope, persistScopeFacets, scopeFacets } from "./drawerStore";
-import { drawerStore } from "./workspace";
+import { drawerStore, workspaceStore } from "./workspace";
+import { companionStore } from "../reader/sidePanel";
+import { commands } from "../shell/commands";
+import { tabHandles } from "../shell/handles";
 import "./App.css";
 
 /** What a tab of the app's own views is called, and its icon. */
@@ -332,8 +335,7 @@ export default function App() {
   const articlesRef = useLatest(articles);
   const { jobFailures, loadJobs } = useActivity(IS_MAIN);
   const translations = useTranslations(IS_MAIN);
-  const [saveWordSeq, setSaveWordSeq] = useState(0);
-  const saveWord = () => setSaveWordSeq((n) => n + 1);
+  const saveWord = () => void commands.execute("tab.saveWord");
   // Puts the saved theme and text settings on the document, and follows another window's change of them.
   useTypography();
   useEffect(() => attachDrawerPersistence(drawerStore), []);
@@ -368,10 +370,6 @@ export default function App() {
   const openPad = (id: number) => openView({ kind: "pad", workbenchId: id });
   const [pageLang, setPageLang] = usePageLang(t, fail);
 
-  /** The palette asked this Reader tab to open its group picker; `seq` grows with each ask. */
-  const [groupRequest, setGroupRequest] = useState<{ tab: Id; seq: number } | null>(null);
-  /** The summary shortcut, for the focused Reader or Page tab. */
-  const [summaryRequest, setSummaryRequest] = useState<{ tab: Id; seq: number } | null>(null);
   const importantMin = importantMinOf(relevance);
   // 重要 always uses the current threshold, also when it was picked under an earlier one.
   const scope: Scope = useMemo(
@@ -501,7 +499,6 @@ export default function App() {
     docs: searchDocs,
     hitSel,
     setHitSel,
-    searchFocus,
     recent,
     start: startSearch,
     enter,
@@ -580,6 +577,7 @@ export default function App() {
     showDrawer();
     setLayout(unzoom);
     enter();
+    tabHandles.focusDrawerSearch();
   }
 
   function setScope(s: Scope) {
@@ -712,14 +710,6 @@ export default function App() {
     }
   }
 
-  function toggleView() {
-    if (cur?.kind === "reader" && curView) {
-      openPage(pageUrl(curView.article), undefined, curView.article);
-    } else if (cur?.kind === "page" && current) {
-      openReader(current.id);
-    }
-  }
-
   /** Chat citation: the cited block in the Reader; the page when the article is no longer in the library. */
   function openCitation(c: Citation, newTab = false, pane?: Id) {
     const where: Where = newTab ? "behind" : "active";
@@ -795,19 +785,19 @@ export default function App() {
 
   /** What an article's context menu does; `from` is the row or tab it opened on. */
   const articleActions = (from: HTMLElement): ArticleActions => ({
-    favorite: (ids, on) => void actOn(ids, (id) => commitMutation(api.setFavorite(id, on))),
-    read: (ids, read) => void actOn(ids, (id) => commitMutation(api.setRead(id, read))),
-    group: (ids) => setGroupPick({ el: from, ids }),
-    tags: (ids) => setTagPick({ el: from, ids }),
-    rename: (a) => setTitleEdit({ el: from, article: a }),
-    relevance: (ids, score) => void actOn(ids, (id) => commitMutation(api.setRelevance(id, score))),
-    openNew: (a) => openArticle(a, "new"),
-    popOut: IS_MAIN ? (a) => void win.popOutDoc({ kind: "reader", articleId: a.id }) : undefined,
-    page: (a) => openPage(pageUrl(a), undefined, a),
-    copyUrl: (a) => copyUrl(a.original_url),
-    copyRef: (a) => copyUrl(articleRef(a.id)),
-    remove: (rows) => setDeleting({ articles: rows, page: false }),
-    kind: moveKind,
+    favorite: (ids, on) => void commands.execute("article.favorite", { kind: "articles", ids }, { on }),
+    read: (ids, read) => void commands.execute("article.read", { kind: "articles", ids }, { read }),
+    group: (ids) => void commands.execute("article.openGroupPicker", { kind: "articles", ids }, { from }),
+    tags: (ids) => void commands.execute("article.openTagPicker", { kind: "articles", ids }, { from }),
+    rename: (a) => void commands.execute("article.rename", { kind: "articles", ids: [a.id] }, { from }),
+    relevance: (ids, score) => void commands.execute("article.setRelevance", { kind: "articles", ids }, { score }),
+    openNew: (a) => void commands.execute("article.openNewTab", { kind: "articles", ids: [a.id] }),
+    popOut: IS_MAIN ? (a) => void commands.execute("article.popOut", { kind: "articles", ids: [a.id] }) : undefined,
+    page: (a) => void commands.execute("article.openPage", { kind: "articles", ids: [a.id] }),
+    copyUrl: (a) => void commands.execute("article.copyUrl", { kind: "articles", ids: [a.id] }),
+    copyRef: (a) => void commands.execute("article.copyRef", { kind: "articles", ids: [a.id] }),
+    remove: (rows) => void commands.execute("article.delete", { kind: "articles", ids: rows.map((r) => r.id) }, { page: false }),
+    kind: (ids, kind) => void commands.execute("article.setKind", { kind: "articles", ids }, { kind }),
   });
   const openRowMenu = (rows: ArticleRow[], from: HTMLElement) => setCtxItems(articleMenu(rows, articleActions(from), t));
 
@@ -968,10 +958,10 @@ export default function App() {
       setLayout((l) => (hit.pane.tabs.length > 1 ? dropOn(l, tab.id, hit.pane.id, dir === "row" ? "right" : "bottom") : split(l, hit.pane.id, dir)));
     const placing: (MenuItem | string)[] = [
       "-",
-      { label: windowAction.label, onSelect: () => windowAction.onSelect(tab.id) },
+      { label: windowAction.label, onSelect: () => commands.execute("tab.popOut", { kind: "tab", tabId: tab.id }) },
       { label: t("tabStrip.splitRight"), onSelect: splitTo("row") },
       { label: t("tabStrip.splitDown"), onSelect: splitTo("column") },
-      { label: t("common.close"), onSelect: () => setLayout((l) => close(l, tab.id)) },
+      { label: t("common.close"), onSelect: () => commands.execute("tab.close", { kind: "tab", tabId: tab.id }) },
     ];
     const own: (MenuItem | string)[] = a
       ? articleMenu([a], { ...articleActions(el), openNew: again ?? articleActions(el).openNew, popOut: undefined }, t)
@@ -1110,8 +1100,8 @@ export default function App() {
     importPdf,
     chat: openChat,
     lang: setLang,
-    translate: current ? () => void act(() => commitMutation(api.translateArticle(current.id))) : null,
-    addToGroup: cur?.kind === "reader" ? () => setGroupRequest((r) => ({ tab: cur.id, seq: (r?.seq ?? 0) + 1 })) : null,
+    translate: current ? () => void commands.execute("article.translate") : null,
+    addToGroup: cur?.kind === "reader" ? () => void commands.execute("article.openGroupPicker", undefined, { tabId: cur.id }) : null,
   };
 
   // ---- in-app history (H4) ------------------------------------------------------------------
@@ -1281,19 +1271,16 @@ export default function App() {
     docBottom: docAction("docBottom"),
     nextArticle: (n) => stepArticle(n),
     prevArticle: (n) => stepArticle(-n),
-    favorite: () => void (current && toggleFavorite(current)),
-    read: () => void (current && toggleRead(current)),
-    focus: () => {
-      setLayout(toggleZoom);
-      // What the zoom hides cannot keep the keyboard.
-      paneFocus.enterDoc(layout.focused);
-    },
-    view: toggleView,
-    summary: () => {
-      if (cur?.kind === "reader" || cur?.kind === "page") {
-        setSummaryRequest((r) => ({ tab: cur.id, seq: (r?.seq ?? 0) + 1 }));
+    favorite: () => void commands.execute("article.favorite"),
+    read: () => void commands.execute("article.read"),
+    focus: (_n, _seq, tabId) => {
+      if (commands.execute("tab.toggleFocusMode", tabId != null ? { kind: "tab", tabId } : undefined)) {
+        // What the zoom hides cannot keep the keyboard.
+        paneFocus.enterDoc(workspaceStore.getState().layout.focused);
       }
     },
+    view: (_n, _seq, tabId) => void commands.execute("tab.toggleView", tabId != null ? { kind: "tab", tabId } : undefined),
+    summary: (_n, _seq, tabId) => void commands.execute("tab.toggleSummary", tabId != null ? { kind: "tab", tabId } : undefined),
     less: () => nudgeRatio(-10),
     more: () => nudgeRatio(10),
     escape: () => {
@@ -1318,11 +1305,7 @@ export default function App() {
     },
     // As the tab strip's ＋, in the focused pane.
     newTab: () => openPage(homeOf(getEngine()), undefined, undefined, "new", undefined, true),
-    closeTab: () =>
-      setLayout((l) => {
-        const t = activeTab(focusedPane(l));
-        return t ? close(l, t.id) : l;
-      }),
+    closeTab: (_n, _seq, tabId) => void commands.execute("tab.close", tabId != null ? { kind: "tab", tabId } : undefined),
     nextTab: () => setLayout((l) => cycle(l, 1)),
     prevTab: () => setLayout((l) => cycle(l, -1)),
     tabByNumber: (_, sequence) =>
@@ -1349,16 +1332,7 @@ export default function App() {
     paneSwapNext: () => setLayout((l) => swap(l, 1)),
     paneEven: () => setLayout(even),
     saveWord,
-    popOut: () => {
-      const t = activeTab(focusedPane(layout));
-      if (t) {
-        if (IS_MAIN) {
-          void win.popOutTab(t.id);
-        } else {
-          win.returnTab(t.id);
-        }
-      }
-    },
+    popOut: (_n, _seq, tabId) => void commands.execute("tab.popOut", tabId != null ? { kind: "tab", tabId } : undefined),
     back: () => history.step(-1),
     forward: () => history.step(1),
     fullscreen: () => fireAndForget(toggleFullscreen()),
@@ -1383,13 +1357,192 @@ export default function App() {
         // The clipboard refuses a window without the keyboard, and a page has it: it comes here for a moment.
         const back = () => paneFocus.focusPage(page.key);
         void focusApp().then(() => navigator.clipboard.writeText(page.url).catch(fail).finally(back));
-      } else if (current) {
-        copyUrl(current.original_url);
+      } else {
+        commands.execute("article.copyUrl");
       }
     },
     print: docAction("print"),
   };
-  const shortcuts = useShortcuts({ actions, keySeq, layout, setLayout, focus: paneFocus, docKeys: docNav.onKey, drawer: drawerOpen });
+  const shortcuts = useShortcuts({ actions, keySeq, layout, setLayout, focus: paneFocus, docKeys: docNav.onKey, drawer: drawerOpen, searching: !!search });
+
+  // Register live command target resolver and execution handlers (design-review §44 D5).
+  const cmdCtx = useLatest({
+    articleOf,
+    current,
+    views,
+    act,
+    actOn,
+    commitMutation,
+    toggleFavorite,
+    toggleRead,
+    copyUrl,
+    moveKind,
+    openArticle,
+    openPage,
+    openReader,
+    openChat,
+    win,
+    setDeleting,
+    setGroupPick,
+    setTagPick,
+    setTitleEdit,
+  });
+  useLayoutEffect(() => {
+    const unsubResolver = commands.setResolver({
+      resolveArticle: (id) => cmdCtx.current.articleOf(id),
+      focusedArticle: () => cmdCtx.current.current,
+      resolveTab: (tabId) => {
+        const hit = tabById(workspaceStore.getState().layout, tabId);
+        return hit ? { tab: hit.tab, paneId: hit.pane.id } : null;
+      },
+      focusedTab: () => {
+        const pane = focusedPane(workspaceStore.getState().layout);
+        const tab = activeTab(pane);
+        return tab ? { tab, paneId: pane.id } : null;
+      },
+    });
+    const unsubHandlers = commands.register({
+      "article.favorite": (rows, args) => {
+        const c = cmdCtx.current;
+        if (args?.on !== undefined) {
+          const on = args.on;
+          void c.actOn(
+            rows.map((a) => a.id),
+            (id) => c.commitMutation(api.setFavorite(id, on)),
+          );
+        } else {
+          for (const a of rows) {
+            void c.toggleFavorite(a);
+          }
+        }
+      },
+      "article.read": (rows, args) => {
+        const c = cmdCtx.current;
+        if (args?.read !== undefined) {
+          const read = args.read;
+          void c.actOn(
+            rows.map((a) => a.id),
+            (id) => c.commitMutation(api.setRead(id, read)),
+          );
+        } else {
+          for (const a of rows) {
+            void c.toggleRead(a);
+          }
+        }
+      },
+      "article.copyUrl": (rows) => {
+        const first = rows[0];
+        if (first) {
+          cmdCtx.current.copyUrl(first.original_url);
+        }
+      },
+      "article.copyRef": (rows) => {
+        const first = rows[0];
+        if (first) {
+          cmdCtx.current.copyUrl(articleRef(first.id));
+        }
+      },
+      "article.delete": (rows, args) => {
+        cmdCtx.current.setDeleting({ articles: rows, page: !!args?.page });
+      },
+      "article.translate": (rows) => {
+        const c = cmdCtx.current;
+        void c.actOn(
+          rows.map((a) => a.id),
+          (id) => c.commitMutation(api.translateArticle(id)),
+        );
+      },
+      "article.setKind": (rows, args) => {
+        cmdCtx.current.moveKind(
+          rows.map((a) => a.id),
+          args.kind,
+        );
+      },
+      "article.setRelevance": (rows, args) => {
+        const c = cmdCtx.current;
+        void c.actOn(
+          rows.map((a) => a.id),
+          (id) => c.commitMutation(api.setRelevance(id, args.score)),
+        );
+      },
+      "article.openGroupPicker": (rows, args) => {
+        if (args?.tabId != null) {
+          tabHandles.reader(args.tabId)?.openGroupPicker();
+        } else if (args?.from) {
+          cmdCtx.current.setGroupPick({ el: args.from, ids: rows.map((a) => a.id) });
+        }
+      },
+      "article.openTagPicker": (rows, args) => {
+        cmdCtx.current.setTagPick({ el: args.from, ids: rows.map((a) => a.id) });
+      },
+      "article.rename": (rows, args) => {
+        const first = rows[0];
+        if (first) {
+          cmdCtx.current.setTitleEdit({ el: args.from, article: first });
+        }
+      },
+      "article.openPage": (rows, args) => {
+        const first = rows[0];
+        if (first) {
+          cmdCtx.current.openPage(pageUrl(first), undefined, first, "active", args?.pane);
+        }
+      },
+      "article.openNewTab": (rows) => {
+        const first = rows[0];
+        if (first) {
+          cmdCtx.current.openArticle(first, "new");
+        }
+      },
+      "article.popOut": (rows) => {
+        const first = rows[0];
+        if (IS_MAIN && first) {
+          void cmdCtx.current.win.popOutDoc({ kind: "reader", articleId: first.id });
+        }
+      },
+      "tab.toggleSummary": ({ tab }) => {
+        if (tab.kind === "reader" || tab.kind === "page") {
+          companionStore.getState().toggleTab(tab.id, "summary", tab.companion);
+        }
+      },
+      "tab.toggleFocusMode": ({ paneId }) => {
+        workspaceStore.getState().setLayout((l) => toggleZoom(focusLayout(l, paneId)));
+      },
+      "tab.close": ({ tab }) => {
+        workspaceStore.getState().setLayout((l) => close(l, tab.id));
+      },
+      "tab.popOut": ({ tab }) => {
+        if (IS_MAIN) {
+          void cmdCtx.current.win.popOutTab(tab.id);
+        } else {
+          cmdCtx.current.win.returnTab(tab.id);
+        }
+      },
+      "tab.saveWord": ({ tab }) => {
+        if (tab.kind === "reader") {
+          tabHandles.reader(tab.id)?.saveWord();
+        }
+      },
+      "tab.toggleView": ({ tab, paneId }) => {
+        const c = cmdCtx.current;
+        if (tab.kind === "reader") {
+          const a = c.views.get(tab.articleId)?.article ?? c.articleOf(tab.articleId);
+          if (a) {
+            c.openPage(pageUrl(a), undefined, a, "active", paneId);
+          }
+        } else if (tab.kind === "page" && tab.saved != null) {
+          c.openReader(tab.saved, undefined, "active", paneId);
+        }
+      },
+      "tab.ask": ({ tab }, args) => {
+        const hasArticle = tab.kind === "reader" || (tab.kind === "page" && tab.saved != null);
+        cmdCtx.current.openChat(hasArticle ? "article" : "all", args?.quote);
+      },
+    });
+    return () => {
+      unsubHandlers();
+      unsubResolver();
+    };
+  }, [cmdCtx]);
 
   // The drawer closing takes the keyboard from the list it hid to the documents, so the next j or / reaches the article.
   const drawerWas = useRef(drawerOpen);
@@ -1658,7 +1811,6 @@ export default function App() {
           onClose={() => setDrawerOpen(false)}
           searching={!!search}
           query={search?.query ?? ""}
-          focusSeq={searchFocus}
           onSearch={runSearch}
           onExitSearch={exitSearch}
           onStep={moveCursor}
@@ -1815,24 +1967,17 @@ export default function App() {
         </TabIdContext.Provider>
       );
     }
-    /** What both toolbars do with the article `a` (H14); `page`: asked from the Page view. */
-    const articleActs = (a: ArticleRow, page: boolean): DocActions => {
+    /** What both toolbars do with the article `a` (H14). */
+    const articleActs = (a: ArticleRow): DocActions => {
       const vAct = (task: (id: number) => Promise<Mutated<unknown>>) => () => void act(() => commitMutation(task(a.id)));
       return {
         focusMode: layout.zoomed === pane.id,
-        onFocusMode: () => setLayout((l) => toggleZoom(focusLayout(l, pane.id))),
-        onFavorite: () => void toggleFavorite(a),
-        onToggleRead: () => void toggleRead(a),
-        onAsk: () => openChat("article"),
         onReextract: () => void runReextract(a.id, () => act(() => commitMutation(api.reextractArticle(a.id)))),
         onRender: vAct(api.renderArticle),
         onClassify: vAct(api.classifyArticle),
         onRetranslate: vAct(api.retranslateArticle),
         onTranslateManual: (on) => vAct((id) => api.setTranslateManual(id, on))(),
         onSummarize: vAct(api.summarizeArticle),
-        onCopyUrl: () => copyUrl(a.original_url),
-        onCopyRef: () => copyUrl(articleRef(a.id)),
-        onDelete: () => setDeleting({ articles: [a], page }),
         onFocusBlock: (block, from) =>
           openReader(a.id, { block, label: t(`reader.${from}Source`), terms: [], tone: "cite", summary: from === "summary" }, "active", pane.id),
         onDoc: openDoc,
@@ -1848,7 +1993,7 @@ export default function App() {
           hidden={layout.zoomed != null && layout.zoomed !== pane.id}
           saved={saved}
           view={saved && (views.get(saved.id) ?? null)}
-          act={saved && articleActs(saved, true)}
+          act={saved && articleActs(saved)}
           saving={saving === tab.id}
           lang={pageLang}
           site={studySiteOf(sites, tab.url)}
@@ -1856,7 +2001,6 @@ export default function App() {
           onLang={setPageLang}
           onSave={() => savePage(tab, saved ? null : saveGroup)}
           saveGroup={saved || saveGroup == null ? null : groupName(saveGroup, groupRows, t)}
-          summaryRequest={summaryRequest?.tab === tab.id ? summaryRequest.seq : 0}
           onReader={() => saved && openReader(saved.id, undefined, "active", pane.id)}
           onError={fail}
           // A tab restored, popped out or evicted while hidden says it is loaded: its new webview's load, redirects included, is still its first.
@@ -1875,7 +2019,7 @@ export default function App() {
         key={a.id}
         tabId={tab.id}
         view={v}
-        act={articleActs(a, false)}
+        act={articleActs(a)}
         focus={tab.focus}
         matches={tab === cur ? readerMatches : undefined}
         mode={readerLangOf(tab).mode}
@@ -1890,13 +2034,10 @@ export default function App() {
         onTranslate={vAct(api.translateArticle)}
         onTag={(name, add) => act(() => commitMutation(add ? api.addTag(a.id, name) : api.removeTag(a.id, name)))}
         onRelevance={(score) => act(() => commitMutation(api.setRelevance(a.id, score)))}
-        saveWordSeq={saveWordSeq}
         initialCompanion={tab.companion}
         groups={groupRows}
         onGroup={(id, add) => groupMembers(id, [a.id], add)}
         onCreateGroup={createGroup}
-        groupRequest={groupRequest?.tab === tab.id ? groupRequest.seq : 0}
-        summaryRequest={summaryRequest?.tab === tab.id ? summaryRequest.seq : 0}
         site={studySiteOf(sites, a.original_url)}
       />
     );
