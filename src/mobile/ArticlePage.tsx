@@ -937,8 +937,8 @@ export function ArticlePage({
           concepts={met.concepts}
           words={met.vocab}
           writable={writable}
-          onConcept={(concept_id, recalled) => submit({ kind: "concept_encounter", concept_id, recalled })}
-          onWord={(entry_id, recalled) => submit({ kind: "vocab_encounter", entry_id, recalled })}
+          onConcept={(concept_id, recalled) => submit({ kind: "concept_encounter", concept_id, recalled, at: Math.floor(Date.now() / 1000) })}
+          onWord={(entry_id, recalled) => submit({ kind: "vocab_encounter", entry_id, recalled, at: Math.floor(Date.now() / 1000) })}
         />
       )}
       {sheet && (

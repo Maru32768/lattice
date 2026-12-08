@@ -2643,7 +2643,7 @@ test("the article's controls are at the bottom; Smart Mix keeps a word being lea
     .poll(() => sentOps(seen).map((o) => o.op))
     .toEqual([
       { kind: "set_read", article_id: 1, read: true },
-      { kind: "concept_encounter", concept_id: 30, recalled: true },
-      { kind: "vocab_encounter", entry_id: 40, recalled: false },
+      { kind: "concept_encounter", concept_id: 30, recalled: true, at: expect.any(Number) },
+      { kind: "vocab_encounter", entry_id: 40, recalled: false, at: expect.any(Number) },
     ]);
 });

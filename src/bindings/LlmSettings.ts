@@ -6,6 +6,6 @@ import type { ChainEntry } from "./ChainEntry";
  */
 export type LlmSettings = { chain: Array<ChainEntry>, 
 /**
- * Whether a chain was saved; otherwise `chain` is the default.
+ * Whether a provider was chosen (`chain::configured`); otherwise `chain` is the default.
  */
 configured: boolean, openai_key: "stored" | "env" | null, gemini_key: "stored" | "env" | null, anthropic_key: "stored" | "env" | null, };

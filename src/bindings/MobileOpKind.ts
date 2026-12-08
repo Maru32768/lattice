@@ -2,4 +2,4 @@
 import type { ArticleKind } from "./ArticleKind";
 import type { VocabCapture } from "./VocabCapture";
 
-export type MobileOpKind = { "kind": "vocab_add", capture: VocabCapture, } | { "kind": "set_read", article_id: number, read: boolean, } | { "kind": "set_favorite", article_id: number, favorite: boolean, } | { "kind": "save_url", url: string, } | { "kind": "translate", article_id: number, } | { "kind": "set_kind", article_id: number, article_kind: ArticleKind, } | { "kind": "concept_encounter", concept_id: number, recalled: boolean, } | { "kind": "vocab_encounter", entry_id: number, recalled: boolean, };
+export type MobileOpKind = { "kind": "vocab_add", capture: VocabCapture, } | { "kind": "set_read", article_id: number, read: boolean, } | { "kind": "set_favorite", article_id: number, favorite: boolean, } | { "kind": "save_url", url: string, } | { "kind": "translate", article_id: number, } | { "kind": "set_kind", article_id: number, article_kind: ArticleKind, } | { "kind": "concept_encounter", concept_id: number, recalled: boolean, at?: number, } | { "kind": "vocab_encounter", entry_id: number, recalled: boolean, at?: number, };

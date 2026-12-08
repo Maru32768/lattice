@@ -249,13 +249,20 @@ pub enum OpKind {
         article_id: i64,
         article_kind: ArticleKind,
     },
+    /// `at`: when it was answered, in Unix seconds by the phone's clock. Absent from an operation queued before there was one.
     ConceptEncounter {
         concept_id: i64,
         recalled: bool,
+        #[serde(default)]
+        #[ts(optional)]
+        at: Option<i64>,
     },
     VocabEncounter {
         entry_id: i64,
         recalled: bool,
+        #[serde(default)]
+        #[ts(optional)]
+        at: Option<i64>,
     },
 }
 
@@ -422,13 +429,7 @@ pub fn apply(store: &Store, op: &MobileOp) -> Result<Outcome, String> {
             }
             Effects { article: Some(*article_id), ..Effects::default() }
         }
-        OpKind::ConceptEncounter { concept_id, recalled } => {
-            return encounter(store, &op.id, Effects::default(), &msg!("concepts.notFound"), |c, now| concepts::encounter_on(c, *concept_id, *recalled, now));
-        }
-        OpKind::VocabEncounter { entry_id, recalled } => {
-            let effects = Effects { vocab: true, ..Effects::default() };
-            return encounter(store, &op.id, effects, &msg!("vocab.gone"), |c, now| vocab::encounter_on(c, *entry_id, *recalled, now));
-        }
+        OpKind::ConceptEncounter { .. } | OpKind::VocabEncounter { .. } => return encounter(store, op),
     };
     record(store, &op.id)?;
     Ok(Outcome::Applied(effects))
@@ -437,26 +438,35 @@ pub fn apply(store: &Store, op: &MobileOp) -> Result<Outcome, String> {
 /// An encounter is not safe to apply twice, as the others are: it moves the interval on again. So it commits together
 /// with its record, or not at all, and checks the record again inside: a `lattice-cli serve` on the same library does
 /// not share `APPLYING`.
-fn encounter(
-    store: &Store,
-    op_id: &str,
-    effects: Effects,
-    gone: &str,
-    meet: impl FnOnce(&rusqlite::Connection, i64) -> Result<(), String>,
-) -> Result<Outcome, String> {
+fn encounter(store: &Store, op: &MobileOp) -> Result<Outcome, String> {
+    type Meet = fn(&rusqlite::Connection, i64, bool, i64) -> Result<(), String>;
+    let (table, id, recalled, at, gone, meet, effects): (_, _, _, _, _, Meet, _) = match &op.op {
+        OpKind::ConceptEncounter { concept_id, recalled, at } => {
+            ("concepts", *concept_id, *recalled, *at, msg!("concepts.notFound"), concepts::encounter_on, Effects::default())
+        }
+        OpKind::VocabEncounter { entry_id, recalled, at } => {
+            ("vocab_entries", *entry_id, *recalled, *at, msg!("vocab.gone"), vocab::encounter_on, Effects { vocab: true, ..Effects::default() })
+        }
+        _ => return Err(msg!("mobile.badOp")),
+    };
+    // A phone's clock running ahead must not push the next review out.
+    let now = unix_now();
+    let at = at.map_or(now, |t| t.min(now));
     let mut c = store.conn();
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
-    if tx.query_row("SELECT 1 FROM mobile_ops_applied WHERE id = ?1", [op_id], |_| Ok(())).optional().map_err(err)?.is_some() {
+    if tx.query_row("SELECT 1 FROM mobile_ops_applied WHERE id = ?1", [&op.id], |_| Ok(())).optional().map_err(err)?.is_some() {
         return Ok(Outcome::AlreadyApplied);
     }
-    if let Err(e) = meet(&tx, unix_now()) {
-        return if e == gone {
-            Ok(Outcome::Rejected(e))
-        } else {
-            Err(e)
-        };
+    let Some(last_seen) =
+        tx.query_row(&format!("SELECT last_seen_at FROM {table} WHERE id = ?1"), [id], |r| r.get::<_, Option<i64>>(0)).optional().map_err(err)?
+    else {
+        return Ok(Outcome::Rejected(gone));
+    };
+    // Answered on the phone before the reader answered again on the PC: the later answer stands.
+    if !last_seen.is_some_and(|seen| at <= seen) {
+        meet(&tx, id, recalled, at)?;
     }
-    record_on(&tx, op_id)?;
+    record_on(&tx, &op.id)?;
     tx.commit().map_err(err)?;
     Ok(Outcome::Applied(effects))
 }
@@ -941,20 +951,20 @@ Second line.",
         assert!(matches!(apply(&s, &op("q", OpKind::SetKind { article_id: id + 1, article_kind: ArticleKind::Library })).unwrap(), Outcome::Rejected(_)));
 
         let concept = concepts::create(&s, &concepts::ConceptInput { name: "Raft".into(), ..Default::default() }).unwrap();
-        let met = op("c", OpKind::ConceptEncounter { concept_id: concept, recalled: true });
+        let met = op("c", OpKind::ConceptEncounter { concept_id: concept, recalled: true, at: None });
         assert_eq!(apply(&s, &met).unwrap(), Outcome::Applied(Effects::default()));
         assert_eq!(apply(&s, &met).unwrap(), Outcome::AlreadyApplied);
         let c = concepts::get(&s, concept).unwrap();
         assert_eq!((c.encounters, c.last_seen_at.is_some()), (1, true));
-        assert!(matches!(apply(&s, &op("c2", OpKind::ConceptEncounter { concept_id: concept + 1, recalled: true })).unwrap(), Outcome::Rejected(_)));
+        assert!(matches!(apply(&s, &op("c2", OpKind::ConceptEncounter { concept_id: concept + 1, recalled: true, at: None })).unwrap(), Outcome::Rejected(_)));
 
         apply(&s, &op("w", capture(Some(id), None, None))).unwrap();
         let entry = vocab::list(&s).unwrap()[0].id;
-        let seen = op("v", OpKind::VocabEncounter { entry_id: entry, recalled: false });
+        let seen = op("v", OpKind::VocabEncounter { entry_id: entry, recalled: false, at: None });
         assert_eq!(apply(&s, &seen).unwrap(), Outcome::Applied(Effects { vocab: true, ..Effects::default() }));
         assert_eq!(apply(&s, &seen).unwrap(), Outcome::AlreadyApplied);
         assert_eq!(vocab::list(&s).unwrap()[0].encounters, 1);
-        assert!(matches!(apply(&s, &op("v2", OpKind::VocabEncounter { entry_id: entry + 1, recalled: true })).unwrap(), Outcome::Rejected(_)));
+        assert!(matches!(apply(&s, &op("v2", OpKind::VocabEncounter { entry_id: entry + 1, recalled: true, at: None })).unwrap(), Outcome::Rejected(_)));
         let applied: MobileOp =
             serde_json::from_str(r#"{"id":"a","op":{"kind":"set_kind","article_id":1,"article_kind":"library"}}"#).unwrap_or_else(|e| panic!("{e}"));
         assert!(matches!(applied.op, OpKind::SetKind { article_kind: ArticleKind::Library, .. }));
@@ -976,14 +986,56 @@ Second line.",
     }
 
     #[test]
+    fn an_encounter_answered_on_the_phone_before_one_on_the_pc_does_not_replace_it() {
+        let s = store();
+        let concept = concepts::create(&s, &concepts::ConceptInput { name: "Raft".into(), ..Default::default() }).unwrap();
+        let id = saved_article(&s);
+        apply(&s, &op("w", capture(Some(id), None, None))).unwrap();
+        let entry = vocab::list(&s).unwrap()[0].id;
+        let pc = unix_now() - 100;
+        concepts::record_encounter(&s, concept, true, pc).unwrap();
+        vocab::record_encounter(&s, entry, true, pc).unwrap();
+        let state = || {
+            let c = concepts::get(&s, concept).unwrap();
+            let v = &vocab::list(&s).unwrap()[0];
+            ((c.last_seen_at, c.interval_days, c.encounters), (v.last_seen_at, v.interval_days, v.encounters))
+        };
+        let before = state();
+        let old = [
+            op("c-old", OpKind::ConceptEncounter { concept_id: concept, recalled: false, at: Some(pc - 3600) }),
+            op("v-old", OpKind::VocabEncounter { entry_id: entry, recalled: false, at: Some(pc) }),
+        ];
+        for o in &old {
+            assert!(matches!(apply(&s, o).unwrap(), Outcome::Applied(_)));
+        }
+        assert_eq!(state(), before, "the PC's later answer stands");
+        assert_eq!(index(&s).unwrap().applied_ops.len(), 3, "recorded, so the phone stops sending them");
+
+        let future = op("c-future", OpKind::ConceptEncounter { concept_id: concept, recalled: false, at: Some(i64::MAX) });
+        apply(&s, &future).unwrap();
+        let c = concepts::get(&s, concept).unwrap();
+        assert!(c.last_seen_at.unwrap() <= unix_now(), "a clock ahead counts as now");
+        assert_eq!((c.interval_days, c.encounters), (1, 2));
+
+        let later = pc + 50;
+        apply(&s, &op("v-new", OpKind::VocabEncounter { entry_id: entry, recalled: true, at: Some(later) })).unwrap();
+        let v = &vocab::list(&s).unwrap()[0];
+        assert_eq!((v.last_seen_at, v.interval_days, v.encounters), (Some(later), 7, 2));
+        let sent: MobileOp = serde_json::from_str(r#"{"id":"a","op":{"kind":"concept_encounter","concept_id":1,"recalled":true}}"#).unwrap();
+        assert!(matches!(sent.op, OpKind::ConceptEncounter { at: None, .. }), "queued before there was a time");
+    }
+
+    #[test]
     fn an_encounter_that_could_not_be_recorded_did_not_happen() {
         let s = store();
         let concept = concepts::create(&s, &concepts::ConceptInput { name: "Raft".into(), ..Default::default() }).unwrap();
         let id = saved_article(&s);
         apply(&s, &op("w", capture(Some(id), None, None))).unwrap();
         let entry = vocab::list(&s).unwrap()[0].id;
-        let ops =
-            [op("c", OpKind::ConceptEncounter { concept_id: concept, recalled: true }), op("v", OpKind::VocabEncounter { entry_id: entry, recalled: true })];
+        let ops = [
+            op("c", OpKind::ConceptEncounter { concept_id: concept, recalled: true, at: None }),
+            op("v", OpKind::VocabEncounter { entry_id: entry, recalled: true, at: None }),
+        ];
         s.conn().execute_batch("CREATE TEMP TRIGGER fail BEFORE INSERT ON mobile_ops_applied BEGIN SELECT RAISE(ABORT, 'crash'); END").unwrap();
         for o in &ops {
             assert!(apply(&s, o).is_err());
