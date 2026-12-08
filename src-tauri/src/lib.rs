@@ -106,7 +106,7 @@ async fn save_url(handle: tauri::AppHandle, app: State<'_, App>, url: String) ->
         app.wake_render.notify_one();
     }
     let id = indexed(&app, id)?;
-    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::Relevance], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -245,7 +245,7 @@ async fn save_page(app: State<'_, App>, browser: State<'_, Browser>, handle: tau
         log::warn!("saving a page: keeping the translations it showed: {e}");
     }
     let id = indexed(&app, id)?;
-    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::Relevance], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -279,7 +279,7 @@ async fn reextract_article(app: State<'_, App>, handle: tauri::AppHandle, id: i6
     .await
     .map_err(err)??;
     let id = indexed(&app, id)?;
-    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::Relevance], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -307,7 +307,7 @@ fn import_markdown(handle: tauri::AppHandle, app: State<'_, App>, text: String, 
     }
     let id = markdown::import(&app.store, &text, name.as_deref(), None)?;
     let id = imported(&app, id, manual)?;
-    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::Relevance], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -336,7 +336,7 @@ async fn import_markdown_file(app: State<'_, App>, handle: tauri::AppHandle, man
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
     let id = markdown::import(&app.store, &text, name.as_deref(), path.parent())?;
     let id = imported(&app, id, manual)?;
-    Ok(finish_mutation_with(&app.store, Some(id), vec![DataChange::Article { id }], |envelope| {
+    Ok(finish_mutation_with(&app.store, Some(id), vec![DataChange::Article { id }, DataChange::Relevance], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -353,7 +353,7 @@ async fn import_pdf_bytes(app: State<'_, App>, handle: tauri::AppHandle, request
     }
     let (name, manual) = file_headers(&request);
     let id = import_pdf(&app, &handle, bytes.clone(), name, manual).await?;
-    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::Relevance], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -372,7 +372,7 @@ async fn import_epub_bytes(handle: tauri::AppHandle, app: State<'_, App>, reques
     // A book of many chapters takes a moment of CPU; keep it off the async runtime's threads.
     let id = tokio::task::spawn_blocking(move || epub::import(&store, &bytes, name.as_deref())).await.map_err(err)??;
     let id = imported(&app, id, manual)?;
-    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }], |envelope| {
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::Relevance], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -1162,7 +1162,7 @@ fn record_study_site_visit(handle: tauri::AppHandle, app: State<'_, App>, id: i6
 fn save_site_page(handle: tauri::AppHandle, app: State<'_, App>, input: SaveSitePageInput) -> Result<Mutated<i64>, String> {
     let id = study_sites::save_site_page(&app.store, &input, app.providers.embedder.model_id())?;
     app.wake_local.notify_one();
-    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::StudySites], |envelope| {
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::StudySites, DataChange::Relevance], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -1201,7 +1201,7 @@ async fn capture_site_page(
             id
         }
     };
-    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::StudySites], |envelope| {
+    Ok(finish_mutation_with(&app.store, id, vec![DataChange::Article { id }, DataChange::StudySites, DataChange::Relevance], |envelope| {
         let _ = handle.emit(DATA_CHANGED_EVENT, envelope);
     }))
 }
@@ -1564,7 +1564,7 @@ fn job_data_changes(job: &JobRow, phase: jobs::JobPhase) -> Vec<DataChange> {
         if phase != jobs::JobPhase::Claimed {
             if job.job_type == classify::JOB_TYPE {
                 changes.push(DataChange::Tags);
-            } else if job.job_type == relevance::JOB_TYPE {
+            } else if job.job_type == relevance::JOB_TYPE || job.job_type == ingest::JOB_TYPE || job.job_type == ingest::REEXTRACT_JOB {
                 changes.push(DataChange::Relevance);
             }
         }
@@ -2407,7 +2407,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let (handle, render_store, embedder_wake, llm_wake, net_wake) =
         (app.handle().clone(), store.clone(), wake_local.clone(), wake_llm.clone(), wake_net.clone());
     let on_render = move |article_id: i64| {
-        emit_change(&render_store, &handle, vec![DataChange::Article { id: article_id }]);
+        emit_change(&render_store, &handle, vec![DataChange::Article { id: article_id }, DataChange::Relevance]);
         embedder_wake.notify_one();
         llm_wake.iter().for_each(|w| w.notify_one());
         net_wake.iter().for_each(|w| w.notify_one()); // the stored rendering has queued its images job
@@ -3037,8 +3037,15 @@ mod tests {
         assert_eq!(job_data_changes(&classify_job, jobs::JobPhase::Claimed), vec![DataChange::Article { id: a1 }]);
         assert_eq!(job_data_changes(&classify_job, jobs::JobPhase::Finished), vec![DataChange::Article { id: a1 }, DataChange::Tags]);
 
-        let rel_job = JobRow { job_type: relevance::JOB_TYPE.into(), ..classify_job };
+        let rel_job = JobRow { job_type: relevance::JOB_TYPE.into(), ..classify_job.clone() };
         assert_eq!(job_data_changes(&rel_job, jobs::JobPhase::Claimed), vec![DataChange::Article { id: a1 }]);
         assert_eq!(job_data_changes(&rel_job, jobs::JobPhase::Finished), vec![DataChange::Article { id: a1 }, DataChange::Relevance]);
+
+        let ingest_job = JobRow { job_type: ingest::JOB_TYPE.into(), ..classify_job.clone() };
+        assert_eq!(job_data_changes(&ingest_job, jobs::JobPhase::Claimed), vec![DataChange::Article { id: a1 }]);
+        assert_eq!(job_data_changes(&ingest_job, jobs::JobPhase::Finished), vec![DataChange::Article { id: a1 }, DataChange::Relevance]);
+
+        let reextract_job = JobRow { job_type: ingest::REEXTRACT_JOB.into(), ..classify_job };
+        assert_eq!(job_data_changes(&reextract_job, jobs::JobPhase::Finished), vec![DataChange::Article { id: a1 }, DataChange::Relevance]);
     }
 }

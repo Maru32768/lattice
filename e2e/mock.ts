@@ -679,7 +679,7 @@ export function createMockBackend(env: MockEnv = {}) {
       const id = addArticle("https://example.com/page", "Saved page");
       return mutated(id, [{ kind: "article", id }, { kind: "relevance" }]);
     },
-    reextract_article: ({ id }: { id: number }): Mutated<number> => mutated(id, [{ kind: "article", id }]),
+    reextract_article: ({ id }: { id: number }): Mutated<number> => mutated(id, [{ kind: "article", id }, { kind: "relevance" }]),
     render_article: ({ id }: { id: number }): Mutated<null> => mutated(null, [{ kind: "article", id }]),
     get_auto_render: (): boolean => store.autoRender,
     set_auto_render: ({ on }: { on: boolean }) => void (store.autoRender = on),
@@ -809,7 +809,7 @@ export function createMockBackend(env: MockEnv = {}) {
     },
     save_site_page: ({ input }: { input: SaveSitePageInput }): Mutated<number> => {
       const id = doSaveSitePage(input);
-      return mutated(id, [{ kind: "article", id }, { kind: "study_sites" }]);
+      return mutated(id, [{ kind: "article", id }, { kind: "study_sites" }, { kind: "relevance" }]);
     },
     capture_site_page: ({ tab, studySiteId }: { tab: string; studySiteId: number }): Mutated<number> => {
       const url = pageUrls.get(tab);
@@ -820,7 +820,7 @@ export function createMockBackend(env: MockEnv = {}) {
       article(id).read_status = "read";
       doRecordStudySiteVisit(studySiteId, url);
       globals.__e2eCaptured = [...(globals.__e2eCaptured ?? []), url];
-      return mutated(id, [{ kind: "article", id }, { kind: "study_sites" }]);
+      return mutated(id, [{ kind: "article", id }, { kind: "study_sites" }, { kind: "relevance" }]);
     },
     list_workbenches: (): WorkbenchRow[] => [desk(SCRATCH), ...groups.map((g) => desk(g.id))],
     get_workbench: ({ id }: { id: number }): WorkbenchRow => desk(id),
