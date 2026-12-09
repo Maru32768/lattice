@@ -164,3 +164,36 @@ test("stickiesStore ignores stale in-flight list reads that resolve after delete
   );
   assert.equal(store.getState().byArticle[1]?.answers.get(askKey), 20, "stale read must not prune the answer mapping");
 });
+
+test("stickiesStore preserves a post-commit load error triggered while sendAsk resolves", async () => {
+  let rejectReload!: (e: Error) => void;
+  let reloadPromise!: Promise<void>;
+  const store = createStickiesStore(
+    makeBackend({
+      listStickies: () =>
+        new Promise<Sticky[]>((_, reject) => {
+          rejectReload = reject;
+        }),
+      stickyFollowUp: ({ id }) => {
+        // Mirrors Tauri/mock emitting `stickies-changed` right before the IPC promise resolves.
+        reloadPromise = store.getState().load(1);
+        return Promise.resolve({
+          ...makeSticky(id),
+          messages: [
+            { id: id * 10, question: "", answer: `answer ${id}`, citations: [] },
+            { id: id * 10 + 1, question: "why?", answer: "because", citations: [] },
+          ],
+        });
+      },
+    }),
+  );
+
+  const key = store.getState().openAsk(1, { sticky: 10 });
+  const ask = store.getState().byArticle[1]?.asks.find((a) => a.key === key);
+  assert.ok(ask);
+  await store.getState().sendAsk(1, ask);
+  rejectReload(new Error("list_stickies failed"));
+  await reloadPromise;
+  assert.match(store.getState().byArticle[1]?.error ?? "", /list_stickies failed/);
+  assert.equal(store.getState().byArticle[1]?.saved[0]?.messages.length, 2);
+});

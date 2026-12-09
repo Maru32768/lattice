@@ -155,10 +155,15 @@ export function createStickiesStore(backend: StickiesBackend): StickiesStore {
     const sendAsk = async (article: number, ask: Ask) => {
       const { key } = ask;
       const { latest } = of(article);
+      const readBefore = reads.get(article) ?? 0;
       changeAsk(article, key, { step: "pending" });
       try {
         const sticky = await answerTo(article, ask);
-        bumpRead(article);
+        // Drop reads that were already in flight before this mutation started, without cancelling a fresh post-commit
+        // reload triggered by `stickies-changed` while the IPC promise was resolving.
+        if ((reads.get(article) ?? 0) === readBefore) {
+          bumpRead(article);
+        }
         const { saved, asks, answers, folded, undo } = of(article);
         // One that a list read since it was stored has is as new, or has another window's follow-up already: a sticky only gets
         // more messages.
@@ -257,8 +262,11 @@ export function createStickiesStore(backend: StickiesBackend): StickiesStore {
         put(article, { folded: fold ? [...others, sticky] : others });
       },
       deleteSticky: async (article, id) => {
+        const readBefore = reads.get(article) ?? 0;
         await backend.deleteSticky(id);
-        bumpRead(article);
+        if ((reads.get(article) ?? 0) === readBefore) {
+          bumpRead(article);
+        }
         put(article, { saved: of(article).saved.filter((s) => s.id !== id) });
       },
     };
