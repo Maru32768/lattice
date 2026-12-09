@@ -468,6 +468,7 @@ export function ArticleTools({
         className="tb"
         onClick={() => commands.execute("article.favorite", { kind: "articles", ids: [a.id] })}
         aria-pressed={a.favorite}
+        data-active={a.favorite ? "true" : undefined}
         aria-label={keyTitle("favorite", t("browserView.favorite"))}
         title={keyTitle("favorite", t("browserView.favorite"))}
       >

@@ -313,10 +313,10 @@
     background: var(--hover);
     color: var(--ink);
   }
-  .tb:is([aria-pressed="true"]:not(.qz-btn), [data-active="true"]) {
+  .tb[data-active="true"] {
     color: var(--tr);
   }
-  .tb:is([aria-pressed="true"]:not(.qz-btn), [data-active="true"]) .ico {
+  .tb[data-active="true"] .ico {
     fill: currentColor;
   }
   .tb.pri {

@@ -505,7 +505,7 @@ export function BrowserView({
             </span>
             <button
               className="tb"
-              aria-pressed={resumeIsHere}
+              data-active={resumeIsHere ? "true" : undefined}
               onClick={() => siteAct(api.setStudySiteResume(site.id, url))}
               disabled={resumeIsHere || loading}
               title={resumeIsHere ? t("browserView.resumeIsHere") : t("browserView.resumeHere")}
@@ -516,6 +516,7 @@ export function BrowserView({
             <button
               className="tb"
               aria-pressed={site.profile.passthrough_keys}
+              data-active={site.profile.passthrough_keys ? "true" : undefined}
               onClick={() => siteAct(api.updateStudySite(site.id, { profile: { ...site.profile, passthrough_keys: !site.profile.passthrough_keys } }))}
               title={t("browserView.keyGuardHint")}
             >

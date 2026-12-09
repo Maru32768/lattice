@@ -86,7 +86,7 @@ function Catalog() {
             <Icon name="star" />
             お気に入り
           </button>
-          <button type="button" className="tb" aria-pressed="true">
+          <button type="button" className="tb" aria-pressed="true" data-active="true">
             <Icon name="star" />
             登録済み
           </button>
