@@ -16,6 +16,7 @@ export function SegmentedControl<V extends string>({
   value,
   onChange,
   size,
+  wrap,
   className,
 }: {
   label: string;
@@ -23,6 +24,7 @@ export function SegmentedControl<V extends string>({
   value: V;
   onChange: (v: V) => void;
   size?: "sm" | "md";
+  wrap?: boolean;
   className?: string;
 }) {
   const controlSize = size ?? "md";
@@ -30,6 +32,7 @@ export function SegmentedControl<V extends string>({
     <div
       className={className ? `${styles.root} ${className}` : styles.root}
       data-size={controlSize === "md" ? undefined : controlSize}
+      data-wrap={wrap ? "true" : undefined}
       role="group"
       aria-label={label}
     >

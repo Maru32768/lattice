@@ -76,3 +76,19 @@ test("the search pane's scope select shows one focus ring, its chip's", async ({
   await app.keyboard.press("Tab");
   await expectOneRing(scope);
 });
+
+test("CSS Module UI primitives keep contrasting text color, font size, and wrap variant over reset rules", async ({ app }) => {
+  await list(app).locator(".row").first().click();
+  await app.locator(".docbar").getByRole("button", { name: "文字と配色" }).click();
+  const pop = app.getByRole("dialog", { name: "文字と配色" });
+  const themeGroup = pop.getByRole("group", { name: "テーマ" });
+  const selectedSeg = themeGroup.getByRole("button", { pressed: true });
+  const segStyles = await selectedSeg.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const parent = getComputedStyle(el.parentElement!);
+    return { color: s.color, bg: s.backgroundColor, fontSize: s.fontSize, wrap: parent.flexWrap };
+  });
+  expect(segStyles.color, "selected segment text contrasts with its dark background").not.toBe(segStyles.bg);
+  expect(segStyles.fontSize).toBe("12px");
+  expect(segStyles.wrap).toBe("wrap");
+});

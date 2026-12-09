@@ -21,7 +21,7 @@ function Choices<V extends string>({
   return (
     <div className="ty-row">
       <span className="ty-label">{label}</span>
-      <SegmentedControl label={label} options={of.map((v) => ({ value: v, label: name(v) }))} value={value} onChange={onPick} />
+      <SegmentedControl label={label} options={of.map((v) => ({ value: v, label: name(v) }))} value={value} onChange={onPick} wrap />
     </div>
   );
 }

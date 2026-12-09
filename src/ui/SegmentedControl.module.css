@@ -13,6 +13,10 @@
     height: var(--control-h-sm);
     border-radius: var(--radius-sm);
   }
+  .root[data-wrap="true"] {
+    height: auto;
+    flex-wrap: wrap;
+  }
   .item {
     height: var(--control-h-sm);
     display: inline-flex;

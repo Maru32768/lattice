@@ -3,7 +3,7 @@
    (`features`) so Slice 5 introduces cascade layers with zero specificity shifts before Slice 6. */
 @import "./tokens.css";
 
-@layer features {
+@layer reset {
   * {
     box-sizing: border-box;
   }
@@ -18,6 +18,9 @@
     font: inherit;
     color: inherit;
   }
+}
+
+@layer features {
   :root {
     font-family: var(--sans);
     font-size: 13px;
