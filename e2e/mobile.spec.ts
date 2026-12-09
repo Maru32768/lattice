@@ -563,6 +563,8 @@ test("an article opens where it was left on this phone, after going back and aft
   await page.getByRole("link", { name: /First article/ }).click();
   await page.getByText("Phone paragraph 30.").evaluate((el) => el.scrollIntoView({ block: "start" }));
   await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain("Phone paragraph 30.");
+  // The scrolled bar hides while scrolling down; tapping the top band brings it back without moving the reading place.
+  await page.mouse.click(195, 20);
   await page.getByRole("link", { name: "一覧" }).click();
   await page.getByRole("link", { name: /First article/ }).click();
   await expect.poll(blockTop).toBe("Phone paragraph 30.");
@@ -599,9 +601,10 @@ test("a summary made before the article changed says so", async ({ page }) => {
   await start(page);
   await page.route("**/api/articles/1", (route) => route.fulfill({ json: { ...ARTICLE, summary: { ...ARTICLE.summary, stale: true } } }));
   await page.getByRole("link", { name: /First article/ }).click();
-  await page.getByText("要約", { exact: true }).click();
-  await expect(page.getByText("A short summary.")).toBeVisible();
-  await expect(page.locator(".m-summary .m-note")).toBeVisible();
+  await page.getByRole("button", { name: "要約", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "要約" });
+  await expect(sheet.getByText("A short summary.")).toBeVisible();
+  await expect(sheet.locator(".m-note")).toBeVisible();
 });
 
 test("a long list draws a page at a time", async ({ page }) => {
@@ -1213,6 +1216,7 @@ test("an article can be read a page at a time, which this phone keeps, and scrol
 
   await page.getByText("段落45の文は", { exact: false }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   await expect.poll(() => page.evaluate(() => localStorage.getItem("lattice.readingPlaces") ?? "")).toContain(`"block":145`);
+  await page.mouse.click(195, 20);
   await pickInMenu(page, "ページ送りで読む");
   await expect.poll(() => showsBlock(page, "145")).toBe(true);
 });
@@ -1422,15 +1426,15 @@ test("paged, an article opens on the page where it was left, after going back an
 
 test("paged, another language keeps the block that began the page on the page shown", async ({ page }) => {
   await openPaged(page);
-  const first = await turnOn(page, 3);
+  const first = await turnOn(page, 4);
   await tapTop(page);
   await page.getByRole("button", { name: "原文" }).click();
   await expect(page.getByText(`Paragraph ${Number(first) - 100} has a sentence`)).toBeAttached();
   await expect.poll(() => showsBlock(page, first)).toBe(true);
-  expect(await shownPage(page), "on a later page: the English is longer").toBeGreaterThan(3);
+  expect(await shownPage(page), "on a later page: the English is longer").toBeGreaterThan(4);
   await page.getByRole("button", { name: "訳文" }).click();
   await expect.poll(() => showsBlock(page, first)).toBe(true);
-  expect(await shownPage(page)).toBe(3);
+  expect(await shownPage(page)).toBe(4);
 });
 
 test("paged, no picture or code is wider or taller than a page, and a wide table scrolls inside itself", async ({ page }) => {
@@ -1504,7 +1508,7 @@ test("paged, a layout change while the reader turns leaves the turn alone, and t
     const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
     m.scrollLeft += 150;
     await frame();
-    document.querySelector("details")!.open = true;
+    (document.querySelector(".m-article h1") as HTMLElement).style.marginBottom = "180px";
     await frame();
     await frame();
     return m.scrollLeft;
@@ -1660,20 +1664,29 @@ test("paged, the rest of a sentence from the page before shown in its other lang
 test("paged, the rest of a sentence from the page before shown in its other language right after another language leaves the page as it is", async ({
   page,
 }) => {
-  // On a screen this high, the Japanese and the English each begin a page one line into the same sentence.
+  // On a screen this high, switching to English lands on a page beginning inside a sentence.
   await page.setViewportSize({ width: 390, height: 740 });
   await openPaged(page, longSentencesArticle(60));
-  await page.evaluate(() => {
-    const m = document.querySelector("main")!;
-    m.scrollLeft = 29 * m.clientWidth;
-  });
-  await expect.poll(() => shownPage(page)).toBe(29);
-  await placeKept(page);
-  await tapTop(page);
-  await page.getByRole("button", { name: "原文" }).click();
-  await page.locator("header").dispatchEvent("click");
-  await expect(page.getByText("ブロック", { exact: false })).toHaveCount(0);
-  const found = await restOfSentence(page);
+  let found: Awaited<ReturnType<typeof restOfSentence>> = null;
+  for (let startPage = 10; startPage <= 32; startPage++) {
+    await page.evaluate((p) => {
+      const m = document.querySelector("main")!;
+      m.scrollLeft = p * m.clientWidth;
+    }, startPage);
+    await expect.poll(() => shownPage(page)).toBe(startPage);
+    await placeKept(page);
+    await tapTop(page);
+    await page.getByRole("button", { name: "原文" }).click();
+    await page.locator("header").dispatchEvent("click");
+    await expect(page.getByText("ブロック", { exact: false })).toHaveCount(0);
+    found = await restOfSentence(page);
+    if (found) {
+      break;
+    }
+    await tapTop(page);
+    await page.getByRole("button", { name: "訳文" }).click();
+    await page.locator("header").dispatchEvent("click");
+  }
   if (!found) {
     throw new Error("no page that begins inside a sentence");
   }
@@ -1865,6 +1878,7 @@ test("paged, a page that a picture without alt text begins is kept while the art
 });
 
 test("paged, a picture without alt text that begins the page keeps it when it loads after the turn", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
   const release = await openWithPicture(page, 9, 20);
   await tapEdge(page, "right");
   await expect.poll(() => shownPage(page)).toBe(1);
@@ -1983,14 +1997,12 @@ test("paged, a link, button or summary at an edge does what it does instead of t
       return null;
     };
   });
-  const summary = await page.getByText("要約").evaluate((e) => {
-    const r = e.getBoundingClientRect();
-    return { x: r.right - 10, y: r.top + r.height / 2 };
-  });
-  expect(summary.x, "in the right quarter").toBeGreaterThan(390 * 0.75);
-  await page.mouse.click(summary.x, summary.y);
-  await expect(page.getByText("A short summary.")).toBeVisible();
-  expect(await shownPage(page), "the summary opened instead").toBe(0);
+  await tapTop(page);
+  await page.getByRole("button", { name: "要約", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "要約" });
+  await expect(sheet.getByText("A short summary.")).toBeVisible();
+  await sheet.getByRole("button", { name: "閉じる" }).click();
+  expect(await shownPage(page), "the summary opened in a sheet without turning the page").toBe(0);
 
   const on = await page.locator("[data-block='200']").evaluate((e) => Math.floor(e.getClientRects()[0].left / 390));
   expect(on, "past the first page").toBeGreaterThan(0);
@@ -2144,7 +2156,7 @@ test("paged, a layout change just after turning back to the page before leaves t
     m.scrollLeft = 0;
     await frame();
     await frame();
-    document.querySelector("details")!.open = true;
+    (document.querySelector(".m-article h1") as HTMLElement).style.marginBottom = "180px";
     await frame();
     await frame();
     return m.scrollLeft;
@@ -2368,7 +2380,7 @@ test("an article without stickies offers none", async ({ page }) => {
 
 test("paged, a tap on a sticky's passage opens it, and one at an edge still turns the page", async ({ page }) => {
   const article = longArticle(60);
-  await openPaged(page, { ...article, stickies: [sticky(1, 100, "スマホの画面で2行にわたるほど長く", [[501, "", "長さの説明。"]])] });
+  await openPaged(page, { ...article, stickies: [sticky(1, 101, "スマホの画面で2行にわたるほど長く", [[501, "", "長さの説明。"]])] });
   await expect.poll(() => marks(page)).toBe(1);
   const at = await markAt(page, 110, 280);
   await page.mouse.click(at.x, at.y);
@@ -2655,4 +2667,21 @@ test("the article's controls are at the top; Smart Mix keeps a word being learnt
       { kind: "concept_encounter", concept_id: 30, recalled: true, at: expect.any(Number) },
       { kind: "vocab_encounter", entry_id: 40, recalled: false, at: expect.any(Number) },
     ]);
+});
+
+test("scrolled, the top bar hides on scrolling down and comes back on scrolling up, and the back control is an icon link", async ({ page }) => {
+  await start(page);
+  await page.route("**/api/articles/1", (route) => route.fulfill({ json: longArticle(40) }));
+  await page.getByRole("link", { name: /First article/ }).click();
+  const back = page.getByRole("link", { name: "一覧" });
+  await expect(back).toBeVisible();
+  await expect(back.locator("svg")).toHaveCount(1);
+  const header = page.locator("header.m-bar");
+  await expect(header).not.toHaveClass(/m-bar-hidden/);
+
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect(header).toHaveClass(/m-bar-hidden/);
+
+  await page.evaluate(() => window.scrollTo(0, 220));
+  await expect(header).not.toHaveClass(/m-bar-hidden/);
 });

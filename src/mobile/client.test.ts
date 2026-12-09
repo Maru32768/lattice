@@ -2,7 +2,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { ArticleRow, ChatMessage, GroupRow, Sticky, StickyKind } from "../bindings";
-import { type LocalOp, answeredIn, answeredInChat, askStateOf, fragmentOf, inboxWaits, newOpId, resultOf, settled, settledByPc, withOps } from "./client.ts";
+import {
+  type LocalOp,
+  answeredIn,
+  answeredInChat,
+  askStateOf,
+  fragmentOf,
+  inboxWaits,
+  newOpId,
+  resultOf,
+  settled,
+  settledByPc,
+  skipAskOnOrigin,
+  withOps,
+} from "./client.ts";
 import { savableUrl } from "./urls.ts";
 import { FIRST_VIEW, type ListView, importantUnread, isOldList, options, visibleArticles } from "./list.ts";
 import { findLowered, isDue, metIn, nextInterval, textMatches, withEncounters } from "./learn.ts";
@@ -442,4 +455,11 @@ test("the text is searched once; the encounters answered since only change what 
   const after = withEncounters(concepts, vocab, ops);
   assert.equal(metIn(matches, concepts, vocab, now).vocab.length, 1);
   assert.equal(metIn(matches, after.concepts, after.vocab, now).vocab.length, 0, "answered on the phone: no longer due");
+});
+
+test("skipAskOnOrigin skips only a snapshot Worker whose remote PC is unreachable, never a direct PC origin", () => {
+  assert.equal(skipAskOnOrigin({ remoteLive: false, originServesAi: false, liveReachable: false }), false, "same-origin direct PC");
+  assert.equal(skipAskOnOrigin({ remoteLive: true, originServesAi: true, liveReachable: false }), false, "LAN PC with unreachable public_url");
+  assert.equal(skipAskOnOrigin({ remoteLive: true, originServesAi: false, liveReachable: true }), false, "snapshot Worker with live PC reachable");
+  assert.equal(skipAskOnOrigin({ remoteLive: true, originServesAi: false, liveReachable: false }), true, "snapshot Worker with PC offline");
 });

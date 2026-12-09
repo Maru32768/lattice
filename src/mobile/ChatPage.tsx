@@ -19,6 +19,7 @@ import {
   subscribeOps,
   watchAsks,
 } from "./client";
+import { Icon } from "../ui/Icon";
 import { Menu } from "./Menu";
 import { Sheet } from "./Sheet";
 import { AskForm, AskStatus } from "./Stickies";
@@ -108,8 +109,8 @@ export function ChatPage({ articles, groups, onBack }: { articles: ArticleRow[];
   return (
     <>
       <header className="m-bar">
-        <a className="btn" href="#/" onClick={onBack}>
-          {t("mobile.back")}
+        <a className="m-icon m-back" href="#/" onClick={onBack} aria-label={t("mobile.back")}>
+          <Icon name="left" />
         </a>
         <h1 className="m-chat-title">{scope ? chatScopeLabel(scope, articles, groups, t) : ""}</h1>
         <Menu

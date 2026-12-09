@@ -34,6 +34,8 @@ import {
 import { blockOf, heightBefore, heightOf, keepOnRest, pageAt, pageShowing, placeIn, placeOnPage, scrollFor, shareBefore } from "../lib/places";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { Menu } from "./Menu";
+import { Sheet } from "./Sheet";
+import { Icon } from "../ui/Icon";
 import { contextOf } from "../reader/passage";
 import { MAX_QUOTE, STICKY_KINDS, cardsOf } from "../reader/stickies";
 import { type Picked, StickySheet, cardsAt, markStickies, unmarkStickies, type Mark } from "./Stickies";
@@ -230,11 +232,14 @@ export function ArticlePage({
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
   const [smart, setSmart] = useState(savedSmart);
   const [learning, setLearning] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   /** When the page opened: what is due is shown once, and one answered is no longer due after it. */
   const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const [paged, setPaged] = useState(savedPaged);
   /** Paged, the bar is hidden until a tap that is no turn and on no sentence, or a flick up, shows it; a flick down hides it. */
   const [bar, setBar] = useState(false);
+  /** Scrolled, the bar hides while scrolling down and comes back on scrolling up or at the top. */
+  const [scrollBar, setScrollBar] = useState(true);
   /** Paged, the page shown and how many there are, from 0. */
   const [folio, setFolio] = useState<{ at: number; of: number } | null>(null);
   /** The page the slider goes to: the bar stays there for the next move. */
@@ -396,7 +401,7 @@ export function ArticlePage({
             : []),
         ]
       : []),
-    ...(ai ? [{ label: t("mobile.askArticle"), onSelect: () => onChat({ thread: null, scope: { kind: "article", id } }) }] : []),
+    ...(ai ? [{ label: t("common.chat"), onSelect: () => onChat({ thread: null, scope: { kind: "article", id } }) }] : []),
     ...(cards.length > 0 || asks.length > 0
       ? [{ label: t("mobile.stickies"), onSelect: () => setSheet({ all: true, roots: [], asks: [], writing: null }) }]
       : []),
@@ -406,14 +411,51 @@ export function ArticlePage({
         setPaged(!paged);
         savePaged(!paged);
         setBar(false);
+        setScrollBar(true);
       },
     },
   ];
   const reading = paged && typeof doc === "object" && doc != null;
+  const modalOpen = summaryOpen || learning || sheet != null;
+  const scrollHidden = !reading && !scrollBar && !modalOpen;
+  useEffect(() => {
+    if (paged) {
+      return;
+    }
+    let lastY = window.scrollY;
+    let anchorY = lastY;
+    let dir = 0;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (y <= 8) {
+        setScrollBar(true);
+        anchorY = y;
+        lastY = y;
+        dir = 0;
+        return;
+      }
+      const nextDir = y > lastY ? 1 : y < lastY ? -1 : dir;
+      if (nextDir !== dir) {
+        dir = nextDir;
+        anchorY = lastY;
+      }
+      if (dir > 0 && y > 48 && y - anchorY > 16) {
+        setScrollBar(false);
+        anchorY = y;
+      } else if (dir < 0 && anchorY - y > 12) {
+        setScrollBar(true);
+        anchorY = y;
+      }
+      lastY = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [paged]);
   const toolbar = (
     <header
-      className={reading ? "m-bar m-over" : "m-bar"}
+      className={reading ? "m-bar m-over" : scrollHidden ? "m-bar m-bar-hidden" : "m-bar"}
       hidden={reading && !bar}
+      inert={scrollHidden}
       onClick={(e) => {
         // Paged, the bar covers the top of the screen that showed it: a tap there that is no button hides it again.
         if (reading && e.target === e.currentTarget) {
@@ -421,8 +463,8 @@ export function ArticlePage({
         }
       }}
     >
-      <a className="btn" href="#/" onClick={onBack}>
-        {t("mobile.back")}
+      <a className="m-icon m-back" href="#/" onClick={onBack} aria-label={t("mobile.back")}>
+        <Icon name="left" />
       </a>
       <div className="seg" role="group" aria-label={t("reader.language")}>
         <button aria-pressed={mode === "original"} onClick={() => choose("original", percent)}>
@@ -459,6 +501,11 @@ export function ArticlePage({
             {t("reader.smartMix")}
           </button>
         </div>
+      )}
+      {shownDoc?.summary && (
+        <button className="btn m-summary-btn" aria-haspopup="dialog" onClick={() => setSummaryOpen(true)}>
+          {t("mobile.summary")}
+        </button>
       )}
       {shownDoc && (
         <button
@@ -758,7 +805,14 @@ export function ArticlePage({
       e.target instanceof Element &&
       e.target.closest(".sent") != null &&
       shownDoc?.blocks.find((b) => String(b.id) === block?.dataset.block)?.translation != null;
-    if (!paged || (edge === 0 && !top && flips)) {
+    if (!paged) {
+      if (!scrollBar && e.clientY < window.innerHeight / 8) {
+        e.stopPropagation();
+        setScrollBar(true);
+      }
+      return;
+    }
+    if (edge === 0 && !top && flips) {
       return;
     }
     e.stopPropagation();
@@ -874,13 +928,6 @@ export function ArticlePage({
             )}
           </p>
           {unsent > 0 && <p className="m-note">{t("mobile.pending", { n: unsent })}</p>}
-          {doc.summary && (
-            <details className="m-summary">
-              <summary>{t("mobile.summary")}</summary>
-              {doc.summary.stale && <p className="m-note">{t("reader.summaryStale")}</p>}
-              <p>{doc.summary.text}</p>
-            </details>
-          )}
           {untranslated && (
             <p className="m-note">
               {t("mobile.notTranslated")}
@@ -933,6 +980,12 @@ export function ArticlePage({
             {folio.at + 1} / {folio.of}
           </button>
         ))}
+      {summaryOpen && shownDoc?.summary && (
+        <Sheet open onClose={() => setSummaryOpen(false)} title={t("mobile.summary")} className="m-summary-sheet">
+          {shownDoc.summary.stale && <p className="m-note">{t("reader.summaryStale")}</p>}
+          <p className="m-summary-text">{shownDoc.summary.text}</p>
+        </Sheet>
+      )}
       {learning && (
         <LearnSheet
           open

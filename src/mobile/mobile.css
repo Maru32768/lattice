@@ -220,18 +220,23 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    padding: max(8px, env(safe-area-inset-top)) 16px 8px;
+    gap: 4px;
+    padding: max(8px, env(safe-area-inset-top)) 12px 8px;
     background: var(--panel);
     border-bottom: 1px solid var(--line);
+    transition: transform 0.18s ease;
+  }
+  .m-bar.m-bar-hidden {
+    transform: translateY(-100%);
+    pointer-events: none;
   }
   .m-bar .seg {
     height: 42px;
   }
   .m-bar .seg button {
     min-height: 40px;
-    padding: 0 10px;
-    font-size: 14px;
+    padding: 0 7px;
+    font-size: 13px;
   }
   .m-bar-age {
     flex-basis: 100%;
@@ -295,6 +300,10 @@
     border-radius: 50%;
     background: transparent;
     color: var(--ink);
+    text-decoration: none;
+  }
+  .m-back {
+    margin-left: -10px;
   }
   .m-badge {
     position: absolute;
@@ -444,13 +453,20 @@
     align-items: center;
     gap: 6px;
   }
-  /* The article's ⋯ stays at the end of the first line; the mixed share wraps under it. */
-  .m-bar > .m-icon {
+  /* The article's ⋯ stays at the end of the first line; the mixed share wraps onto the second line. */
+  .m-bar > .m-menu-btn {
     order: 1;
     margin-left: auto;
+    margin-right: -6px;
   }
   .m-bar > .m-share {
     order: 2;
+    flex-basis: 100%;
+  }
+  .m-bar > .m-summary-btn,
+  .m-bar > .m-learn {
+    padding: 0 7px;
+    font-size: 13px;
   }
 
   .m-empty {
@@ -698,15 +714,10 @@
     font-size: 22px;
     line-height: 1.4;
   }
-  .m-summary {
-    margin: 12px 0;
-    padding: 8px 12px;
-    background: var(--panel);
-    border-radius: 6px;
+  .m-summary-text {
+    margin: 12px 0 0;
     font-size: 15px;
-  }
-  .m-summary p {
-    margin: 8px 0 0;
+    line-height: 1.75;
     white-space: pre-wrap;
   }
   /* Paged: the text runs in columns a screen wide, side by side, in a scroller that snaps to each page. A column and its
@@ -1031,10 +1042,9 @@
     padding-right: max(12px, env(safe-area-inset-right));
   }
 
-  /* The article's controls: 学習 after the reading choices. */
+  /* The article's controls: 学習 sits on the first line beside 要約. */
   .m-learn {
     position: relative;
-    order: 2;
   }
   .m-learn .m-badge {
     top: -4px;

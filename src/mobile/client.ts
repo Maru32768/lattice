@@ -128,11 +128,31 @@ export class FormatMismatch extends Error {}
 
 const authorization = () => ({ Authorization: `Bearer ${read(TOKEN) ?? ""}` });
 
+function isOtherOrigin(url: string | null): boolean {
+  if (url == null || typeof location === "undefined") {
+    return false;
+  }
+  try {
+    return new URL(url).origin !== location.origin;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The PC's own address, as the list last said, and whether it answered the last time it was asked. A page
  * on the Worker then reads from the PC, which is up to date, and falls back on the snapshot whenever it does not answer.
  */
-let live: string | null = read(LIVE);
+let live: string | null = (() => {
+  const stored = read(LIVE);
+  if (stored != null && !isOtherOrigin(stored)) {
+    forget(LIVE);
+    return null;
+  }
+  return stored;
+})();
+/** True once the page's own origin served an index with AI enabled (direct PC server, not a snapshot Worker). */
+let originServesAi = false;
 let liveAnswers = false;
 let liveAskedAt = 0;
 
@@ -140,7 +160,7 @@ async function askLive() {
   liveAskedAt = Date.now();
   liveAnswers =
     live != null &&
-    new URL(live).origin !== location.origin &&
+    isOtherOrigin(live) &&
     (await fetch(`${live}/api/ping`, { headers: authorization(), signal: AbortSignal.timeout(PROBE_MS) }).then(
       (r) => r.ok,
       () => false,
@@ -257,15 +277,27 @@ export async function loadIndex(): Promise<{ index: MobileIndex; saved: boolean 
     throw new Error("no list yet");
   }
   // The snapshot says where the PC is. It may be there right now.
-  const named = (found.doc as MobileIndex).live_url;
-  if (!found.saved && !found.fromLive && named && named !== live) {
-    live = named;
-    write(LIVE, named);
-    await askLive();
-    if (liveAnswers) {
-      const fromPc = await document("api/index").catch(() => null);
-      // A saved copy here is the snapshot's list just read, and nothing newer.
-      found = fromPc?.doc && !fromPc.saved ? fromPc : found;
+  const firstIndex = found.doc as MobileIndex;
+  if (!found.saved && !found.fromLive && firstIndex.ai === true) {
+    originServesAi = true;
+  }
+  const named = firstIndex.live_url;
+  if (!found.saved && !found.fromLive) {
+    if (named && isOtherOrigin(named)) {
+      if (named !== live) {
+        live = named;
+        write(LIVE, named);
+        await askLive();
+        if (liveAnswers) {
+          const fromPc = await document("api/index").catch(() => null);
+          // A saved copy here is the snapshot's list just read, and nothing newer.
+          found = fromPc?.doc && !fromPc.saved ? fromPc : found;
+        }
+      }
+    } else if (live != null && !isOtherOrigin(live)) {
+      live = null;
+      liveAnswers = false;
+      forget(LIVE);
     }
   }
   const index = found.doc as MobileIndex;
@@ -322,6 +354,7 @@ export async function disconnect() {
   asks = [];
   chat = null;
   live = null;
+  originServesAi = false;
   liveAnswers = false;
   listeners.forEach((l) => l());
   await dropDocs();
@@ -612,10 +645,21 @@ function settle(ask: LocalAsk, state: MobileAskState) {
   }
 }
 
+/** Whether a question request should skip falling back to this page's own origin (true only on a snapshot Worker while the PC is unreachable). */
+export function skipAskOnOrigin(opts: { remoteLive: boolean; originServesAi: boolean; liveReachable: boolean }): boolean {
+  return opts.remoteLive && !opts.originServesAi && !opts.liveReachable;
+}
+
 async function askPc(ask: LocalAsk, send: boolean): Promise<MobileAskState | null> {
-  const base = (await liveNow()) ? `${live}/` : "";
+  const remoteLive = isOtherOrigin(live);
+  // Explicit sends (including manual retry) re-probe immediately instead of waiting out the cached negative probe.
+  if (send && remoteLive && !liveAnswers) {
+    await askLive();
+  }
+  const liveReachable = await liveNow();
+  const base = liveReachable ? `${live}/` : "";
   // The snapshot's server takes no questions and knows none: asking it every two seconds tells nothing.
-  if (live != null && !base) {
+  if (skipAskOnOrigin({ remoteLive, originServesAi, liveReachable })) {
     return null;
   }
   const response = await fetch(`${base}api/asks${send ? "" : `/${ask.id}`}`, {

@@ -41,7 +41,7 @@ export function Menu({ items, label }: { items: MenuItem[]; label?: string }) {
     <>
       <button
         ref={toggle}
-        className="m-icon"
+        className="m-icon m-menu-btn"
         popoverTarget={id}
         onClick={popovers ? undefined : () => setOpen(!open)}
         aria-label={label ?? t("mobile.menu")}

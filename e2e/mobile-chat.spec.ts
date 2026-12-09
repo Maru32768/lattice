@@ -166,7 +166,7 @@ test("the chat asks over the group on screen, or the article it was opened from"
 
   await page.getByRole("link", { name: "一覧" }).click();
   await page.getByRole("link", { name: /First article/ }).click();
-  await fromMenu(page, "この記事に聞く");
+  await fromMenu(page, "対話");
   await expect(page.getByRole("heading", { name: "First article" })).toBeVisible();
   await expect(page.getByRole("status"), "the question of the chat before is no longer watched here").toHaveCount(0);
   await ask(page, "要点は？");
@@ -226,7 +226,7 @@ test("an operation the PC turns down is told on the chat too", async ({ page }) 
   await openList(page);
   // Opening it reads it: an operation that waits while the PC does not answer.
   await page.getByRole("link", { name: /First article/ }).click();
-  await fromMenu(page, "この記事に聞く");
+  await fromMenu(page, "対話");
   await expect(page.getByRole("textbox", { name: "質問" })).toBeVisible();
   refuse = true;
   await page.evaluate(() => dispatchEvent(new Event("online")));
@@ -286,7 +286,7 @@ test("a PC with AI from the phone off offers no chat", async ({ page }) => {
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: /First article/ }).click();
   await page.getByRole("button", { name: "メニュー" }).click();
-  await expect(page.getByRole("menuitem", { name: "この記事に聞く" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "対話" })).toHaveCount(0);
   // Left open on a phone whose PC has turned it off since.
   await page.goto("/mobile.html#/chat");
   await expect(page.getByRole("link", { name: /First article/ })).toBeVisible();
@@ -316,4 +316,48 @@ test("an answer with nothing in scope is the PC's own message, in the display la
   await ask(page, "WALとは？");
   await expect(page.getByText("この範囲の保存済み記事には、質問に関係する箇所が見つかりませんでした", { exact: false })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText("chat.noSources", { exact: false })).toHaveCount(0);
+});
+
+test("direct PC access whose /api/index reports its own origin as live_url still sends chat questions", async ({ page }) => {
+  const sent: Ask[] = [];
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    const { pathname } = url;
+    if (pathname.endsWith("/api/index")) {
+      return route.fulfill({
+        json: {
+          format: 2,
+          ...INDEX,
+          generated_at: 1,
+          ui_language: "ja",
+          articles: ROWS,
+          groups: GROUPS,
+          applied_ops: [],
+          read_only: false,
+          ai: true,
+          live_url: url.origin,
+        },
+      });
+    }
+    if (pathname.endsWith("/api/icons")) {
+      return route.fulfill({ json: { format: 2, icons: {} } });
+    }
+    if (pathname.endsWith("/api/asks")) {
+      sent.push(route.request().postDataJSON() as Ask);
+      return route.fulfill({ status: 202, json: { status: "pending" } });
+    }
+    if (pathname.includes("/api/asks/")) {
+      return route.fulfill({ json: { status: "done", chat: message(101, 9, "テスト質問", "届いた答え。") } });
+    }
+    if (pathname.includes("/api/chats/")) {
+      return route.fulfill({ json: [message(101, 9, "テスト質問", "届いた答え。")] });
+    }
+    return route.fulfill({ json: { status: "applied" } });
+  });
+  await openList(page);
+  await fromMenu(page, "対話");
+  await ask(page, "テスト質問");
+  await expect(page.getByText("届いた答え。")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("PCに届きませんでした")).toHaveCount(0);
+  expect(sent).toHaveLength(1);
 });
