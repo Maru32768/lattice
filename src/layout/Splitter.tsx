@@ -1,14 +1,15 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useCover } from "../ui/Popover";
 import { useT, type PlainKey } from "../i18n";
 
-export type Resizable = "drawer";
+export type Resizable = "drawer" | "companion";
 export type PaneWidths = Record<Resizable, number>;
 
 const LIMITS: Record<Resizable, { min: number; max: number; label: PlainKey }> = {
   drawer: { min: 240, max: 640, label: "splitter.drawer" },
+  companion: { min: 240, max: 720, label: "splitter.companion" },
 };
-export const DEFAULT_WIDTHS: PaneWidths = { drawer: 288 };
+export const DEFAULT_WIDTHS: PaneWidths = { drawer: 288, companion: 380 };
 
 const KEY = "lattice.paneWidths";
 
@@ -42,6 +43,50 @@ export function saveWidths(w: PaneWidths) {
   } catch {
     // Blocked storage: widths last for this session only.
   }
+}
+
+let currentWidths: PaneWidths | null = null;
+const widthListeners = new Set<() => void>();
+
+function getWidths(): PaneWidths {
+  currentWidths ??= loadWidths();
+  return currentWidths;
+}
+
+function onStorageWidths(e: StorageEvent) {
+  if (e.key === KEY || e.key === null) {
+    currentWidths = loadWidths();
+    widthListeners.forEach((l) => l());
+  }
+}
+
+function subscribeWidths(listener: () => void) {
+  if (widthListeners.size === 0 && typeof window !== "undefined") {
+    window.addEventListener("storage", onStorageWidths);
+  }
+  widthListeners.add(listener);
+  return () => {
+    widthListeners.delete(listener);
+    if (widthListeners.size === 0 && typeof window !== "undefined") {
+      window.removeEventListener("storage", onStorageWidths);
+    }
+  };
+}
+
+export function usePaneWidths(): PaneWidths {
+  return useSyncExternalStore(subscribeWidths, getWidths, getWidths);
+}
+
+export function setPaneWidth(pane: Resizable, w: number) {
+  const clamped = clampWidth(pane, w);
+  const cur = getWidths();
+  if (cur[pane] === clamped) {
+    return;
+  }
+  const next = { ...cur, [pane]: clamped };
+  currentWidths = next;
+  saveWidths(next);
+  widthListeners.forEach((l) => l());
 }
 
 /**
@@ -101,7 +146,11 @@ export function Splitter({ pane, side, width, onWidth }: { pane: Resizable; side
     if (e.detail === 2) {
       onWidth(DEFAULT_WIDTHS[pane]);
     } else {
-      setDrag({ x: e.clientX, w: width });
+      // If a narrow pane clamped the companion below its stored width, start from what is drawn so dragging does not jump.
+      const sibling = side === "right" ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling;
+      const drawn = sibling ? Math.round(sibling.getBoundingClientRect().width) : 0;
+      const startWidth = drawn > 0 && drawn < width ? drawn : width;
+      setDrag({ x: e.clientX, w: startWidth });
     }
   }
 

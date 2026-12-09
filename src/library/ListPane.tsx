@@ -156,6 +156,7 @@ export function FacetBar({
   dims: shownDims,
   hidden,
   children,
+  trailing,
 }: {
   facets: Facets;
   onFacets: (f: Facets) => void;
@@ -166,6 +167,8 @@ export function FacetBar({
   /** Dimensions the caller shows as its own chips. */
   hidden?: Dim[];
   children?: React.ReactNode;
+  /** Controls placed after the dimension chips (e.g. a right-aligned clear button). */
+  trailing?: React.ReactNode;
 }) {
   const t = useT();
   // Without groups the dimension would only open an empty popover.
@@ -212,6 +215,7 @@ export function FacetBar({
             {d !== "state" && <Icon name="down" size="sm" />}
           </button>
         ))}
+      {trailing}
       {open && (
         // Each dimension's own popover: one opens where its chip is (`Popover` takes its place on opening).
         <FacetPopover
@@ -583,19 +587,29 @@ export function ListPane({
           />
         )}
         {!idle && (
-          <FacetBar facets={facets} onFacets={onFacets} scoped={scoped} all={all} groups={groupRows} dims={["tags"]} hidden={["state", "relevance"]}>
+          <FacetBar
+            facets={facets}
+            onFacets={onFacets}
+            scoped={scoped}
+            all={all}
+            groups={groupRows}
+            dims={["tags"]}
+            hidden={["state", "relevance"]}
+            trailing={
+              hasFacets && (
+                <button className="clear" onClick={() => onFacets({ ...NO_FACETS, tagMode: facets.tagMode })}>
+                  {t("listPane.clear")}
+                  <Kbd>Esc</Kbd>
+                </button>
+              )
+            }
+          >
             {importantMin != null &&
               chip(important, t("listPane.importantChip", { n: importantMin }), () =>
                 onFacets({ ...facets, relevance: important ? [] : importantRange(importantMin) }),
               )}
             {STATE_CHIPS.map(([v, label]) =>
               chip(facets.state.includes(v), t(label), () => onFacets(toggle(facets, "state", v)), v === "issue" ? t("library.issueHint") : undefined),
-            )}
-            {hasFacets && (
-              <button className="clear" onClick={() => onFacets({ ...NO_FACETS, tagMode: facets.tagMode })}>
-                {t("listPane.clear")}
-                <Kbd>Esc</Kbd>
-              </button>
             )}
           </FacetBar>
         )}

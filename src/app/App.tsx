@@ -88,7 +88,7 @@ import { scrollerIn } from "../docnav/scroll";
 import { Palette, type PaletteActions } from "./Palette";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { TitleBar, toggleFullscreen } from "./TitleBar";
-import { Splitter, clampWidth, loadWidths, saveWidths, type PaneWidths } from "../layout/Splitter";
+import { Splitter, clampWidth, setPaneWidth, usePaneWidths } from "../layout/Splitter";
 import { DocArea } from "../layout/DocArea";
 import { hostOf as siteOf } from "../ui/Favicon";
 import {
@@ -448,12 +448,8 @@ export default function App() {
     sites,
   ]);
   const overlay = drawerOpen && !pinned;
-  const [widths, setWidths] = useState<PaneWidths>(loadWidths);
-  const setWidth = (pane: keyof PaneWidths, w: number) => {
-    const next = { ...widths, [pane]: w };
-    setWidths(next);
-    saveWidths(next);
-  };
+  const widths = usePaneWidths();
+  const setWidth = setPaneWidth;
   const [keyHelp, setKeyHelp] = useState(false);
   const [paneNumbers, setPaneNumbers] = useState(false);
   const [deskMenu, setDeskMenu] = useState(false);
@@ -1667,6 +1663,10 @@ export default function App() {
             ? "library"
             : null;
   function onRail(e: RailEntry) {
+    if (drawerOpen && railEntry === e) {
+      setDrawerOpen(false);
+      return;
+    }
     exitSearch();
     if (e === "sites") {
       return showSite(null);
@@ -2150,7 +2150,7 @@ export default function App() {
           <div
             className={layout.zoomed != null ? "app zoomed" : "app"}
             data-kb-pane={paneFocus.kbPane ?? undefined}
-            style={{ "--drawer-w": `${widths.drawer}px` } as React.CSSProperties}
+            style={{ "--drawer-w": `${widths.drawer}px`, "--companion-w": `${widths.companion}px` } as React.CSSProperties}
           >
             {shell}
             <div className="doc-area-wrap" onContextMenu={tabMenu}>

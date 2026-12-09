@@ -143,7 +143,9 @@ test("asking for what the zoom hides ends it: the chat, a filter, a search", asy
     await expect(shell.locator(".rail")).toBeHidden();
   };
   await zoom();
-  await shell.locator(".dpane.focused").getByRole("button", { name: "質問" }).click();
+  await shell.keyboard.press("Control+p");
+  await shell.keyboard.type(">chat");
+  await shell.keyboard.press("Enter");
   await expect(shell.locator(".chat")).toBeVisible();
   await expect(shell.locator(".rail")).toBeVisible();
   await expect(panes(shell).first()).toBeVisible();

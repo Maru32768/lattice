@@ -78,7 +78,7 @@
   .iconButton:disabled {
     color: var(--disabled);
   }
-  .iconButton:is([aria-pressed="true"], [aria-current="page"], [data-active="true"]) {
+  .iconButton:is([aria-pressed="true"], [aria-current="page"], [data-active="true"], [data-state="open"]) {
     background: var(--active);
     color: var(--ink);
   }

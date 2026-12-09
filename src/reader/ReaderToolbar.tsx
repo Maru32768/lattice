@@ -236,10 +236,6 @@ export function ArticleTools({
         <Icon name="check" />
         <span className="lbl">{readLabel}</span>
       </button>
-      <button className="tb" onClick={() => commands.execute("tab.ask", { kind: "tab", tabId })} title={t("reader.chatAbout")} aria-label={t("reader.ask")}>
-        <Icon name="chat" />
-        <span className="lbl">{t("reader.ask")}</span>
-      </button>
       <button
         className={`tb qz-btn${companion ? " qz-open" : ""}`}
         data-marked={noted || stickies ? "true" : undefined}

@@ -493,6 +493,7 @@ export const ja = {
   "time.justNow": "たった今",
   "common.cancel": "キャンセル",
   "splitter.drawer": "一覧ドロワーの幅",
+  "splitter.companion": "サイドパネルの幅",
   "splitter.handle": "{label}(ドラッグ・← → で変更、ダブルクリックで元に戻す)",
   "titleBar.minimize": "最小化",
   "titleBar.restore": "元のサイズに戻す",

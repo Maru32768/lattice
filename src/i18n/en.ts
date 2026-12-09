@@ -501,6 +501,7 @@ export const en = {
   "time.justNow": "just now",
   "common.cancel": "Cancel",
   "splitter.drawer": "List drawer width",
+  "splitter.companion": "Side panel width",
   "splitter.handle": "{label} (drag or ← → to change, double-click to reset)",
   "titleBar.minimize": "Minimize",
   "titleBar.restore": "Restore",

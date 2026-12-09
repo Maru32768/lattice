@@ -6,6 +6,7 @@ import { GroupChips } from "../library/GroupPicker";
 import { Icon } from "../ui/Icon";
 import { Favicon } from "../ui/Favicon";
 import { locale, useT } from "../i18n";
+import { Splitter, setPaneWidth, usePaneWidths } from "../layout/Splitter";
 import type { CompanionTab } from "./sidePanel";
 import "./sidePanel.css";
 
@@ -31,29 +32,33 @@ export function CompanionPanel({
   children: React.ReactNode;
 }) {
   const t = useT();
+  const { companion: width } = usePaneWidths();
   return (
-    <aside className="qz-panel companion" aria-label={t("companion.title")}>
-      <div className="qz-h">
-        <div className="cp-tabs" role="tablist" aria-label={t("companion.title")}>
-          {tabs.map((id) => (
-            <button key={id} role="tab" aria-selected={id === tab} className="cp-tab" onClick={() => onTab(id)}>
-              {t(LABELS[id])}
-              {!!counts?.[id] && (
-                <span className="cp-count" aria-label={t("companion.waiting", { n: counts[id] })}>
-                  {counts[id]}
-                </span>
-              )}
-            </button>
-          ))}
+    <>
+      <Splitter pane="companion" side="right" width={width} onWidth={(w) => setPaneWidth("companion", w)} />
+      <aside className="qz-panel companion" aria-label={t("companion.title")}>
+        <div className="qz-h">
+          <div className="cp-tabs" role="tablist" aria-label={t("companion.title")}>
+            {tabs.map((id) => (
+              <button key={id} role="tab" aria-selected={id === tab} className="cp-tab" onClick={() => onTab(id)}>
+                {t(LABELS[id])}
+                {!!counts?.[id] && (
+                  <span className="cp-count" aria-label={t("companion.waiting", { n: counts[id] })}>
+                    {counts[id]}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <button className="ib push" onClick={onClose} aria-label={t("companion.close")} title={t("common.close")}>
+            <Icon name="x" />
+          </button>
         </div>
-        <button className="ib push" onClick={onClose} aria-label={t("companion.close")} title={t("common.close")}>
-          <Icon name="x" />
-        </button>
-      </div>
-      <div className={`cp-body cp-${tab}`} role="tabpanel" aria-label={t(LABELS[tab])}>
-        {children}
-      </div>
-    </aside>
+        <div className={`cp-body cp-${tab}`} role="tabpanel" aria-label={t(LABELS[tab])}>
+          {children}
+        </div>
+      </aside>
+    </>
   );
 }
 

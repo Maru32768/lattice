@@ -228,7 +228,7 @@ test("the Reader and the Page toolbars carry the same article actions in the sam
   const reader = await tools(app);
   await openPage(app, snapshot.title!);
   const page = await tools(app);
-  expect(reader.buttons).toEqual(["お気に入り(s)", "未読に戻す(m)", "質問", "サイドパネル", "フォーカスモード(Ctrl A › z)", expect.stringMatching(/^その他/)]);
+  expect(reader.buttons).toEqual(["お気に入り(s)", "未読に戻す(m)", "サイドパネル", "フォーカスモード(Ctrl A › z)", expect.stringMatching(/^その他/)]);
   expect(page.buttons).toEqual(reader.buttons);
   expect(reader.items[1]).toBe("描画して取り込み直す");
   expect(page.items[1]).toBe("表示中のページで取り込み直す");
@@ -298,4 +298,69 @@ test("the main window keeps its title bar and its strips do not drag the window 
   await expect(app.locator(".dpane .tabs .caps")).toHaveCount(0);
   await app.locator(".dpane .tabs .grow").click();
   expect(await callsOf(app, "plugin:window|start_dragging")).toHaveLength(0);
+});
+
+test("clicking the active rail entry toggles the drawer closed, a facet keeps the tag chip on the left, and an open ⋯ trigger shows active styling", async ({
+  app,
+}) => {
+  await list(app).locator(".row", { hasText: snapshot.title! }).click();
+  const inbox = rail(app).getByRole("button", { name: /^届いたもの/ });
+  await inbox.click();
+  await expect(app.locator(".drawer")).toBeVisible();
+  await expect(inbox).toHaveAttribute("aria-current", "page");
+
+  // Selecting a state facet keeps the tag chip aligned on the left while クリア aligns on the right.
+  const tagChip = list(app).getByRole("button", { name: "タグ" });
+  const before = (await tagChip.boundingBox())!;
+  await list(app).getByRole("button", { name: "未読", exact: true }).click();
+  const after = (await tagChip.boundingBox())!;
+  const clearBox = (await list(app)
+    .getByRole("button", { name: /クリア/ })
+    .boundingBox())!;
+  expect(Math.abs(after.x - before.x)).toBeLessThan(2);
+  expect(clearBox.x).toBeGreaterThan(after.x + after.width);
+
+  // Clicking the already-active rail icon closes the drawer.
+  await inbox.click();
+  await expect(app.locator(".drawer")).toHaveCount(0);
+
+  // Opening the toolbar ⋯ menu marks the trigger open with a visible active background.
+  const trigger = more(app);
+  const bgClosed = await trigger.evaluate((e) => getComputedStyle(e).backgroundColor);
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("data-state", "open");
+  const bgOpen = await trigger.evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(bgOpen).not.toBe(bgClosed);
+  expect(bgOpen).not.toBe("rgba(0, 0, 0, 0)");
+  await app.keyboard.press("Escape");
+});
+
+test("the right companion panel can be resized by drag, keyboard, and double-click reset, and persists across reload", async ({ app }) => {
+  await list(app).locator(".row", { hasText: snapshot.title! }).click();
+  await app.locator(".docbar").getByRole("button", { name: "サイドパネル", exact: true }).click();
+  const panel = app.locator(".qz-panel");
+  const handle = app.getByRole("separator", { name: "サイドパネルの幅" });
+  await expect(panel).toBeVisible();
+  await expect(handle).toBeVisible();
+
+  const initialWidth = Math.round((await panel.boundingBox())!.width);
+  const box = (await handle.boundingBox())!;
+  // Dragging the left edge of the right panel leftward widens it.
+  await app.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await app.mouse.down();
+  await app.mouse.move(box.x + box.width / 2 - 120, box.y + box.height / 2);
+  await app.mouse.up();
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(initialWidth + 120);
+
+  // Keyboard ArrowLeft widens the right panel by 16px, and the width persists across reload.
+  await handle.focus();
+  await app.keyboard.press("ArrowLeft");
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(initialWidth + 136);
+  const stored = await app.evaluate(() => JSON.parse(localStorage.getItem("lattice.paneWidths") ?? "{}") as { companion?: number });
+  expect(stored.companion).toBe(initialWidth + 136);
+
+  // Double-clicking the handle resets to the default width (380px).
+  const boxAfter = (await handle.boundingBox())!;
+  await app.mouse.dblclick(boxAfter.x + boxAfter.width / 2, boxAfter.y + boxAfter.height / 2);
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(380);
 });
