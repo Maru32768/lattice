@@ -1,5 +1,5 @@
 /* The phone page: one column, 16px gutters, large enough to tap. Tokens come from ../tokens.css. */
-@layer reset {
+@layer features {
   * {
     box-sizing: border-box;
   }
@@ -10,9 +10,6 @@
     font: inherit;
     color: inherit;
   }
-}
-
-@layer base {
   :root {
     font-family: var(--sans);
     font-size: 13px;
@@ -47,18 +44,23 @@
   select:focus-visible {
     outline-offset: 0;
   }
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition: none !important;
-    }
+  .vh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
-}
-
-@layer ui {
+  .mono {
+    font-family: var(--mono);
+  }
+  .muted {
+    color: var(--ink3);
+  }
+  .error-text {
+    color: var(--err);
+  }
   .ico {
     width: 15px;
     height: 15px;
@@ -180,29 +182,15 @@
     border-radius: 2px;
     padding: 0 1px;
   }
-}
-
-@layer utilities {
-  .vh {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition: none !important;
+    }
   }
-  .mono {
-    font-family: var(--mono);
-  }
-  .muted {
-    color: var(--ink3);
-  }
-  .error-text {
-    color: var(--err);
-  }
-}
-
-@layer features {
   :root,
   body {
     margin: 0;
