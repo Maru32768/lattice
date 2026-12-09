@@ -1091,8 +1091,6 @@ export const en = {
   "reader.match": "Match {x} / {n}",
   "reader.prevMatch": "Previous match",
   "reader.nextMatch": "Next match",
-  "reader.chatAbout": "Chat about this article",
-  "reader.ask": "Ask",
   "reader.focus": "Focus mode",
   "reader.refCopied": "Copied the reference",
   "reader.more2":
@@ -1691,7 +1689,6 @@ export const en = {
   "mobile.askWaiting": "Waiting for the answer…",
   "mobile.askUnsent": "It did not reach the PC",
   "mobile.askAgain": "Send again",
-  "mobile.askArticle": "Ask about this article",
   "mobile.chatIntro": "The PC's AI answers from your saved articles. Tap a number in an answer to open its article.",
   "mobile.chatLost": "The answer did not arrive. Check the list of conversations",
   "mobile.noChats": "No conversations yet",

@@ -598,7 +598,7 @@ Choose the limit per question in **Context per question** in **Settings › Summ
 
 - Follow-up questions are answered with the last three exchanges in mind.
 - Chats are saved. The menu on the chat's title opens a saved chat, starts a **New chat** or runs **Delete this chat**.
-- **Chat** on the left rail starts a chat about the article you have open.
+- **Chat** on the left rail switches to an open chat tab, or opens a new chat beside the article you have open.
 - A chat tab moves to another window like any other tab (see [Open a tab in its own window](#open-a-tab-in-its-own-window)). You can open as many chats as you like.
 
 **Chat settings** are in **Settings › Summaries & chat**.
