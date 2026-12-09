@@ -411,7 +411,7 @@ export function Reader({
 
   /** Read to the end in English (原文 / 混在): the words being learnt that showed in English and were never flipped. */
   function finishReading() {
-    if (!vocabLoaded || cleanReadsSent.has(a.id)) {
+    if (!vocabLoaded || !english || (mode !== "original" && mode !== "mixed") || learning.length === 0 || cleanReadsSent.has(a.id)) {
       return;
     }
     const shownEnglishText = blocks
