@@ -1,7 +1,7 @@
 // Keeps the page itself available without a connection. The documents are the page's own business
 // (client.ts), so that it knows when it is showing an old copy. Only same-origin page files pass here.
 const SHELL = "lattice-shell";
-const FILES = ["./", "mobile.js", "mobile.css", "manifest.webmanifest", "icon-256.png", "icon-512.png"];
+const FILES = ["./", "theme-init.js", "mobile.js", "mobile.css", "manifest.webmanifest", "icon-256.png", "icon-512.png"];
 /** On a poor connection the saved copy shows after this, and the fresh one is there next time. */
 const WAIT_MS = 3000;
 

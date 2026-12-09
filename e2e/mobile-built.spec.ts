@@ -76,3 +76,32 @@ test("the built page runs under the server's CSP", async ({ page }) => {
   await expect.poll(() => page.getByRole("img", { name: "A figure" }).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
   expect(violations).toEqual([]);
 });
+
+test("dark-OS phone resolves dark theme before mobile.js finishes loading", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  let releaseJs!: () => void;
+  const holdJs = new Promise<void>((resolve) => {
+    releaseJs = resolve;
+  });
+  await page.route("http://phone.test/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.slice(1) || "index.html";
+    if (path === "mobile.js") {
+      await holdJs;
+    }
+    return route.fulfill({
+      body: readFileSync(new URL(path, DIST)),
+      headers: { "content-type": TYPES[path.split(".").pop()!], "content-security-policy": CSP },
+    });
+  });
+
+  await page.goto("http://phone.test/", { waitUntil: "commit" });
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        theme: document.documentElement.dataset.theme ?? null,
+        bg: document.body ? getComputedStyle(document.body).backgroundColor : null,
+      })),
+    )
+    .toEqual({ theme: "dark", bg: "rgb(28, 29, 31)" });
+  releaseJs();
+});

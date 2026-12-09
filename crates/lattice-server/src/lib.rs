@@ -52,6 +52,7 @@ pub const ASSETS: &[Asset] = &[
     asset!("icon-256.png", "image/png"),
     asset!("icon-512.png", "image/png"),
     asset!("sw.js", "text/javascript; charset=utf-8"),
+    asset!("theme-init.js", "text/javascript; charset=utf-8"),
 ];
 
 /// A debug build serves the page as it is on disk, which `npm run dev` rebuilds on every change: a reload on the phone

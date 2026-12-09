@@ -33,6 +33,7 @@ export default defineConfig({
         };
         this.emitFile({ type: "asset", fileName: "manifest.webmanifest", source: JSON.stringify(manifest) });
         this.emitFile({ type: "asset", fileName: "sw.js", source: readFileSync("src/mobile/sw.js") });
+        this.emitFile({ type: "asset", fileName: "theme-init.js", source: readFileSync("src/mobile/theme-init.js") });
       },
     },
   ],

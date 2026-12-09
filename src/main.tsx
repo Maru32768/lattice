@@ -38,6 +38,8 @@ window.addEventListener("unhandledrejection", (e) => logUiError(e.reason));
 const adopted = HOST.kind === "doc" ? windows.adopted() : Promise.resolve();
 adopted.then(
   () => {
+    // A pre-warmed spare window reads prefs before waiting; refresh once adopted in case the user changed theme meanwhile.
+    initTypography();
     hydrateWorkspace();
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <React.StrictMode>
