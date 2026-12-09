@@ -1,0 +1,228 @@
+/* Cascade layer order and shared design tokens (design-review §44 D8).
+   Shared across PC, mobile, and the visual catalog; JS resolves `system` to `paper` or `dark`
+   via `src/lib/theme.ts` before first paint so dark colors are defined once. */
+@layer reset, tokens, base, ui, features, utilities, overrides;
+
+@layer tokens {
+  :root,
+  :root[data-theme="paper"] {
+    --bg: #f6f5f1;
+    --panel: #eeede8;
+    --raise: #ffffff;
+    --doc: #fbfaf7;
+    --ink: #1b1c1e;
+    --ink2: #45474c;
+    --ink3: #67696e;
+    --ink4: #a6a39a;
+    --on-ink: #f6f5f1;
+    --line: #e2e0d9;
+    --line2: #d2cfc6;
+    --line3: #eceae4;
+    --hover: #e6e4dd;
+    --active: #e1dfd7;
+    --sel: #e8e6df;
+    --sunken: #efede7;
+    --field: #f3f2ee;
+    --foot: #faf9f6;
+    --chip-hover: #b9b5aa;
+    --check: #a9a69d;
+    --disabled: #b4b1a8;
+    --zero: #8b8d92;
+    --acc: #2f5597;
+    --acc-soft: #e3e9f4;
+    --acc-line: #c4d0e6;
+    --acc-ink: #1f3c70;
+    --acc-ink2: #4a6597;
+    --opt-act: #eef1f7;
+    --bar: #eeece6;
+    --bar-fill: #9ca9c2;
+    --tr: #9a5f17;
+    --tr-soft: #f4ead9;
+    --tr-ink: #6e430c;
+    --tr-ink2: #5a370a;
+    --tr-dot: #c9a36e;
+    --tr-line: #b98a4a;
+    --err: #a3352a;
+    --err-soft: #f6e2de;
+    --err-ink: #6f241c;
+    --err-row: #fbf3f1;
+    --err-line: #d9b2ab;
+    --err-att: #c0796d;
+    --ok: #4f8a5b;
+    --ok-ink: #2f5f3a;
+    --warn: #b07a2a;
+    --warn-row: #fbf7ef;
+    --mark: #f1e2c6;
+    --cite-blk: #e8edf6;
+    --hit-sel: #e6e4dc;
+    --blk-hover: #efece4;
+    --prog: #e6e3db;
+    --prose-ink: #202124;
+    --prose-dim: #5a5b5f;
+    --code-bg: #edebe4;
+    --code-ink: #2a2b2e;
+    --scrim: rgba(27, 28, 30, 0.18);
+    --shadow: rgba(30, 28, 24, 0.12);
+    --shadow2: rgba(30, 28, 24, 0.06);
+    --cap-close: #c42b1c;
+    --cap-close-down: #c83c31;
+    --cap-close-ink: #ffffff;
+    --sw1: #4a6fa8;
+    --sw2: #6b5ba0;
+    --sw3: #3f7f6e;
+    --sw4: #2f7fa0;
+    --sw5: #a0563f;
+    --sw6: #8a6a1f;
+
+    --sans: "Noto Sans JP Variable", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+    --mono: "JetBrains Mono", Consolas, "Cascadia Mono", monospace;
+    --serif: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+
+    /* Stepped scale tokens for spacing, control heights, radii, type, layering, and motion. */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+
+    --control-h-xs: 22px;
+    --control-h-sm: 24px;
+    --control-h-md: 28px;
+    --control-h-lg: 32px;
+
+    --radius-xs: 3px;
+    --radius-sm: 5px;
+    --radius-md: 6px;
+    --radius-lg: 8px;
+    --radius-xl: 10px;
+    --radius-2xl: 12px;
+
+    --text-xs: 11px;
+    --text-sm: 12px;
+    --text-md: 13px;
+    --text-lg: 14px;
+    --text-xl: 17px;
+    --text-2xl: 20px;
+
+    --z-base: 1;
+    --z-sticky: 10;
+    --z-drawer: 20;
+    --z-overlay: 30;
+    --z-modal: 40;
+    --z-tip: 50;
+
+    --dur-fast: 120ms;
+    --dur-normal: 180ms;
+    --dur-slow: 280ms;
+
+    color-scheme: light;
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #18191b;
+    --panel: #1f2022;
+    --raise: #26272a;
+    --doc: #1c1d1f;
+    --ink: #e8e6e1;
+    --ink2: #c3c1bb;
+    --ink3: #9a9893;
+    --ink4: #6e6f73;
+    --on-ink: #18191b;
+    --line: #2e2f32;
+    --line2: #3b3c40;
+    --line3: #2a2b2e;
+    --hover: #2a2b2e;
+    --active: #313236;
+    --sel: #2b2c30;
+    --sunken: #2a2b2e;
+    --field: #2a2b2e;
+    --foot: #222326;
+    --chip-hover: #55565b;
+    --check: #6a6c70;
+    --disabled: #5a5b5f;
+    --zero: #7a7c80;
+    --acc: #8fb0e8;
+    --acc-soft: #22304a;
+    --acc-line: #34486e;
+    --acc-ink: #b9cdf2;
+    --acc-ink2: #93aedd;
+    --opt-act: #253046;
+    --bar: #2e2f33;
+    --bar-fill: #5d6e92;
+    --tr: #d9a35a;
+    --tr-soft: #3a2e1c;
+    --tr-ink: #e3b877;
+    --tr-ink2: #e3b877;
+    --tr-dot: #a07a45;
+    --tr-line: #a07a45;
+    --err: #e8826f;
+    --err-soft: #3d2420;
+    --err-ink: #f0a99b;
+    --err-row: #2c1e1c;
+    --err-line: #6a3a33;
+    --err-att: #c0796d;
+    --ok: #6db27b;
+    --ok-ink: #8ccb98;
+    --warn: #d9a35a;
+    --warn-row: #2c261b;
+    --mark: #5a4720;
+    --cite-blk: #1f2a3d;
+    --hit-sel: #2f3034;
+    --blk-hover: #25262a;
+    --prog: #333438;
+    --prose-ink: #e3e1dc;
+    --prose-dim: #a9a7a2;
+    --code-bg: #232427;
+    --code-ink: #dadad6;
+    --scrim: rgba(0, 0, 0, 0.45);
+    --shadow: rgba(0, 0, 0, 0.4);
+    --shadow2: rgba(0, 0, 0, 0.2);
+    color-scheme: dark;
+  }
+
+  :root[data-theme="white"] {
+    --bg: #f4f4f4;
+    --panel: #ececec;
+    --raise: #ffffff;
+    --doc: #ffffff;
+    --line: #e3e3e3;
+    --line2: #d0d0d0;
+    --line3: #ededed;
+    --hover: #e8e8e8;
+    --active: #e2e2e2;
+    --sel: #e9e9e9;
+    --sunken: #f0f0f0;
+    --field: #f5f5f5;
+    --foot: #fafafa;
+    --prose-ink: #1a1a1a;
+    --code-bg: #f0f0f0;
+    color-scheme: light;
+  }
+
+  :root[data-theme="sepia"] {
+    --bg: #efe6d2;
+    --panel: #e8dec8;
+    --raise: #fbf5e6;
+    --doc: #f6eedb;
+    --ink: #2e2416;
+    --ink2: #4f4231;
+    --ink3: #6e5f4b;
+    --line: #ddd0b5;
+    --line2: #cdbf9f;
+    --line3: #e7dcc4;
+    --hover: #e6dabf;
+    --active: #e0d3b6;
+    --sel: #e8ddc4;
+    --sunken: #eadfc6;
+    --field: #f1e8d4;
+    --foot: #f7f0df;
+    --prose-ink: #3b2f1e;
+    --prose-dim: #6b5a42;
+    --code-bg: #e9dec4;
+    --code-ink: #3a2e1e;
+    --blk-hover: #ede2c9;
+    color-scheme: light;
+  }
+}

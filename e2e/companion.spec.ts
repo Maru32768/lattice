@@ -42,9 +42,14 @@ test("Aa sets the theme, typeface, size, line spacing and width of the Reader, a
   await openSnapshot(app);
   await expect.poll(looks, "the next start reads them back").toEqual(set);
 
+  await app.emulateMedia({ colorScheme: "light" });
   await app.locator(".docbar").getByRole("button", { name: "文字と配色" }).click();
   await pop.getByRole("group", { name: "テーマ" }).getByRole("button", { name: "システム" }).click();
-  await expect.poll(async () => (await looks()).theme, "システム follows the OS").toBeNull();
+  await expect.poll(async () => (await looks()).theme, "system theme resolves to paper under light OS").toBe("paper");
+  await app.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(async () => (await looks()).theme, "system theme follows OS dark live").toBe("dark");
+  await app.emulateMedia({ colorScheme: "light" });
+  await expect.poll(async () => (await looks()).theme, "system theme follows OS light live").toBe("paper");
 });
 
 test("the side panel's tabs: メモ, 要約･目次 with the article's headings, and 情報; the Reader keeps its stickies beside the text", async ({ app }) => {

@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { readPref, savePref, useSynced } from "../lib/prefs.ts";
+import { THEMES, setDocumentTheme, type Theme, type ResolvedTheme } from "../lib/theme.ts";
 
-export const THEMES = ["system", "paper", "white", "sepia", "dark"] as const;
-export type Theme = (typeof THEMES)[number];
+export { THEMES, type Theme, type ResolvedTheme };
 export const STEPS = ["narrow", "normal", "wide"] as const;
 export type Step = (typeof STEPS)[number];
 
@@ -43,14 +43,10 @@ export function parseTypography(raw: string | null): Typography {
   };
 }
 
-/** Puts `t` on the document: the theme for theme.css, the rest as the variables `.reader` and `.prose` read. */
+/** Puts `t` on the document: resolved `data-theme` for tokens.css and prose variables for `.reader` and `.prose`. */
 function apply(t: Typography) {
+  setDocumentTheme(t.theme);
   const root = document.documentElement;
-  if (t.theme === "system") {
-    delete root.dataset.theme;
-  } else {
-    root.dataset.theme = t.theme;
-  }
   root.style.setProperty("--prose-font", t.font === "sans" ? "var(--sans)" : "var(--serif)");
   root.style.setProperty("--prose-size", `${t.size}px`);
   root.style.setProperty("--prose-lh", LINE_HEIGHTS[t.lineHeight]);
@@ -58,6 +54,11 @@ function apply(t: Typography) {
 }
 
 const load = () => parseTypography(readPref(KEY));
+
+/** Applies the stored typography before React renders so `data-theme` is set before first paint. */
+export function initTypography() {
+  apply(load());
+}
 
 /** The typography as saved, kept on the document; the setter saves a change for every window and every Reader of this one. */
 export function useTypography() {

@@ -51,6 +51,7 @@ const TOP_TO_AREA: Record<string, Area | "asset"> = {
   pdfview: "pdfview",
   mobile: "mobile",
   "theme.css": "asset",
+  "tokens.css": "asset",
   "vite-env.d.ts": "asset",
 };
 

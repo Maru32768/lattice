@@ -1,12 +1,15 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import "../theme.css";
+import "../tokens.css";
 import "./mobile.css";
 import { App } from "./App";
+import { setDocumentTheme } from "../lib/theme";
 import { adoptToken } from "./client";
 import { forgetListPlace } from "./list";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { ErrorBoundary } from "./ErrorBoundary";
+
+setDocumentTheme("system");
 
 // The list restores its own place (App.tsx): the browser would try before the rows are drawn.
 history.scrollRestoration = "manual";

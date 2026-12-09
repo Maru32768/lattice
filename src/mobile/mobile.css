@@ -1,1025 +1,1230 @@
-/* The phone page: one column, 16px gutters, large enough to tap. Colors come from theme.css. */
-:root,
-body {
-  margin: 0;
-  background: var(--doc);
-  color: var(--ink);
-  -webkit-text-size-adjust: 100%;
-  overflow-wrap: anywhere;
-}
-button,
-a.btn {
-  min-height: 40px;
-}
-a.btn {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-  color: inherit;
-}
-
-.m-bar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: max(8px, env(safe-area-inset-top)) 16px 8px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-}
-.m-bar .seg {
-  height: 42px;
-}
-.m-bar .seg button {
-  min-height: 40px;
-  padding: 0 10px;
-  font-size: 14px;
-}
-.m-bar-age {
-  flex-basis: 100%;
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink3);
-}
-.m-bar-note {
-  flex-basis: 100%;
-  margin: 0;
-  font-size: 13px;
-  color: var(--err);
-}
-/* The list's bar: the search field over a line that says what is shown. */
-.m-bar.m-find {
-  display: block;
-  padding: max(10px, env(safe-area-inset-top)) 12px 6px;
-  background: var(--doc);
-}
-.m-find .m-bar-note {
-  margin: 4px 4px 0;
-}
-/* The search bar: one rounded field with the filter at its end. */
-.m-search {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 4px 2px 14px;
-  border: 1px solid var(--line2);
-  border-radius: 999px;
-  background: var(--raise);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
-  color: var(--ink3);
-}
-.m-search input {
-  flex: 1;
-  min-width: 0;
-  height: 40px;
-  margin-left: 6px;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--ink);
-  font-size: 16px;
-}
-.m-search input::-webkit-search-cancel-button {
-  display: none;
-}
-.m-search .ico {
-  width: 18px;
-  height: 18px;
-}
-.m-icon {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--ink);
-}
-.m-badge {
-  position: absolute;
-  top: 3px;
-  right: 1px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  box-sizing: border-box;
-  border-radius: 8px;
-  background: var(--acc);
-  color: var(--doc);
-  font-size: 11px;
-  line-height: 16px;
-}
-.m-view {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-}
-.m-find .m-bar-age {
-  flex: none;
-  margin: 0;
-}
-.m-view-what {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  padding: 0 4px;
-  color: var(--ink2);
-  font-size: 13px;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The filter sheet comes up from the bottom. */
-dialog.m-sheet {
-  position: fixed;
-  inset: auto 0 0;
-  width: 100%;
-  max-width: 100%;
-  height: 90dvh;
-  max-height: 90dvh;
-  margin: 0;
-  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
-  box-sizing: border-box;
-  border: 0;
-  border-radius: 16px 16px 0 0;
-  background: var(--doc);
-  color: var(--ink);
-}
-dialog.m-sheet[open] {
-  display: flex;
-  flex-direction: column;
-}
-dialog.m-sheet::backdrop {
-  background: rgb(0 0 0 / 0.4);
-}
-.m-sheet header,
-.m-sheet footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-}
-.m-sheet header {
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-}
-.m-sheet header h2 {
-  margin: 0;
-  font-size: 17px;
-}
-.m-sheet footer {
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line);
-}
-.m-sheet footer .btn {
-  flex: 1;
-  justify-content: center;
-  height: 44px;
-  font-size: 15px;
-}
-.m-sheet-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0 16px 16px;
-}
-.m-sheet h3 {
-  margin: 18px 0 8px;
-  font-size: 14px;
-  color: var(--ink2);
-}
-.m-sheet .seg {
-  height: 36px;
-  margin-bottom: 8px;
-}
-.m-sheet .seg > button {
-  height: 34px;
-  padding: 0 12px;
-  font-size: 13px;
-}
-.m-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.m-sheet-find {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 40px;
-  margin-bottom: 8px;
-  font-size: 16px;
-}
-.m-chip {
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--line2);
-  border-radius: 20px;
-  background: var(--raise);
-  color: var(--ink);
-  font-size: 14px;
-}
-.m-chip .n {
-  margin-left: 6px;
-  font-size: 12px;
-  color: var(--ink3);
-}
-.m-chip[aria-pressed="true"] {
-  border-color: var(--acc);
-  background: var(--acc-soft);
-  color: var(--acc-ink);
-  font-weight: 600;
-}
-.m-chip[aria-pressed="true"] .n {
-  color: var(--acc-ink2);
-}
-.m-chip.more {
-  border-style: dashed;
-  color: var(--ink2);
-}
-.m-share {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-/* The article's ⋯ stays at the end of the first line; the mixed share wraps under it. */
-.m-bar > .m-icon {
-  order: 1;
-  margin-left: auto;
-}
-.m-bar > .m-share {
-  order: 2;
-}
-
-.m-empty {
-  padding: 48px 16px;
-  text-align: center;
-  color: var(--ink2);
-}
-.m-paste {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  max-width: 480px;
-  margin: 24px auto 0;
-}
-.m-paste .input {
-  flex: 1;
-  min-width: 0;
-  min-height: 40px;
-  box-sizing: border-box;
-  font-size: 16px;
-}
-.m-paste p {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--err);
-  font-size: 14px;
-}
-.m-paste .m-scan-start {
-  flex-basis: 100%;
-  justify-content: center;
-  height: 44px;
-  font-size: 15px;
-}
-.m-scan {
-  flex-basis: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.m-scan video {
-  width: 100%;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: 8px;
-  background: #000;
-}
-.m-scan .btn {
-  justify-content: center;
-}
-/* Under the bar's ⋯, which stays at the top of the screen; above the bar where it is no popover (top layer). */
-.m-menu {
-  position: fixed;
-  z-index: 3;
-  inset: auto;
-  top: 58px;
-  right: 12px;
-  min-width: 220px;
-  margin: 0;
-  padding: 4px;
-  border: 1px solid var(--line2);
-  border-radius: 10px;
-  background: var(--raise);
-  color: var(--ink);
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
-}
-.m-menu button {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font-size: 15px;
-  text-align: left;
-}
-.m-menu button:active {
-  background: var(--hover);
-}
-.m-menu button.danger {
-  color: var(--err);
-}
-/* Without popovers the browser's own rule that hides a closed one is not there either. */
-@supports not selector(:popover-open) {
-  .m-menu:not(.open) {
-    display: none;
+/* The phone page: one column, 16px gutters, large enough to tap. Tokens come from ../tokens.css. */
+@layer reset {
+  * {
+    box-sizing: border-box;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
   }
 }
-.m-none,
-.m-note {
-  color: var(--ink3);
-  font-size: 14px;
-}
-.m-word {
-  pointer-events: none;
-}
-.m-word > * {
-  pointer-events: auto;
+
+@layer base {
+  :root {
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    font-variant-ligatures: none;
+  }
+  button,
+  select,
+  summary,
+  [role="tab"],
+  input[type="checkbox"],
+  input[type="radio"] {
+    cursor: pointer;
+  }
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed !important;
+  }
+  a {
+    color: var(--acc);
+  }
+  code {
+    font-family: var(--mono);
+  }
+  :focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 1px;
+  }
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline-offset: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition: none !important;
+    }
+  }
 }
 
-.m-list {
-  padding: 12px 16px calc(72px + env(safe-area-inset-bottom));
-}
-.m-list .input {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 40px;
-  font-size: 16px;
-}
-.m-list ul {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-}
-.m-list li {
-  border-bottom: 1px solid var(--line3);
-}
-.m-list li a {
-  display: block;
-  padding: 12px 0;
-  color: inherit;
-  text-decoration: none;
-}
-.m-title {
-  display: block;
-  font-size: 16px;
-  line-height: 1.5;
-  color: var(--ink3);
-}
-.m-list a.unread .m-title {
-  color: var(--ink);
-  font-weight: 600;
-}
-.m-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--ink3);
-}
-.m-site {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-}
-.m-meta .imp {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 4px;
-  font: 600 11px var(--mono);
-  background: var(--acc-soft);
-  color: var(--acc-ink);
-}
-.m-meta .imp.s5 {
-  background: var(--acc);
-  color: var(--raise);
-}
-.m-tags {
-  display: block;
-  margin-top: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 12px var(--mono);
-  color: var(--ink3);
-}
-.m-meta a {
-  color: inherit;
-}
-.m-fav {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-right: 6px;
-  border-radius: 2px;
-}
-.m-save {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-.m-save .input {
-  flex: 1;
-  min-width: 0;
-}
-.m-word {
-  position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  z-index: 3;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: center;
-  font-size: 14px;
-}
-.m-word .btn {
-  height: 44px;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.m-word-taken {
-  padding: 8px 12px;
-  background: var(--raise);
-  border: 1px solid var(--line2);
-  border-radius: 6px;
-  color: var(--ink);
-}
-.m-toast p {
-  margin: 0;
-}
-.m-toast {
-  position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: 72px;
-  z-index: 4;
-  margin: 0;
-  padding: 10px 12px;
-  background: var(--err-soft);
-  color: var(--err-ink);
-  border-radius: 6px;
-  font-size: 14px;
-}
-.m-more {
-  width: 100%;
-  margin-top: 12px;
+@layer ui {
+  .ico {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .ico.sm {
+    width: 12px;
+    height: 12px;
+  }
+  .ico.md {
+    width: 13px;
+    height: 13px;
+  }
+  .seg {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    flex: none;
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    background: var(--raise);
+    overflow: hidden;
+  }
+  .seg > button {
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    font-size: 12px;
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+  .seg > button:hover:not(:disabled):not(.on) {
+    background: var(--hover);
+  }
+  .seg > .on {
+    background: var(--ink);
+    color: var(--on-ink);
+  }
+  .seg > button:disabled {
+    color: var(--check);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    background: var(--raise);
+    font-size: 12px;
+    color: var(--ink);
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: var(--chip-hover);
+  }
+  .btn:disabled {
+    opacity: 0.55;
+  }
+  .btn.pri {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--on-ink);
+  }
+  .btn.on {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--on-ink);
+  }
+  .input {
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    background: var(--raise);
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .input::placeholder,
+  textarea::placeholder {
+    color: var(--ink3);
+  }
+  .bd {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .bd.err {
+    background: var(--err-soft);
+    color: var(--err);
+  }
+  .bd.run {
+    background: var(--acc-soft);
+    color: var(--acc-ink);
+  }
+  .bd.warn {
+    background: var(--tr-soft);
+    color: var(--tr-ink);
+  }
+  mark {
+    background: var(--mark);
+    color: inherit;
+    border-radius: 2px;
+    padding: 0 1px;
+  }
 }
 
-.m-article {
-  padding: 12px 16px 64px;
-  font-size: 17px;
-  line-height: 1.8;
-  color: var(--prose-ink);
+@layer utilities {
+  .vh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .mono {
+    font-family: var(--mono);
+  }
+  .muted {
+    color: var(--ink3);
+  }
+  .error-text {
+    color: var(--err);
+  }
 }
-.m-article h1 {
-  margin: 8px 0 4px;
-  font-size: 22px;
-  line-height: 1.4;
-}
-.m-summary {
-  margin: 12px 0;
-  padding: 8px 12px;
-  background: var(--panel);
-  border-radius: 6px;
-  font-size: 15px;
-}
-.m-summary p {
-  margin: 8px 0 0;
-  white-space: pre-wrap;
-}
-/* Paged: the text runs in columns a screen wide, side by side, in a scroller that snaps to each page. A column and its
+
+@layer features {
+  :root,
+  body {
+    margin: 0;
+    background: var(--doc);
+    color: var(--ink);
+    -webkit-text-size-adjust: 100%;
+    overflow-wrap: anywhere;
+  }
+  button,
+  a.btn {
+    min-height: 40px;
+  }
+  a.btn {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+    color: inherit;
+  }
+
+  .m-bar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) 16px 8px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .m-bar .seg {
+    height: 42px;
+  }
+  .m-bar .seg button {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  .m-bar-age {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink3);
+  }
+  .m-bar-note {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 13px;
+    color: var(--err);
+  }
+  /* The list's bar: the search field over a line that says what is shown. */
+  .m-bar.m-find {
+    display: block;
+    padding: max(10px, env(safe-area-inset-top)) 12px 6px;
+    background: var(--doc);
+  }
+  .m-find .m-bar-note {
+    margin: 4px 4px 0;
+  }
+  /* The search bar: one rounded field with the filter at its end. */
+  .m-search {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 4px 2px 14px;
+    border: 1px solid var(--line2);
+    border-radius: 999px;
+    background: var(--raise);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
+    color: var(--ink3);
+  }
+  .m-search input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    margin-left: 6px;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--ink);
+    font-size: 16px;
+  }
+  .m-search input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .m-search .ico {
+    width: 18px;
+    height: 18px;
+  }
+  .m-icon {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink);
+  }
+  .m-badge {
+    position: absolute;
+    top: 3px;
+    right: 1px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: var(--acc);
+    color: var(--doc);
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .m-view {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .m-find .m-bar-age {
+    flex: none;
+    margin: 0;
+  }
+  .m-view-what {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0 4px;
+    color: var(--ink2);
+    font-size: 13px;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The filter sheet comes up from the bottom. */
+  dialog.m-sheet {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    height: 90dvh;
+    max-height: 90dvh;
+    margin: 0;
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    box-sizing: border-box;
+    border: 0;
+    border-radius: 16px 16px 0 0;
+    background: var(--doc);
+    color: var(--ink);
+  }
+  dialog.m-sheet[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  dialog.m-sheet::backdrop {
+    background: rgb(0 0 0 / 0.4);
+  }
+  .m-sheet header,
+  .m-sheet footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+  }
+  .m-sheet header {
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+  }
+  .m-sheet header h2 {
+    margin: 0;
+    font-size: 17px;
+  }
+  .m-sheet footer {
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .m-sheet footer .btn {
+    flex: 1;
+    justify-content: center;
+    height: 44px;
+    font-size: 15px;
+  }
+  .m-sheet-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 16px 16px;
+  }
+  .m-sheet h3 {
+    margin: 18px 0 8px;
+    font-size: 14px;
+    color: var(--ink2);
+  }
+  .m-sheet .seg {
+    height: 36px;
+    margin-bottom: 8px;
+  }
+  .m-sheet .seg > button {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .m-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .m-sheet-find {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 40px;
+    margin-bottom: 8px;
+    font-size: 16px;
+  }
+  .m-chip {
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--line2);
+    border-radius: 20px;
+    background: var(--raise);
+    color: var(--ink);
+    font-size: 14px;
+  }
+  .m-chip .n {
+    margin-left: 6px;
+    font-size: 12px;
+    color: var(--ink3);
+  }
+  .m-chip[aria-pressed="true"] {
+    border-color: var(--acc);
+    background: var(--acc-soft);
+    color: var(--acc-ink);
+    font-weight: 600;
+  }
+  .m-chip[aria-pressed="true"] .n {
+    color: var(--acc-ink2);
+  }
+  .m-chip.more {
+    border-style: dashed;
+    color: var(--ink2);
+  }
+  .m-share {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  /* The article's ⋯ stays at the end of the first line; the mixed share wraps under it. */
+  .m-bar > .m-icon {
+    order: 1;
+    margin-left: auto;
+  }
+  .m-bar > .m-share {
+    order: 2;
+  }
+
+  .m-empty {
+    padding: 48px 16px;
+    text-align: center;
+    color: var(--ink2);
+  }
+  .m-paste {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    max-width: 480px;
+    margin: 24px auto 0;
+  }
+  .m-paste .input {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+    box-sizing: border-box;
+    font-size: 16px;
+  }
+  .m-paste p {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--err);
+    font-size: 14px;
+  }
+  .m-paste .m-scan-start {
+    flex-basis: 100%;
+    justify-content: center;
+    height: 44px;
+    font-size: 15px;
+  }
+  .m-scan {
+    flex-basis: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .m-scan video {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 8px;
+    background: #000;
+  }
+  .m-scan .btn {
+    justify-content: center;
+  }
+  /* Under the bar's ⋯, which stays at the top of the screen; above the bar where it is no popover (top layer). */
+  .m-menu {
+    position: fixed;
+    z-index: 3;
+    inset: auto;
+    top: 58px;
+    right: 12px;
+    min-width: 220px;
+    margin: 0;
+    padding: 4px;
+    border: 1px solid var(--line2);
+    border-radius: 10px;
+    background: var(--raise);
+    color: var(--ink);
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  }
+  .m-menu button {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font-size: 15px;
+    text-align: left;
+  }
+  .m-menu button:active {
+    background: var(--hover);
+  }
+  .m-menu button.danger {
+    color: var(--err);
+  }
+  /* Without popovers the browser's own rule that hides a closed one is not there either. */
+  @supports not selector(:popover-open) {
+    .m-menu:not(.open) {
+      display: none;
+    }
+  }
+  .m-none,
+  .m-note {
+    color: var(--ink3);
+    font-size: 14px;
+  }
+  .m-word {
+    pointer-events: none;
+  }
+  .m-word > * {
+    pointer-events: auto;
+  }
+
+  .m-list {
+    padding: 12px 16px calc(72px + env(safe-area-inset-bottom));
+  }
+  .m-list .input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 40px;
+    font-size: 16px;
+  }
+  .m-list ul {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+  }
+  .m-list li {
+    border-bottom: 1px solid var(--line3);
+  }
+  .m-list li a {
+    display: block;
+    padding: 12px 0;
+    color: inherit;
+    text-decoration: none;
+  }
+  .m-title {
+    display: block;
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--ink3);
+  }
+  .m-list a.unread .m-title {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .m-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--ink3);
+  }
+  .m-site {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .m-meta .imp {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 4px;
+    font: 600 11px var(--mono);
+    background: var(--acc-soft);
+    color: var(--acc-ink);
+  }
+  .m-meta .imp.s5 {
+    background: var(--acc);
+    color: var(--raise);
+  }
+  .m-tags {
+    display: block;
+    margin-top: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 12px var(--mono);
+    color: var(--ink3);
+  }
+  .m-meta a {
+    color: inherit;
+  }
+  .m-fav {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-right: 6px;
+    border-radius: 2px;
+  }
+  .m-save {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .m-save .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .m-word {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    z-index: 3;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    font-size: 14px;
+  }
+  .m-word .btn {
+    height: 44px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .m-word-taken {
+    padding: 8px 12px;
+    background: var(--raise);
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    color: var(--ink);
+  }
+  .m-toast p {
+    margin: 0;
+  }
+  .m-toast {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: 72px;
+    z-index: 4;
+    margin: 0;
+    padding: 10px 12px;
+    background: var(--err-soft);
+    color: var(--err-ink);
+    border-radius: 6px;
+    font-size: 14px;
+  }
+  .m-more {
+    width: 100%;
+    margin-top: 12px;
+  }
+
+  .m-article {
+    padding: 12px 16px 64px;
+    font-size: 17px;
+    line-height: 1.8;
+    color: var(--prose-ink);
+  }
+  .m-article h1 {
+    margin: 8px 0 4px;
+    font-size: 22px;
+    line-height: 1.4;
+  }
+  .m-summary {
+    margin: 12px 0;
+    padding: 8px 12px;
+    background: var(--panel);
+    border-radius: 6px;
+    font-size: 15px;
+  }
+  .m-summary p {
+    margin: 8px 0 0;
+    white-space: pre-wrap;
+  }
+  /* Paged: the text runs in columns a screen wide, side by side, in a scroller that snaps to each page. A column and its
    gap are the scroller's width, so the gap is the two side paddings. */
-.m-paged {
-  --pl: max(16px, env(safe-area-inset-left));
-  --pr: max(16px, env(safe-area-inset-right));
-  --pt: max(12px, env(safe-area-inset-top));
-  --pb: calc(24px + env(safe-area-inset-bottom));
-  --page: calc(100dvh - var(--pt) - var(--pb));
-  position: relative;
-  box-sizing: border-box;
-  height: 100dvh;
-  padding: var(--pt) var(--pr) var(--pb) var(--pl);
-  columns: 1;
-  column-gap: calc(var(--pl) + var(--pr));
-  overflow: auto hidden;
-  overflow-anchor: none;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-}
-.m-paged::-webkit-scrollbar {
-  display: none;
-}
-/* A flick down hides the bars: on a page that does not scroll, Chrome on Android would take it to reload the page. */
-html:has(.m-paged) {
-  overscroll-behavior-y: none;
-}
-/* Out of the columns' flow: below a last block that ends on a page's last line, even an empty box would begin a page of its own.
+  .m-paged {
+    --pl: max(16px, env(safe-area-inset-left));
+    --pr: max(16px, env(safe-area-inset-right));
+    --pt: max(12px, env(safe-area-inset-top));
+    --pb: calc(24px + env(safe-area-inset-bottom));
+    --page: calc(100dvh - var(--pt) - var(--pb));
+    position: relative;
+    box-sizing: border-box;
+    height: 100dvh;
+    padding: var(--pt) var(--pr) var(--pb) var(--pl);
+    columns: 1;
+    column-gap: calc(var(--pl) + var(--pr));
+    overflow: auto hidden;
+    overflow-anchor: none;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .m-paged::-webkit-scrollbar {
+    display: none;
+  }
+  /* A flick down hides the bars: on a page that does not scroll, Chrome on Android would take it to reload the page. */
+  html:has(.m-paged) {
+    overscroll-behavior-y: none;
+  }
+  /* Out of the columns' flow: below a last block that ends on a page's last line, even an empty box would begin a page of its own.
    One positioned box for all markers: each one positioned by the columns' own box made a change of layout slower, seconds in a book. */
-.m-paged .m-pages {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 1px;
-}
-.m-pages > i {
-  position: absolute;
-  top: 0;
-  width: 1px;
-  height: 1px;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
-}
-/* A scroller in a column cannot be split over pages: code wraps instead, and a table or an image is at most a page high. */
-.m-paged .blk .code {
-  white-space: pre-wrap;
-  overflow: visible;
-  overflow-wrap: anywhere;
-}
-.m-paged .blk .table-wrap {
-  max-height: var(--page);
-  overflow: auto;
-  break-inside: avoid;
-}
-.m-paged .blk .image img {
-  max-height: var(--page);
-  object-fit: contain;
-}
-.m-paged .blk.image {
-  break-inside: avoid;
-}
-.m-paged .blk.heading {
-  break-after: avoid;
-}
-/* Over the page, so that showing it does not move the text. */
-.m-bar.m-over {
-  position: fixed;
-  left: 0;
-  right: 0;
-  padding-top: max(8px, env(safe-area-inset-top));
-}
-.m-bar[hidden] {
-  display: none;
-}
-/* Paged, the page shown sits in the padding below the text, and a tap on it shows the bars; the bottom one turns to any page. */
-/* min-height: the rule for every button would make it 40px, over the text's last line. */
-.m-folio {
-  position: fixed;
-  left: 50%;
-  bottom: env(safe-area-inset-bottom);
-  z-index: 2;
-  min-width: 120px;
-  height: 24px;
-  min-height: 0;
-  padding: 0 12px;
-  transform: translateX(-50%);
-  border: 0;
-  background: transparent;
-  color: var(--ink3);
-  font-size: 11px;
-}
-.m-seek {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px max(10px, env(safe-area-inset-bottom));
-  background: var(--panel);
-  border-top: 1px solid var(--line);
-  font-size: 13px;
-  color: var(--ink3);
-}
-.m-seek input {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-}
-/* Above the bottom bar: its padding, slider and border, and the home indicator's inset. */
-.m-seek ~ .m-word {
-  bottom: calc(51px + max(10px, env(safe-area-inset-bottom)) + 8px);
-}
+  .m-paged .m-pages {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 1px;
+  }
+  .m-pages > i {
+    position: absolute;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  /* A scroller in a column cannot be split over pages: code wraps instead, and a table or an image is at most a page high. */
+  .m-paged .blk .code {
+    white-space: pre-wrap;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+  .m-paged .blk .table-wrap {
+    max-height: var(--page);
+    overflow: auto;
+    break-inside: avoid;
+  }
+  .m-paged .blk .image img {
+    max-height: var(--page);
+    object-fit: contain;
+  }
+  .m-paged .blk.image {
+    break-inside: avoid;
+  }
+  .m-paged .blk.heading {
+    break-after: avoid;
+  }
+  /* Over the page, so that showing it does not move the text. */
+  .m-bar.m-over {
+    position: fixed;
+    left: 0;
+    right: 0;
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+  .m-bar[hidden] {
+    display: none;
+  }
+  /* Paged, the page shown sits in the padding below the text, and a tap on it shows the bars; the bottom one turns to any page. */
+  /* min-height: the rule for every button would make it 40px, over the text's last line. */
+  .m-folio {
+    position: fixed;
+    left: 50%;
+    bottom: env(safe-area-inset-bottom);
+    z-index: 2;
+    min-width: 120px;
+    height: 24px;
+    min-height: 0;
+    padding: 0 12px;
+    transform: translateX(-50%);
+    border: 0;
+    background: transparent;
+    color: var(--ink3);
+    font-size: 11px;
+  }
+  .m-seek {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--ink3);
+  }
+  .m-seek input {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+  }
+  /* Above the bottom bar: its padding, slider and border, and the home indicator's inset. */
+  .m-seek ~ .m-word {
+    bottom: calc(51px + max(10px, env(safe-area-inset-bottom)) + 8px);
+  }
 
-.blk {
-  margin: 0 0 14px;
-}
-.blk p,
-.blk blockquote,
-.blk h2,
-.blk h3,
-.blk h4,
-.blk h5,
-.blk h6,
-.blk figure {
-  margin: 0;
-}
-.blk h2 {
-  font-size: 20px;
-  line-height: 1.4;
-  margin-top: 20px;
-}
-.blk h3 {
-  font-size: 18px;
-  line-height: 1.45;
-  margin-top: 12px;
-}
-.blk h4,
-.blk h5,
-.blk h6 {
-  font-size: 17px;
-}
-.blk a {
-  color: var(--acc);
-}
-.blk code {
-  font-family: var(--mono);
-  font-size: 0.85em;
-  background: var(--code-bg);
-  padding: 0.1em 0.3em;
-  border-radius: 4px;
-}
-.blk .code {
-  margin: 0;
-  padding: 12px;
-  border-radius: 6px;
-  background: var(--code-bg);
-  color: var(--code-ink);
-  font: 13px/1.6 var(--mono);
-  white-space: pre;
-  overflow-x: auto;
-  overflow-wrap: normal;
-}
-.blk .code code {
-  background: none;
-  padding: 0;
-  font-size: inherit;
-}
-.blk blockquote {
-  padding-left: 1em;
-  border-left: 3px solid var(--line2);
-  color: var(--prose-dim);
-}
-.blk .li {
-  display: flex;
-  gap: 0.5em;
-}
-.blk .marker {
-  min-width: 1.2em;
-  text-align: right;
-  color: var(--ink3);
-}
-.blk .table-wrap {
-  overflow-x: auto;
-}
-.blk table {
-  border-collapse: collapse;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.blk td {
-  padding: 4px 8px;
-  border: 1px solid var(--line2);
-  vertical-align: top;
-  overflow-wrap: normal;
-}
-.blk .caption {
-  font-size: 14px;
-  color: var(--ink3);
-  text-align: center;
-}
-.blk .image {
-  font-size: 14px;
-}
-.blk .image img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 0 auto;
-  border-radius: 4px;
-}
-.sent.tr {
-  text-decoration: underline dotted var(--tr-dot);
-  text-underline-offset: 4px;
-}
+  .blk {
+    margin: 0 0 14px;
+  }
+  .blk p,
+  .blk blockquote,
+  .blk h2,
+  .blk h3,
+  .blk h4,
+  .blk h5,
+  .blk h6,
+  .blk figure {
+    margin: 0;
+  }
+  .blk h2 {
+    font-size: 20px;
+    line-height: 1.4;
+    margin-top: 20px;
+  }
+  .blk h3 {
+    font-size: 18px;
+    line-height: 1.45;
+    margin-top: 12px;
+  }
+  .blk h4,
+  .blk h5,
+  .blk h6 {
+    font-size: 17px;
+  }
+  .blk a {
+    color: var(--acc);
+  }
+  .blk code {
+    font-family: var(--mono);
+    font-size: 0.85em;
+    background: var(--code-bg);
+    padding: 0.1em 0.3em;
+    border-radius: 4px;
+  }
+  .blk .code {
+    margin: 0;
+    padding: 12px;
+    border-radius: 6px;
+    background: var(--code-bg);
+    color: var(--code-ink);
+    font: 13px/1.6 var(--mono);
+    white-space: pre;
+    overflow-x: auto;
+    overflow-wrap: normal;
+  }
+  .blk .code code {
+    background: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .blk blockquote {
+    padding-left: 1em;
+    border-left: 3px solid var(--line2);
+    color: var(--prose-dim);
+  }
+  .blk .li {
+    display: flex;
+    gap: 0.5em;
+  }
+  .blk .marker {
+    min-width: 1.2em;
+    text-align: right;
+    color: var(--ink3);
+  }
+  .blk .table-wrap {
+    overflow-x: auto;
+  }
+  .blk table {
+    border-collapse: collapse;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .blk td {
+    padding: 4px 8px;
+    border: 1px solid var(--line2);
+    vertical-align: top;
+    overflow-wrap: normal;
+  }
+  .blk .caption {
+    font-size: 14px;
+    color: var(--ink3);
+    text-align: center;
+  }
+  .blk .image {
+    font-size: 14px;
+  }
+  .blk .image img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
+    border-radius: 4px;
+  }
+  .sent.tr {
+    text-decoration: underline dotted var(--tr-dot);
+    text-underline-offset: 4px;
+  }
 
-::highlight(sticky) {
-  text-decoration: underline 2px var(--acc-ink2);
-  text-underline-offset: 3px;
-}
-.m-sticky {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line3);
-}
-.m-sticky-kind {
-  font-size: 12px;
-  color: var(--ink3);
-}
-.m-sticky blockquote {
-  margin: 6px 0;
-  padding-left: 10px;
-  border-left: 3px solid var(--acc-ink2);
-  color: var(--ink2);
-  white-space: pre-wrap;
-}
-.m-sticky-q {
-  margin: 10px 0 4px;
-  font-weight: 600;
-  white-space: pre-wrap;
-}
-.m-sticky-a {
-  margin: 4px 0;
-  line-height: 1.7;
-  white-space: pre-wrap;
-}
-.m-ask-row,
-.m-ask-form {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-.m-ask-form {
-  flex-direction: column;
-  align-items: flex-end;
-}
-.m-ask-form .input {
-  box-sizing: border-box;
-  width: 100%;
-  font-size: 16px;
-}
-.m-chat-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.m-chat {
-  padding: 0 16px 24px;
-}
-.m-chat .m-sticky-a a {
-  display: inline-block;
-  min-width: 32px;
-  margin: 2px;
-  padding: 2px 8px;
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: var(--acc-soft);
-  color: var(--acc-ink);
-  line-height: 24px;
-  text-align: center;
-  text-decoration: none;
-}
-.m-threads {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.m-threads button {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 100%;
-  padding: 12px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line3);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-.m-threads button.on {
-  font-weight: 600;
-}
-/* viewport-fit=cover lets the page run under a landscape notch. */
-.m-bar,
-.m-list,
-.m-article,
-.m-chat {
-  padding-left: max(16px, env(safe-area-inset-left));
-  padding-right: max(16px, env(safe-area-inset-right));
-}
-.m-bar.m-find {
-  padding-left: max(12px, env(safe-area-inset-left));
-  padding-right: max(12px, env(safe-area-inset-right));
-}
+  ::highlight(sticky) {
+    text-decoration: underline 2px var(--acc-ink2);
+    text-underline-offset: 3px;
+  }
+  .m-sticky {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line3);
+  }
+  .m-sticky-kind {
+    font-size: 12px;
+    color: var(--ink3);
+  }
+  .m-sticky blockquote {
+    margin: 6px 0;
+    padding-left: 10px;
+    border-left: 3px solid var(--acc-ink2);
+    color: var(--ink2);
+    white-space: pre-wrap;
+  }
+  .m-sticky-q {
+    margin: 10px 0 4px;
+    font-weight: 600;
+    white-space: pre-wrap;
+  }
+  .m-sticky-a {
+    margin: 4px 0;
+    line-height: 1.7;
+    white-space: pre-wrap;
+  }
+  .m-ask-row,
+  .m-ask-form {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .m-ask-form {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .m-ask-form .input {
+    box-sizing: border-box;
+    width: 100%;
+    font-size: 16px;
+  }
+  .m-chat-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-size: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .m-chat {
+    padding: 0 16px 24px;
+  }
+  .m-chat .m-sticky-a a {
+    display: inline-block;
+    min-width: 32px;
+    margin: 2px;
+    padding: 2px 8px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: var(--acc-soft);
+    color: var(--acc-ink);
+    line-height: 24px;
+    text-align: center;
+    text-decoration: none;
+  }
+  .m-threads {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .m-threads button {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 12px 0;
+    border: 0;
+    border-bottom: 1px solid var(--line3);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+  .m-threads button.on {
+    font-weight: 600;
+  }
+  /* viewport-fit=cover lets the page run under a landscape notch. */
+  .m-bar,
+  .m-list,
+  .m-article,
+  .m-chat {
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+  }
+  .m-bar.m-find {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
 
-/* The article's controls: 学習 after the reading choices. */
-.m-learn {
-  position: relative;
-  order: 2;
-}
-.m-learn .m-badge {
-  top: -4px;
-  right: -6px;
-}
-.m-share .btn[aria-pressed="true"] {
-  border-color: var(--acc);
-  background: var(--acc-soft);
-  color: var(--acc-ink);
-}
-/* 対訳 on a phone: the translation under its original. */
-.blk.bi {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.bi-tr {
-  padding-left: 12px;
-  border-left: 2px solid var(--line2);
-  color: var(--prose-dim);
-  font-size: 0.94em;
-}
+  /* The article's controls: 学習 after the reading choices. */
+  .m-learn {
+    position: relative;
+    order: 2;
+  }
+  .m-learn .m-badge {
+    top: -4px;
+    right: -6px;
+  }
+  .m-share .btn[aria-pressed="true"] {
+    border-color: var(--acc);
+    background: var(--acc-soft);
+    color: var(--acc-ink);
+  }
+  /* 対訳 on a phone: the translation under its original. */
+  .blk.bi {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .bi-tr {
+    padding-left: 12px;
+    border-left: 2px solid var(--line2);
+    color: var(--prose-dim);
+    font-size: 0.94em;
+  }
 
-/* The list's three lists, at the bottom. */
-.m-tabs {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 2;
-  display: flex;
-  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  background: var(--panel);
-  border-top: 1px solid var(--line);
-}
-.m-tabs button {
-  flex: 1;
-  min-height: 52px;
-  border: 0;
-  background: transparent;
-  color: var(--ink2);
-  font-size: 14px;
-}
-.m-tabs button[aria-pressed="true"] {
-  color: var(--acc-ink);
-  font-weight: 600;
-  box-shadow: inset 0 2px 0 var(--acc);
-}
-.m-tabs .m-badge {
-  position: static;
-  display: inline-block;
-  margin-left: 4px;
-  vertical-align: 1px;
-}
-/* A row pulled across shows what letting go does under it. */
-.m-row {
-  position: relative;
-  overflow: hidden;
-  touch-action: pan-y;
-}
-.m-row-body {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  background: var(--doc);
-}
-.m-row-body > a {
-  flex: 1;
-  min-width: 0;
-}
-.m-row-body > .m-icon {
-  flex: none;
-  margin-top: 8px;
-  color: var(--ink3);
-}
-.m-swipe {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 16px;
-  background: var(--panel);
-  color: var(--ink2);
-  font-size: 14px;
-  font-weight: 600;
-}
-.m-swipe.l {
-  justify-content: flex-end;
-}
-.m-swipe.go {
-  background: var(--acc-soft);
-  color: var(--acc-ink);
-}
-.m-sum {
-  display: block;
-  margin-top: 2px;
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ink2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.m-resume .m-row-body {
-  background: var(--acc-soft);
-}
-.m-resume-label {
-  display: inline-block;
-  margin-bottom: 2px;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--acc);
-  color: var(--raise);
-  font-size: 11px;
-}
-.m-site-row {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  padding: 12px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line3);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-.m-site-row .m-title {
-  color: var(--ink);
-  font-weight: 600;
-}
-.m-wide {
-  width: 100%;
-  justify-content: center;
-  margin-top: 8px;
-}
+  /* The list's three lists, at the bottom. */
+  .m-tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+  }
+  .m-tabs button {
+    flex: 1;
+    min-height: 52px;
+    border: 0;
+    background: transparent;
+    color: var(--ink2);
+    font-size: 14px;
+  }
+  .m-tabs button[aria-pressed="true"] {
+    color: var(--acc-ink);
+    font-weight: 600;
+    box-shadow: inset 0 2px 0 var(--acc);
+  }
+  .m-tabs .m-badge {
+    position: static;
+    display: inline-block;
+    margin-left: 4px;
+    vertical-align: 1px;
+  }
+  /* A row pulled across shows what letting go does under it. */
+  .m-row {
+    position: relative;
+    overflow: hidden;
+    touch-action: pan-y;
+  }
+  .m-row-body {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    background: var(--doc);
+  }
+  .m-row-body > a {
+    flex: 1;
+    min-width: 0;
+  }
+  .m-row-body > .m-icon {
+    flex: none;
+    margin-top: 8px;
+    color: var(--ink3);
+  }
+  .m-swipe {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    background: var(--panel);
+    color: var(--ink2);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .m-swipe.l {
+    justify-content: flex-end;
+  }
+  .m-swipe.go {
+    background: var(--acc-soft);
+    color: var(--acc-ink);
+  }
+  .m-sum {
+    display: block;
+    margin-top: 2px;
+    overflow: hidden;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ink2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .m-resume .m-row-body {
+    background: var(--acc-soft);
+  }
+  .m-resume-label {
+    display: inline-block;
+    margin-bottom: 2px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--acc);
+    color: var(--raise);
+    font-size: 11px;
+  }
+  .m-site-row {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 12px 0;
+    border: 0;
+    border-bottom: 1px solid var(--line3);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+  .m-site-row .m-title {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .m-wide {
+    width: 100%;
+    justify-content: center;
+    margin-top: 8px;
+  }
 
-/* The learning sheet's cards and the reader's notes. */
-.m-card {
-  margin: 8px 0;
-  padding: 12px;
-  border: 1px solid var(--line2);
-  border-radius: 10px;
-  background: var(--raise);
-}
-.m-card-term {
-  margin: 0 0 8px;
-  font-size: 18px;
-  font-weight: 600;
-}
-.m-card-acts {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-}
-.m-card-acts .btn {
-  flex: 1;
-  justify-content: center;
-}
-.m-concept {
-  padding: 4px 0 8px;
-}
-.m-concept h3 {
-  margin: 12px 0 4px;
-  font-size: 16px;
-  color: var(--ink);
-}
-.m-concept h4 {
-  margin: 8px 0 2px;
-  font-size: 13px;
-  color: var(--ink3);
-}
-.m-concept-aliases {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink3);
-}
-.m-concept-text {
-  margin: 0;
-  line-height: 1.7;
-  white-space: pre-wrap;
+  /* The learning sheet's cards and the reader's notes. */
+  .m-card {
+    margin: 8px 0;
+    padding: 12px;
+    border: 1px solid var(--line2);
+    border-radius: 10px;
+    background: var(--raise);
+  }
+  .m-card-term {
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .m-card-acts {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .m-card-acts .btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .m-concept {
+    padding: 4px 0 8px;
+  }
+  .m-concept h3 {
+    margin: 12px 0 4px;
+    font-size: 16px;
+    color: var(--ink);
+  }
+  .m-concept h4 {
+    margin: 8px 0 2px;
+    font-size: 13px;
+    color: var(--ink3);
+  }
+  .m-concept-aliases {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink3);
+  }
+  .m-concept-text {
+    margin: 0;
+    line-height: 1.7;
+    white-space: pre-wrap;
+  }
 }

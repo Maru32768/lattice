@@ -14,15 +14,11 @@ import "../src/knowledge/knowledge.css";
 import "../src/reader/sidePanel.css";
 import "../src/reader/stickies.css";
 import { Icon } from "../src/ui/Icon.tsx";
-import { THEMES, type Theme } from "../src/reader/typography.ts";
+import { THEMES, setDocumentTheme, type Theme } from "../src/lib/theme.ts";
 
 const rawTheme = new URLSearchParams(location.search).get("theme") ?? "paper";
 const theme: Theme = (THEMES as readonly string[]).includes(rawTheme) ? (rawTheme as Theme) : "paper";
-if (theme === "system") {
-  delete document.documentElement.dataset.theme;
-} else {
-  document.documentElement.dataset.theme = theme;
-}
+setDocumentTheme(theme);
 
 const noop = () => {};
 

@@ -16,7 +16,9 @@ import { ja } from "./i18n/ja";
 import { guardDrops } from "./lib/files";
 import { errorFilter } from "./lib/uiErrors";
 import { DataProvider } from "./queries/provider";
+import { initTypography } from "./reader/typography";
 
+initTypography();
 guardDrops();
 
 // WebView2's console goes with the window: an error nothing caught (React reports its own render
