@@ -1,5 +1,5 @@
 import type { Sticky, StickyKind, StickyOrigin } from "../api";
-import { splitCitations } from "../chat/chat.ts";
+import { splitCitations } from "../lib/citations.ts";
 import { bestFits, fitOf, inWord, type QuoteContext } from "../vocab/vocab.ts";
 import type { T } from "../i18n/index.ts";
 

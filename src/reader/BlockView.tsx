@@ -1,7 +1,7 @@
 import { Fragment, createContext, memo, useContext } from "react";
 import type { Block, Inline } from "../api";
 import { onMiddle } from "../lib/middle";
-import { highlight } from "../search/search";
+import { highlight } from "../lib/highlight";
 import { markWords, type WordMarks } from "../vocab/vocab";
 import { useT } from "../i18n";
 import { type Piece, dropsGap, shownTranslation, splitBackticks } from "./mixed";

@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type { ArticleRow, ChatMessage, ChatThread, GroupRow, MobileAnswer } from "../bindings";
 import { useT } from "../i18n";
-import { splitCitations } from "../chat/chat";
+import { splitCitations } from "../lib/citations";
 import { relTime } from "../lib/time";
 import { ALL, chatScopeLabel } from "./chatScope";
 import {

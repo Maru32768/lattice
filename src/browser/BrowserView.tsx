@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { api, browser, isLocal, isPdfPage, type ArticleRow, type ArticleView, type Bounds, type Mutated, type OverlayLabels, type StudySiteRow } from "../api";
-import type { LanguageMode } from "../reader/mixed";
+import { api, browser, isLocal, isPdfPage, type ArticleRow, type ArticleView, type Bounds, type Mutated, type StudySiteRow } from "../api";
 import type { Id, PageTab } from "../layout/layout";
 import { tabHandles } from "../shell/handles";
 import { ArticleTools, LangSeg, ViewSeg, type DocActions } from "../reader/Reader";
@@ -14,11 +13,15 @@ import { useStickies } from "../reader/useStickies";
 import { Menu, pageDrawn, useCovered, type MenuItem } from "../ui/Popover";
 import { Icon } from "../ui/Icon";
 import { getEngine, homeOf, toNavigation } from "./engines";
-import { useT, type T } from "../i18n";
+import { useT } from "../i18n";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { NEW_SITE_PROFILE, samePage, siteToRegister } from "../library/studySites";
 import { useCommitMutation } from "../queries/provider";
 import { fireAndForget } from "../lib/fireAndForget";
+import { UrlBar } from "./UrlBar";
+import { FOLLOW_MS, OFF_PAGE_PANES, SHOW_SETTLE_MS, WARM_MS, boundsOf, overlayLabels, overlayOf, type PageLang } from "./webviewBounds";
+
+export { overlayLabels, overlayOf, type PageLang };
 
 /** The `seq` each tab's webview (by key) was last told to open: a tab shown again is not reloaded. */
 const opened = new Map<string, number>();
@@ -30,19 +33,6 @@ export const forgetOpened = (key: string) => void opened.delete(key);
  * two shows could reach the backend last and leave the page blank until the next resize.
  */
 const leaving = new Set<string>();
-/** A WebView2 shown again needs a moment to draw; the still under it stays until then. */
-const SHOW_SETTLE_MS = 150;
-/** How long the bounds are checked every frame after the placeholder appears or resizes (layout settling, fonts, banners). */
-const FOLLOW_MS = 600;
-/** How long a still captured ahead of an overlay (see `warm`) may stand in for the page. */
-const WARM_MS = 10_000;
-/** Panes whose popovers and menus stay inside the pane, off the page webview (the nav's open beside it). */
-const OFF_PAGE = new Set(["list", "chat"]);
-
-function boundsOf(el: HTMLElement | null): Bounds | null {
-  const r = el?.getBoundingClientRect();
-  return r ? { x: r.left, y: r.top, width: r.width, height: r.height } : null;
-}
 
 const PAGE_TABS: readonly CompanionTab[] = ["note", "summary", "learn", "stickies"];
 
@@ -50,99 +40,6 @@ const PAGE_TABS: readonly CompanionTab[] = ["note", "summary", "learn", "stickie
 function SavedTools(props: { tabId: Id; view: ArticleView; act: DocActions; companion: boolean; onCompanion: () => void; rerender?: MenuItem }) {
   const stickies = useStickies(props.view.article.id).saved.length > 0;
   return <ArticleTools {...props} page stickies={stickies} />;
-}
-
-export interface PageLang {
-  mode: LanguageMode;
-  percent: number;
-}
-
-/** The overlay's switch and ratio for a language choice: 原文 = off, 訳文 = 100 %. */
-export const overlayOf = (l: PageLang) => ({ enabled: l.mode !== "original", percent: l.mode === "translated" ? null : l.percent });
-
-/** The overlay's tooltip text in the display language. */
-export const overlayLabels = (t: T): OverlayLabels => ({
-  lang: t.lang,
-  original: t("reader.original"),
-  translated: t("reader.translated"),
-  flip: t("overlay.flip"),
-  translating: t("reader.translatingEllipsis"),
-  failed: t("overlay.failed"),
-  retry: t("overlay.retry"),
-  save_word: t("vocab.save"),
-  saved_word: t("vocab.savedShort"),
-  outline: t("browserView.outline"),
-  translate_page: t("browserView.translate"),
-  retranslate_page: t("browserView.retranslate"),
-  pdf_failed: t("browserView.pdfFailed"),
-  pdf_layout: t("browserView.pdfLayout"),
-  pdf_scroll: t("browserView.pdfScroll"),
-  pdf_single: t("browserView.pdfSingle"),
-  pdf_spread: t("browserView.pdfSpread"),
-  pdf_cover: t("browserView.pdfCover"),
-  pdf_spread_rtl: t("browserView.pdfSpreadRtl"),
-  pdf_cover_rtl: t("browserView.pdfCoverRtl"),
-  find: t("keys.docFind"),
-});
-
-/** https:// + host emphasized + the rest; a click (or `tabHandles.urlBar(tabId)?.focusAndSelect()`) edits it, with the whole URL selected. */
-function UrlBar({ tabId, url, onGo }: { tabId: Id; url: string; onGo: (input: string) => void }) {
-  const t = useT();
-  const [draft, setDraft] = useState<string | null>(null);
-  const startEdit = useEffectEvent(() => setDraft(url));
-  useEffect(
-    () =>
-      tabHandles.registerUrlBar(tabId, {
-        focusAndSelect: () => startEdit(),
-      }),
-    [tabId],
-  );
-  const input = useRef<HTMLInputElement>(null);
-  const editing = draft != null;
-  useEffect(() => {
-    if (editing) {
-      input.current?.select();
-    }
-  }, [editing]);
-  if (editing) {
-    return (
-      <input
-        ref={input}
-        className="url-pill"
-        value={draft}
-        autoFocus
-        spellCheck={false}
-        aria-label={t("browserView.urlPlaceholder")}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => setDraft(null)}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) {
-            return;
-          }
-          e.preventDefault();
-          if (e.key === "Enter") {
-            onGo(draft);
-          }
-          setDraft(null);
-        }}
-      />
-    );
-  }
-  const m = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)(.*)$/i.exec(url);
-  return (
-    <button type="button" className="url-pill" title={url} onClick={() => setDraft(url)}>
-      <span className="vh">{t("browserView.urlLabel")}</span>
-      {m ? (
-        <>
-          {m[1]}
-          <b>{m[2]}</b>
-          {m[3]}
-        </>
-      ) : (
-        url
-      )}
-    </button>
-  );
 }
 
 /**
@@ -385,7 +282,7 @@ export function BrowserView({
   useEffect(() => {
     const over = (e: PointerEvent) => {
       const el = (e.target as Element).closest?.("[aria-haspopup]");
-      if (el && !OFF_PAGE.has(el.closest("[data-pane]")?.getAttribute("data-pane") ?? "")) {
+      if (el && !OFF_PAGE_PANES.has(el.closest("[data-pane]")?.getAttribute("data-pane") ?? "")) {
         warmUp();
       }
     };

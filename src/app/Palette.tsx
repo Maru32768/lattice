@@ -16,6 +16,7 @@ import { useBindings } from "../lib/keys";
 import { ACTIONS, EX_ALIASES, actionLabel, keyLabel, type ActionId } from "../lib/keymap";
 import type { Id, Tab, ToolKind } from "../layout/layout";
 import type { TabLabel } from "../layout/TabStrip";
+import { NOT_COMMANDS, PALETTE_LIMIT, findDirectTag, matchPaletteArticles, matchPaletteCommands, parsePaletteQuery } from "./paletteQuery";
 
 export interface PaletteActions {
   scope: (s: Scope) => void;
@@ -81,32 +82,6 @@ interface Command {
   key?: string;
 }
 
-/** Actions with no meaning here: they act on the list's cursor or the palette itself, need a key's number, or are small steps nobody picks from a list. */
-const NOT_COMMANDS = new Set<ActionId>([
-  "escape",
-  "sendPrefix",
-  "next",
-  "prev",
-  "open",
-  "openPage",
-  "moveUp",
-  "moveDown",
-  "palette",
-  "command",
-  "tabByNumber",
-  "scrollDown",
-  "scrollUp",
-  "scrollLeft",
-  "scrollRight",
-  "halfDown",
-  "halfUp",
-  "pageDown",
-  "pageUp",
-]);
-
-const URLISH = /^(https?:\/\/\S+|[\w-]+(\.[\w-]+)+(\/\S*)?)$/i;
-const LIMIT = 5;
-
 const Tg = ({ children }: { children: React.ReactNode }) => <span className="tg">{children}</span>;
 
 /** One input for commands, articles, filters, URLs and search (Palette board). */
@@ -157,8 +132,8 @@ export function Palette({
     input.current?.setSelectionRange(end, end);
   }, []);
 
-  const raw = q.trim();
-  const url = URLISH.test(raw) && !raw.startsWith("#") ? (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) : null;
+  const parsed = useMemo(() => parsePaletteQuery(q), [q]);
+  const { raw, url, prefix, text, lower: tl, commandNumber: num } = parsed;
   useEffect(() => {
     if (!url) {
       return;
@@ -280,9 +255,6 @@ export function Palette({
 
   const items: Item[] = useMemo(() => {
     const out: Item[] = [];
-    const prefix = /^(#|@|t:|>|\?)/.exec(raw)?.[1] ?? "";
-    const text = raw.slice(prefix.length).trim();
-    const tl = text.toLowerCase();
     const has = (s: string) => s.toLowerCase().includes(tl);
     const addTag = (tag: string) => actions.facets({ ...facets, tags: facets.tags.includes(tag) ? facets.tags : [...facets.tags, tag] });
 
@@ -335,9 +307,7 @@ export function Palette({
     }
 
     if (prefix === "?" || (!prefix && text)) {
-      const tag = !prefix
-        ? (tagCounts.find(([name]) => name.toLowerCase() === tl) ?? tagCounts.find(([name]) => name.toLowerCase().startsWith(tl)))
-        : undefined;
+      const tag = !prefix ? findDirectTag(tagCounts, tl) : undefined;
       if (tag) {
         const n = shown.filter((a) => a.tags.includes(tag[0])).length;
         out.push({
@@ -381,15 +351,7 @@ export function Palette({
     }
 
     if (!prefix || prefix === ">") {
-      const words = tl.split(/\s+/).filter(Boolean);
-      const num = words.map(Number).find((n) => Number.isInteger(n) && n >= 0 && n <= 100) ?? null;
-      const terms = words.filter((w) => !/^\d+$/.test(w));
-      // Per-source, per-group and per-desk commands only once the query asks for them.
-      const exactName = (c: Command) => !!tl && c.keys.split(" ").includes(tl);
-      const cmds = commands
-        .filter((c) => (terms.length ? terms.every((w) => `${c.label} ${c.keys}`.toLowerCase().includes(w)) : !/^(source|group|desk) /.test(c.keys)))
-        .sort((a, b) => Number(exactName(b)) - Number(exactName(a)));
-      const shownCmds = !prefix && text ? cmds.slice(0, 3) : cmds;
+      const shownCmds = matchPaletteCommands(commands, parsed);
       for (const c of shownCmds) {
         out.push({
           group: "commands",
@@ -405,17 +367,7 @@ export function Palette({
     }
 
     if (!prefix && text) {
-      // Stops at LIMIT: a keystroke need not scan every title of a large library.
-      const titled: ArticleRow[] = [];
-      for (const a of all) {
-        if (titled.length === LIMIT) {
-          break;
-        }
-        if (has(a.title ?? a.original_url)) {
-          titled.push(a);
-        }
-      }
-      for (const a of titled) {
+      for (const a of matchPaletteArticles(all, tl, PALETTE_LIMIT)) {
         out.push({
           group: "articles",
           icon: "reader",
@@ -426,7 +378,7 @@ export function Palette({
       }
     }
     if (!prefix ? text : prefix === "#") {
-      for (const [tag, n] of tagCounts.filter(([name]) => has(name)).slice(0, prefix ? 12 : LIMIT)) {
+      for (const [tag, n] of tagCounts.filter(([name]) => has(name)).slice(0, prefix ? 12 : PALETTE_LIMIT)) {
         out.push({
           group: "tags",
           label: (
@@ -441,7 +393,7 @@ export function Palette({
       }
     }
     if (!prefix ? text : prefix === "@") {
-      for (const f of folders.filter((x) => has(x.name)).slice(0, prefix ? 12 : LIMIT)) {
+      for (const f of folders.filter((x) => has(x.name)).slice(0, prefix ? 12 : PALETTE_LIMIT)) {
         const ids = feeds.filter((x) => x.folder_id === f.id).map((x) => x.id);
         const add = () => actions.facets({ ...facets, feeds: [...facets.feeds, ...ids.filter((id) => !facets.feeds.includes(id))] });
         const n = ids.reduce((sum, id) => sum + (unreadByFeed.get(id) ?? 0), 0);
@@ -456,7 +408,7 @@ export function Palette({
         });
       }
       const sources: [number | null, string][] = [...feeds.map((f): [number, string] => [f.id, feedName(f)]), [null, t("common.manual")]];
-      for (const [id, name] of sources.filter(([, name]) => has(name)).slice(0, prefix ? 12 : LIMIT)) {
+      for (const [id, name] of sources.filter(([, name]) => has(name)).slice(0, prefix ? 12 : PALETTE_LIMIT)) {
         const add = () => actions.facets({ ...facets, feeds: facets.feeds.includes(id) ? facets.feeds : [...facets.feeds, id] });
         out.push({
           group: "sources",
@@ -470,7 +422,7 @@ export function Palette({
       }
     }
     return out;
-  }, [raw, url, known, commands, tabs, all, shown, feeds, folders, groups, scope, facets, tagCounts, unreadByFeed, actions, t]);
+  }, [parsed, url, prefix, text, tl, num, known, commands, tabs, all, shown, feeds, folders, groups, scope, facets, tagCounts, unreadByFeed, actions, t]);
 
   useEffect(() => {
     list.current?.querySelectorAll(".it")[act]?.scrollIntoView({ block: "nearest" });
