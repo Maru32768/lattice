@@ -7,7 +7,7 @@ const popovers = typeof HTMLElement !== "undefined" && "showPopover" in HTMLElem
 export type MenuItem = { label: string; onSelect: () => void; danger?: boolean };
 
 /** The ⋯ button and its menu. A popover: a tap outside or Esc closes it, as a menu should. */
-export function Menu({ items, label }: { items: MenuItem[]; label?: string }) {
+export function Menu({ items, label, onOpenChange }: { items: MenuItem[]; label?: string; onOpenChange?: (open: boolean) => void }) {
   const t = useT();
   const id = useId();
   /** Only where popovers are not supported (iOS before 17): the menu then opens by this, and stays hidden otherwise. */
@@ -32,11 +32,21 @@ export function Menu({ items, label }: { items: MenuItem[]; label?: string }) {
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", esc);
+    useEffect(() => {
+      if (!popovers) {
+        onOpenChange?.(open);
+      }
+    }, [open, onOpenChange]);
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", esc);
     };
   }, [open]);
+  useEffect(() => {
+    if (!popovers) {
+      onOpenChange?.(open);
+    }
+  }, [open, onOpenChange]);
   return (
     <>
       <button
@@ -49,7 +59,19 @@ export function Menu({ items, label }: { items: MenuItem[]; label?: string }) {
       >
         <Icon name="more" />
       </button>
-      <div ref={menu} id={id} className={open ? "m-menu open" : "m-menu"} popover="auto" role="menu" aria-label={label ?? t("mobile.menu")}>
+      <div
+        ref={menu}
+        id={id}
+        className={open ? "m-menu open" : "m-menu"}
+        popover="auto"
+        role="menu"
+        aria-label={label ?? t("mobile.menu")}
+        onToggle={(e) => {
+          if (popovers) {
+            onOpenChange?.((e.nativeEvent as ToggleEvent).newState === "open");
+          }
+        }}
+      >
         {items.map((item) => (
           <button
             key={item.label}

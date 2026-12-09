@@ -568,8 +568,10 @@ test("an article opens where it was left on this phone, after going back and aft
   await page.getByRole("link", { name: "一覧" }).click();
   await page.getByRole("link", { name: /First article/ }).click();
   await expect.poll(blockTop).toBe("Phone paragraph 30.");
+  await expect(page.locator("header.m-bar"), "restoring the reading place keeps the bar visible").not.toHaveClass(/m-bar-hidden/);
   await page.reload();
   await expect.poll(blockTop).toBe("Phone paragraph 30.");
+  await expect(page.locator("header.m-bar"), "reloading at a saved reading place keeps the bar visible").not.toHaveClass(/m-bar-hidden/);
 });
 
 test("the answer to the latest request wins, whatever order they come back in", async ({ page }) => {
@@ -2682,6 +2684,20 @@ test("scrolled, the top bar hides on scrolling down and comes back on scrolling 
   await page.evaluate(() => window.scrollTo(0, 300));
   await expect(header).toHaveClass(/m-bar-hidden/);
 
-  await page.evaluate(() => window.scrollTo(0, 220));
+  // Focusing a control inside the hidden bar brings it back for keyboard and screen-reader users.
+  await back.focus();
+  await expect(header).not.toHaveClass(/m-bar-hidden/);
+
+  // Keeping the ⋯ menu open keeps the bar visible while scrolling down.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole("button", { name: "メニュー" }).click();
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect(header).not.toHaveClass(/m-bar-hidden/);
+  await page.keyboard.press("Escape");
+
+  await page.evaluate(() => window.scrollTo(0, 420));
+  await expect(header).toHaveClass(/m-bar-hidden/);
+
+  await page.evaluate(() => window.scrollTo(0, 320));
   await expect(header).not.toHaveClass(/m-bar-hidden/);
 });

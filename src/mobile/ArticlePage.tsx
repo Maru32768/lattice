@@ -233,6 +233,7 @@ export function ArticlePage({
   const [smart, setSmart] = useState(savedSmart);
   const [learning, setLearning] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   /** When the page opened: what is due is shown once, and one answered is no longer due after it. */
   const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const [paged, setPaged] = useState(savedPaged);
@@ -240,6 +241,8 @@ export function ArticlePage({
   const [bar, setBar] = useState(false);
   /** Scrolled, the bar hides while scrolling down and comes back on scrolling up or at the top. */
   const [scrollBar, setScrollBar] = useState(true);
+  /** Suppresses auto-hide for the scroll event produced by restoring the reading place. */
+  const ignoreScrollUntil = useRef(0);
   /** Paged, the page shown and how many there are, from 0. */
   const [folio, setFolio] = useState<{ at: number; of: number } | null>(null);
   /** The page the slider goes to: the bar stays there for the next move. */
@@ -416,7 +419,7 @@ export function ArticlePage({
     },
   ];
   const reading = paged && typeof doc === "object" && doc != null;
-  const modalOpen = summaryOpen || learning || sheet != null;
+  const modalOpen = summaryOpen || learning || sheet != null || menuOpen;
   const scrollHidden = !reading && !scrollBar && !modalOpen;
   useEffect(() => {
     if (paged) {
@@ -427,6 +430,12 @@ export function ArticlePage({
     let dir = 0;
     const onScroll = () => {
       const y = window.scrollY;
+      if (performance.now() < ignoreScrollUntil.current) {
+        lastY = y;
+        anchorY = y;
+        dir = 0;
+        return;
+      }
       if (y <= 8) {
         setScrollBar(true);
         anchorY = y;
@@ -455,7 +464,11 @@ export function ArticlePage({
     <header
       className={reading ? "m-bar m-over" : scrollHidden ? "m-bar m-bar-hidden" : "m-bar"}
       hidden={reading && !bar}
-      inert={scrollHidden}
+      onFocus={() => {
+        if (!paged) {
+          setScrollBar(true);
+        }
+      }}
       onClick={(e) => {
         // Paged, the bar covers the top of the screen that showed it: a tap there that is no button hides it again.
         if (reading && e.target === e.currentTarget) {
@@ -522,7 +535,7 @@ export function ArticlePage({
           )}
         </button>
       )}
-      <Menu items={menu} />
+      <Menu items={menu} onOpenChange={setMenuOpen} />
     </header>
   );
 
@@ -600,7 +613,11 @@ export function ArticlePage({
     const b = place && blockOf(blocks.map(placeable), place);
     const el = b && document.querySelector(`[data-block='${b.id}']`);
     if (place && el) {
-      window.scrollBy(0, scrollFor(el, place, 0));
+      const delta = scrollFor(el, place, 0);
+      if (Math.abs(delta) >= 1) {
+        ignoreScrollUntil.current = performance.now() + 200;
+        window.scrollBy(0, delta);
+      }
     }
     const keep = () => {
       const els = [...document.querySelectorAll<HTMLElement>("[data-block]")];
