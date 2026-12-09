@@ -45,21 +45,36 @@ pub async fn run(app: AppHandle, store: Arc<Store>, embed_model: String, wake: A
 }
 
 async fn run_next(app: &AppHandle, store: &Store, embed_model: &str, on_change: &impl Fn(i64)) -> Result<bool, String> {
+    // Do not claim render jobs while WebView2 is recovering or the app is shutting down: `main` is
+    // absent during recovery, and failing here would consume queued jobs and mark articles failed.
+    if crate::webview_recovery::is_recovering(app) || crate::popout::is_closing() || app.get_window(crate::popout::MAIN).is_none() {
+        return Ok(false);
+    }
     let Some(job) = store.claim_next_job(render::JOBS).map_err(err)? else {
         return Ok(false);
     };
     let id = job.article_id.unwrap_or_default();
     on_change(id);
     // Render failures are recorded on the article; only storage errors fail (and retry) the job.
+    let mut deferred = false;
     let result = jobs::catch_panic(async {
         let url = store.article_url(id).map_err(err)?.ok_or("article no longer exists")?;
         let page = render_page(app, &url).await;
+        if page.is_err() && (crate::webview_recovery::is_recovering(app) || crate::popout::is_closing() || app.get_window(crate::popout::MAIN).is_none()) {
+            deferred = true;
+            return Ok(());
+        }
         if let Err(e) = &page {
             log::warn!("render article {id} ({url}): {e}");
         }
         render::finish(store, id, page, embed_model).map(drop)
     })
     .await;
+    if deferred {
+        store.release_job(job.id).map_err(err)?;
+        on_change(id);
+        return Ok(false);
+    }
     jobs::finish(store, job.id, result.err().as_deref()).await?;
     on_change(id);
     Ok(true)
@@ -102,6 +117,7 @@ async fn render_page(app: &AppHandle, url: &str) -> Result<(String, String), Str
         None => builder,
     };
     let wv = window.add_child(builder, LogicalPosition::new(OFFSCREEN.0, OFFSCREEN.1), LogicalSize::new(VIEWPORT.0, VIEWPORT.1)).map_err(err)?;
+    crate::webview_recovery::attach(&wv, crate::webview_recovery::WebviewRole::Renderer);
     browser::set_muted(&wv, true);
     let result = async {
         match tokio::time::timeout(LOAD_TIMEOUT, loaded).await {

@@ -19,6 +19,7 @@ use tokio::sync::oneshot;
 
 use crate::browser::lock;
 use crate::location::Location;
+use crate::webview_recovery::{self, WebviewRole};
 use crate::{App, badge, browser, err, tabdrag, tray};
 
 pub const MAIN: &str = "main";
@@ -136,6 +137,10 @@ fn geometry_json(w: &Window) -> Option<String> {
     }
 }
 
+pub fn save_window_setting(app: &App, key: &str, json: &str) {
+    save_setting(app, key, json);
+}
+
 fn save_setting(app: &App, key: &str, json: &str) {
     if let Err(e) = app.store.set_setting(key, Some(json)) {
         log::warn!("saving the position {key}: {e}");
@@ -160,13 +165,16 @@ pub async fn open_window(app: AppHandle, state: State<'_, App>, loc: State<'_, L
         return Err("not a pop-out window".into());
     }
     let Some(w) = create(&app, &loc, &label)? else {
+        if webview_recovery::in_main_reload_grace(&app) {
+            return Ok(());
+        }
         return app.get_window(&label).map_or(Ok(()), |w| w.set_focus().map_err(err));
     };
-    place(&app, &state, &w)
+    place(&app, &state, &w.as_ref().window())
 }
 
 /// Puts window `w` where it last was; centered when that spot is on no monitor now.
-fn place(app: &AppHandle, state: &App, w: &WebviewWindow) -> Result<(), String> {
+fn place(app: &AppHandle, state: &App, w: &Window) -> Result<(), String> {
     let monitors: Vec<MonitorRect> = app.available_monitors().map_err(err)?.iter().map(|m| (*m.position(), *m.size())).collect();
     match saved_geometry(state, w.label()).filter(|g| on_a_monitor(g, &monitors)) {
         Some(g) => {
@@ -178,10 +186,24 @@ fn place(app: &AppHandle, state: &App, w: &WebviewWindow) -> Result<(), String> 
     Ok(())
 }
 
+/// Creates the hidden main window from `tauri.conf.json`, with the shared WebView2 args, profile
+/// folder and `ProcessFailed` handler.
+pub fn build_main(app: &AppHandle, loc: &Location) -> Result<WebviewWindow, String> {
+    let conf = app.config().app.windows.iter().find(|w| w.label == MAIN).cloned().ok_or("no main window in tauri.conf.json")?;
+    // Hidden until it is moved to where it last was (`restore_main` or `finish_main_recovery`).
+    let mut main = WebviewWindowBuilder::from_config(app, &conf).map_err(err)?.visible(false).additional_browser_args(crate::WEBVIEW_ARGS);
+    if let Some(d) = loc.webview_dir() {
+        main = main.data_directory(d);
+    }
+    let w = main.build().map_err(err)?;
+    webview_recovery::attach_window(&w, WebviewRole::Main);
+    Ok(w)
+}
+
 /// Shows the (hidden) main window where it last was; at tauri.conf.json's size until it has been closed once. A launch
 /// at sign-in with the tray icon there leaves it hidden, in the tray.
 pub fn restore_main(app: &AppHandle, state: &App) {
-    let Some(w) = app.get_webview_window(MAIN) else {
+    let Some(w) = app.get_window(MAIN) else {
         return;
     };
     if saved_geometry(state, MAIN).is_some()
@@ -197,10 +219,69 @@ pub fn restore_main(app: &AppHandle, state: &App) {
     prepare_spare(app);
 }
 
+#[derive(Default)]
+pub struct RecoverySnapshot {
+    pub places: Vec<(String, String)>,
+    pub main_maximized: bool,
+    pub main_minimized: bool,
+}
+
+/// Captures visible window geometries and resets transient window state before tearing down all
+/// windows during a WebView2 browser-process recovery.
+pub fn prepare_recovery(app: &AppHandle) -> RecoverySnapshot {
+    let (_, places) = shown_windows(app);
+    let (main_maximized, main_minimized) =
+        app.get_window(MAIN).map(|w| (w.is_maximized().unwrap_or(false), w.is_minimized().unwrap_or(false))).unwrap_or((false, false));
+    if let Some(spare) = app.try_state::<Spare>() {
+        let _ = lock(&spare.0).take();
+    }
+    if let Some(reserved) = app.try_state::<ReservedLabels>() {
+        lock(&reserved.0).active.clear();
+    }
+    // Keep the app hidden in the tray if it was there; rebuilt pop-outs register themselves again
+    // when the restored main frontend opens them.
+    if let Some(held) = lock(&TRAYED).as_mut() {
+        held.clear();
+    }
+    RecoverySnapshot { places, main_maximized, main_minimized }
+}
+
+/// Places and shows (unless currently in the tray) the newly rebuilt main window after recovery.
+pub fn finish_main_recovery(app: &AppHandle, snapshot: &RecoverySnapshot) {
+    // Not `get_webview_window`: a child webview (`renderer` or `browser-*`) may already be attached.
+    let Some(w) = app.get_window(MAIN) else {
+        return;
+    };
+    if let Some(state) = app.try_state::<App>() {
+        if saved_geometry(&state, MAIN).is_some()
+            && let Err(e) = place(app, &state, &w)
+        {
+            log::warn!("restoring the main window's position after recovery: {e}");
+        }
+        state.wake_render.notify_one();
+    }
+    if !in_tray() {
+        if let Err(e) = w.show() {
+            log::warn!("showing the main window after recovery: {e}");
+        }
+        if snapshot.main_minimized {
+            let _ = w.minimize();
+        } else if snapshot.main_maximized {
+            let _ = w.maximize();
+        }
+        let handle = app.clone();
+        tauri::async_runtime::spawn_blocking(move || badge::redraw(&handle));
+    }
+    prepare_spare(app);
+}
+
 /// Creates pop-out `label`, hidden until `ready`, or takes the spare when it has that label. None
 /// when it is open already (asked twice before the first finished, as a double click does: the
 /// first one wins).
 pub fn create(app: &AppHandle, loc: &Location, label: &str) -> Result<Option<WebviewWindow>, String> {
+    if webview_recovery::is_recovering(app) {
+        return Err("webview recovery in progress".into());
+    }
     if let Some(w) = take_spare(app, label) {
         if let Some(reserved) = app.try_state::<ReservedLabels>() {
             lock(&reserved.0).active.remove(label);
@@ -238,7 +319,9 @@ fn build(app: &AppHandle, loc: &Location, label: &str) -> tauri::Result<WebviewW
     if let Some(d) = loc.webview_dir() {
         builder = builder.data_directory(d);
     }
-    builder.build()
+    let w = builder.build()?;
+    webview_recovery::attach_window(&w, WebviewRole::Document);
+    Ok(w)
 }
 
 fn reveal_later(app: &AppHandle, label: &str) {
@@ -267,12 +350,50 @@ fn take_spare(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
     app.get_webview_window(label)
 }
 
+/// Atomically claims and destroys `label` if it is still the pre-warmed spare window, scheduling a
+/// fresh replacement. Returns `false` if it was already adopted as a normal document window.
+pub fn take_crashed_spare(app: &AppHandle, label: &str) -> bool {
+    let removed = app.try_state::<Spare>().and_then(|s| lock(&s.0).take_if(|(l, _)| l == label));
+    if removed.is_none() {
+        return false;
+    }
+    if let Some(w) = app.get_window(label)
+        && let Err(e) = w.destroy()
+    {
+        log::warn!("closing the crashed spare window {label}: {e}");
+    }
+    prepare_spare(app);
+    true
+}
+
+/// Destroys a crashed borderless document window that could not recover by reload so it is not left
+/// stuck on screen without a working close button.
+pub fn destroy_crashed_doc(app: &AppHandle, label: &str) {
+    if let Some(reserved) = app.try_state::<ReservedLabels>() {
+        lock(&reserved.0).active.remove(label);
+    }
+    if let Some(w) = app.get_window(label) {
+        if let Some(browser) = app.try_state::<browser::Browser>() {
+            for wv in w.webviews().into_iter().filter(|wv| browser::is_browser(wv.label())) {
+                browser.forget_tab(wv.label());
+            }
+        }
+        if let Err(e) = w.destroy() {
+            log::warn!("closing the crashed document window {label}: {e}");
+        }
+    }
+    respare(app, label);
+}
+
 /// Makes a spare document window `SPARE_AFTER` from now, unless there is one, with the lowest free
 /// label: the one the UI picks next (`nextDocLabel`).
 pub fn prepare_spare(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(SPARE_AFTER).await;
+        if is_closing() || webview_recovery::is_recovering(&app) {
+            return;
+        }
         let label = {
             let reserved = app.state::<ReservedLabels>();
             let r = lock(&reserved.0);
@@ -385,6 +506,16 @@ pub async fn close_window(app: AppHandle, state: State<'_, App>, webview: Webvie
 
 /// Set once the quit began saving positions.
 static CLOSING: AtomicBool = AtomicBool::new(false);
+/// Set once `begin_quit` finished saving positions and releasing running jobs (or on a forced second close).
+static READY_TO_EXIT: AtomicBool = AtomicBool::new(false);
+
+pub fn is_closing() -> bool {
+    CLOSING.load(Ordering::SeqCst)
+}
+
+pub fn is_ready_to_exit() -> bool {
+    READY_TO_EXIT.load(Ordering::SeqCst)
+}
 
 /// The Lattice windows on screen, with their places as settings rows. Not the spare: it never showed, and the place
 /// saved under its label is another window's.
@@ -412,9 +543,12 @@ fn begin_quit(app: &AppHandle) -> bool {
         if let Err(e) = state.store.release_running_jobs() {
             log::warn!("putting running jobs back in the queue: {e}");
         }
+        READY_TO_EXIT.store(true, Ordering::SeqCst);
         // destroy() raises no second CloseRequested; Destroyed then exits the app.
         if let Some(main) = app.get_window(MAIN) {
             let _ = main.destroy();
+        } else {
+            app.exit(0);
         }
     });
     true
@@ -497,9 +631,22 @@ pub fn on_window_event(w: &Window, e: &WindowEvent) {
         WindowEvent::CloseRequested { api, .. } => {
             if begin_quit(app) {
                 api.prevent_close();
+            } else {
+                READY_TO_EXIT.store(true, Ordering::SeqCst);
             }
         }
-        WindowEvent::Destroyed => app.exit(0),
+        WindowEvent::Destroyed => {
+            // While `begin_quit` is still saving positions / releasing jobs, do not let a stale
+            // recovery-destroyed `main` exit early.
+            let should_exit = if is_closing() {
+                is_ready_to_exit()
+            } else {
+                !webview_recovery::is_recovering(app)
+            };
+            if should_exit {
+                app.exit(0);
+            }
+        }
         _ => {}
     }
 }

@@ -456,6 +456,45 @@ impl Browser {
             lock(&self.tabs).remove(&label);
         }
     }
+
+    /// Clears all per-webview tab and snapshot state when the shared WebView2 browser process exits.
+    pub fn reset(&self) {
+        lock(&self.tabs).clear();
+        lock(&self.snapshots.0).clear();
+    }
+
+    /// Drops state for a single crashed webview (`browser-<tab>` or `renderer`) so pending snapshots
+    /// fail promptly and future opens start clean.
+    pub fn forget_tab(&self, label: &str) {
+        lock(&self.tabs).remove(label);
+        lock(&self.snapshots.0).remove(label);
+    }
+}
+
+/// Clears the UI's loading indicator for a crashed page webview without tearing down the webview.
+pub fn stop_loading(app: &AppHandle, label: &str) {
+    let browser = app.state::<Browser>();
+    if let Some(wv) = app.get_webview(label) {
+        let _ = update_visibility(&wv, &browser, |v| v.loading = false);
+        let url = wv.url().map(|u| u.to_string()).unwrap_or_default();
+        emit_page(&wv, &browser, url);
+    }
+}
+
+/// Closes a broken page webview under the `opening` lock, waiting for its label to be freed so a
+/// concurrent `browser_open` cannot race with teardown.
+pub async fn close_crashed_tab(app: &AppHandle, label: &str) {
+    let browser = app.state::<Browser>();
+    let _opening = browser.opening.lock().await;
+    if let Some(wv) = app.get_webview(label) {
+        let _ = update_visibility(&wv, &browser, |v| v.loading = false);
+        let url = wv.url().map(|u| u.to_string()).unwrap_or_default();
+        emit_page(&wv, &browser, url);
+        if let Err(e) = close_page(app, wv).await {
+            log::warn!("closing crashed page webview {label}: {e}");
+        }
+    }
+    browser.forget_tab(label);
 }
 
 /// The app's config as a page takes it: off on a site excluded from translation, or as the study site's profile says.
@@ -816,6 +855,9 @@ pub async fn browser_open(
     place: Option<Place>,
     from_reader: bool,
 ) -> Result<bool, String> {
+    if crate::webview_recovery::is_recovering(&app) {
+        return Err("webview recovery in progress".into());
+    }
     let url = http_url(&url)?;
     let label = label(&tab)?;
     let window = webview.window();
@@ -922,6 +964,7 @@ pub async fn browser_open(
     };
     #[cfg(windows)]
     watch_focus(&wv);
+    crate::webview_recovery::attach(&wv, crate::webview_recovery::WebviewRole::BrowserTab);
     let wanted = !browser.with_tab(&label, |t| {
         t.opening_window = None;
         t.hidden_while_opening
@@ -1823,5 +1866,34 @@ mod tests {
         assert!(!tab.hidden_while_opening);
         assert!(tab.hide_while_opening("doc-1"), "the opening window itself may hide before creation finishes");
         assert!(tab.hidden_while_opening);
+    }
+
+    #[test]
+    fn reset_and_forget_tab_clear_per_webview_state_while_preserving_shared_settings() {
+        let browser = Browser::default();
+        *lock(&browser.skip_sites) = vec!["example.com".into()];
+        lock(&browser.config).enabled = true;
+
+        let l1 = label("t1").unwrap();
+        let l2 = label("t2").unwrap();
+        browser.with_tab(&l1, |t| t.pdfs.insert(10));
+        browser.with_tab(&l2, |t| t.pdfs.insert(20));
+        browser.note_unowned(&l1, "https://a.test", &["h1".into()]);
+        browser.note_unowned(&l2, "https://b.test", &["h2".into()]);
+        let (_n1, rx1) = browser.snapshots.begin(&l1);
+        let (_n2, rx2) = browser.snapshots.begin(&l2);
+
+        browser.forget_tab(&l1);
+        assert!(!browser.pdf_allowed(&l1, 10));
+        assert!(browser.take_unowned(&l1, "https://a.test").is_empty());
+        assert!(rx1.blocking_recv().is_err(), "dropping snapshot sender wakes waiter promptly");
+        assert!(browser.pdf_allowed(&l2, 20), "forgetting one tab leaves other tabs intact");
+
+        browser.reset();
+        assert!(!browser.pdf_allowed(&l2, 20));
+        assert!(browser.take_unowned(&l2, "https://b.test").is_empty());
+        assert!(rx2.blocking_recv().is_err());
+        assert!(lock(&browser.config).enabled, "shared overlay config survives browser reset");
+        assert_eq!(*lock(&browser.skip_sites), vec!["example.com".to_string()]);
     }
 }

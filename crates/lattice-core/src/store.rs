@@ -1622,6 +1622,18 @@ impl Store {
         )
     }
 
+    /// Returns one running job to `pending` without counting it as a failed attempt (e.g. while
+    /// WebView2 is recovering and cannot render pages yet).
+    pub fn release_job(&self, id: i64) -> Result<()> {
+        self.running().remove(&id);
+        self.conn().execute(
+            "UPDATE processing_jobs SET status = 'pending', attempt_count = max(attempt_count - 1, 0)
+             WHERE status = 'running' AND id = ?1",
+            [id],
+        )?;
+        Ok(())
+    }
+
     /// Claims the oldest ready job whose type is in `types`. Ingest and image jobs are skipped
     /// while another one for an article of the same host is running (one fetch per site at a time).
     pub fn claim_next_job(&self, types: &[&str]) -> Result<Option<JobRow>> {
@@ -2964,6 +2976,21 @@ mod tests {
         assert_eq!((job.article_id, job.attempt_count, job.last_error), (Some(1), 1, None), "ready at once, the try not counted");
         drop((app, cli));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn release_job_returns_one_running_job_without_counting_an_attempt() {
+        let s = Store::open_in_memory().unwrap();
+        let a1 = s.upsert_pending("https://a.dev/1", "https://a.dev/1", "a.dev").unwrap().0;
+        let a2 = s.upsert_pending("https://a.dev/2", "https://a.dev/2", "a.dev").unwrap().0;
+        s.enqueue_job("render", a1, "{}", "render:1").unwrap();
+        s.enqueue_job("render", a2, "{}", "render:2").unwrap();
+        let j1 = s.claim_article_job(&["render"], a1).unwrap().unwrap();
+        let _j2 = s.claim_article_job(&["render"], a2).unwrap().unwrap();
+        s.release_job(j1.id).unwrap();
+        let again = s.claim_next_job(&["render"]).unwrap().unwrap();
+        assert_eq!((again.id, again.article_id, again.attempt_count, again.last_error), (j1.id, Some(a1), 1, None));
+        assert!(s.claim_next_job(&["render"]).unwrap().is_none(), "other running jobs stay claimed");
     }
 
     #[test]

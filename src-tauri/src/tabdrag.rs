@@ -742,6 +742,15 @@ pub fn follows(app: &AppHandle, label: &str) -> bool {
     lock(&app.state::<TabDrag>().0).now.as_ref().is_some_and(|d| d.follows(label))
 }
 
+/// Drops any active tab-drag session when WebView2 windows are torn down during recovery.
+pub fn reset(app: &AppHandle) {
+    if let Some(drag) = app.try_state::<TabDrag>() {
+        let mut g = lock(&drag.0);
+        g.seq = g.seq.wrapping_add(1);
+        g.now = None;
+    }
+}
+
 /// Window `label` mounted its UI: true when it is the window following a drag, which then decides
 /// when it shows (`popout::window_ready` shows any other pop-out).
 pub fn claim_ready(app: &AppHandle, label: &str) -> bool {

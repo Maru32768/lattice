@@ -9,6 +9,7 @@ mod renderer;
 mod tabdrag;
 mod tray;
 mod update;
+mod webview_recovery;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -2459,13 +2460,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     logging::init(&log_dir)?;
     // Created here rather than from the config so a portable install can give it its own
     // WebView2 profile folder (tauri.conf.json has `create: false`).
-    let conf = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("no main window in tauri.conf.json")?;
-    // Hidden until it is moved to where it last was (`restore_main`, once the store is open).
-    let mut main = tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?.visible(false).additional_browser_args(WEBVIEW_ARGS);
-    if let Some(d) = loc.webview_dir() {
-        main = main.data_directory(d);
-    }
-    main.build()?;
+    popout::build_main(app.handle(), &loc)?;
 
     // Only a chosen folder reads the default, and detect() has found that one.
     let (loc, store) = location::open_library(loc, &location::default_dir().unwrap_or_default())?;
@@ -2648,6 +2643,7 @@ pub fn run() {
         .manage(tabdrag::TabDrag::default())
         .manage(popout::Spare::default())
         .manage(popout::ReservedLabels::default())
+        .manage(webview_recovery::WebviewRecovery::default())
         .manage(ChatRequests::default())
         .manage(mobile::MobileServer::default())
         .manage(mcp::McpServer::default())
@@ -2912,8 +2908,18 @@ pub fn run() {
             update::update_check,
             update::update_install,
         ])
-        .run(context)
-        .expect("error while running tauri application");
+        .build(context)
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Tearing down all windows to recreate WebView2 temporarily leaves zero windows; keep the
+            // event loop alive until `main` is rebuilt, unless shutdown has finished saving and asked to exit.
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event
+                && webview_recovery::is_recovering(app)
+                && !popout::is_ready_to_exit()
+            {
+                api.prevent_exit();
+            }
+        });
 }
 
 #[cfg(test)]
