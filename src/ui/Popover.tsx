@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ContextMenu as CM, DropdownMenu as DM, Popover as PV } from "radix-ui";
 import { listStep } from "../lib/keys";
-import { coverRect, isBoxCovered, isUnderPage, openOverlays, pageClickable, pageDrawn, watchCover, type BoxRect } from "./cover";
+import { coverRect, hasDrawnPage, isBoxCovered, isUnderPage, openOverlays, pageClickable, pageDrawn, watchCover, type BoxRect } from "./cover";
 import { Icon } from "./Icon";
 
 export { coverRect, openOverlays, pageClickable, pageDrawn };
@@ -12,26 +12,39 @@ export function useCovered(ref: React.RefObject<HTMLElement | null>) {
 }
 
 /**
- * Reports `ref`'s rectangle while `open`. Returns whether no page webview is drawn under it any more: a backdrop
- * shown before that dims the app at once and the page only when its still replaces it (H22, as for surfaces).
- * Pass `measureKey` when a floating element moves while open so its cover rect updates.
+ * Reports `ref`'s rectangle while `open` and tracks size changes via ResizeObserver. Returns whether
+ * no page webview is drawn under it any more; stays false before first measurement whenever a native
+ * page webview is drawn so non-sync opens (hover, selection, async state) cannot flash over it (H22).
  */
 export function useCover(ref: React.RefObject<HTMLElement | null>, open: boolean, keys = true, measureKey?: string | number | false) {
   const cover = useContext(CoverContext);
   const rect = useRef<BoxRect | null>(null);
   useLayoutEffect(() => {
-    if (!open || measureKey === false || !ref.current) {
+    const el = ref.current;
+    if (!open || measureKey === false || !el) {
+      rect.current = null;
       return;
     }
-    const r = ref.current.getBoundingClientRect();
-    rect.current = r;
-    const withdraw = cover(r, keys);
+    let withdraw: (() => void) | null = null;
+    const sync = () => {
+      const r = el.getBoundingClientRect();
+      rect.current = r;
+      const prev = withdraw;
+      // Register the new rect before withdrawing the previous one so an overlapping webview never flashes visible between updates.
+      withdraw = cover(r, keys);
+      prev?.();
+    };
+    sync();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(sync) : null;
+    ro?.observe(el);
     return () => {
+      ro?.disconnect();
       rect.current = null;
-      withdraw();
+      withdraw?.();
+      withdraw = null;
     };
   }, [open, cover, ref, keys, measureKey]);
-  return useSyncExternalStore(watchCover, () => !rect.current || !isUnderPage(rect.current));
+  return useSyncExternalStore(watchCover, () => (!open ? true : rect.current ? !isUnderPage(rect.current) : !hasDrawnPage()));
 }
 
 /** The style of a backdrop `useCover` says is not clear yet: invisible, but focus can already move into it. */

@@ -77,6 +77,9 @@ export function pageClickable(key: string): boolean {
   return !!b && !rects.some((r) => rectsIntersect(r, b));
 }
 
+/** Whether any native page webview is currently drawn. */
+export const hasDrawnPage = () => pages.size > 0;
+
 /** Whether any drawn page webview currently overlaps `r`. */
 export function isUnderPage(r: BoxRect): boolean {
   for (const p of pages.values()) {
