@@ -119,7 +119,7 @@ export function ArticleRowView({
       data-id={a.id}
     >
       {picked !== undefined && (
-        <span className={`cb${picked ? " on" : ""}`} aria-hidden="true">
+        <span className="cb" data-checked={picked ? "true" : undefined} aria-hidden="true">
           {picked && "✓"}
         </span>
       )}
@@ -187,7 +187,7 @@ export function FacetBar({
     <div className="chips">
       {children}
       {active.map((d) => (
-        <span key={d} ref={chipRef(d)} className={`chip on${open?.dim === d ? " open" : ""}`}>
+        <span key={d} ref={chipRef(d)} className={`chip${open?.dim === d ? " open" : ""}`} data-active="true">
           <button className="chip-body" onClick={toggleOpen(d)} aria-haspopup="dialog" aria-expanded={open?.dim === d}>
             <span className="k">{t(DIM_LABELS[d])}</span>
             {facetLabel(facets, d, all, groups, t)}

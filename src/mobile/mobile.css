@@ -101,10 +101,10 @@
     color: var(--ink2);
     white-space: nowrap;
   }
-  .seg > button:hover:not(:disabled):not(.on) {
+  .seg > button:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]) {
     background: var(--hover);
   }
-  .seg > .on {
+  .seg > :is([aria-pressed="true"], [aria-selected="true"]) {
     background: var(--ink);
     color: var(--on-ink);
   }
@@ -136,7 +136,7 @@
     border-color: var(--ink);
     color: var(--on-ink);
   }
-  .btn.on {
+  .btn[aria-pressed="true"] {
     background: var(--ink);
     border-color: var(--ink);
     color: var(--on-ink);
@@ -1012,7 +1012,7 @@
     font: inherit;
     text-align: left;
   }
-  .m-threads button.on {
+  .m-threads button[aria-current="true"] {
     font-weight: 600;
   }
   /* viewport-fit=cover lets the page run under a landscape notch. */

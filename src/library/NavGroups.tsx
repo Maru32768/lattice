@@ -89,12 +89,7 @@ export function NavGroups({
         </button>
       </div>
       {scratch && scratchScope && (
-        <button
-          className={`ni${scratchOn ? " on" : ""}`}
-          onClick={() => onScope(scratchScope)}
-          aria-current={scratchOn ? "page" : undefined}
-          title={scratch.description ?? undefined}
-        >
+        <button className="ni" onClick={() => onScope(scratchScope)} aria-current={scratchOn ? "page" : undefined} title={scratch.description ?? undefined}>
           <Icon name="note" />
           <span className="label">{t("drawer.scratch")}</span>
         </button>
@@ -108,7 +103,7 @@ export function NavGroups({
         return (
           <button
             key={g.id}
-            className={`ni${on ? " on" : ""}`}
+            className="ni"
             onClick={() => onScope(s)}
             aria-current={on ? "page" : undefined}
             data-group={g.id}

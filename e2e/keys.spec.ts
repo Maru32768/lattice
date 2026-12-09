@@ -260,12 +260,12 @@ test("what a page sends runs by its whole sequence, with its count", async ({ sh
   await expect(hint(shell), "the page ended it").toBeHidden();
 
   await fromPage("k1", "Shift+J", 3);
-  await expect(shell.locator(".tab.on .tab-t")).toHaveText(label(3));
+  await expect(shell.locator('.tab[aria-selected="true"] .tab-t')).toHaveText(label(3));
 
   // A queued key from a page that has already closed does not act on the active tab.
   await fromPage("closed-k", "Shift+J", 1);
   await shell.waitForTimeout(200);
-  await expect(shell.locator(".tab.on .tab-t")).toHaveText(label(3));
+  await expect(shell.locator('.tab[aria-selected="true"] .tab-t')).toHaveText(label(3));
 });
 
 test("a document window has no list: with nothing focused, j scrolls its document", async ({ shell }) => {

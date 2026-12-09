@@ -189,7 +189,7 @@ export function PickList<O extends PickOption>({
         {o.icon ? (
           <Icon name={o.icon} size="sm" />
         ) : many ? (
-          <span className={`cb${on ? " on" : ""}`} aria-hidden="true">
+          <span className="cb" data-checked={on ? "true" : undefined} aria-hidden="true">
             {on && "✓"}
           </span>
         ) : (

@@ -22,7 +22,7 @@ function Choices<V extends string>({
       <span className="ty-label">{label}</span>
       <div className="seg" role="group" aria-label={label}>
         {of.map((v) => (
-          <button key={v} className={v === value ? "on" : ""} aria-pressed={v === value} onClick={() => onPick(v)}>
+          <button key={v} aria-pressed={v === value} onClick={() => onPick(v)}>
             {name(v)}
           </button>
         ))}
@@ -40,7 +40,8 @@ export function TypographyButton() {
   return (
     <>
       <button
-        className={`tb ty-btn${anchor ? " on" : ""}`}
+        className="tb ty-btn"
+        data-active={anchor ? "true" : undefined}
         aria-haspopup="dialog"
         aria-expanded={!!anchor}
         aria-label={t("typography.title")}

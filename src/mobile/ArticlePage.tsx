@@ -425,16 +425,16 @@ export function ArticlePage({
         {t("mobile.back")}
       </a>
       <div className="seg" role="group" aria-label={t("reader.language")}>
-        <button className={mode === "original" ? "on" : ""} aria-pressed={mode === "original"} onClick={() => choose("original", percent)}>
+        <button aria-pressed={mode === "original"} onClick={() => choose("original", percent)}>
           {t("reader.original")}
         </button>
-        <button className={mode === "mixed" ? "on" : ""} aria-pressed={mode === "mixed"} onClick={() => choose("mixed", percent)}>
+        <button aria-pressed={mode === "mixed"} onClick={() => choose("mixed", percent)}>
           {t("reader.mixed")}
         </button>
-        <button className={mode === "bilingual" ? "on" : ""} aria-pressed={mode === "bilingual"} onClick={() => choose("bilingual", percent)}>
+        <button aria-pressed={mode === "bilingual"} onClick={() => choose("bilingual", percent)}>
           {t("reader.bilingual")}
         </button>
-        <button className={mode === "translated" ? "on" : ""} aria-pressed={mode === "translated"} onClick={() => choose("translated", percent)}>
+        <button aria-pressed={mode === "translated"} onClick={() => choose("translated", percent)}>
           {t("reader.translated")}
         </button>
       </div>
@@ -448,7 +448,7 @@ export function ArticlePage({
             +
           </button>
           <button
-            className={smart ? "btn on" : "btn"}
+            className="btn"
             aria-pressed={smart}
             title={t("reader.smartMixHint")}
             onClick={() => {

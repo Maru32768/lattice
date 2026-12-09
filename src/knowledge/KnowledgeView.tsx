@@ -224,10 +224,10 @@ export function KnowledgeView({
   return (
     <div className="knowledge">
       <div className="seg knowledge-tabs" role="group" aria-label={t("knowledgeView.title")}>
-        <button className={tab === "concepts" ? "on" : ""} aria-pressed={tab === "concepts"} onClick={() => onTab("concepts")}>
+        <button aria-pressed={tab === "concepts"} onClick={() => onTab("concepts")}>
           {t("knowledgeView.concepts")}
         </button>
-        <button className={tab === "vocab" ? "on" : ""} aria-pressed={tab === "vocab"} onClick={() => onTab("vocab")}>
+        <button aria-pressed={tab === "vocab"} onClick={() => onTab("vocab")}>
           {t("vocabView.title")}
         </button>
       </div>

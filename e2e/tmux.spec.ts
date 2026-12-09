@@ -599,7 +599,7 @@ test("a Reader opened at a search hit stays where it was scrolled to when its pa
   await press(app, "Enter");
   await expect(app.getByRole("region", { name: "検索結果" }).locator(".hit").first()).toBeVisible();
   await press(app, "ArrowDown", "Enter");
-  await expect(app.locator(".blk.is-hit")).toBeVisible();
+  await expect(app.locator('.blk[data-focus-tone="hit"]')).toBeVisible();
   await tallBlocks(app);
   const place = await readOn(app);
 

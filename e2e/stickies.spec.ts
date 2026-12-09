@@ -456,9 +456,9 @@ test("a citation goes to its block; a number without a block of the article that
   const answer = card(app, "詳しく").locator(".answer");
   await expect(answer).toHaveText(/\[7\].*\[2\].*\[3\]/);
   await expect(answer.getByRole("button")).toHaveText(["1"]);
-  await expect(app.locator(".is-cite")).toHaveCount(0);
+  await expect(app.locator('[data-focus-tone="cite"]')).toHaveCount(0);
   await answer.getByRole("button").click();
-  await expect(app.locator("#b-103")).toHaveClass(/is-cite/);
+  await expect(app.locator("#b-103")).toHaveAttribute("data-focus-tone", "cite");
   await expect(app.locator("#b-103 .blk-label")).toHaveText("付箋の出典");
   await expect(answer).toBeVisible();
 });
@@ -4082,14 +4082,14 @@ test("メモに下書き: a failed draft is asked again, Esc and キャンセル
   await expect(draftField(sticky)).toHaveCount(0);
   await expect(doc(shell)).toBeFocused();
   expect(await callsOf(shell, "set_article_note")).toEqual([]);
-  await expect(memoButton(shell)).not.toHaveClass(/\bon\b/);
+  await expect(memoButton(shell)).not.toHaveAttribute("data-marked", "true");
 
   await draft.click();
   await draftField(sticky).fill(" ");
   await expect(sticky.getByRole("button", { name: "メモに足す" })).toBeDisabled();
   await draftField(sticky).fill(" 下書き ");
   await sticky.getByRole("button", { name: "メモに足す" }).click();
-  await expect(memoButton(shell), "with the panel closed too").toHaveClass(/\bon\b/);
+  await expect(memoButton(shell), "with the panel closed too").toHaveAttribute("data-marked", "true");
   expect(await callsOf(shell, "append_article_note")).toEqual([{ id: SNAPSHOT_ID, text: "下書き" }]);
   expect(await callsOf(shell, "set_article_note")).toEqual([]);
   await memoButton(shell).click();

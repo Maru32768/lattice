@@ -53,12 +53,7 @@ function SitePath({ site, pages, url, onOpenUrl }: { site: StudySiteRow; pages: 
             const read = a.read_status === "read";
             return (
               <li key={a.id}>
-                <button
-                  className={`path-row${current ? " on" : ""}`}
-                  aria-current={current ? "page" : undefined}
-                  onClick={() => onOpenUrl(a.original_url)}
-                  title={a.original_url}
-                >
+                <button className="path-row" aria-current={current ? "page" : undefined} onClick={() => onOpenUrl(a.original_url)} title={a.original_url}>
                   <span className="path-mark" title={current ? t("drawer.pathCurrent") : read ? t("drawer.pathRead") : undefined}>
                     {current ? "●" : read ? "✓" : ""}
                   </span>

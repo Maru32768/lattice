@@ -207,7 +207,7 @@ export function TabStrip({
               title={title}
               data-tab={tab.id}
               ref={held === tab.id ? heldEl : undefined}
-              className={`tab${on ? " on" : ""}${held === tab.id ? " held" : ""}${here === i ? " drop-before" : ""}${here === i + 1 && i === pane.tabs.length - 1 ? " drop-after" : ""}`}
+              className={`tab${held === tab.id ? " held" : ""}${here === i ? " drop-before" : ""}${here === i + 1 && i === pane.tabs.length - 1 ? " drop-after" : ""}`}
               onPointerDown={(e) => down(e, tab.id)}
               onPointerMove={moveP}
               onPointerUp={(e) => up(e, tab.id)}

@@ -950,7 +950,7 @@
     color: var(--tr-ink);
     font-weight: 700;
   }
-  .stg .keys-tabs .on .mark.warn {
+  .stg .keys-tabs [aria-selected="true"] .mark.warn {
     color: inherit;
   }
   /* Seventy rows: tighter than the other settings, and a reset only where there is something to reset. */

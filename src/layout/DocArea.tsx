@@ -129,7 +129,8 @@ function SplitHandle({ dir, size, next, onSize }: { dir: Dir; size: number; next
   return (
     <div
       ref={handle}
-      className={`splitter at-pane${row ? "" : " h"}${drag ? " on" : ""}`}
+      className={`splitter at-pane${row ? "" : " h"}`}
+      data-dragging={drag ? "true" : undefined}
       role="separator"
       aria-orientation={row ? "vertical" : "horizontal"}
       aria-label={label}

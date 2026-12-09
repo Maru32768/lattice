@@ -71,7 +71,7 @@ function Catalog() {
           <button type="button" className="btn ghost">
             幽霊
           </button>
-          <button type="button" className="btn on">
+          <button type="button" className="btn" aria-pressed="true">
             選択中
           </button>
           <button type="button" className="btn danger">
@@ -86,7 +86,7 @@ function Catalog() {
             <Icon name="star" />
             お気に入り
           </button>
-          <button type="button" className="tb on">
+          <button type="button" className="tb" aria-pressed="true">
             <Icon name="star" />
             登録済み
           </button>
@@ -100,7 +100,7 @@ function Catalog() {
           <button type="button" className="ib" aria-label="検索">
             <Icon name="search" />
           </button>
-          <button type="button" className="ib on" aria-label="サイドパネル">
+          <button type="button" className="ib" aria-pressed="true" aria-label="サイドパネル">
             <Icon name="panel" />
           </button>
           <button type="button" className="ib" aria-label="進む" disabled>
@@ -115,7 +115,7 @@ function Catalog() {
       <Section title="Segmented, Switch, Chips & Keys">
         <div className="btn-row">
           <div className="seg" role="group" aria-label="表示切替">
-            <button type="button" className="on" aria-pressed="true">
+            <button type="button" aria-pressed="true">
               Reader
             </button>
             <button type="button" aria-pressed="false">
@@ -127,7 +127,7 @@ function Catalog() {
           </div>
           <div className="seg sm" role="group" aria-label="翻訳切替">
             <button type="button">原文</button>
-            <button type="button" className="on">
+            <button type="button" aria-pressed="true">
               混在50%
             </button>
             <button type="button" className="step">
@@ -144,7 +144,7 @@ function Catalog() {
           <span className="chip">
             <span className="k">タグ</span>postgres
           </span>
-          <span className="chip on">
+          <span className="chip" data-active="true">
             <span className="k">状態</span>未読
             <button type="button" className="x" aria-label="解除">
               ×
@@ -209,7 +209,7 @@ function Catalog() {
                 管理
               </button>
             </div>
-            <button type="button" className="ni on">
+            <button type="button" className="ni" aria-current="page">
               <span className="sw" style={{ background: "var(--sw1)" }} />
               <span className="label">すべての記事</span>
               <span className="n">42</span>
@@ -341,7 +341,7 @@ function Catalog() {
         <div style={{ border: "1px solid var(--line)", borderRadius: 6, overflow: "hidden" }}>
           <div className="tabs">
             <div className="tab-list" role="tablist">
-              <div className="tab on" role="tab" aria-selected="true">
+              <div className="tab" role="tab" aria-selected="true">
                 <span className="favicon letter">P</span>
                 <span className="tab-t">PostgreSQL MVCC</span>
                 <span className="tab-tr">50%</span>
@@ -368,13 +368,13 @@ function Catalog() {
                 <Icon name="search" size="sm" />
                 <input type="text" className="input" defaultValue="mvcc" aria-label="ドロワー検索" />
               </div>
-              <button type="button" className="ib on" aria-label="固定">
+              <button type="button" className="ib" aria-pressed="true" aria-label="固定">
                 <Icon name="pin" size="sm" />
               </button>
             </div>
             <div className="nav">
               <div className="sec">ライブラリ</div>
-              <button type="button" className="ni on">
+              <button type="button" className="ni" aria-current="page">
                 <span className="label">すべての記事</span>
                 <span className="n">42</span>
               </button>

@@ -232,22 +232,16 @@ export function ListDrawer({
             placeholder={t("searchPane.searchSaved")}
           />
         </span>
-        <button
-          className={`ib${pinned ? " on" : ""}`}
-          onClick={onPin}
-          aria-pressed={pinned}
-          aria-label={t("drawer.pin")}
-          title={pinned ? t("drawer.unpinHint") : t("drawer.pinHint")}
-        >
+        <button className="ib" onClick={onPin} aria-pressed={pinned} aria-label={t("drawer.pin")} title={pinned ? t("drawer.unpinHint") : t("drawer.pinHint")}>
           <Icon name="pin" />
         </button>
       </div>
       <div className="drawer-views">
         <div className="seg sm" role="group" aria-label={t("drawer.views")}>
-          <button className={path ? "" : "on"} aria-pressed={!path} onClick={() => onPath(false)}>
+          <button aria-pressed={!path} onClick={() => onPath(false)}>
             {t("drawer.list")}
           </button>
-          <button className={path ? "on" : ""} aria-pressed={path} onClick={() => onPath(true)}>
+          <button aria-pressed={path} onClick={() => onPath(true)}>
             {t("drawer.path")}
           </button>
         </div>
@@ -312,9 +306,9 @@ export function DrawerRoot({
 }) {
   const t = useT();
   const [feedsOpen, setFeedsOpen] = useState(feedsShown);
-  const on = (s: Scope) => (scope && sameScope(scope, s) ? " on" : "");
+  const isOn = (s: Scope) => !!scope && sameScope(scope, s);
   const item = (s: Scope, label: PlainKey, icon: IconName, count: number) => (
-    <button key={JSON.stringify(s)} className={`ni${on(s)}`} onClick={() => onScope(s)} aria-current={on(s) ? "page" : undefined}>
+    <button key={JSON.stringify(s)} className="ni" onClick={() => onScope(s)} aria-current={isOn(s) ? "page" : undefined}>
       <Icon name={icon} />
       <span className="label">{t(label)}</span>
       <span className="n">{n(count)}</span>
@@ -337,7 +331,14 @@ export function DrawerRoot({
         </button>
       </div>
       {sites.map((s) => (
-        <button key={s.id} className={`ni${on({ kind: "study_site", id: s.id })}`} onClick={() => onSite(s.id)} data-site={s.id} title={s.url_prefix}>
+        <button
+          key={s.id}
+          className="ni"
+          aria-current={isOn({ kind: "study_site", id: s.id }) ? "page" : undefined}
+          onClick={() => onSite(s.id)}
+          data-site={s.id}
+          title={s.url_prefix}
+        >
           <Icon name="site" />
           <span className="label">{s.name}</span>
           <span className="n">{n(s.pages)}</span>
@@ -495,7 +496,8 @@ export function StudySites({
                 <span className="n">{t("drawer.sitePages", { n: n(s.pages) })}</span>
               </button>
               <button
-                className={`ib${editing === s.id ? " on" : ""}`}
+                className="ib"
+                data-active={editing === s.id ? "true" : undefined}
                 onClick={() => setEditing((v) => (v === s.id ? null : s.id))}
                 aria-expanded={editing === s.id}
                 aria-label={t("drawer.editSite")}

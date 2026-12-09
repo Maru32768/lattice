@@ -52,7 +52,7 @@ test("the arrows move through the hits and Enter opens the Reader at the hit blo
   await expect(pane.locator(".hit.cur")).toContainText("Understanding MVCC bloat");
   await app.keyboard.press("Enter");
   await expect(app.locator(".art-title")).toHaveText(title(2));
-  await expect(app.locator(".blk.is-hit .blk-label")).toHaveText(/検索一致/);
+  await expect(app.locator('.blk[data-focus-tone="hit"] .blk-label')).toHaveText(/検索一致/);
   await expect(app.locator(".docbar .matches")).toContainText("一致1 / 1");
 });
 

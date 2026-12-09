@@ -164,7 +164,7 @@ export function ChatPage({ articles, groups, onBack }: { articles: ArticleRow[];
           {list?.threads?.map((th) => (
             <li key={th.id}>
               <button
-                className={th.id === thread ? "on" : undefined}
+                aria-current={th.id === thread ? "true" : undefined}
                 onClick={() => {
                   if (th.id !== thread) {
                     openChat({ thread: th.id, scope: null });

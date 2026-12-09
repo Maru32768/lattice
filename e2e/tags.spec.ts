@@ -36,7 +36,7 @@ test("tag popover: every tag in the set, search, AND / any, Backspace drops the 
   await search.dispatchEvent("keydown", { key: "Enter", isComposing: true });
   await search.dispatchEvent("keydown", { key: " ", isComposing: true });
   await expect(search, "the Enter and Space that end a conversion neither clear the search").toHaveValue("postg");
-  await expect(list(app).locator(".chip.on"), "nor pick").toHaveCount(0);
+  await expect(list(app).locator(".chip[data-active='true']"), "nor pick").toHaveCount(0);
   await app.keyboard.press("Enter");
   await expect(search).toHaveValue("");
   await expect(listCount(app)).toHaveText(`${postgres} / ${all}`);
@@ -44,11 +44,11 @@ test("tag popover: every tag in the set, search, AND / any, Backspace drops the 
   await search.fill("mvcc");
   await app.keyboard.press("Enter");
   await expect(listCount(app)).toHaveText(`${both} / ${all}`);
-  await expect(list(app).locator(".chip.on .chip-body")).toHaveText("タグpostgres + mvcc");
+  await expect(list(app).locator(".chip[data-active='true'] .chip-body")).toHaveText("タグpostgres + mvcc");
 
   await pv.getByRole("button", { name: "いずれか" }).click();
   await expect(listCount(app)).toHaveText(`${either} / ${all}`);
-  await expect(list(app).locator(".chip.on .chip-body")).toHaveText("タグpostgres / mvcc");
+  await expect(list(app).locator(".chip[data-active='true'] .chip-body")).toHaveText("タグpostgres / mvcc");
   await expect(search, "a press on the mode keeps the focus in the search").toBeFocused();
   await search.fill("mvcc");
   await app.keyboard.press("Enter");
@@ -104,7 +104,7 @@ test("tag popover keyboard: arrows move, Space toggles and the tag keeps its row
   await expect(opts.nth(0)).toHaveAttribute("aria-selected", "false");
   await app.keyboard.press("Space");
   await expect(opts.nth(1), "Space again drops it").toHaveAttribute("aria-selected", "false");
-  await expect(list(app).locator(".chip.on")).toHaveCount(0);
+  await expect(list(app).locator(".chip[data-active='true']")).toHaveCount(0);
   await app.keyboard.press("Space");
   await expect(opts.nth(1)).toHaveAttribute("aria-selected", "true");
 
@@ -113,7 +113,7 @@ test("tag popover keyboard: arrows move, Space toggles and the tag keeps its row
   await expect(pv.locator("[role=option].act .opt-l")).toHaveText(first);
   await app.keyboard.press("Control+Enter");
   await expect(pv).toBeHidden();
-  await expect(list(app).locator(".chip.on .chip-body"), "Ctrl+Enter closes without picking the highlighted tag").toHaveText(`タグ${second}`);
+  await expect(list(app).locator(".chip[data-active='true'] .chip-body"), "Ctrl+Enter closes without picking the highlighted tag").toHaveText(`タグ${second}`);
   await expect(listCount(app)).toHaveText(`${tagged(second).length} / ${all}`);
 });
 
@@ -186,7 +186,7 @@ test("a click on a tag leaves every row and the popover where they were, down th
     expect((await pv.boundingBox())!, "the popover stays where it opened").toMatchObject({ x, y });
     await app.keyboard.press("ArrowDown");
   }
-  const grown = (await list(app).locator(".chip.on", { hasText: "タグ" }).boundingBox())!;
+  const grown = (await list(app).locator(".chip[data-active='true']", { hasText: "タグ" }).boundingBox())!;
   expect(grown.width, "the picks grew the tag chip").toBeGreaterThan(chip.width);
   const lines = await pv.locator(".pv-chips .chip").evaluateAll((cs) => new Set(cs.map((c) => c.getBoundingClientRect().top)).size);
   expect(lines, "the chosen tags took a second line").toBeGreaterThan(1);
@@ -201,7 +201,7 @@ test("after the first pick moved the source chip ahead, a narrower window puts t
   const pv = app.getByRole("dialog", { name: "ソースで絞り込む" });
   await expect(pv).toBeInViewport();
   await pv.getByRole("button", { name: /^Zenn/ }).click();
-  const chip = bar.locator(".chip.on", { hasText: "ソース" });
+  const chip = bar.locator(".chip[data-active='true']", { hasText: "ソース" });
   await expect(chip).toBeVisible();
   const under = async () => {
     const c = (await chip.boundingBox())!;
@@ -226,7 +226,7 @@ test("Tab completes the search to the highlighted tag, and Enter then toggles th
   await app.keyboard.press("Tab");
   await expect(search).toHaveValue("kafka");
   await app.keyboard.press("Enter");
-  await expect(list(app).locator(".chip.on .chip-body")).toHaveText("タグkafka");
+  await expect(list(app).locator(".chip[data-active='true'] .chip-body")).toHaveText("タグkafka");
 
   // "streaming" is in the set of kafka articles and "stream" is not: a new search lists it first.
   const active = pv.locator("[role=option].act .opt-l");
@@ -242,7 +242,7 @@ test("Tab completes the search to the highlighted tag, and Enter then toggles th
   await expect(search).toHaveValue("stream");
   await expect(active, "the search names a tag: the highlight starts on it, not on the first match").toHaveText("stream");
   await app.keyboard.press("Enter");
-  await expect(list(app).locator(".chip.on .chip-body")).toHaveText("タグkafka + stream");
+  await expect(list(app).locator(".chip[data-active='true'] .chip-body")).toHaveText("タグkafka + stream");
   await expect(listCount(app)).toHaveText(`0 / ${all}`);
 });
 
@@ -295,7 +295,7 @@ test("a filter with no search keeps its keys: j moves, Enter picks, Backspace dr
   await bar.getByRole("button", { name: "ソース", exact: true }).click();
   const pv = app.getByRole("dialog", { name: "ソースで絞り込む" });
   const opts = pv.locator(".opt");
-  const chip = bar.locator(".chip.on .chip-body");
+  const chip = bar.locator(".chip[data-active='true'] .chip-body");
   await expect(opts.nth(0)).toHaveClass(/\bact\b/);
   await app.keyboard.press("j");
   await expect(opts.nth(1)).toHaveClass(/\bact\b/);
@@ -368,10 +368,10 @@ test("closing a facet popover returns focus to its chip, also after the first pi
   await bar.getByRole("button", { name: "ソース", exact: true }).click();
   const pv = app.getByRole("dialog", { name: "ソースで絞り込む" });
   await app.keyboard.press("Space");
-  await expect(bar.locator(".chip.on .chip-body")).toContainText("ソース");
+  await expect(bar.locator(".chip[data-active='true'] .chip-body")).toContainText("ソース");
   await app.keyboard.press("Escape");
   await expect(pv).toBeHidden();
-  const chip = bar.locator(".chip.on .chip-body");
+  const chip = bar.locator(".chip[data-active='true'] .chip-body");
   await expect(chip).toBeFocused();
 
   await app.keyboard.press("Enter");
@@ -381,7 +381,7 @@ test("closing a facet popover returns focus to its chip, also after the first pi
 
   await chip.click();
   await app.keyboard.press("Space");
-  await expect(bar.locator(".chip.on")).toHaveCount(0);
+  await expect(bar.locator(".chip[data-active='true']")).toHaveCount(0);
   await expect(pv).toBeVisible();
   await bar.getByRole("button", { name: "ソース", exact: true }).click();
   await expect(pv, "the replaced chip still toggles its popover closed").toBeHidden();

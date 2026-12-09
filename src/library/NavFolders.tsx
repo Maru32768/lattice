@@ -122,7 +122,7 @@ function FeedItem({
       ref={ref}
       style={style}
       {...listeners}
-      className={`ni sub${on ? " on" : ""}${cls}`}
+      className={`ni sub${cls}`}
       onClick={onScope}
       onKeyDown={onKey}
       onContextMenu={onMenu}
@@ -357,7 +357,7 @@ export function NavFolders({
                     </button>
                     <button
                       {...drag}
-                      className={`ni sub${isOn(s) ? " on" : ""}`}
+                      className="ni sub"
                       onClick={() => onScope(s)}
                       aria-current={isOn(s) ? "page" : undefined}
                       data-folder={f.id}

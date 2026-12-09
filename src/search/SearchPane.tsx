@@ -172,7 +172,7 @@ export function SearchPane({
         <div className="search-q">
           <div className="seg" role="group" aria-label={t("searchPane.kind")}>
             {KINDS.map(([k, label]) => (
-              <button key={k} className={kind === k ? "on" : ""} aria-pressed={kind === k} onClick={() => onKind(k)}>
+              <button key={k} aria-pressed={kind === k} onClick={() => onKind(k)}>
                 {t(label)}
               </button>
             ))}
@@ -205,7 +205,7 @@ export function SearchPane({
                     {shown.map(([v, c]) => {
                       const on = (facets[d] as DimValue<Dim>[]).includes(v);
                       return (
-                        <button key={String(v)} className={on ? "on" : ""} aria-pressed={on} onClick={() => onFacets(toggle(facets, d, v))}>
+                        <button key={String(v)} aria-pressed={on} onClick={() => onFacets(toggle(facets, d, v))}>
                           {valueLabel(d, v, all, groups, t)} <b>{c}</b>
                         </button>
                       );

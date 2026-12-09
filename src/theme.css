@@ -142,7 +142,7 @@
     font: 11px var(--mono);
     color: var(--ink3);
   }
-  .ni.on {
+  .ni[aria-current="page"] {
     background: var(--active);
     color: var(--ink);
     font-weight: 500;
@@ -209,7 +209,7 @@
     border-color: var(--chip-hover);
     color: var(--ink);
   }
-  .chip.on {
+  .chip[data-active="true"] {
     background: var(--acc-soft);
     border-color: var(--acc-line);
     color: var(--acc-ink);
@@ -217,7 +217,7 @@
   .chip .k {
     color: var(--ink3);
   }
-  .chip.on .k {
+  .chip[data-active="true"] .k {
     color: var(--acc-ink2);
   }
   .chip.open {
@@ -288,7 +288,7 @@
   .ib:disabled {
     color: var(--disabled);
   }
-  .ib.on {
+  .ib:is([aria-pressed="true"], [aria-current="page"], [data-active="true"]) {
     background: var(--active);
     color: var(--ink);
   }
@@ -310,10 +310,10 @@
     background: var(--hover);
     color: var(--ink);
   }
-  .tb.on {
+  .tb:is([aria-pressed="true"]:not(.qz-btn), [data-active="true"]) {
     color: var(--tr);
   }
-  .tb.on .ico {
+  .tb:is([aria-pressed="true"]:not(.qz-btn), [data-active="true"]) .ico {
     fill: currentColor;
   }
   .tb.pri {
@@ -351,10 +351,10 @@
     color: var(--ink2);
     white-space: nowrap;
   }
-  .seg > button:hover:not(:disabled):not(.on) {
+  .seg > button:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]) {
     background: var(--hover);
   }
-  .seg > .on {
+  .seg > :is([aria-pressed="true"], [aria-selected="true"]) {
     background: var(--ink);
     color: var(--on-ink);
   }
@@ -428,7 +428,7 @@
     background: var(--hover);
     border-color: transparent;
   }
-  .btn.on {
+  .btn[aria-pressed="true"] {
     background: var(--ink);
     border-color: var(--ink);
     color: var(--on-ink);

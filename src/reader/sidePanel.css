@@ -76,7 +76,7 @@
   .docbar .tb.qz-btn {
     position: relative;
   }
-  .docbar .tb.qz-btn.on::after {
+  .docbar .tb.qz-btn[data-marked="true"]::after {
     content: "";
     position: absolute;
     top: 5px;
@@ -107,7 +107,7 @@
   .cp-tab:hover {
     color: var(--ink);
   }
-  .cp-tab.on {
+  .cp-tab[aria-selected="true"] {
     border-bottom-color: var(--acc);
     color: var(--ink);
     font-weight: 600;

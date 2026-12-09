@@ -209,3 +209,67 @@ test("mobile import graph reaches tokens.css and never reaches desktop theme.css
   assert.ok(reachedCss.has("src/tokens.css"), `mobile graph must reach src/tokens.css (reached: ${[...reachedCss].join(", ")})`);
   assert.ok(!reachedCss.has("src/theme.css"), `mobile graph must not reach desktop src/theme.css (reached: ${[...reachedCss].join(", ")})`);
 });
+
+test("no .on state class remains in src CSS", () => {
+  for (const file of walkCss(SRC_ROOT)) {
+    const rel = path.relative(path.dirname(SRC_ROOT), file).replaceAll("\\", "/");
+    const clean = stripComments(readFileSync(file, "utf8"));
+    assert.doesNotMatch(clean, /\.on(?![\w-])/, `${rel} must use semantic attributes instead of .on`);
+  }
+});
+
+test("CSS Modules use [name]_[local], unique basenames, no :global, and no hardcoded generated names", () => {
+  for (const cfg of ["vite.config.ts", "vite.mobile.config.ts"]) {
+    const text = readFileSync(path.resolve(cfg), "utf8");
+    assert.match(text, /generateScopedName:\s*["']\[name\]_\[local\]["']/, `${cfg} must configure CSS Modules [name]_[local]`);
+  }
+
+  const modules = walkCss(SRC_ROOT).filter((f) => f.endsWith(".module.css"));
+  const seenBase = new Map<string, string>();
+  const generatedNames: { prefix: string; locals: Set<string>; source: string }[] = [];
+
+  for (const file of modules) {
+    const rel = path.relative(path.dirname(SRC_ROOT), file).replaceAll("\\", "/");
+    const base = path.basename(file, ".module.css");
+    assert.ok(!seenBase.has(base), `duplicate CSS Module basename "${base}": ${seenBase.get(base)} and ${rel}`);
+    seenBase.set(base, rel);
+
+    const clean = stripComments(readFileSync(file, "utf8"));
+    assert.doesNotMatch(clean, /:global\b/, `${rel} must not use :global`);
+
+    const locals = new Set<string>();
+    for (const m of clean.matchAll(/\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g)) {
+      locals.add(m[1]);
+    }
+    generatedNames.push({ prefix: `${base}-module_`, locals, source: rel });
+    generatedNames.push({ prefix: `${base}_`, locals, source: rel });
+  }
+
+  if (generatedNames.length > 0) {
+    const walkAll = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          out.push(...walkAll(p));
+        } else if (/\.(ts|tsx|css)$/.test(e.name) && !e.name.endsWith(".test.ts")) {
+          out.push(p);
+        }
+      }
+      return out;
+    };
+    for (const file of walkAll(SRC_ROOT)) {
+      const rel = path.relative(path.dirname(SRC_ROOT), file).replaceAll("\\", "/");
+      if (rel.endsWith(".module.css")) {
+        continue;
+      }
+      const text = readFileSync(file, "utf8");
+      for (const mod of generatedNames) {
+        for (const local of mod.locals) {
+          const gen = `${mod.prefix}${local}`;
+          assert.ok(!text.includes(gen), `${rel} hardcodes generated CSS Module class "${gen}" from ${mod.source}`);
+        }
+      }
+    }
+  }
+});

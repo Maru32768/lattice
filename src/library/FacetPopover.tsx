@@ -73,18 +73,10 @@ function TagFilter({ facets, onFacets, base, all, anchor, onClose }: Props) {
           !querying && (
             <div className="pv-mode">
               <div className="seg sm" role="group" aria-label={t("facetPopover.tagMode")}>
-                <button
-                  className={facets.tagMode === "all" ? "on" : ""}
-                  aria-pressed={facets.tagMode === "all"}
-                  onClick={() => onFacets({ ...facets, tagMode: "all" })}
-                >
+                <button aria-pressed={facets.tagMode === "all"} onClick={() => onFacets({ ...facets, tagMode: "all" })}>
                   {t("facetPopover.all")}
                 </button>
-                <button
-                  className={facets.tagMode === "any" ? "on" : ""}
-                  aria-pressed={facets.tagMode === "any"}
-                  onClick={() => onFacets({ ...facets, tagMode: "any" })}
-                >
+                <button aria-pressed={facets.tagMode === "any"} onClick={() => onFacets({ ...facets, tagMode: "any" })}>
                   {t("facetPopover.any")}
                 </button>
               </div>
@@ -102,7 +94,7 @@ function TagFilter({ facets, onFacets, base, all, anchor, onClose }: Props) {
             </div>
             <div className="pv-chips">
               {selected.map((tag) => (
-                <button key={tag} className="chip on mono" onClick={() => pick(tag)} aria-label={t("facetPopover.unselect", { tag })}>
+                <button key={tag} className="chip mono" data-active="true" onClick={() => pick(tag)} aria-label={t("facetPopover.unselect", { tag })}>
                   {tag}
                   <Icon name="x" size="sm" />
                 </button>
@@ -214,7 +206,7 @@ function DimFilter({ dim, facets, onFacets, base, all, groups, anchor, onClose }
                   onMouseMove={() => setAct(i)}
                   title={dim === "state" && o.v === "issue" ? t("library.issueHint") : undefined}
                 >
-                  <span className={`cb${on ? " on" : ""}`} aria-hidden="true">
+                  <span className="cb" data-checked={on ? "true" : undefined} aria-hidden="true">
                     {on && "✓"}
                   </span>
                   <span className="opt-l">{o.label}</span>

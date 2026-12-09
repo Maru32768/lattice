@@ -99,12 +99,7 @@ export function FilterSheet({
             {dim === "tags" && (
               <div className="seg" role="group" aria-label={t("facetPopover.tagMode")}>
                 {(["all", "any"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    className={facets.tagMode === mode ? "on" : ""}
-                    aria-pressed={facets.tagMode === mode}
-                    onClick={() => onFacets({ ...facets, tagMode: mode })}
-                  >
+                  <button key={mode} aria-pressed={facets.tagMode === mode} onClick={() => onFacets({ ...facets, tagMode: mode })}>
                     {t(mode === "all" ? "facetPopover.all" : "facetPopover.any")}
                   </button>
                 ))}

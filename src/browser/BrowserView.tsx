@@ -504,7 +504,8 @@ export function BrowserView({
               <span className="lbl">{site.name}</span>
             </span>
             <button
-              className={`tb${resumeIsHere ? " on" : ""}`}
+              className="tb"
+              aria-pressed={resumeIsHere}
               onClick={() => siteAct(api.setStudySiteResume(site.id, url))}
               disabled={resumeIsHere || loading}
               title={resumeIsHere ? t("browserView.resumeIsHere") : t("browserView.resumeHere")}
@@ -513,7 +514,7 @@ export function BrowserView({
               {t("browserView.resumeHere")}
             </button>
             <button
-              className={`tb${site.profile.passthrough_keys ? " on" : ""}`}
+              className="tb"
               aria-pressed={site.profile.passthrough_keys}
               onClick={() => siteAct(api.updateStudySite(site.id, { profile: { ...site.profile, passthrough_keys: !site.profile.passthrough_keys } }))}
               title={t("browserView.keyGuardHint")}
@@ -570,7 +571,8 @@ ${t("browserView.addToGroup", { name: saveGroup })}`
         )}
       </div>
       <div
-        className={`page-progress${loading ? " on" : ""}`}
+        className="page-progress"
+        data-loading={loading ? "true" : undefined}
         role={loading ? "progressbar" : undefined}
         aria-label={loading ? t("browserView.loading") : undefined}
       >

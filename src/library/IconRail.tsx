@@ -75,7 +75,7 @@ export function IconRail({
   const t = useT();
   const keyTitle = useKeyTitle();
   const btn = (on: boolean, label: string, icon: IconName, onClick: () => void, badge?: React.ReactNode) => (
-    <button className={`ib${on ? " on" : ""}`} onClick={onClick} aria-label={label} title={label} aria-current={on ? "page" : undefined}>
+    <button className="ib" onClick={onClick} aria-label={label} title={label} aria-current={on ? "page" : undefined}>
       <Icon name={icon} />
       {badge}
     </button>
@@ -86,7 +86,8 @@ export function IconRail({
     // Unpinned, the drawer opens over the page: a pointer on the rail is the cue for the page to take its still now (BrowserView's warmUp).
     <nav className="rail" aria-label={t("rail.label")} aria-haspopup={pinned ? undefined : "true"}>
       <button
-        className={`ib${drawerOpen ? " on" : ""}`}
+        className="ib"
+        data-active={drawerOpen ? "true" : undefined}
         onClick={onToggle}
         aria-label={toggleLabel}
         title={keyTitle("drawer", toggleLabel)}

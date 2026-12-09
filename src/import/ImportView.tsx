@@ -76,13 +76,13 @@ export function ImportView({
           </div>
           <div className="acts">
             <div className="seg" role="group" aria-label={t("importView.kind")}>
-              <button className={tab === "urls" ? "on" : ""} aria-pressed={tab === "urls"} onClick={() => onTab("urls")}>
+              <button aria-pressed={tab === "urls"} onClick={() => onTab("urls")}>
                 {t("importView.urls")}
               </button>
-              <button className={tab === "markdown" ? "on" : ""} aria-pressed={tab === "markdown"} onClick={() => onTab("markdown")}>
+              <button aria-pressed={tab === "markdown"} onClick={() => onTab("markdown")}>
                 Markdown
               </button>
-              <button className={tab === "pdf" ? "on" : ""} aria-pressed={tab === "pdf"} onClick={() => onTab("pdf")}>
+              <button aria-pressed={tab === "pdf"} onClick={() => onTab("pdf")}>
                 {t("importView.pdfTab")}
               </button>
             </div>
@@ -124,7 +124,8 @@ function GroupField({
     <div className="import-groups">
       <span className="muted">{t("common.group")}</span>
       <button
-        className={`chip${names.length ? " on" : " dashed"}`}
+        className={names.length ? "chip" : "chip dashed"}
+        data-active={names.length ? "true" : undefined}
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={!!anchor}

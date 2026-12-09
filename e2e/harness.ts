@@ -146,7 +146,7 @@ export async function showList(page: Page, label: string) {
 export const list = (page: Page) => page.getByRole("region", { name: /^(記事一覧|Articles)$/ });
 export const listCount = (page: Page) => list(page).locator(".count");
 export const listTitle = (page: Page) => list(page).locator(".list-title h1");
-export const chips = (page: Page) => list(page).locator(".chip.on .chip-body");
+export const chips = (page: Page) => list(page).locator('.chip[data-active="true"] .chip-body');
 
 /** Opens an article (the one titled `title`, else the first), then its Page view, and lets the page finish loading. */
 export async function openPage(app: Page, title?: string) {

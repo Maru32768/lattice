@@ -249,7 +249,7 @@
   .tab:hover {
     background: var(--hover);
   }
-  .tab.on {
+  .tab[aria-selected="true"] {
     background: var(--doc);
     border-color: var(--line);
     color: var(--ink);
@@ -313,7 +313,7 @@
     opacity: 0;
   }
   .tab:hover .x,
-  .tab.on .x {
+  .tab[aria-selected="true"] .x {
     opacity: 1;
   }
   .tab .x:hover {
@@ -860,7 +860,7 @@
     background: var(--hover);
     color: var(--ink);
   }
-  .path-row.on {
+  .path-row[aria-current="page"] {
     background: var(--sel);
     color: var(--ink);
   }
@@ -1266,7 +1266,7 @@
     line-height: 1;
     color: var(--raise);
   }
-  .cb.on {
+  .cb[data-checked="true"] {
     background: var(--acc);
     border-color: var(--acc);
   }
@@ -1406,7 +1406,7 @@
     background: var(--line2);
   }
   .splitter:hover span,
-  .splitter.on span,
+  .splitter[data-dragging="true"] span,
   .splitter:focus-visible span {
     background: var(--ink3);
   }
@@ -1726,7 +1726,7 @@
     font: 500 11px var(--mono);
     color: var(--ink3);
   }
-  .fv button.on {
+  .fv button[aria-pressed="true"] {
     color: var(--acc-ink);
     font-weight: 600;
     text-decoration: underline;
@@ -2190,11 +2190,11 @@
     gap: 4px;
     white-space: nowrap;
   }
-  .blk.is-hit {
+  .blk[data-focus-tone="hit"] {
     padding: 8px 14px;
     background: var(--tr-soft);
   }
-  .blk.is-cite {
+  .blk[data-focus-tone="cite"] {
     padding: 8px 14px;
     background: var(--cite-blk);
   }
@@ -2204,7 +2204,7 @@
     color: var(--tr-ink);
     margin-bottom: 2px;
   }
-  .blk.is-cite .blk-label {
+  .blk[data-focus-tone="cite"] .blk-label {
     color: var(--acc-ink);
   }
   .blk p,
@@ -2319,8 +2319,8 @@
   .mk:focus-visible {
     opacity: 1;
   }
-  .blk.is-hit .mk,
-  .blk.is-cite .mk {
+  .blk[data-focus-tone="hit"] .mk,
+  .blk[data-focus-tone="cite"] .mk {
     top: 15px;
   }
   .mk i {
@@ -2451,7 +2451,7 @@
     width: 30%;
     background: var(--acc);
   }
-  .page-progress.on b {
+  .page-progress[data-loading="true"] b {
     display: block;
     animation: page-load 1.2s ease-in-out infinite;
   }

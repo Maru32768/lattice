@@ -19,10 +19,10 @@ test("メモ: written beside the Reader, saved as you type, back when the articl
 
   await button.click();
   await expect(panel).toHaveCount(0);
-  await expect(button, "the toolbar marks an article with a memo").toHaveClass(/\bon\b/);
+  await expect(button, "the toolbar marks an article with a memo").toHaveAttribute("data-marked", "true");
 
   await open(app, 2);
-  await expect(app.getByRole("button", { name: "サイドパネル", exact: true })).not.toHaveClass(/\bon\b/);
+  await expect(app.getByRole("button", { name: "サイドパネル", exact: true })).not.toHaveAttribute("data-marked", "true");
   await open(app, SNAPSHOT_ID);
   await button.click();
   await expect(panel.getByRole("textbox", { name: "メモ" })).toHaveValue("2PLと比べる");
@@ -279,9 +279,9 @@ const memoPanel = (page: Page) => {
 test("メモ: what another window saves or adds comes in where nothing here is unsent, with the keyboard kept, and the toolbar marks it", async ({ app }) => {
   await open(app, SNAPSHOT_ID);
   const button = app.getByRole("button", { name: "サイドパネル", exact: true });
-  await expect(button).not.toHaveClass(/\bon\b/);
+  await expect(button).not.toHaveAttribute("data-marked", "true");
   await invoke(app, "set_article_note", { id: SNAPSHOT_ID, body: "X", revision: 0 });
-  await expect(button, "with the panel closed").toHaveClass(/\bon\b/);
+  await expect(button, "with the panel closed").toHaveAttribute("data-marked", "true");
   await button.click();
   const { panel, note } = memoPanel(app);
   await expect(note).toHaveValue("X");

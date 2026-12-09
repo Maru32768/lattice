@@ -447,10 +447,10 @@ export function FeedsView({ articles, onShowFeed, initialUrl }: { articles: Arti
         )}
 
         <div className="filter">
-          <button className={`btn sm${onlyErrors ? "" : " on"}`} aria-pressed={!onlyErrors} onClick={() => setOnlyErrors(false)}>
+          <button className="btn sm" aria-pressed={!onlyErrors} onClick={() => setOnlyErrors(false)}>
             {t("feedsView.all", { length: feeds.length })}
           </button>
-          <button className={`btn sm${onlyErrors ? " on" : ""}`} aria-pressed={onlyErrors} onClick={() => setOnlyErrors(true)}>
+          <button className="btn sm" aria-pressed={onlyErrors} onClick={() => setOnlyErrors(true)}>
             {t("feedsView.errors", { errorCount })}
           </button>
           <label htmlFor="feed-filter" className="vh">

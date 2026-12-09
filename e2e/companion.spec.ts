@@ -90,7 +90,7 @@ test("in the Page view the side panel's 付箋 deck lists the article's stickies
   });
   await openPage(app, "Snapshot");
   const toggle = app.locator(".docbar").getByRole("button", { name: "サイドパネル", exact: true });
-  await expect(toggle, "the toolbar marks an article with stickies").toHaveClass(/\bon\b/);
+  await expect(toggle, "the toolbar marks an article with stickies").toHaveAttribute("data-marked", "true");
   const deck = await sidePanel(app, "付箋");
   const card = deck.locator(".sticky");
   await expect(card).toHaveCount(1);
@@ -102,7 +102,7 @@ test("in the Page view the side panel's 付箋 deck lists the article's stickies
   await expect(card).not.toHaveAttribute("data-folded");
 
   await card.getByRole("button", { name: "Readerで表示" }).click();
-  await expect(app.locator(`#b-${SNAPSHOT_ID * 100 + 3}`)).toHaveClass(/is-cite/);
+  await expect(app.locator(`#b-${SNAPSHOT_ID * 100 + 3}`)).toHaveAttribute("data-focus-tone", "cite");
   await expect(app.locator(`#b-${SNAPSHOT_ID * 100 + 3} .blk-label`)).toHaveText("付箋の出典");
   await expect(app.locator(".stickies > .sticky"), "the Reader shows them beside the text").toHaveCount(1);
   await expect(app.getByRole("complementary", { name: "サイドパネル" }).getByRole("tab", { name: "付箋" })).toHaveCount(0);

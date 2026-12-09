@@ -158,12 +158,7 @@ export function SettingsView({
       <nav aria-label={t("settingsView.categories")}>
         {(Object.keys(SECTIONS) as SettingsSection[]).map((s) => (
           <Fragment key={s}>
-            <button
-              className={`ni${s === section ? " on" : ""}`}
-              title={t(SECTIONS[s])}
-              aria-current={s === section ? "page" : undefined}
-              onClick={() => onSection(s)}
-            >
+            <button className="ni" title={t(SECTIONS[s])} aria-current={s === section ? "page" : undefined} onClick={() => onSection(s)}>
               <span className="label">{t(SECTIONS[s])}</span>
               {badges[s] != null && <span className="n">{badges[s]}</span>}
             </button>

@@ -14,6 +14,11 @@ export default defineConfig({
   root: "src/mobile",
   base: "./",
   publicDir: false,
+  css: {
+    modules: {
+      generateScopedName: "[name]_[local]",
+    },
+  },
   plugins: [
     react(),
     babel({ presets: [reactCompilerPreset()] }),

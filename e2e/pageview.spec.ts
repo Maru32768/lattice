@@ -95,7 +95,7 @@ test("a page that fails to open is not opened again and again", async ({ shell }
   await shell.evaluate(() => window.__e2e.emit("browser-new-tab", { tab: "k1", url: "https://example.com/q" }));
   await shell.getByRole("tab").nth(1).click();
   await expect(shell.getByRole("alert")).toContainText("1455");
-  await expect(shell.locator(".page-progress.on"), "nothing loads").toHaveCount(0);
+  await expect(shell.locator('.page-progress[data-loading="true"]'), "nothing loads").toHaveCount(0);
   await shell.waitForTimeout(1500);
   expect((await callsOf(shell, "browser_open")).length - before, "not a loop of opens").toBeLessThan(4);
 });
@@ -125,7 +125,7 @@ test("a page its webview already shows, in a window just opened, is not left loa
   await expect(list(shell).locator(".row").first()).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => (await callsOf(shell, "browser_open")).length).toBeGreaterThan(0);
   await expect(shell.getByRole("button", { name: "オフライン用に保存" })).toBeEnabled();
-  await expect(shell.locator(".page-progress.on")).toHaveCount(0);
+  await expect(shell.locator('.page-progress[data-loading="true"]')).toHaveCount(0);
 });
 
 test("a page saved while it moves to an anchor shows as saved", async ({ shell }) => {

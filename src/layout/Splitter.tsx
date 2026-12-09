@@ -120,7 +120,8 @@ export function Splitter({ pane, side, width, onWidth }: { pane: Resizable; side
     <>
       <div
         ref={handle}
-        className={`splitter at-${pane}${drag ? " on" : ""}`}
+        className={`splitter at-${pane}`}
+        data-dragging={drag ? "true" : undefined}
         role="separator"
         aria-orientation="vertical"
         aria-label={label}

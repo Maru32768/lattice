@@ -147,7 +147,8 @@ const ReaderBlock = memo(function ReaderBlock({
   return (
     <div
       id={`b-${b.id}`}
-      className={`blk ${b.kind}${focused ? ` is-${focused.tone}` : ""}${has ? " flip" : ""}`}
+      className={`blk ${b.kind}${has ? " flip" : ""}`}
+      data-focus-tone={focused?.tone}
       tabIndex={has ? 0 : undefined}
       aria-description={has ? t("reader.flipHint") : undefined}
       onKeyDown={
@@ -250,7 +251,6 @@ export function ViewSeg({
     <>
       <div className="seg" role="group" aria-label={t("reader.view")}>
         <button
-          className={page ? "" : "on"}
           aria-pressed={!page}
           onClick={onReader}
           disabled={readerDisabled}
@@ -261,7 +261,6 @@ export function ViewSeg({
           <span className="lbl">Reader</span>
         </button>
         <button
-          className={page ? "on" : ""}
           aria-pressed={page}
           onClick={onPage}
           disabled={pageDisabled}
@@ -299,10 +298,10 @@ export function LangSeg({
   return (
     <>
       <div className="seg" role="group" aria-label={label ?? t("reader.language")}>
-        <button className={mode === "original" ? "on" : ""} aria-pressed={mode === "original"} onClick={() => onChange("original", percent)}>
+        <button aria-pressed={mode === "original"} onClick={() => onChange("original", percent)}>
           {t("reader.original")}
         </button>
-        <button className={mode === "mixed" ? "on" : ""} aria-pressed={mode === "mixed"} onClick={() => onChange("mixed", percent)}>
+        <button aria-pressed={mode === "mixed"} onClick={() => onChange("mixed", percent)}>
           {t("reader.mixed")}
           <span className="mono">{percent}%</span>
         </button>
@@ -313,11 +312,11 @@ export function LangSeg({
           +
         </button>
         {bilingual && (
-          <button className={mode === "bilingual" ? "on" : ""} aria-pressed={mode === "bilingual"} onClick={() => onChange("bilingual", percent)}>
+          <button aria-pressed={mode === "bilingual"} onClick={() => onChange("bilingual", percent)}>
             {t("reader.bilingual")}
           </button>
         )}
-        <button className={mode === "translated" ? "on" : ""} aria-pressed={mode === "translated"} onClick={() => onChange("translated", percent)}>
+        <button aria-pressed={mode === "translated"} onClick={() => onChange("translated", percent)}>
           {t("reader.translated")}
         </button>
       </div>
@@ -466,7 +465,7 @@ export function ArticleTools({
         </span>
       )}
       <button
-        className={`tb${a.favorite ? " on" : ""}`}
+        className="tb"
         onClick={() => commands.execute("article.favorite", { kind: "articles", ids: [a.id] })}
         aria-pressed={a.favorite}
         aria-label={keyTitle("favorite", t("browserView.favorite"))}
@@ -488,7 +487,8 @@ export function ArticleTools({
         <span className="lbl">{t("reader.ask")}</span>
       </button>
       <button
-        className={`tb qz-btn${companion ? " qz-open" : ""}${noted || stickies ? " on" : ""}`}
+        className={`tb qz-btn${companion ? " qz-open" : ""}`}
+        data-marked={noted || stickies ? "true" : undefined}
         onClick={onCompanion}
         aria-pressed={companion}
         aria-label={t("companion.title")}

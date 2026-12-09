@@ -419,7 +419,6 @@ export function ShortcutSettings() {
                   key={g.id}
                   id={`keys-tab-${g.id}`}
                   role="tab"
-                  className={g.id === tab ? "on" : ""}
                   aria-selected={g.id === tab}
                   aria-controls={g.id === tab ? "keys-panel" : undefined}
                   tabIndex={g.id === tab ? 0 : -1}

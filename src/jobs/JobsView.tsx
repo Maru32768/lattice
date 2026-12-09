@@ -112,13 +112,7 @@ export function JobsView({ onChanged }: { onChanged: () => void }) {
   const active = only && issueTypes.includes(only) ? only : null;
   const shown = active ? issues.filter((j) => j.job_type === active) : issues;
   const filterButton = (type: string | null, label: string, n: number) => (
-    <button
-      key={type ?? ""}
-      className={`btn sm${active === type ? " on" : ""}`}
-      aria-pressed={active === type}
-      title={type ?? undefined}
-      onClick={() => setOnly(type)}
-    >
+    <button key={type ?? ""} className="btn sm" aria-pressed={active === type} title={type ?? undefined} onClick={() => setOnly(type)}>
       {label} {n}
     </button>
   );

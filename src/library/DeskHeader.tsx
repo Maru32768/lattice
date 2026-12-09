@@ -49,7 +49,8 @@ export function DeskHeader({
             </button>
           ))}
         <button
-          className={`tb${draft != null ? " on" : ""}`}
+          className="tb"
+          data-active={draft != null ? "true" : undefined}
           onClick={() => setDraft(desk.id, draft == null ? { body: pad.body, base: pad.revision } : null)}
           aria-expanded={draft != null}
         >

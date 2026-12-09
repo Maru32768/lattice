@@ -67,7 +67,7 @@ test("a summary's sentences and points go to the blocks they cite, and a number 
   await expect(summary.locator("mark.unverified")).toHaveText("9.1");
   await expect(summary.locator(".summary-unverified")).toHaveText("本文に見つからない数値: 9.1");
   await summary.getByRole("button", { name: "出典3へ" }).click();
-  await expect(app.locator("#b-106")).toHaveClass(/is-cite/);
+  await expect(app.locator("#b-106")).toHaveAttribute("data-focus-tone", "cite");
   await expect(app.locator("#b-106 .blk-label")).toHaveText("要約の出典");
   // The side panel opens at the summary, so it stays in view beside the block it cites.
   const side = app.getByRole("tabpanel", { name: "要約･目次" });
@@ -79,7 +79,7 @@ test("a summary's sentences and points go to the blocks they cite, and a number 
   await app.keyboard.press("v");
   await expect(app.locator(".page-host")).toBeVisible();
   await side.getByRole("button", { name: "出典2へ" }).click();
-  await expect(app.locator("#b-103")).toHaveClass(/is-cite/);
+  await expect(app.locator("#b-103")).toHaveAttribute("data-focus-tone", "cite");
   await expect(app.locator("#b-103 .blk-label")).toHaveText("要約の出典");
   await expect(side.locator(".summary-body")).toContainText("MVCCで実装する");
   // Not the place this tab's Reader kept at the jump before.

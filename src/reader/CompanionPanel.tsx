@@ -36,7 +36,7 @@ export function CompanionPanel({
       <div className="qz-h">
         <div className="cp-tabs" role="tablist" aria-label={t("companion.title")}>
           {tabs.map((id) => (
-            <button key={id} role="tab" aria-selected={id === tab} className={`cp-tab${id === tab ? " on" : ""}`} onClick={() => onTab(id)}>
+            <button key={id} role="tab" aria-selected={id === tab} className="cp-tab" onClick={() => onTab(id)}>
               {t(LABELS[id])}
               {!!counts?.[id] && (
                 <span className="cp-count" aria-label={t("companion.waiting", { n: counts[id] })}>
