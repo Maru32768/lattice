@@ -1,4 +1,4 @@
-import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   api,
@@ -7,12 +7,10 @@ import {
   type ArticleView,
   type Block,
   type GroupRow,
-  type JobRow,
   type ScreenPassage,
   type Sticky,
   type StickyKind,
   type StudySiteRow,
-  type UserDocHit,
   type VocabCapture,
 } from "../api";
 import { fireAndForget } from "../lib/fireAndForget";
@@ -20,7 +18,6 @@ import { translatedShare } from "../lib/mixedBase";
 import { hasReachedReadingEnd, hasReadThrough, planFlipSignals, selectCleanReadWordIds } from "../lib/readingSignals";
 import {
   type LanguageMode,
-  type Piece,
   TRANSLATABLE,
   blockPieces,
   flipCandidate,
@@ -29,630 +26,36 @@ import {
   translationProgress,
   useSmartMix,
 } from "./mixed";
-import { Menu, type MenuItem } from "../ui/Popover";
-import { ActionKey, Icon, Kbd, useKeyTitle } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import { Favicon } from "../ui/Favicon";
-import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { useCompanion, type CompanionSnapshot, type CompanionTab } from "./sidePanel";
-import { commands } from "../shell/commands";
 import { tabHandles } from "../shell/handles";
-import type { Id } from "../layout/layout";
 import { CompanionPanel, InfoPane, SummaryPane, TldrCard, busy } from "./CompanionPanel";
 import { TypographyButton } from "./TypographyPopover";
-import { NotePanel, addToNote, useHasNote } from "./NotePanel";
+import { NotePanel, addToNote } from "./NotePanel";
 import { StickyColumn, type Opened } from "./StickyColumn";
-import { contextOf } from "./passage";
-import { MAX_QUOTE, STICKY_KINDS, explanationOf, type Passage } from "./stickies";
+import { explanationOf, type Passage } from "./stickies";
 import { openAsk } from "./useStickies";
 import { useReadingPlace } from "./useReadingPlace";
 import { EncounterCard, LearnPane, useLearning } from "./LearnPane";
 import { firstRange, rangeAt, setMarks, type EncounterGroup } from "./encounterMarks";
-import { articleRef } from "../lib/articleRef";
 import { selectPassage } from "../app/useScreen";
 import { useLatest } from "../lib/useLatest";
-import { formatPdfProgress, pdfProgressPercent, useReextractProgress } from "../lib/pdfProgress";
-import { anyForm, captureIn, formsOf, isWord, wordIn, wordMarks } from "../vocab/vocab";
+import { formatPdfProgress, useReextractProgress } from "../lib/pdfProgress";
+import { anyForm, formsOf, isWord, wordIn, wordMarks } from "../vocab/vocab";
 import { useVocabMarks } from "../vocab/useVocabMarks";
 import { useCommitMutation } from "../queries/provider";
 import { EMPTY_VOCAB, vocabListQueryOptions } from "../queries/vocab";
-import { locale, useT } from "../i18n";
+import { useT } from "../i18n";
 import { FloatingSurface } from "../ui/Floating";
 import "../vocab/vocab.css";
-import { BlockView, ImageFallback, OpenLink, Sentences, WordMarksContext, listMarkers, shownText } from "./BlockView";
+import { OpenLink, WordMarksContext, listMarkers, shownText } from "./BlockView";
+import { ReaderBlock, type Focus } from "./ReaderBlock";
+import { ArticleTools, LangSeg, TranslationStatus, ViewSeg, savedAs, useRetranslate, type DocActions } from "./ReaderToolbar";
+import { SelectionBar } from "./SelectionBar";
+import { findAnswerPassage, findSelectionCapture, findSelectionPassage, sameRange, selectedRange, type SelectionBarState } from "./selection";
 
-/** A block to scroll to and mark: a search hit or a chat citation. `seq` re-triggers the scroll. */
-export interface Focus {
-  block: number;
-  label: string;
-  terms: string[];
-  tone: "hit" | "cite";
-  /** The block is a summary's source: the Reader opens its summary, to show both together. */
-  summary?: boolean;
-  seq: number;
-}
-
-/** Stored copy only (as a data: URL, loaded when scrolled near); the app never loads remote images.
- * `imagesJob` changes when the download job progresses, so a block still showing the link retries. */
-function ImageBlock({ block, imagesJob }: { block: Block; imagesJob?: string }) {
-  const ref = useRef<HTMLElement>(null);
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || url) {
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((e) => e.isIntersecting)) {
-          return;
-        }
-        io.disconnect();
-        api.articleImage(block.id).then(setUrl, () => {});
-      },
-      { rootMargin: "600px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a new imagesJob is the retry trigger
-  }, [block.id, imagesJob, url]);
-  return (
-    <figure className="image" ref={ref}>
-      {url ? <img src={url} alt={block.text} title={block.text || undefined} /> : <ImageFallback block={block} />}
-    </figure>
-  );
-}
-
-/**
- * One block of the Reader, memoized: hovering a sentence or flipping one changes only its own block's
- * props (`shownKey`, `popPiece`), so a long article does not re-render every block per mouse move.
- */
-const ReaderBlock = memo(function ReaderBlock({
-  b,
-  pieces: ps,
-  shownKey,
-  popPiece,
-  pending,
-  focused,
-  marker,
-  imagesJob,
-  bilingual,
-  onFlip,
-  onHover,
-  onLeave,
-  onKeepPop,
-}: {
-  b: Block;
-  pieces: Piece[];
-  /** Per piece, "1" when it shows its translation. */
-  shownKey: string;
-  popPiece: number | null;
-  pending: boolean;
-  focused?: Focus;
-  marker?: string;
-  imagesJob?: string;
-  /** 対訳: a translated block shows its original and its translation together, and does not flip. */
-  bilingual: boolean;
-  onFlip: (b: Block, piece?: number) => void;
-  onHover: (block: number, piece: number) => void;
-  onLeave: () => void;
-  onKeepPop: () => void;
-}) {
-  const t = useT();
-  const shown = (j: number) => shownKey[j] === "1";
-  const pair = bilingual && b.translation != null;
-  const has = b.translation != null && !pair;
-  const translated = ps.some((p, j) => p.translation != null && shown(j));
-  const popped = popPiece == null ? undefined : ps[popPiece];
-  const popShown = popPiece != null && shown(popPiece);
-  const label = translated ? t("reader.flipToOriginal") : t("reader.flipToTranslation");
-  return (
-    <div
-      id={`b-${b.id}`}
-      className={`blk ${b.kind}${has ? " flip" : ""}`}
-      data-focus-tone={focused?.tone}
-      tabIndex={has ? 0 : undefined}
-      aria-description={has ? t("reader.flipHint") : undefined}
-      onKeyDown={
-        has
-          ? (e) => {
-              if (e.key === "Enter" && e.target === e.currentTarget) {
-                e.preventDefault();
-                onFlip(b);
-              }
-            }
-          : undefined
-      }
-    >
-      {has ? (
-        <button className={`mk ${translated ? "ja" : "en"}`} onClick={() => onFlip(b)} aria-label={label} title={label}>
-          <i />
-        </button>
-      ) : (
-        pending && (
-          <span className="mk pend" aria-hidden="true" title={t("reader.waiting")}>
-            <i />
-          </span>
-        )
-      )}
-      {focused && <div className="blk-label">{focused.label}</div>}
-      {pair ? (
-        <div className="bi">
-          <BlockView
-            block={b}
-            marker={marker}
-            image={null}
-            body={<Sentences block={b} pieces={ps} shown={() => false} ts={focused?.terms} sentence={() => ({})} />}
-          />
-          <div className="bi-tr">
-            <BlockView
-              block={b}
-              marker={marker}
-              image={null}
-              body={<Sentences block={b} pieces={ps} shown={() => true} ts={focused?.terms} sentence={() => ({})} />}
-            />
-          </div>
-        </div>
-      ) : (
-        <BlockView
-          block={b}
-          marker={marker}
-          image={<ImageBlock block={b} imagesJob={imagesJob} />}
-          body={
-            <Sentences
-              block={b}
-              pieces={ps}
-              shown={shown}
-              ts={focused?.terms}
-              sentence={(j) => ({ onMouseEnter: () => onHover(b.id, j), onMouseLeave: onLeave })}
-            />
-          }
-        />
-      )}
-      {popped?.translation != null && (
-        <div
-          className="pop"
-          role="tooltip"
-          onClick={() => {
-            // Letting go after selecting in the tooltip is a click on it too, and flipping would take the selection away.
-            if (window.getSelection()?.isCollapsed !== false) {
-              onFlip(b, popPiece!);
-            }
-          }}
-          onMouseEnter={onKeepPop}
-          onMouseLeave={onLeave}
-        >
-          <div className="pop-h">
-            <span>{popShown ? t("reader.original") : t("reader.translated")}</span>
-            <span className="r">{t.rich("reader.flipPop", { kbd: <Kbd>Enter</Kbd> })}</span>
-          </div>
-          {popShown ? b.text.slice(popped.start, popped.end) : popped.translation}
-        </div>
-      )}
-    </div>
-  );
-});
-
-/** Reader | Page, shared by both toolbars. */
-export function ViewSeg({
-  page,
-  onReader,
-  onPage,
-  readerDisabled,
-  pageDisabled,
-}: {
-  page: boolean;
-  onReader: () => void;
-  onPage: () => void;
-  readerDisabled?: boolean;
-  pageDisabled?: boolean;
-}) {
-  const t = useT();
-  const keyTitle = useKeyTitle();
-  return (
-    <>
-      <div className="seg" role="group" aria-label={t("reader.view")}>
-        <button
-          aria-pressed={!page}
-          onClick={onReader}
-          disabled={readerDisabled}
-          aria-label="Reader"
-          title={readerDisabled ? t("reader.readerDisabled") : keyTitle("view", "Reader")}
-        >
-          <Icon name="reader" size="md" />
-          <span className="lbl">Reader</span>
-        </button>
-        <button
-          aria-pressed={page}
-          onClick={onPage}
-          disabled={pageDisabled}
-          aria-label="Page"
-          title={pageDisabled ? t("reader.pageDisabled") : keyTitle("view", "Page")}
-        >
-          <Icon name="page" size="md" />
-          <span className="lbl">Page</span>
-        </button>
-      </div>
-      <ActionKey id="view" />
-    </>
-  );
-}
-
-/** 原文 / 混在 NN% / − / + / (対訳) / 訳文, shared by Reader and Page; 混在 adds its ratio slider and Smart Mix. */
-export function LangSeg({
-  mode,
-  percent,
-  onChange,
-  label,
-  bilingual,
-}: {
-  mode: LanguageMode;
-  percent: number;
-  onChange: (m: LanguageMode, p: number) => void;
-  label?: string;
-  /** Offers 対訳 (the Reader; a page is translated in place). */
-  bilingual?: boolean;
-}) {
-  const t = useT();
-  const keyTitle = useKeyTitle();
-  const [smart, setSmart] = useSmartMix();
-  const step = (d: number) => onChange("mixed", Math.max(0, Math.min(100, percent + d)));
-  return (
-    <>
-      <div className="seg" role="group" aria-label={label ?? t("reader.language")}>
-        <button aria-pressed={mode === "original"} onClick={() => onChange("original", percent)}>
-          {t("reader.original")}
-        </button>
-        <button aria-pressed={mode === "mixed"} onClick={() => onChange("mixed", percent)}>
-          {t("reader.mixed")}
-          <span className="mono">{percent}%</span>
-        </button>
-        <button className="step" onClick={() => step(-10)} aria-label={keyTitle("less", t("reader.less"))} title={keyTitle("less", t("reader.less"))}>
-          −
-        </button>
-        <button className="step" onClick={() => step(10)} aria-label={keyTitle("more", t("reader.more"))} title={keyTitle("more", t("reader.more"))}>
-          +
-        </button>
-        {bilingual && (
-          <button aria-pressed={mode === "bilingual"} onClick={() => onChange("bilingual", percent)}>
-            {t("reader.bilingual")}
-          </button>
-        )}
-        <button aria-pressed={mode === "translated"} onClick={() => onChange("translated", percent)}>
-          {t("reader.translated")}
-        </button>
-      </div>
-      {mode === "mixed" && (
-        <span className="mixbar">
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={percent}
-            aria-label={t("reader.mixRatio")}
-            onChange={(e) => onChange("mixed", Number(e.currentTarget.value))}
-          />
-          <label title={t("reader.smartMixHint")}>
-            <input type="checkbox" checked={smart} onChange={(e) => setSmart(e.currentTarget.checked)} />
-            {t("reader.smartMix")}
-          </label>
-        </span>
-      )}
-    </>
-  );
-}
-
-/** What re-extraction reads an article from, as the Reader names it. */
-const savedAs = (a: { pdf: boolean; original_url: string }) =>
-  a.pdf ? "PDF" : a.original_url.startsWith("local:epub/") ? "EPUB" : isLocal(a.original_url) ? "Markdown" : "HTML";
-
-/** What the bar over a selection takes below its end. */
-const BAR_HEIGHT = 44;
-/** Half the bar's width: its middle stays that far from the view's edges, as in a split a page pane beside it would cover it. */
-const BAR_HALF = 190;
-const midIn = (r: DOMRect, view: DOMRect | undefined) =>
-  view ? Math.max(Math.min(r.left + r.width / 2, view.right - BAR_HALF), view.left + BAR_HALF) : r.left + r.width / 2;
-/** Where it goes in the view. */
-function barAt(range: Range, view: HTMLElement) {
-  const r = range.getBoundingClientRect();
-  const v = view.getBoundingClientRect();
-  return { x: midIn(r, v), y: Math.min(r.bottom, v.bottom - BAR_HEIGHT) };
-}
-
-function selectedRange() {
-  const sel = window.getSelection();
-  return sel && !sel.isCollapsed ? sel.getRangeAt(0) : null;
-}
-const sameRange = (a: Range, b: Range) =>
-  a.startContainer === b.startContainer && a.startOffset === b.startOffset && a.endContainer === b.endContainer && a.endOffset === b.endOffset;
-
-/** The range's text without that of controls: the numbers of an answer's citations, and what is below it to ask on. */
-function textIn(range: Range) {
-  const text = range.cloneContents();
-  text.querySelectorAll("button, textarea").forEach((c) => c.remove());
-  return text.textContent.trim();
-}
-
-/** Re-translating more blocks than this asks first. */
-const RETRANSLATE_CONFIRM_BLOCKS = 50;
-
-/** Redoing `done` translated blocks: the action, asking first when there are many, and its dialog. */
-function useRetranslate(done: number, onRetranslate: () => void): [() => void, React.ReactNode] {
-  const t = useT();
-  const [asking, setAsking] = useState(false);
-  const dialog = asking && (
-    <ConfirmDialog
-      title={t("reader.confirmRetranslate")}
-      confirm={t("reader.retranslate")}
-      onConfirm={() => {
-        setAsking(false);
-        onRetranslate();
-      }}
-      onCancel={() => setAsking(false)}
-    >
-      <p>{t("reader.confirmRetranslateDesc", { done })}</p>
-    </ConfirmDialog>
-  );
-  return [() => (done > RETRANSLATE_CONFIRM_BLOCKS ? setAsking(true) : onRetranslate()), dialog];
-}
-
-/** What a saved article's toolbar does, the same from the Reader and the Page view (H14). */
-export interface DocActions {
-  focusMode: boolean;
-  /** Re-runs extraction on the stored HTML (no network). */
-  onReextract: () => void;
-  onRender: () => void;
-  onClassify: () => void;
-  /** Drops this article's translations and translates it again. */
-  onRetranslate: () => void;
-  /** `on`: this article stops translating by itself. */
-  onTranslateManual: (on: boolean) => void;
-  onSummarize: () => void;
-  /** Shows a block in the Reader, marked as the source of a summary item or a sticky's. */
-  onFocusBlock: (block: number, from: "summary" | "sticky") => void;
-  /** Opens the user's earlier writing: its article, desk or concept. */
-  onDoc: (d: UserDocHit) => void;
-  /** Opens a concept in 知識. */
-  onConcept: (name: string) => void;
-}
-
-/**
- * The right end of both toolbars: ☆ 既読 対話 (the view's own toggles) サイドパネル フォーカス ⋯.
- * `rerender` is ⋯'s re-import from a rendered page: the Reader renders it in the background, the
- * Page view takes the page as shown.
- */
-export function ArticleTools({
-  tabId,
-  page,
-  view,
-  act,
-  companion,
-  onCompanion,
-  stickies,
-  rerender,
-}: {
-  tabId: Id;
-  /** Whether this toolbar belongs to a Page view (controls delete confirmation copy). */
-  page?: boolean;
-  view: ArticleView;
-  act: DocActions;
-  /** Whether the companion is open beside the article. */
-  companion: boolean;
-  onCompanion: () => void;
-  /** The article has stickies the companion's deck shows. */
-  stickies?: boolean;
-  rerender?: MenuItem;
-}) {
-  const t = useT();
-  const keyTitle = useKeyTitle();
-  const a = view.article;
-  const failed = a.fetch_status === "failed" || a.extraction_status === "failed";
-  const local = isLocal(a.original_url);
-  const noted = useHasNote(view);
-  const done = view.blocks.filter((b) => b.translation != null).length;
-  const [retranslate, dialog] = useRetranslate(done, act.onRetranslate);
-  const job = (type: string) => busy(view.jobs.find((j) => j.type === type));
-  const readLabel = a.read_status === "read" ? t("reader.markUnread") : t("reader.markRead");
-  const rendering = job("render");
-  const reextract = useReextractProgress(a.id);
-  const reextractPct = pdfProgressPercent(reextract.progress);
-  return (
-    <div className="docbar-r">
-      {reextract.active && (
-        <span className="tr-prog" role="status">
-          <span>{formatPdfProgress(reextract.progress, t, "reader.reextracting")}</span>
-          <span className={`prog${reextractPct === null ? " ind" : ""}`}>
-            <b style={reextractPct === null ? undefined : { width: `${reextractPct}%` }} />
-          </span>
-        </span>
-      )}
-      <button
-        className="tb"
-        onClick={() => commands.execute("article.favorite", { kind: "articles", ids: [a.id] })}
-        aria-pressed={a.favorite}
-        data-active={a.favorite ? "true" : undefined}
-        aria-label={keyTitle("favorite", t("browserView.favorite"))}
-        title={keyTitle("favorite", t("browserView.favorite"))}
-      >
-        <Icon name="star" />
-      </button>
-      <button
-        className="tb"
-        onClick={() => commands.execute("article.read", { kind: "articles", ids: [a.id] })}
-        title={keyTitle("read", readLabel)}
-        aria-label={keyTitle("read", readLabel)}
-      >
-        <Icon name="check" />
-        <span className="lbl">{readLabel}</span>
-      </button>
-      <button className="tb" onClick={() => commands.execute("tab.ask", { kind: "tab", tabId })} title={t("reader.chatAbout")} aria-label={t("reader.ask")}>
-        <Icon name="chat" />
-        <span className="lbl">{t("reader.ask")}</span>
-      </button>
-      <button
-        className={`tb qz-btn${companion ? " qz-open" : ""}`}
-        data-marked={noted || stickies ? "true" : undefined}
-        onClick={onCompanion}
-        aria-pressed={companion}
-        aria-label={t("companion.title")}
-        title={t("companion.hint")}
-      >
-        <Icon name="panel" />
-      </button>
-      <button
-        className="tb"
-        onClick={() => commands.execute("tab.toggleFocusMode", { kind: "tab", tabId })}
-        aria-pressed={act.focusMode}
-        aria-label={keyTitle("focus", t("reader.focus"))}
-        title={keyTitle("focus", t("reader.focus"))}
-      >
-        <Icon name="focus" />
-      </button>
-      <Menu
-        className="tb"
-        label={t("reader.more2")}
-        align="right"
-        trigger={<Icon name="more" />}
-        items={[
-          {
-            label: reextract.active ? t("reader.reextracting") : t("reader.reextractFrom", { x: savedAs(a) }),
-            onSelect: act.onReextract,
-            disabled: a.fetch_status !== "ok" || reextract.active,
-          },
-          ...(rerender
-            ? [rerender]
-            : local || a.pdf
-              ? []
-              : [{ label: rendering ? t("reader.rendering") : t("reader.render"), onSelect: act.onRender, disabled: rendering }]),
-          { label: job("classify") ? t("reader.classifying") : t("reader.autoClassify"), onSelect: act.onClassify, disabled: job("classify") || failed },
-          // Shown whenever there is a translation to redo, not only once the whole article is translated (G29).
-          ...(done > 0
-            ? [
-                {
-                  label: job("translate") ? t("reader.translatingEllipsis") : t("reader.retranslate"),
-                  hint: t("reader.retranslateHint"),
-                  onSelect: retranslate,
-                  disabled: failed || job("translate"),
-                },
-              ]
-            : []),
-          {
-            label: a.translate_manual ? t("reader.autoTranslateOn") : t("reader.autoTranslateOff"),
-            hint: t("reader.autoTranslateHint"),
-            onSelect: () => act.onTranslateManual(!a.translate_manual),
-          },
-          { label: view.summary ? t("reader.resummarize") : t("reader.summarize"), onSelect: act.onSummarize, disabled: failed || job("summarize") },
-          "-",
-          { label: t("articleMenu.copyUrl"), onSelect: () => commands.execute("article.copyUrl", { kind: "articles", ids: [a.id] }), disabled: local },
-          { label: t("articleMenu.copyRef"), onSelect: () => commands.execute("article.copyRef", { kind: "articles", ids: [a.id] }) },
-          "-",
-          {
-            label: t("browserView.remove"),
-            onSelect: () => commands.execute("article.delete", { kind: "articles", ids: [a.id] }, { page: !!page }),
-            danger: true,
-          },
-        ]}
-      />
-      {dialog}
-    </div>
-  );
-}
-
-function TranslationStatus({
-  job,
-  done,
-  total,
-  nothing,
-  target,
-  onTranslate,
-  onRetranslate,
-}: {
-  job?: JobRow;
-  done: number;
-  total: number;
-  nothing: ReturnType<typeof nothingToTranslate>;
-  target: ArticleView["target_language"];
-  onTranslate: () => void;
-  onRetranslate: () => void;
-}) {
-  const t = useT();
-  const keys = (
-    <span className="keys">
-      <ActionKey id="less" />
-      <ActionKey id="more" />
-      {t("reader.ratioHint")}
-    </span>
-  );
-  const hint = <span className="hint-keys">{keys}</span>;
-  if (job && busy(job)) {
-    return (
-      <span className="tr-prog" role="status">
-        <span>
-          {job.status === "running" ? t("reader.translating") : t("reader.waiting")} {t("reader.blockProgress", { done, total })}
-        </span>
-        <span className="prog">
-          <b style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
-        </span>
-      </span>
-    );
-  }
-  // No job yet, or it finished: some blocks may be translated already (a finished job, the Page view's cache).
-  if (!job?.last_error) {
-    if (done >= total) {
-      if (nothing) {
-        return (
-          <span className="muted" role="status">
-            {t(nothing)}
-          </span>
-        );
-      }
-      return done === 0 ? (
-        hint
-      ) : (
-        <>
-          <span className="hint-keys">
-            {keys}
-            <span className="keys"> · </span>
-            {t("reader.translatedCount", { done, total })}
-          </span>
-          <button className="btn sm" onClick={onRetranslate} title={t("reader.retranslateHint")}>
-            {t("reader.retranslate")}
-          </button>
-        </>
-      );
-    }
-    return (
-      <>
-        <span className="hint-keys">
-          {keys}
-          {done > 0 && (
-            <>
-              <span className="keys"> · </span>
-              {t("reader.translatedCount", { done, total })}
-            </>
-          )}
-        </span>
-        <button className="tb" onClick={onTranslate} title={t(target === "en" ? "reader.translateIntoEn" : "reader.translateIntoJa")}>
-          <Icon name="translate" />
-          {done > 0 ? t("reader.translateRest") : t("reader.translate")}
-        </button>
-      </>
-    );
-  }
-  const retryAt =
-    job.status === "pending" && job.next_run_at ? new Date(job.next_run_at).toLocaleTimeString(locale(t.lang), { hour: "2-digit", minute: "2-digit" }) : null;
-  return (
-    <>
-      <span className="error-text" title={t.msg(job.last_error)}>
-        {done} / {total}
-        {t("reader.failedSuffix")}
-      </span>
-      {retryAt && <span className="muted">{t("reader.autoRetry", { retryAt })}</span>}
-      <button className="btn sm" onClick={onTranslate}>
-        {t("common.retry")}
-      </button>
-    </>
-  );
-}
+export { ArticleTools, LangSeg, ViewSeg, type DocActions, type Focus };
 
 const READER_TABS: readonly CompanionTab[] = ["note", "summary", "learn", "info"];
 
@@ -783,16 +186,7 @@ export function Reader({
   /** What was selected as the press that is held began, and none where it may select the same again: on the text, or the answer, it is of. */
   const pressed = useRef<Range | null>(null);
   /** The bar over the selection: what to ask about the passage, 単語を登録 for a word, then what came of that. */
-  const [cap, setCap] = useState<{
-    passage?: Passage;
-    /** What エージェント用にコピー copies: only for a passage of the article's blocks. */
-    agentRef?: string;
-    capture?: VocabCapture;
-    x: number;
-    y: number;
-    status?: string;
-    error?: string;
-  } | null>(null);
+  const [cap, setCap] = useState<SelectionBarState | null>(null);
   /** The passage an agent's `current` gets: the bar closes on a scroll or after a copy while the text stays selected. */
   const [picked, setPicked] = useState<ScreenPassage | null>(null);
   const [opened, setOpened] = useState<Opened>({ pinned: null, on: [] });
@@ -840,129 +234,26 @@ export function Reader({
   /** Whether any sentence of the block shows its translation (its marker, and what flipping the block does). */
   const blockShows = (b: Block) => pieces.get(b.id)!.some((p, i) => p.translation != null && shows(b.id, i));
 
-  /** The word selected in one prose block of this article, as shown (original or translation), and where to put the button. */
-  function selectionCapture(): { capture: VocabCapture; x: number; y: number } | null {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !isWord(sel.toString())) {
-      return null;
-    }
-    const range = sel.getRangeAt(0);
-    const node = range.commonAncestorContainer;
-    const el = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(".blk");
-    const block = el && blocksEl.current?.contains(el) ? blocks.find((b) => el.id === `b-${b.id}`) : undefined;
-    if (!el || !block || !TRANSLATABLE.has(block.kind)) {
-      return null;
-    }
-    const before = document.createRange();
-    before.setStart(el, 0);
-    before.setEnd(range.startContainer, range.startOffset);
-    const c = captureIn(
-      shownText(block.text, pieces.get(block.id)!, (j) => shows(block.id, j)),
-      sel.toString(),
-      before.toString().length,
-    );
-    if (!c) {
-      return null;
-    }
-    const r = range.getBoundingClientRect();
-    return {
-      capture: { ...c, article_id: a.id, block_id: block.id, url: isLocal(a.original_url) ? null : a.original_url },
-      x: midIn(r, scrollEl.current?.getBoundingClientRect()),
-      y: r.bottom,
-    };
-  }
+  const selectionCapture = () =>
+    findSelectionCapture({
+      articleId: a.id,
+      originalUrl: a.original_url,
+      blocks,
+      pieces,
+      shows,
+      blocksRoot: blocksEl.current,
+      scrollView: scrollEl.current,
+    });
 
-  /** The passage selected in this article's blocks, by the block it starts in, and where to put the bar. */
-  function selectionPassage() {
-    const sel = window.getSelection();
-    const root = blocksEl.current;
-    const view = scrollEl.current;
-    if (!sel || sel.isCollapsed || !root || !view) {
-      return null;
-    }
-    root.toggleAttribute("data-quoting", true);
-    const quote = sel.toString().trim();
-    root.toggleAttribute("data-quoting", false);
-    if (!quote) {
-      return null;
-    }
-    const range = sel.getRangeAt(0);
-    const start = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
-    const blk = start?.closest(".blk");
-    // A block's tooltip is its last child: from there on the passage is the next block's.
-    const el = start?.closest(".pop") ? blk?.nextElementSibling : blk;
-    const block = el && root.contains(el) ? blocks.find((b) => el.id === `b-${b.id}`) : undefined;
-    // Text after the article in the selection (Ctrl+Shift+End) is none of the passage. A triple click on the
-    // last paragraph ends there too, before any text.
-    const beyond = document.createRange();
-    beyond.setStartAfter(root);
-    beyond.setEnd(range.endContainer, range.endOffset);
-    if (!el || !block || beyond.toString().trim()) {
-      return null;
-    }
-    // The blocks the selection takes text from: a drag from the blank after a line starts at that block's end, and a
-    // triple click ends at the start of the next one.
-    const taken: Block[] = [];
-    for (const b of blocks.slice(blocks.indexOf(block))) {
-      const el = root.querySelector(`#b-${b.id}`);
-      if (!el || !range.intersectsNode(el)) {
-        break;
-      }
-      const part = document.createRange();
-      part.selectNodeContents(el);
-      if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) {
-        part.setStart(range.startContainer, range.startOffset);
-      }
-      if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) {
-        part.setEnd(range.endContainer, range.endOffset);
-      }
-      // Not a tooltip's text, which the passage leaves out too: an open one hangs below the block's last line.
-      const text = part.cloneContents();
-      text.querySelectorAll(".pop").forEach((p) => p.remove());
-      if (text.textContent.trim()) {
-        taken.push(b);
-      }
-    }
-    const [first, last] = [taken[0] ?? block, taken.at(-1) ?? block];
-    return {
-      passage: { blockId: block.id, parent: null, origin: "text" as const, quote, ...contextOf(range, el) },
-      agentRef: articleRef(a.id, [first.id, last.id]),
-      ...barAt(range, view),
-    };
-  }
+  const selectionPassage = () =>
+    findSelectionPassage({
+      articleId: a.id,
+      blocks,
+      blocksRoot: blocksEl.current,
+      scrollView: scrollEl.current,
+    });
 
-  /** The passage selected in one answer of a sticky, and where to put the bar. */
-  function answerPassage() {
-    const range = selectedRange();
-    const view = scrollEl.current;
-    if (!range || !view) {
-      return null;
-    }
-    const start = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
-    const answer = start?.closest<HTMLElement>(".sticky .answer");
-    if (!answer || !view.contains(answer)) {
-      return null;
-    }
-    const quote = textIn(range);
-    // A drag past the last line ends below the answer, where there may be no text.
-    const beyond = document.createRange();
-    beyond.setStartAfter(answer);
-    beyond.setEnd(range.endContainer, range.endOffset);
-    if (!quote || textIn(beyond)) {
-      return null;
-    }
-    const block = answer.closest<HTMLElement>(".sticky")!.dataset.block;
-    return {
-      passage: {
-        blockId: block ? Number(block) : null,
-        parent: Number(answer.dataset.message),
-        origin: "answer" as const,
-        quote,
-        ...contextOf(range, answer),
-      },
-      ...barAt(range, view),
-    };
-  }
+  const answerPassage = () => findAnswerPassage(scrollEl.current);
 
   /** The word of a 用語 sticky on a prose block, in its sentence as shown, or else as written, with what the sticky says. */
   function stickyWord(s: Sticky): VocabCapture | null {
@@ -1224,14 +515,10 @@ export function Reader({
   const fetched = a.fetch_status === "ok";
   const local = isLocal(a.original_url);
   const passage = cap?.passage;
-  const capture = cap?.capture;
-  const agentRef = cap?.agentRef;
   useEffect(() => {
     selectPassage(tabId, picked);
     return () => selectPassage(tabId, null);
   }, [tabId, picked]);
-  // Characters as the backend counts them, not UTF-16 units.
-  const passageTooLong = !!passage && Array.from(passage.quote).length > MAX_QUOTE;
 
   return (
     <div className="doc">
@@ -1468,54 +755,7 @@ export function Reader({
           <EncounterCard group={popGroup} onRecord={learnPane.record} />
         </FloatingSurface>
       )}
-      {cap && (
-        <FloatingSurface
-          className="vw-cap"
-          measureKey={`${cap.x},${cap.y}`}
-          style={{ left: cap.x, top: cap.y }}
-          role={cap.status || cap.error ? "status" : undefined}
-        >
-          {cap.status ? (
-            <span className="msg">{cap.status}</span>
-          ) : cap.error ? (
-            <span className="msg error-text">{t.msg(cap.error)}</span>
-          ) : (
-            <>
-              {passage &&
-                STICKY_KINDS.map((kind) => (
-                  <button
-                    key={kind}
-                    className="btn sm"
-                    disabled={passageTooLong}
-                    title={passageTooLong ? t("be.stickies.badQuote", { max: MAX_QUOTE }) : undefined}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => ask(kind, passage)}
-                  >
-                    {t(`stickies.${kind}`)}
-                  </button>
-                ))}
-              {agentRef && (
-                // An icon, not a label: the bar is kept in the window for a width of 380px, which the asks and 単語を登録 fill.
-                <button
-                  className="btn sm"
-                  aria-label={t("articleMenu.copyRef")}
-                  title={t("articleMenu.copyRef")}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => void copyRef(cap, agentRef)}
-                >
-                  <Icon name="copy" size="sm" />
-                </button>
-              )}
-              {capture && (
-                <button className="btn sm pri" onMouseDown={(e) => e.preventDefault()} onClick={() => void saveWord({ ...cap, capture })}>
-                  {t("vocab.save")}
-                  <ActionKey id="saveWord" />
-                </button>
-              )}
-            </>
-          )}
-        </FloatingSurface>
-      )}
+      {cap && <SelectionBar cap={cap} onAsk={ask} onCopyRef={(c, ref) => void copyRef(c, ref)} onSaveWord={(c) => void saveWord(c)} />}
       {retranslateDialog}
     </div>
   );
