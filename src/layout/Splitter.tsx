@@ -89,6 +89,17 @@ export function setPaneWidth(pane: Resizable, w: number) {
   widthListeners.forEach((l) => l());
 }
 
+function paneSibling(handleEl: HTMLElement | null, side: "left" | "right"): Element | null {
+  const sibling = side === "right" ? handleEl?.nextElementSibling : handleEl?.previousElementSibling;
+  return sibling?.classList.contains("drag-shield") ? sibling.nextElementSibling : (sibling ?? null);
+}
+
+function effectiveWidth(handleEl: HTMLElement | null, side: "left" | "right", stored: number): number {
+  const paneEl = paneSibling(handleEl, side);
+  const drawn = paneEl ? Math.round(paneEl.getBoundingClientRect().width) : 0;
+  return drawn > 0 && drawn < stored ? drawn : stored;
+}
+
 /**
  * Drag handle on one edge of a pane (Conversation board's dock divider). `side` is where the pane
  * sits: "left" grows the pane as the handle moves right, "right" (the chat dock) as it moves left.
@@ -96,12 +107,29 @@ export function setPaneWidth(pane: Resizable, w: number) {
 export function Splitter({ pane, side, width, onWidth }: { pane: Resizable; side: "left" | "right"; width: number; onWidth: (w: number) => void }) {
   const t = useT();
   const [drag, setDrag] = useState<{ x: number; w: number } | null>(null);
+  const [drawn, setDrawn] = useState<number | null>(null);
   const shield = useRef<HTMLDivElement>(null);
   const handle = useRef<HTMLDivElement>(null);
   /** The width the drag reached, committed on release. */
   const dragged = useRef<number | null>(null);
   const dir = side === "left" ? 1 : -1;
   useCover(shield, !!drag && !LIVE_RESIZE);
+  useEffect(() => {
+    const paneEl = paneSibling(handle.current, side);
+    if (!paneEl || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const update = () => {
+      const next = Math.round(paneEl.getBoundingClientRect().width);
+      if (next > 0) {
+        setDrawn(next);
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(paneEl);
+    return () => ro.disconnect();
+  }, [side]);
   // While dragging, only the shell's width variable moves: committing per mousemove re-rendered the whole app
   // and wrote localStorage per pixel.
   const onMove = useEffectEvent((d: { x: number; w: number }, e: MouseEvent) => {
@@ -147,10 +175,7 @@ export function Splitter({ pane, side, width, onWidth }: { pane: Resizable; side
       onWidth(DEFAULT_WIDTHS[pane]);
     } else {
       // If a narrow pane clamped the companion below its stored width, start from what is drawn so dragging does not jump.
-      const sibling = side === "right" ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling;
-      const drawn = sibling ? Math.round(sibling.getBoundingClientRect().width) : 0;
-      const startWidth = drawn > 0 && drawn < width ? drawn : width;
-      setDrag({ x: e.clientX, w: startWidth });
+      setDrag({ x: e.clientX, w: effectiveWidth(e.currentTarget as HTMLElement, side, width) });
     }
   }
 
@@ -160,11 +185,13 @@ export function Splitter({ pane, side, width, onWidth }: { pane: Resizable; side
     }
     e.preventDefault();
     e.stopPropagation();
-    onWidth(clampWidth(pane, width + dir * (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 64 : 16)));
+    const start = effectiveWidth(handle.current, side, width);
+    onWidth(clampWidth(pane, start + dir * (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 64 : 16)));
   }
 
   const { min, max } = LIMITS[pane];
   const label = t(LIMITS[pane].label);
+  const shownWidth = drawn != null && drawn > 0 && drawn < width ? drawn : width;
   return (
     <>
       <div
@@ -174,7 +201,7 @@ export function Splitter({ pane, side, width, onWidth }: { pane: Resizable; side
         role="separator"
         aria-orientation="vertical"
         aria-label={label}
-        aria-valuenow={width}
+        aria-valuenow={shownWidth}
         aria-valuemin={min}
         aria-valuemax={max}
         tabIndex={0}

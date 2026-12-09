@@ -19,7 +19,7 @@
     border-left: 1px solid var(--line);
     background: var(--raise);
   }
-  .splitter.at-companion + .qz-panel {
+  .splitter.at-companion ~ .qz-panel {
     border-left: 0;
   }
   /* A narrow pane (a split) would squeeze the article beside the panel to a sliver: the panel covers it instead. The article stays laid

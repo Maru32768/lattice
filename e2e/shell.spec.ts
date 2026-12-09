@@ -352,14 +352,31 @@ test("the right companion panel can be resized by drag, keyboard, and double-cli
   await app.mouse.up();
   await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(initialWidth + 120);
 
-  // Keyboard ArrowLeft widens the right panel by 16px, and the width persists across reload.
+  // Keyboard ArrowLeft widens the right panel by 16px, and the width persists across a real reload.
   await handle.focus();
   await app.keyboard.press("ArrowLeft");
   await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(initialWidth + 136);
   const stored = await app.evaluate(() => JSON.parse(localStorage.getItem("lattice.paneWidths") ?? "{}") as { companion?: number });
   expect(stored.companion).toBe(initialWidth + 136);
 
+  await app.reload();
+  await list(app).locator(".row", { hasText: snapshot.title! }).click();
+  await app.locator(".docbar").getByRole("button", { name: "サイドパネル", exact: true }).click();
+  await expect(panel).toBeVisible();
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(initialWidth + 136);
+
+  // In a narrow pane where CSS clamps the panel below its stored width, ArrowRight shrinks immediately from the drawn width.
+  await app.setViewportSize({ width: 740, height: 800 });
+  await app.locator(".rail button").first().click();
+  const clamped = Math.round((await panel.boundingBox())!.width);
+  expect(clamped).toBeLessThan(initialWidth + 136);
+  await expect(handle).toHaveAttribute("aria-valuenow", String(clamped));
+  await handle.focus();
+  await app.keyboard.press("ArrowRight");
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(clamped - 16);
+
   // Double-clicking the handle resets to the default width (380px).
+  await app.setViewportSize({ width: 1280, height: 800 });
   const boxAfter = (await handle.boundingBox())!;
   await app.mouse.dblclick(boxAfter.x + boxAfter.width / 2, boxAfter.y + boxAfter.height / 2);
   await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(380);
