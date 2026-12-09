@@ -32,11 +32,6 @@ export function Menu({ items, label, onOpenChange }: { items: MenuItem[]; label?
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", esc);
-    useEffect(() => {
-      if (!popovers) {
-        onOpenChange?.(open);
-      }
-    }, [open, onOpenChange]);
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", esc);
@@ -68,7 +63,7 @@ export function Menu({ items, label, onOpenChange }: { items: MenuItem[]; label?
         aria-label={label ?? t("mobile.menu")}
         onToggle={(e) => {
           if (popovers) {
-            onOpenChange?.((e.nativeEvent as ToggleEvent).newState === "open");
+            onOpenChange?.(e.nativeEvent.newState === "open");
           }
         }}
       >
