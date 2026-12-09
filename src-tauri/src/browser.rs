@@ -1052,24 +1052,25 @@ pub async fn browser_retain(browser: State<'_, Browser>, webview: Webview, keep:
 #[cfg(windows)]
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// The page as its webview currently draws it, as a PNG data URL at device pixels, for the UI to
-/// show in the webview's place while an app overlay needs it hidden. None off Windows.
+/// The page as its webview currently draws it, as a JPEG data URL at device pixels, for the UI to
+/// show in the webview's place while an app overlay needs it hidden. JPEG keeps capture, IPC, and
+/// decode fast compared to PNG for a short-lived stand-in. None off Windows.
 #[tauri::command]
 #[cfg_attr(not(windows), allow(unused_variables))]
 pub async fn browser_capture(app: AppHandle, tab: String) -> Result<Option<String>, String> {
     let label = label(&tab)?;
     #[cfg(windows)]
     if let Some(wv) = app.get_webview(&label) {
-        let png = tokio::time::timeout(CAPTURE_TIMEOUT, capture_png(&wv)).await.map_err(|_| "capture timed out")??;
-        return Ok(Some(format!("data:image/png;base64,{}", lattice_core::images::base64(&png))));
+        let jpeg = tokio::time::timeout(CAPTURE_TIMEOUT, capture_jpeg(&wv)).await.map_err(|_| "capture timed out")??;
+        return Ok(Some(format!("data:image/jpeg;base64,{}", lattice_core::images::base64(&jpeg))));
     }
     Ok(None)
 }
 
 #[cfg(windows)]
-async fn capture_png(wv: &Webview) -> Result<Vec<u8>, String> {
+async fn capture_jpeg(wv: &Webview) -> Result<Vec<u8>, String> {
     use webview2_com::CapturePreviewCompletedHandler;
-    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG;
     use windows::Win32::UI::Shell::SHCreateMemStream;
 
     let (tx, rx) = oneshot::channel();
@@ -1087,7 +1088,7 @@ async fn capture_png(wv: &Webview) -> Result<Vec<u8>, String> {
         }));
         // SAFETY: on the main thread with wry's live controller; WebView2 keeps the stream and handler until the capture completes.
         let started =
-            unsafe { pw.controller().CoreWebView2().and_then(|core| core.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, &stream, &done)) };
+            unsafe { pw.controller().CoreWebView2().and_then(|core| core.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, &stream, &done)) };
         if let Err(e) = started {
             log::warn!("CapturePreview: {e}");
         }
@@ -1100,8 +1101,11 @@ async fn capture_png(wv: &Webview) -> Result<Vec<u8>, String> {
 /// `s` must be a live stream no other thread uses meanwhile.
 #[cfg(windows)]
 unsafe fn read_stream(s: &windows::Win32::System::Com::IStream) -> windows::core::Result<Vec<u8>> {
-    use windows::Win32::System::Com::STREAM_SEEK_SET;
-    let mut out = Vec::new();
+    use windows::Win32::System::Com::{STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET};
+    let mut stat = STATSTG::default();
+    // SAFETY: the caller's contract for `s`; STATFLAG_NONAME skips allocating a pwcsName string.
+    let cap = unsafe { s.Stat(&mut stat, STATFLAG_NONAME) }.ok().map_or(0, |()| stat.cbSize.min(16 * 1024 * 1024) as usize);
+    let mut out = Vec::with_capacity(cap);
     let mut buf = vec![0u8; 1 << 16];
     // SAFETY: the caller's contract for `s`; Read writes at most `buf.len()` bytes into `buf`.
     unsafe {
