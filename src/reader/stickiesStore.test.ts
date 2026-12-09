@@ -165,35 +165,102 @@ test("stickiesStore ignores stale in-flight list reads that resolve after delete
   assert.equal(store.getState().byArticle[1]?.answers.get(askKey), 20, "stale read must not prune the answer mapping");
 });
 
-test("stickiesStore preserves a post-commit load error triggered while sendAsk resolves", async () => {
-  let rejectReload!: (e: Error) => void;
-  let reloadPromise!: Promise<void>;
+test("stickiesStore drops reads started mid-mutation and surfaces a fresh post-commit reload error", async () => {
+  const reads: Array<{ resolve: (s: Sticky[]) => void; reject: (e: Error) => void }> = [];
+  let resolveDelete!: () => void;
+  let resolveAsk!: (s: Sticky) => void;
+  let resolveFollowUp!: (s: Sticky) => void;
   const store = createStickiesStore(
     makeBackend({
       listStickies: () =>
-        new Promise<Sticky[]>((_, reject) => {
-          rejectReload = reject;
+        new Promise<Sticky[]>((resolve, reject) => {
+          reads.push({ resolve, reject });
         }),
-      stickyFollowUp: ({ id }) => {
-        // Mirrors Tauri/mock emitting `stickies-changed` right before the IPC promise resolves.
-        reloadPromise = store.getState().load(1);
-        return Promise.resolve({
-          ...makeSticky(id),
-          messages: [
-            { id: id * 10, question: "", answer: `answer ${id}`, citations: [] },
-            { id: id * 10 + 1, question: "why?", answer: "because", citations: [] },
-          ],
-        });
-      },
+      deleteSticky: () =>
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        }),
+      stickyAsk: () =>
+        new Promise<Sticky>((resolve) => {
+          resolveAsk = resolve;
+        }),
+      stickyFollowUp: () =>
+        new Promise<Sticky>((resolve) => {
+          resolveFollowUp = resolve;
+        }),
     }),
   );
 
-  const key = store.getState().openAsk(1, { sticky: 10 });
-  const ask = store.getState().byArticle[1]?.asks.find((a) => a.key === key);
+  // Seed sticky 10.
+  const seed = store.getState().load(1);
+  reads.shift()!.resolve([makeSticky(10)]);
+  await seed;
+
+  // Mid-mutation read during deleteSticky must not resurrect sticky 10, while its post-commit follow-up reload runs.
+  const deleting = store.getState().deleteSticky(1, 10);
+  const midDeleteRead = store.getState().load(1);
+  const staleDeleteRead = reads.shift()!;
+  resolveDelete();
+  await deleting;
+  assert.deepEqual(store.getState().byArticle[1]?.saved, []);
+  staleDeleteRead.resolve([makeSticky(10)]);
+  await midDeleteRead;
+  assert.deepEqual(store.getState().byArticle[1]?.saved, [], "mid-delete stale read must not resurrect sticky 10");
+  assert.equal(reads.length, 1, "post-commit reload scheduled after mid-mutation read");
+  reads.shift()!.resolve([]);
+  await Promise.resolve();
+  assert.deepEqual(store.getState().byArticle[1]?.saved, []);
+
+  // Mid-mutation read during sendAsk must not drop sticky 20 or prune its answer mapping.
+  const askKey = store.getState().openAsk(1, {
+    blockId: 1,
+    parent: null,
+    origin: "text",
+    kind: "question",
+    quote: "hello",
+    quotePrefix: "",
+    quoteSuffix: "",
+  });
+  const ask = store.getState().byArticle[1]?.asks.find((a) => a.key === askKey);
   assert.ok(ask);
-  await store.getState().sendAsk(1, ask);
-  rejectReload(new Error("list_stickies failed"));
-  await reloadPromise;
+  const asking = store.getState().sendAsk(1, ask);
+  const midAskRead = store.getState().load(1);
+  const staleAskRead = reads.shift()!;
+  resolveAsk(makeSticky(20));
+  await asking;
+  staleAskRead.resolve([]);
+  await midAskRead;
+  assert.deepEqual(
+    store.getState().byArticle[1]?.saved.map((s) => s.id),
+    [20],
+    "mid-ask stale read must not drop sticky 20",
+  );
+  assert.equal(store.getState().byArticle[1]?.answers.get(askKey), 20);
+  assert.equal(reads.length, 1);
+  reads.shift()!.resolve([makeSticky(20)]);
+  await Promise.resolve();
+
+  // Mid-mutation reload triggered during follow-up surfaces a post-commit list_stickies error without losing the new answer.
+  const followKey = store.getState().openAsk(1, { sticky: 20 });
+  const follow = store.getState().byArticle[1]?.asks.find((a) => a.key === followKey);
+  assert.ok(follow);
+  const following = store.getState().sendAsk(1, follow);
+  const midFollowRead = store.getState().load(1);
+  const staleFollowRead = reads.shift()!;
+  resolveFollowUp({
+    ...makeSticky(20),
+    messages: [
+      { id: 200, question: "", answer: "answer 20", citations: [] },
+      { id: 201, question: "why?", answer: "because", citations: [] },
+    ],
+  });
+  await following;
+  staleFollowRead.resolve([makeSticky(20)]);
+  await midFollowRead;
+  assert.equal(store.getState().byArticle[1]?.saved[0]?.messages.length, 2, "mid-follow-up stale read must not revert thread");
+  assert.equal(reads.length, 1);
+  reads.shift()!.reject(new Error("list_stickies failed"));
+  await new Promise((r) => setTimeout(r, 0));
   assert.match(store.getState().byArticle[1]?.error ?? "", /list_stickies failed/);
   assert.equal(store.getState().byArticle[1]?.saved[0]?.messages.length, 2);
 });

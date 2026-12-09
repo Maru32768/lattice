@@ -152,6 +152,22 @@ export function createStickiesStore(backend: StickiesBackend): StickiesStore {
       put(article, { asks: asks.map((a) => (a.key === key ? { ...a, ...change } : a)) });
     };
 
+    const load = async (article: number) => {
+      const seq = bumpRead(article);
+      const read: Partial<Stickies> = await backend.listStickies(article).then(
+        (saved): Partial<Stickies> => ({ saved, error: null }),
+        (e: unknown): Partial<Stickies> => ({ error: String(e) }),
+      );
+      if (reads.get(article) !== seq) {
+        return;
+      }
+      const was = of(article);
+      if (read.saved && read.saved.length === 0 && was.saved.length === 0 && was.error === null && read.error === null) {
+        return;
+      }
+      put(article, read);
+    };
+
     const sendAsk = async (article: number, ask: Ask) => {
       const { key } = ask;
       const { latest } = of(article);
@@ -159,11 +175,10 @@ export function createStickiesStore(backend: StickiesBackend): StickiesStore {
       changeAsk(article, key, { step: "pending" });
       try {
         const sticky = await answerTo(article, ask);
-        // Drop reads that were already in flight before this mutation started, without cancelling a fresh post-commit
-        // reload triggered by `stickies-changed` while the IPC promise was resolving.
-        if ((reads.get(article) ?? 0) === readBefore) {
-          bumpRead(article);
-        }
+        const reloadDuring = (reads.get(article) ?? 0) !== readBefore;
+        // Always invalidate any read started before this commit; if a read started while the IPC was in flight,
+        // start a guaranteed post-commit reload afterwards so concurrent changes and reload errors still surface.
+        bumpRead(article);
         const { saved, asks, answers, folded, undo } = of(article);
         // One that a list read since it was stored has is as new, or has another window's follow-up already: a sticky only gets
         // more messages.
@@ -183,6 +198,9 @@ export function createStickiesStore(backend: StickiesBackend): StickiesStore {
             undo: undo.map((u, j) => (since < 0 || j < since ? u : { ...u, made: fold(u.made), folded: j > since ? fold(u.folded) : u.folded })),
           }),
         });
+        if (reloadDuring) {
+          void load(article);
+        }
       } catch (e) {
         changeAsk(article, key, { step: "failed", error: String(e) });
       }
@@ -190,21 +208,7 @@ export function createStickiesStore(backend: StickiesBackend): StickiesStore {
 
     return {
       byArticle: {},
-      load: async (article) => {
-        const seq = bumpRead(article);
-        const read: Partial<Stickies> = await backend.listStickies(article).then(
-          (saved): Partial<Stickies> => ({ saved, error: null }),
-          (e: unknown): Partial<Stickies> => ({ error: String(e) }),
-        );
-        if (reads.get(article) !== seq) {
-          return;
-        }
-        const was = of(article);
-        if (read.saved && read.saved.length === 0 && was.saved.length === 0 && was.error === null && read.error === null) {
-          return;
-        }
-        put(article, read);
-      },
+      load,
       changeAsk,
       dropAsk: (article, key) => {
         const { asks, folded, undo } = of(article);
@@ -264,10 +268,12 @@ export function createStickiesStore(backend: StickiesBackend): StickiesStore {
       deleteSticky: async (article, id) => {
         const readBefore = reads.get(article) ?? 0;
         await backend.deleteSticky(id);
-        if ((reads.get(article) ?? 0) === readBefore) {
-          bumpRead(article);
-        }
+        const reloadDuring = (reads.get(article) ?? 0) !== readBefore;
+        bumpRead(article);
         put(article, { saved: of(article).saved.filter((s) => s.id !== id) });
+        if (reloadDuring) {
+          void load(article);
+        }
       },
     };
   });
