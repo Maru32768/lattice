@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+export { Switch } from "./Switch";
 
 /** One settings row: title and description on the left, the control on the right. */
 export function SetRow({ title, desc, htmlFor, children }: { title: ReactNode; desc?: ReactNode; htmlFor?: string; children?: ReactNode }) {
@@ -15,8 +16,4 @@ export function SetRow({ title, desc, htmlFor, children }: { title: ReactNode; d
       {children && <div className="ctl">{children}</div>}
     </div>
   );
-}
-
-export function Switch({ id, checked, disabled, onChange }: { id: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
-  return <input id={id} type="checkbox" role="switch" className="tg" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />;
 }

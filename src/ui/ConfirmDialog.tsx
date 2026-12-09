@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { AlertDialog as AD } from "radix-ui";
+import { Button } from "./Button";
 import { coverStyle, useCover } from "./Popover";
 import { useT } from "../i18n";
 
@@ -93,15 +94,11 @@ export function ConfirmDialog({
           </AD.Description>
           <div className="dlg-acts">
             <AD.Cancel className="btn">{cancel ?? t("common.cancel")}</AD.Cancel>
-            {secondary && (
-              <button className="btn" onClick={secondary.onClick}>
-                {secondary.label}
-              </button>
-            )}
+            {secondary && <Button onClick={secondary.onClick}>{secondary.label}</Button>}
             {/* Not AD.Action: it would also close, calling onCancel after onConfirm. */}
-            <button className="btn danger" onClick={onConfirm} disabled={!armed}>
+            <Button variant="danger" onClick={onConfirm} disabled={!armed}>
               {confirm}
-            </button>
+            </Button>
           </div>
         </AD.Content>
       </AD.Overlay>

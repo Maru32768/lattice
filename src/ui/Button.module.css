@@ -1,0 +1,85 @@
+@layer ui {
+  .button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--control-h-md);
+    padding: 0 10px;
+    border: 1px solid var(--line2);
+    border-radius: var(--radius-md);
+    background: var(--raise);
+    font-size: var(--text-sm);
+    color: var(--ink);
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  .button:hover:not(:disabled) {
+    border-color: var(--chip-hover);
+  }
+  .button:disabled {
+    opacity: 0.55;
+  }
+  .button[data-variant="primary"] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--on-ink);
+  }
+  .button[data-variant="ghost"] {
+    border-color: transparent;
+    background: transparent;
+    color: var(--ink2);
+  }
+  .button[data-variant="ghost"]:hover:not(:disabled) {
+    background: var(--hover);
+    border-color: transparent;
+  }
+  .button[data-variant="danger"] {
+    border-color: var(--err-line);
+    color: var(--err);
+  }
+  .button[data-size="sm"] {
+    height: var(--control-h-sm);
+    padding: 0 var(--space-2);
+    font-size: var(--text-sm);
+    border-radius: var(--radius-sm);
+  }
+  .button[data-size="lg"] {
+    height: 30px;
+    padding: 0 var(--space-3);
+  }
+  .button[aria-pressed="true"] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--on-ink);
+  }
+
+  .iconButton {
+    width: var(--control-h-md);
+    height: var(--control-h-md);
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--ink2);
+    text-decoration: none;
+  }
+  .iconButton[data-size="sm"] {
+    width: var(--control-h-sm);
+    height: var(--control-h-sm);
+  }
+  .iconButton:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .iconButton:disabled {
+    color: var(--disabled);
+  }
+  .iconButton:is([aria-pressed="true"], [aria-current="page"], [data-active="true"]) {
+    background: var(--active);
+    color: var(--ink);
+  }
+}

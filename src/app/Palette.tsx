@@ -5,7 +5,7 @@ import { fireAndForget } from "../lib/fireAndForget";
 import { feedName } from "../library/groups";
 import { activeDims, countBy, facetLabel, groupName, scopeLabel, type Facets, type Scope } from "../library/library";
 import { filterKey } from "../library/scopes";
-import { coverStyle, useCover } from "../ui/Popover";
+import { Dialog } from "../ui/Dialog";
 import { Marked } from "../ui/PickList";
 import { onMiddle } from "../lib/middle";
 import { Icon, Kbd, type IconName } from "../ui/Icon";
@@ -151,16 +151,10 @@ export function Palette({
   const [lookup, setLookup] = useState<{ url: string; article: ArticleRow | null } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const scrim = useRef<HTMLDivElement>(null);
-  const clear = useCover(scrim, true);
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    input.current?.focus();
     // After an initial ">": typing goes on from it.
     const end = input.current?.value.length ?? 0;
     input.current?.setSelectionRange(end, end);
-    // Not to scroll the article back to a control in it that the reader has scrolled away from.
-    return () => prev?.focus?.({ preventScroll: true });
   }, []);
 
   const raw = q.trim();
@@ -540,99 +534,87 @@ export function Palette({
   const where = [scopeLabel(scope, all, groups, t, folders, feeds), ...activeDims(facets).map((d) => facetLabel(facets, d, all, groups, t))].join(" · ");
   let lastGroup: Item["group"] | "" = "";
   return (
-    <div
-      ref={scrim}
-      className="pal-scrim"
-      style={coverStyle(clear)}
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
+    <Dialog
+      label={t("keys.palette")}
+      onClose={onClose}
+      initialFocusRef={input}
+      onKeyDown={keys}
+      onMouseDown={(e) => {
+        if (e.target !== input.current) {
+          e.preventDefault();
         }
       }}
     >
-      <div
-        className="pal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("keys.palette")}
-        onKeyDown={keys}
-        onMouseDown={(e) => {
-          if (e.target !== input.current) {
-            e.preventDefault();
-          }
-        }}
-      >
-        <label className="pal-q">
-          <Icon name="search" />
-          <span className="vh">{t("nav.searchPlaceholder")}</span>
-          <input
-            ref={input}
-            value={q}
-            onChange={(e) => edit(e.target.value)}
-            placeholder={t("palette.placeholder")}
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="pal-list"
-            aria-activedescendant={items.length ? `pal-${act}` : undefined}
-          />
-          <span className="pal-where">{t("palette.where", { where })}</span>
-        </label>
-        <div className="pal-list" id="pal-list" role="listbox" ref={list}>
-          {items.map((it, i) => {
-            const heading = GROUPS[it.group];
-            const head = it.group !== lastGroup && heading;
-            lastGroup = it.group;
-            return (
-              <div key={i} role="presentation">
-                {head && (
-                  <div className="gh" role="presentation">
-                    {t(heading)}
-                    {it.group === "articles" && <span>{t("palette.titleMatches", { n: all.length })}</span>}
-                  </div>
-                )}
-                <button
-                  id={`pal-${i}`}
-                  role="option"
-                  aria-selected={i === act}
-                  className={`it${i === act ? " act" : ""}`}
-                  tabIndex={-1}
-                  onMouseMove={() => setAct(i)}
-                  onClick={(e) => run(it, e.ctrlKey || e.metaKey)}
-                  {...onMiddle(() => run(it, true))}
-                >
-                  {it.icon && <Icon name={it.icon} />}
-                  <span className="it-l">{it.label}</span>
-                  {it.sub && <span className="s">{it.sub}</span>}
-                  {it.right && <span className="r">{it.right}</span>}
-                </button>
-              </div>
-            );
-          })}
-          {items.length === 0 && <div className="pal-empty muted">{raw ? t("palette.noMatch") : t("palette.noCommands")}</div>}
-        </div>
-        <div className="ft">
-          <span>
-            <b>#</b> {t("palette.ftTags")}
-          </span>
-          <span>
-            <b>@</b> {t("palette.ftSources")}
-          </span>
-          <span>
-            <b>t:</b> {t("palette.ftTabs")}
-          </span>
-          <span>
-            <b>&gt;</b> {t("palette.ftCommands")}
-          </span>
-          <span>
-            <b>?</b> {t("palette.ftSearch")}
-          </span>
-          <span>{t("palette.ftUrl")}</span>
-          <span className="r">
-            <Kbd>↑</Kbd>
-            <Kbd>↓</Kbd> <Kbd>Tab</Kbd> {t("palette.ftStack")}
-          </span>
-        </div>
+      <label className="pal-q">
+        <Icon name="search" />
+        <span className="vh">{t("nav.searchPlaceholder")}</span>
+        <input
+          ref={input}
+          value={q}
+          onChange={(e) => edit(e.target.value)}
+          placeholder={t("palette.placeholder")}
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="pal-list"
+          aria-activedescendant={items.length ? `pal-${act}` : undefined}
+        />
+        <span className="pal-where">{t("palette.where", { where })}</span>
+      </label>
+      <div className="pal-list" id="pal-list" role="listbox" ref={list}>
+        {items.map((it, i) => {
+          const heading = GROUPS[it.group];
+          const head = it.group !== lastGroup && heading;
+          lastGroup = it.group;
+          return (
+            <div key={i} role="presentation">
+              {head && (
+                <div className="gh" role="presentation">
+                  {t(heading)}
+                  {it.group === "articles" && <span>{t("palette.titleMatches", { n: all.length })}</span>}
+                </div>
+              )}
+              <button
+                id={`pal-${i}`}
+                role="option"
+                aria-selected={i === act}
+                className={`it${i === act ? " act" : ""}`}
+                tabIndex={-1}
+                onMouseMove={() => setAct(i)}
+                onClick={(e) => run(it, e.ctrlKey || e.metaKey)}
+                {...onMiddle(() => run(it, true))}
+              >
+                {it.icon && <Icon name={it.icon} />}
+                <span className="it-l">{it.label}</span>
+                {it.sub && <span className="s">{it.sub}</span>}
+                {it.right && <span className="r">{it.right}</span>}
+              </button>
+            </div>
+          );
+        })}
+        {items.length === 0 && <div className="pal-empty muted">{raw ? t("palette.noMatch") : t("palette.noCommands")}</div>}
       </div>
-    </div>
+      <div className="ft">
+        <span>
+          <b>#</b> {t("palette.ftTags")}
+        </span>
+        <span>
+          <b>@</b> {t("palette.ftSources")}
+        </span>
+        <span>
+          <b>t:</b> {t("palette.ftTabs")}
+        </span>
+        <span>
+          <b>&gt;</b> {t("palette.ftCommands")}
+        </span>
+        <span>
+          <b>?</b> {t("palette.ftSearch")}
+        </span>
+        <span>{t("palette.ftUrl")}</span>
+        <span className="r">
+          <Kbd>↑</Kbd>
+          <Kbd>↓</Kbd> <Kbd>Tab</Kbd> {t("palette.ftStack")}
+        </span>
+      </div>
+    </Dialog>
   );
 }

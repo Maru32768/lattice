@@ -1,0 +1,48 @@
+@layer ui {
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .label {
+    font-size: 12.5px;
+    color: var(--ink2);
+  }
+  .hint {
+    font-size: var(--text-sm);
+    color: var(--ink3);
+  }
+  .error {
+    font-size: var(--text-sm);
+    color: var(--err);
+  }
+  .input {
+    height: var(--control-h-lg);
+    padding: 0 10px;
+    border: 1px solid var(--line2);
+    border-radius: var(--radius-md);
+    background: var(--raise);
+    color: var(--ink);
+    font-size: var(--text-md);
+  }
+  .input[data-size="sm"] {
+    height: var(--control-h-md);
+    font-size: 12.5px;
+  }
+  .input[data-mono="true"] {
+    font-family: var(--mono);
+  }
+  .input::placeholder {
+    color: var(--ink3);
+  }
+  .select {
+    height: var(--control-h-md);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--line2);
+    border-radius: var(--radius-md);
+    background: var(--raise);
+    color: var(--ink);
+    font-size: 12.5px;
+  }
+}

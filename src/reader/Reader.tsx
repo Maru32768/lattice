@@ -1,5 +1,4 @@
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   api,
@@ -56,6 +55,7 @@ import { useVocabMarks } from "../vocab/useVocabMarks";
 import { useCommitMutation } from "../queries/provider";
 import { EMPTY_VOCAB, vocabListQueryOptions } from "../queries/vocab";
 import { locale, useT } from "../i18n";
+import { FloatingSurface } from "../ui/Floating";
 import "../vocab/vocab.css";
 import { BlockView, ImageFallback, OpenLink, Sentences, WordMarksContext, listMarkers, shownText } from "./BlockView";
 
@@ -1453,58 +1453,65 @@ export function Reader({
           </CompanionPanel>
         )}
       </div>
-      {popGroup &&
-        createPortal(
-          <div className="enc-pop card" role="dialog" aria-label={t("learn.popup")} style={{ left: encPop.x, top: encPop.y }}>
-            <EncounterCard group={popGroup} onRecord={learnPane.record} />
-          </div>,
-          document.body,
-        )}
-      {cap &&
-        createPortal(
-          <div className="vw-cap" style={{ left: cap.x, top: cap.y }} role={cap.status || cap.error ? "status" : undefined}>
-            {cap.status ? (
-              <span className="msg">{cap.status}</span>
-            ) : cap.error ? (
-              <span className="msg error-text">{t.msg(cap.error)}</span>
-            ) : (
-              <>
-                {passage &&
-                  STICKY_KINDS.map((kind) => (
-                    <button
-                      key={kind}
-                      className="btn sm"
-                      disabled={passageTooLong}
-                      title={passageTooLong ? t("be.stickies.badQuote", { max: MAX_QUOTE }) : undefined}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => ask(kind, passage)}
-                    >
-                      {t(`stickies.${kind}`)}
-                    </button>
-                  ))}
-                {agentRef && (
-                  // An icon, not a label: the bar is kept in the window for a width of 380px, which the asks and 単語を登録 fill.
+      {popGroup && (
+        <FloatingSurface
+          className="enc-pop card"
+          role="dialog"
+          aria-label={t("learn.popup")}
+          measureKey={`${encPop.x},${encPop.y}`}
+          style={{ left: encPop.x, top: encPop.y }}
+        >
+          <EncounterCard group={popGroup} onRecord={learnPane.record} />
+        </FloatingSurface>
+      )}
+      {cap && (
+        <FloatingSurface
+          className="vw-cap"
+          measureKey={`${cap.x},${cap.y}`}
+          style={{ left: cap.x, top: cap.y }}
+          role={cap.status || cap.error ? "status" : undefined}
+        >
+          {cap.status ? (
+            <span className="msg">{cap.status}</span>
+          ) : cap.error ? (
+            <span className="msg error-text">{t.msg(cap.error)}</span>
+          ) : (
+            <>
+              {passage &&
+                STICKY_KINDS.map((kind) => (
                   <button
+                    key={kind}
                     className="btn sm"
-                    aria-label={t("articleMenu.copyRef")}
-                    title={t("articleMenu.copyRef")}
+                    disabled={passageTooLong}
+                    title={passageTooLong ? t("be.stickies.badQuote", { max: MAX_QUOTE }) : undefined}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => void copyRef(cap, agentRef)}
+                    onClick={() => ask(kind, passage)}
                   >
-                    <Icon name="copy" size="sm" />
+                    {t(`stickies.${kind}`)}
                   </button>
-                )}
-                {capture && (
-                  <button className="btn sm pri" onMouseDown={(e) => e.preventDefault()} onClick={() => void saveWord({ ...cap, capture })}>
-                    {t("vocab.save")}
-                    <ActionKey id="saveWord" />
-                  </button>
-                )}
-              </>
-            )}
-          </div>,
-          document.body,
-        )}
+                ))}
+              {agentRef && (
+                // An icon, not a label: the bar is kept in the window for a width of 380px, which the asks and 単語を登録 fill.
+                <button
+                  className="btn sm"
+                  aria-label={t("articleMenu.copyRef")}
+                  title={t("articleMenu.copyRef")}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void copyRef(cap, agentRef)}
+                >
+                  <Icon name="copy" size="sm" />
+                </button>
+              )}
+              {capture && (
+                <button className="btn sm pri" onMouseDown={(e) => e.preventDefault()} onClick={() => void saveWord({ ...cap, capture })}>
+                  {t("vocab.save")}
+                  <ActionKey id="saveWord" />
+                </button>
+              )}
+            </>
+          )}
+        </FloatingSurface>
+      )}
       {retranslateDialog}
     </div>
   );

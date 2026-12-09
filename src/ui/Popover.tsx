@@ -1,66 +1,26 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ContextMenu as CM, DropdownMenu as DM, Popover as PV } from "radix-ui";
 import { listStep } from "../lib/keys";
+import { coverRect, isBoxCovered, isUnderPage, openOverlays, pageClickable, pageDrawn, watchCover, type BoxRect } from "./cover";
 import { Icon } from "./Icon";
 
-/**
- * The Page view's native webview is drawn above all app DOM, so every app overlay reports its
- * rectangle here; the Page view hides the webview while one of them intersects it. Kept outside
- * React state so opening a menu re-renders only the Page views, not the whole app (H8).
- */
-let rects: DOMRect[] = [];
-/** Covers that leave the keys to the shell (the list drawer opened over the documents): not what `openOverlays` counts. */
-const keyless = new Set<DOMRect>();
-/** The page webviews drawn now, by tab key (their placeholders' rectangles); one hidden behind its still is not here. */
-const pages = new Map<string, () => DOMRect | undefined>();
-const watchers = new Set<() => void>();
-const notify = () => watchers.forEach((w) => w());
-const watch = (w: () => void) => {
-  watchers.add(w);
-  return () => void watchers.delete(w);
-};
-/** Reports an overlay's rectangle; returns the function that withdraws it. `keys`: it owns the keyboard while open. */
-export function coverRect(r: DOMRect, keys = true) {
-  rects = [...rects, r];
-  if (!keys) {
-    keyless.add(r);
-  }
-  notify();
-  return () => {
-    rects = rects.filter((x) => x !== r);
-    keyless.delete(r);
-    notify();
-  };
-}
-export const CoverContext = createContext<(r: DOMRect, keys?: boolean) => () => void>(coverRect);
-/** How many overlays that own the keys are open now. */
-export const openOverlays = () => rects.length - keyless.size;
+export { coverRect, openOverlays, pageClickable, pageDrawn };
+export const CoverContext = createContext<(r: BoxRect, keys?: boolean) => () => void>(coverRect);
 /** Whether an open overlay overlaps `ref`'s element. */
 export function useCovered(ref: React.RefObject<HTMLElement | null>) {
-  return useSyncExternalStore(watch, () => {
-    const b = ref.current?.getBoundingClientRect();
-    return !!b && rects.some((r) => intersects(r, b));
-  });
-}
-/** The Page view reports its webview as drawn (`rect`) or as hidden behind its still (null). */
-export function pageDrawn(key: string, rect: (() => DOMRect | undefined) | null) {
-  if (rect) {
-    pages.set(key, rect);
-  } else {
-    pages.delete(key);
-  }
-  notify();
+  return useSyncExternalStore(watchCover, () => isBoxCovered(ref.current?.getBoundingClientRect()));
 }
 
 /**
  * Reports `ref`'s rectangle while `open`. Returns whether no page webview is drawn under it any more: a backdrop
  * shown before that dims the app at once and the page only when its still replaces it (H22, as for surfaces).
+ * Pass `measureKey` when a floating element moves while open so its cover rect updates.
  */
-export function useCover(ref: React.RefObject<HTMLElement | null>, open: boolean, keys = true) {
+export function useCover(ref: React.RefObject<HTMLElement | null>, open: boolean, keys = true, measureKey?: string | number | false) {
   const cover = useContext(CoverContext);
-  const rect = useRef<DOMRect | null>(null);
+  const rect = useRef<BoxRect | null>(null);
   useLayoutEffect(() => {
-    if (!open || !ref.current) {
+    if (!open || measureKey === false || !ref.current) {
       return;
     }
     const r = ref.current.getBoundingClientRect();
@@ -70,24 +30,12 @@ export function useCover(ref: React.RefObject<HTMLElement | null>, open: boolean
       rect.current = null;
       withdraw();
     };
-  }, [open, cover, ref, keys]);
-  return useSyncExternalStore(watch, () => !rect.current || !underPage(rect.current));
+  }, [open, cover, ref, keys, measureKey]);
+  return useSyncExternalStore(watchCover, () => !rect.current || !isUnderPage(rect.current));
 }
 
 /** The style of a backdrop `useCover` says is not clear yet: invisible, but focus can already move into it. */
 export const coverStyle = (clear: boolean) => (clear ? undefined : WAITING);
-
-const intersects = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-/** Page `key` is drawn and no overlay covers it, so a focus it reports came from a click on it. */
-export function pageClickable(key: string) {
-  const b = pages.get(key)?.();
-  return !!b && !rects.some((r) => intersects(r, b));
-}
-const underPage = (r: DOMRect) =>
-  [...pages.values()].some((p) => {
-    const b = p();
-    return !!b && intersects(b, r);
-  });
 
 /** Invisible but focusable: Radix moves focus into the surface while it waits. */
 const WAITING: React.CSSProperties = { opacity: 0, pointerEvents: "none" };
@@ -119,8 +67,8 @@ function useSurface() {
     if (r.bottom <= 0) {
       return void requestAnimationFrame(onPlaced);
     }
-    const check = () => !underPage(r) && setClear(true);
-    undo.current.push(cover(r), watch(check));
+    const check = () => !isUnderPage(r) && setClear(true);
+    undo.current.push(cover(r), watchCover(check));
     check();
   };
   // Radix leaves `onPlaced` out of the menu and popover prop types but passes it on to the Popper,

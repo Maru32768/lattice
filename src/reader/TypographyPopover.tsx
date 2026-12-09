@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Popover } from "../ui/Popover";
+import { SegmentedControl } from "../ui/SegmentedControl";
 import { useT } from "../i18n";
 import { MAX_SIZE, MIN_SIZE, STEPS, THEMES, useTypography, type Step } from "./typography";
 
@@ -20,13 +21,7 @@ function Choices<V extends string>({
   return (
     <div className="ty-row">
       <span className="ty-label">{label}</span>
-      <div className="seg" role="group" aria-label={label}>
-        {of.map((v) => (
-          <button key={v} aria-pressed={v === value} onClick={() => onPick(v)}>
-            {name(v)}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl label={label} options={of.map((v) => ({ value: v, label: name(v) }))} value={value} onChange={onPick} />
     </div>
   );
 }

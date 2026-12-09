@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { FloatingSurface } from "./Floating";
 import { Icon } from "./Icon";
 
 /** Room the tooltip keeps from the window's right edge (its max-width plus a margin). */
@@ -41,12 +41,17 @@ export function InfoTip({ label, text }: { label: string; text: string }) {
       >
         <Icon name="info" size="sm" />
       </span>
-      {createPortal(
-        <span id={id} role="tooltip" className="info-tip" hidden={!at} style={at ?? undefined}>
-          {text}
-        </span>,
-        document.body,
-      )}
+      <FloatingSurface
+        id={id}
+        role="tooltip"
+        className="info-tip"
+        open={!!at}
+        hidden={!at}
+        measureKey={at ? `${at.left},${at.top}` : "closed"}
+        style={at ?? undefined}
+      >
+        {text}
+      </FloatingSurface>
     </>
   );
 }

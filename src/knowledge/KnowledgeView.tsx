@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type ConceptInput, type ConceptRow, type VocabContext } from "../api";
 import { VocabView } from "../vocab/VocabView";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { SegmentedControl } from "../ui/SegmentedControl";
 import type { KnowledgeTab } from "../layout/layout";
 import { useT } from "../i18n";
 import { useDirty } from "../lib/dirty";
@@ -223,14 +224,16 @@ export function KnowledgeView({
   const t = useT();
   return (
     <div className="knowledge">
-      <div className="seg knowledge-tabs" role="group" aria-label={t("knowledgeView.title")}>
-        <button aria-pressed={tab === "concepts"} onClick={() => onTab("concepts")}>
-          {t("knowledgeView.concepts")}
-        </button>
-        <button aria-pressed={tab === "vocab"} onClick={() => onTab("vocab")}>
-          {t("vocabView.title")}
-        </button>
-      </div>
+      <SegmentedControl
+        className="knowledge-tabs"
+        label={t("knowledgeView.title")}
+        value={tab}
+        onChange={onTab}
+        options={[
+          { value: "concepts", label: t("knowledgeView.concepts") },
+          { value: "vocab", label: t("vocabView.title") },
+        ]}
+      />
       {tab === "vocab" ? (
         <VocabView {...vocab} />
       ) : (

@@ -19,7 +19,6 @@ import {
   ACTIONS,
   ACTION_GROUPS,
   DEFAULT_PREFIX,
-  KEY_GROUPS,
   actionFor,
   actionLabel,
   canPrefix,
@@ -34,6 +33,7 @@ import {
   type KeyGroup,
 } from "../lib/keymap";
 import { useT } from "../i18n";
+import { Tabs } from "../ui/Tabs";
 
 const FILE_MAX_MB = 1;
 /** The actions a key can be set for: send-prefix's keys are fixed (`passThrough`). */
@@ -200,18 +200,6 @@ export function ShortcutSettings() {
       // The app moving the keyboard there is no coming back to the field: keep the first key its onFocus just dropped.
       setByKey(byKey);
     });
-  }
-
-  function onTabKey(e: React.KeyboardEvent<HTMLDivElement>) {
-    const i = KEY_GROUPS.indexOf(tab);
-    const to = ({ ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: KEY_GROUPS.length - 1 } as Partial<Record<string, number>>)[keyOf(e.nativeEvent) ?? ""];
-    if (to === undefined) {
-      return;
-    }
-    e.preventDefault();
-    const n = (to + KEY_GROUPS.length) % KEY_GROUPS.length;
-    setTab(KEY_GROUPS[n]!);
-    (e.currentTarget.children[n] as HTMLElement).focus();
   }
 
   const query = text.trim().toLowerCase();
@@ -413,32 +401,33 @@ export function ShortcutSettings() {
           )
         ) : (
           <>
-            <div className="seg keys-tabs" role="tablist" aria-label={t("shortcutSettings.groups")} onKeyDown={onTabKey}>
-              {GROUPS.map((g) => (
-                <button
-                  key={g.id}
-                  id={`keys-tab-${g.id}`}
-                  role="tab"
-                  aria-selected={g.id === tab}
-                  aria-controls={g.id === tab ? "keys-panel" : undefined}
-                  tabIndex={g.id === tab ? 0 : -1}
-                  onClick={() => setTab(g.id)}
-                >
-                  {t(g.title)} <span className="n">{g.actions.length}</span>
-                  {g.actions.some((a) => isCustom(a.id, bindings)) && (
-                    <span className="mark" title={t("shortcutSettings.tabChanged")}>
-                      <span className="vh"> {t("shortcutSettings.tabChanged")}</span>
-                    </span>
-                  )}
-                  {g.actions.some((a) => bindings[a.id].some((k) => notesOf(a, k).length > 0)) && (
-                    <span className="mark warn" title={t("shortcutSettings.tabClash")}>
-                      <span aria-hidden="true">!</span>
-                      <span className="vh"> {t("shortcutSettings.tabClash")}</span>
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              className="keys-tabs"
+              label={t("shortcutSettings.groups")}
+              value={tab}
+              onChange={setTab}
+              options={GROUPS.map((g) => ({
+                value: g.id,
+                id: `keys-tab-${g.id}`,
+                controls: "keys-panel",
+                label: (
+                  <>
+                    {t(g.title)} <span className="n">{g.actions.length}</span>
+                    {g.actions.some((a) => isCustom(a.id, bindings)) && (
+                      <span className="mark" title={t("shortcutSettings.tabChanged")}>
+                        <span className="vh"> {t("shortcutSettings.tabChanged")}</span>
+                      </span>
+                    )}
+                    {g.actions.some((a) => bindings[a.id].some((k) => notesOf(a, k).length > 0)) && (
+                      <span className="mark warn" title={t("shortcutSettings.tabClash")}>
+                        <span aria-hidden="true">!</span>
+                        <span className="vh"> {t("shortcutSettings.tabClash")}</span>
+                      </span>
+                    )}
+                  </>
+                ),
+              }))}
+            />
             <div className="grp" role="tabpanel" id="keys-panel" aria-labelledby={`keys-tab-${tab}`}>
               {GROUPS.find((g) => g.id === tab)?.actions.map(row)}
             </div>
