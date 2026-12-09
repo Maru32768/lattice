@@ -1,7 +1,7 @@
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ArticleDoc, ArticleRow, ConceptRow, MobileAnswer, MobileVocab, StickyKind, VocabCapture } from "../bindings";
 import { type PlainKey, useT } from "../i18n";
-import { translatedShare } from "../overlay/logic";
+import { translatedShare } from "../lib/mixedBase";
 import { BlockView, ImageFallback, OpenLink, Sentences, listMarkers, shownText } from "../reader/BlockView";
 import { type LanguageMode, type Piece, TRANSLATABLE, blockPieces, nothingToTranslate, translatedSentences, translationProgress } from "../reader/mixed";
 import { captureIn, isWord } from "../vocab/vocab";

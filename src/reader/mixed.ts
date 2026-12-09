@@ -1,4 +1,4 @@
-import { assignTranslated, endsSpaced, isWrittenIn, type Target } from "../overlay/logic.ts";
+import { assignTranslated, endsSpaced, isWrittenIn, type Target } from "../lib/mixedBase.ts";
 import { readPref, savePref, useSynced } from "../lib/prefs.ts";
 
 /** 対訳 (`bilingual`) shows each translated block beside or under its original; only the Reader offers it. */

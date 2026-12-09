@@ -109,8 +109,6 @@ const KNOWN_VIOLATIONS = new Set<string>([
   "layer: src/lib/keymap.ts -> src/layout/panes.ts (pure -> shell)",
   "layer: src/lib/prefs.ts -> src/api.ts (pure -> ipc)",
   "layer: src/reader/Reader.tsx -> src/app/useScreen.ts (feature -> app)",
-  "layer: src/reader/Reader.tsx -> src/overlay/logic.ts (feature -> overlay)",
-  "layer: src/reader/mixed.ts -> src/overlay/logic.ts (feature -> overlay)",
   "layer: src/settings/SettingsView.tsx -> src/app/Update.tsx (feature -> app)",
   "layer: src/ui/Favicon.tsx -> src/api.ts (shared-ui -> ipc)",
   // Feature-to-feature edges outside the DAG
@@ -127,7 +125,6 @@ const KNOWN_VIOLATIONS = new Set<string>([
   // Separate bundle direct boundary violations
   "bundle: src/mobile/App.tsx -> src/library/library.ts (mobile -> feature)",
   "bundle: src/mobile/App.tsx -> src/reader/useReadingPlace.ts (mobile -> feature)",
-  "bundle: src/mobile/ArticlePage.tsx -> src/overlay/logic.ts (mobile -> overlay)",
   "bundle: src/mobile/ArticlePage.tsx -> src/reader/BlockView.tsx (mobile -> feature)",
   "bundle: src/mobile/ArticlePage.tsx -> src/reader/mixed.ts (mobile -> feature)",
   "bundle: src/mobile/ArticlePage.tsx -> src/reader/passage.ts (mobile -> feature)",
@@ -174,8 +171,6 @@ const KNOWN_TRANSITIVE_LEAKS = new Set<string>([
   "mobile -> src/library/rowMeta.tsx (feature)",
   "mobile -> src/library/scopes.ts (feature)",
   "mobile -> src/library/studySites.ts (feature)",
-  "mobile -> src/overlay/dom.ts (overlay)",
-  "mobile -> src/overlay/logic.ts (overlay)",
   "mobile -> src/reader/BlockView.tsx (feature)",
   "mobile -> src/reader/mixed.ts (feature)",
   "mobile -> src/reader/passage.ts (feature)",

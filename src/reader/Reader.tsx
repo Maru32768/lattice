@@ -16,7 +16,8 @@ import {
   type VocabCapture,
 } from "../api";
 import { fireAndForget } from "../lib/fireAndForget";
-import { translatedShare } from "../overlay/logic";
+import { translatedShare } from "../lib/mixedBase";
+import { hasReachedReadingEnd, hasReadThrough, planFlipSignals, selectCleanReadWordIds } from "../lib/readingSignals";
 import {
   type LanguageMode,
   type Piece,
@@ -1076,24 +1077,22 @@ export function Reader({
     }
     const fresh = english ? is.filter((i) => !flips.current.sentences.has(`${b.id}:${i}`)) : [];
     fresh.forEach((i) => flips.current.sentences.add(`${b.id}:${i}`));
-    const known = (text: string) =>
-      vocab.flatMap((e) => {
-        const hit = anyForm(formsOf(e))?.exec(text);
-        return hit ? [{ id: e.id, surface: hit[0] }] : [];
-      });
-    const turned = fresh.map((i) => {
+    const sentences = fresh.map((i) => {
       const p = pieces.get(b.id)![i]!;
-      const sentence = b.text.slice(p.start, p.end);
-      return { sentence, known: known(sentence) };
+      return b.text.slice(p.start, p.end);
     });
-    turned.forEach((s) => s.known.forEach((k) => flips.current.words.add(k.id)));
-    const signals = turned.flatMap((s) => s.known.map((k) => ({ surface: k.surface, sentence: s.sentence })));
-    if (!signals.length && !(whole && known(b.text).length)) {
-      const best = turned
-        .flatMap((s) => [flipCandidate(s.sentence)].flatMap((surface) => (surface == null ? [] : [{ surface, sentence: s.sentence }])))
-        .reduce<{ surface: string; sentence: string } | null>((x, y) => (x == null || y.surface.length > x.surface.length ? y : x), null);
-      signals.push(...(best ? [best] : []));
-    }
+    const { signals, knownWordIds } = planFlipSignals({
+      sentences,
+      blockText: b.text,
+      whole,
+      findKnown: (text) =>
+        vocab.flatMap((e) => {
+          const hit = anyForm(formsOf(e))?.exec(text);
+          return hit ? [{ id: e.id, surface: hit[0] }] : [];
+        }),
+      pickCandidate: flipCandidate,
+    });
+    knownWordIds.forEach((id) => flips.current.words.add(id));
     for (const { surface, sentence } of signals) {
       fireAndForget(
         commitMutation(api.vocabRecordFlipSignal({ surface, sentence, article_id: a.id, block_id: b.id })).then((r) => {
@@ -1111,23 +1110,20 @@ export function Reader({
     if (el.clientHeight === 0 || blocks.length === 0) {
       return;
     }
-    const fits = el.scrollHeight <= el.clientHeight + 2;
-    if (!atEnd && (fits || el.scrollTop + el.clientHeight >= el.scrollHeight * 0.9)) {
+    if (!atEnd && hasReachedReadingEnd(el.scrollTop, el.clientHeight, el.scrollHeight)) {
       setAtEnd(true);
     }
-    // Half the text scrolled through in English at least.
-    const readThrough = el.scrollTop + el.clientHeight >= el.scrollHeight * 0.85 && el.scrollTop - readFrom.current >= (el.scrollHeight - el.clientHeight) / 2;
-    if (fits || readThrough) {
+    if (hasReadThrough(el.scrollTop, readFrom.current, el.clientHeight, el.scrollHeight)) {
       finishReading();
     }
   }
 
   /** Read to the end in English (原文 / 混在): the words being learnt that showed in English and were never flipped. */
   function finishReading() {
-    if (!english || !vocabLoaded || cleanReadsSent.has(a.id) || (mode !== "original" && mode !== "mixed")) {
+    if (!vocabLoaded || cleanReadsSent.has(a.id)) {
       return;
     }
-    const shownEnglish = blocks
+    const shownEnglishText = blocks
       .filter((b) => TRANSLATABLE.has(b.kind))
       .flatMap((b) =>
         pieces
@@ -1136,7 +1132,14 @@ export function Reader({
           .map((p) => b.text.slice(p.start, p.end)),
       )
       .join("\n");
-    const ids = learning.filter((e) => !flips.current.words.has(e.id) && anyForm(formsOf(e))?.test(shownEnglish)).map((e) => e.id);
+    const ids = selectCleanReadWordIds({
+      english,
+      mode,
+      shownEnglishText,
+      learningVocab: learning,
+      flippedWordIds: flips.current.words,
+      appearsIn: (e, text) => anyForm(formsOf(e))?.test(text) ?? false,
+    });
     if (ids.length) {
       cleanReadsSent.add(a.id);
       fireAndForget(commitMutation(api.vocabRecordCleanReads(ids)));
