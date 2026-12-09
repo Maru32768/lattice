@@ -47,6 +47,13 @@ export function Dialog({
       if (e.target instanceof Node && root.contains(e.target)) {
         return;
       }
+      if (e.target instanceof Element) {
+        const modal = e.target.closest('[role="dialog"], [role="alertdialog"]');
+        // Yield to a newer topmost modal (e.g. McpApprovals AlertDialog) opened above this Dialog.
+        if (modal && modal !== root && (root.compareDocumentPosition(modal) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) {
+          return;
+        }
+      }
       (initialFocusRef?.current ?? focusablesIn(root)[0] ?? root).focus({ preventScroll: true });
     };
     document.addEventListener("focusin", containFocus);
