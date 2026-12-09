@@ -7,3 +7,12 @@
 OPENAI_API_KEY = ""
 GEMINI_API_KEY = ""
 ANTHROPIC_API_KEY = ""
+
+# Optional: offload Playwright/Chromium temporary files and E2E outputs to another drive
+# (create the directories beforehand) and tune local E2E load.
+# TEMP = "B:\\lattice-tmp"
+# TMP = "B:\\lattice-tmp"
+# E2E_OUTPUT_DIR = "B:\\lattice-e2e-results"
+# PW_WORKERS = "4"
+# E2E_TRACE = "off" # off | on | retain-on-failure | on-first-retry
+# CARGO_TARGET_DIR = "B:\\lattice-target"
