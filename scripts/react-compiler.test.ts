@@ -48,20 +48,22 @@ test("detector catches a hook placed between Map/derived computations (minimal p
   assert.equal(results[0].ok, false, "buildBlockPieces after which a hook runs must fail memo guard check (must not match a prior closed if)");
 });
 
-test("detector rejects a map whose callback is cached while the .map() call itself runs outside a guard", () => {
+test("detector rejects a map whose callback is hoisted/cached while the .map() call itself runs outside a guard", () => {
   const unguardedMap = `
     import { useState } from "react";
     function Row({ id }: { id: number }) { return <span>{id}</span>; }
     function useExtra() { const [n] = useState(0); return n; }
     export function BrokenList({ items }: { items: { id: number }[] }) {
       const renderRow = (x: { id: number }) => <Row key={x.id} id={x.id} />;
-      const extra = useExtra();
       const rows = items.map(renderRow);
-      return <div data-n={extra}>{rows}</div>;
+      const extra = useExtra();
+      rows.push(<Row key={extra} id={extra} />);
+      return <div>{rows}</div>;
     }
   `;
   const results = inspectMemoizedTargets("virtual/BrokenList.tsx", unguardedMap, "BrokenList", [{ kind: "mapJsx", object: "items", jsxName: "Row" }]);
-  assert.equal(results[0].ok, false, "items.map(renderRow) running outside a cache guard must fail even when renderRow itself is cached");
+  assert.equal(results[0].ok, false, "items.map(renderRow) running outside a cache guard must fail even when renderRow is hoisted/cached");
+  assert.match(results[0].reason ?? "", /not cached and reused/, `expected guard failure (not missing target), got: ${results[0].reason}`);
 });
 
 test("detector does not mistake a prior closed if-guard for a guard wrapping the target call", () => {
@@ -107,6 +109,31 @@ test("boundary audit rejects uncached object/function props passed from a pruned
   assert.ok(
     audit.unstableProps.some((p) => p.startsWith("matches")),
     `expected matches to be flagged as unstable, got: ${audit.unstableProps.join(", ")}`,
+  );
+});
+
+test("boundary audit catches unstable props passed through JSX spread attributes", () => {
+  const spreadApp = `
+    import { memo, useState } from "react";
+    const DocAreaSection = memo(function DocAreaSection(_p: { matches?: { n: number }; renderPane: () => unknown }) { return <div />; });
+    function useLateHook() { const [v] = useState(0); return v; }
+    export function App({ count }: { count: number }) {
+      const bag: { n: number } = { n: count };
+      const renderPane = () => <span>{bag.n}</span>;
+      const late = useLateHook();
+      bag.n = count + late;
+      const matches = count > 0 ? { n: bag.n } : undefined;
+      return <DocAreaSection {...{ renderPane, matches }} />;
+    }
+  `;
+  const audit = inspectBoundaryProps("virtual/SpreadApp.tsx", spreadApp, "App", "DocAreaSection");
+  assert.ok(
+    audit.unstableProps.some((p) => p.startsWith("renderPane")),
+    `expected spread renderPane to be flagged, got: ${audit.unstableProps.join(", ")}`,
+  );
+  assert.ok(
+    audit.unstableProps.some((p) => p.startsWith("matches")),
+    `expected spread matches to be flagged, got: ${audit.unstableProps.join(", ")}`,
   );
 });
 

@@ -381,7 +381,7 @@ function verifyGuardedInSameFunction(targetPath: NodePath, fnPath: NodePath<t.Fu
   return false;
 }
 
-function callbackProducesJsx(callbackNode: t.Node, fnPath: NodePath<t.Function>, jsxName: string): boolean {
+function callbackProducesJsx(callbackNode: t.Node, ast: t.File, fnPath: NodePath<t.Function>, jsxName: string): boolean {
   const hasJsx = (root: t.Node): boolean => {
     let matched = false;
     traverse(root, {
@@ -395,34 +395,58 @@ function callbackProducesJsx(callbackNode: t.Node, fnPath: NodePath<t.Function>,
     });
     return matched;
   };
-  if (t.isFunction(callbackNode)) {
-    return hasJsx(callbackNode);
-  }
-  if (!t.isIdentifier(callbackNode)) {
-    return false;
-  }
-  const cbName = callbackNode.name;
-  let matched = false;
-  fnPath.traverse({
-    Function(nested) {
-      if (nested !== fnPath) {
-        nested.skip();
+  const seen = new Set<string>();
+  const resolve = (node: t.Node | null | undefined): boolean => {
+    if (!node) {
+      return false;
+    }
+    if (t.isFunction(node)) {
+      return hasJsx(node);
+    }
+    if (!t.isIdentifier(node)) {
+      return false;
+    }
+    const name = node.name;
+    if (seen.has(name)) {
+      return false;
+    }
+    seen.add(name);
+
+    const candidates: t.Node[] = [];
+    fnPath.traverse({
+      Function(nested) {
+        if (nested !== fnPath) {
+          if (nested.isFunctionDeclaration() && nested.node.id?.name === name) {
+            candidates.push(nested.node);
+          }
+          nested.skip();
+        }
+      },
+      AssignmentExpression(path) {
+        if (t.isIdentifier(path.node.left, { name })) {
+          candidates.push(path.node.right);
+        }
+      },
+      VariableDeclarator(path) {
+        if (t.isIdentifier(path.node.id, { name }) && path.node.init) {
+          candidates.push(path.node.init);
+        }
+      },
+    });
+    for (const stmt of ast.program.body) {
+      if (t.isFunctionDeclaration(stmt) && stmt.id?.name === name) {
+        candidates.push(stmt);
+      } else if (t.isVariableDeclaration(stmt)) {
+        for (const decl of stmt.declarations) {
+          if (t.isIdentifier(decl.id, { name }) && decl.init) {
+            candidates.push(decl.init);
+          }
+        }
       }
-    },
-    AssignmentExpression(path) {
-      if (t.isIdentifier(path.node.left, { name: cbName }) && t.isFunction(path.node.right) && hasJsx(path.node.right)) {
-        matched = true;
-        path.stop();
-      }
-    },
-    VariableDeclarator(path) {
-      if (t.isIdentifier(path.node.id, { name: cbName }) && path.node.init && t.isFunction(path.node.init) && hasJsx(path.node.init)) {
-        matched = true;
-        path.stop();
-      }
-    },
-  });
-  return matched;
+    }
+    return candidates.some((c) => resolve(c));
+  };
+  return resolve(callbackNode);
 }
 
 export type MemoTarget = { kind: "call"; callee: string } | { kind: "mapJsx"; object: string; jsxName: string } | { kind: "jsx"; jsxName: string };
@@ -477,7 +501,7 @@ export function inspectMemoizedTargets(file: string, src: string, fnName: string
             t.isIdentifier(path.node.callee.object, { name: target.object }) &&
             t.isIdentifier(path.node.callee.property, { name: "map" }) &&
             path.node.arguments.length >= 1 &&
-            callbackProducesJsx(path.node.arguments[0], fnPath, target.jsxName)
+            callbackProducesJsx(path.node.arguments[0], analysis.ast!, fnPath, target.jsxName)
           ) {
             matches.push(path);
           }
@@ -637,16 +661,35 @@ export function inspectBoundaryProps(file: string, src: string, fnName: string, 
   const jsxGuarded = verifyGuardedInSameFunction(bp, fnPath, cacheVar);
   const unstableProps: string[] = [];
 
+  const checkPropValue = (label: string, expr: t.Node) => {
+    if (isAlwaysFreshAlloc(expr)) {
+      unstableProps.push(`${label} (inline fresh allocation)`);
+    } else if (t.isIdentifier(expr) && unstableVars.has(expr.name)) {
+      unstableProps.push(`${label} (from uncached ${expr.name})`);
+    }
+  };
+
   for (const attr of bp.node.openingElement.attributes) {
+    if (t.isJSXSpreadAttribute(attr)) {
+      const arg = attr.argument;
+      if (t.isObjectExpression(arg)) {
+        for (const prop of arg.properties) {
+          if (t.isObjectProperty(prop)) {
+            const propName = t.isIdentifier(prop.key) ? prop.key.name : t.isStringLiteral(prop.key) ? prop.key.value : "<computed>";
+            checkPropValue(propName, prop.value);
+          } else if (t.isSpreadElement(prop)) {
+            checkPropValue("...spread", prop.argument);
+          }
+        }
+      } else {
+        checkPropValue("...spread", arg);
+      }
+      continue;
+    }
     if (!t.isJSXAttribute(attr) || !t.isJSXIdentifier(attr.name) || !t.isJSXExpressionContainer(attr.value)) {
       continue;
     }
-    const expr = attr.value.expression;
-    if (isAlwaysFreshAlloc(expr)) {
-      unstableProps.push(`${attr.name.name} (inline fresh allocation)`);
-    } else if (t.isIdentifier(expr) && unstableVars.has(expr.name)) {
-      unstableProps.push(`${attr.name.name} (from uncached ${expr.name})`);
-    }
+    checkPropValue(attr.name.name, attr.value.expression);
   }
 
   return { jsxGuarded, unstableProps };
