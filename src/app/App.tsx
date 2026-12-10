@@ -219,6 +219,8 @@ const VIEW_ICON = {
 /** How many titles the confirmation lists when deleting several articles. */
 const DELETE_LISTED = 5;
 const EMPTY_IDS: number[] = [];
+const EMPTY_OPEN_DOCS: OpenDoc[] = [];
+const EMPTY_FILTER_GROUPS: FilterGroup[] = [];
 
 interface DocAreaActions {
   tabMenu: (e: React.MouseEvent) => void;
@@ -246,6 +248,286 @@ interface DocAreaActions {
   passTab: (tab: Id, label: string, at?: DropTarget) => Promise<void>;
   popOutTab: (tab: Id, drag?: boolean) => Promise<void>;
 }
+
+/** What both toolbars do with the article `a` (H14). */
+function useDocActions(a: ArticleRow | null, paneId: Id, focusMode: boolean, actionsRef: RefObject<DocAreaActions>): DocActions | null {
+  const t = useT();
+  if (!a) {
+    return null;
+  }
+  const id = a.id;
+  const vAct = (task: (articleId: number) => Promise<Mutated<unknown>>) => () => void actionsRef.current.act(() => actionsRef.current.commitMutation(task(id)));
+  return {
+    focusMode,
+    onReextract: () => void runReextract(id, () => actionsRef.current.act(() => actionsRef.current.commitMutation(api.reextractArticle(id)))),
+    onRender: vAct(api.renderArticle),
+    onClassify: vAct(api.classifyArticle),
+    onRetranslate: vAct(api.retranslateArticle),
+    onTranslateManual: (on) => vAct((articleId) => api.setTranslateManual(articleId, on))(),
+    onSummarize: vAct(api.summarizeArticle),
+    onFocusBlock: (block, from) =>
+      actionsRef.current.openReader(id, { block, label: t(`reader.${from}Source`), terms: [], tone: "cite", summary: from === "summary" }, "active", paneId),
+    onDoc: (doc) => actionsRef.current.openDoc(doc),
+    onConcept: (name) => actionsRef.current.openView({ kind: "knowledge", tab: "concepts", concept: name }),
+  };
+}
+
+/** Per-tab Reader container: isolates an open article from unrelated layout, tab, and other-article updates. */
+const ReaderTabView = memo(function ReaderTabView({
+  tab,
+  paneId,
+  view,
+  focusMode,
+  readerMatchIndex,
+  readerMatchCount,
+  lastLang,
+  groupRows,
+  site,
+  actionsRef,
+}: {
+  tab: Extract<Tab, { kind: "reader" }>;
+  paneId: Id;
+  view: ArticleView;
+  focusMode: boolean;
+  readerMatchIndex: number;
+  readerMatchCount: number;
+  lastLang: ReaderLang;
+  groupRows: GroupRow[];
+  site: StudySiteRow | null;
+  actionsRef: RefObject<DocAreaActions>;
+}) {
+  const a = view.article;
+  const act = useDocActions(a, paneId, focusMode, actionsRef)!;
+  const lang = tab.readerLang ?? lastLang;
+  const matches = readerMatchCount > 0 ? { i: readerMatchIndex, n: readerMatchCount, onStep: (d: 1 | -1) => actionsRef.current.stepReaderMatch(d) } : undefined;
+  const vAct = (task: (id: number) => Promise<Mutated<unknown>>) => () => actionsRef.current.act(() => actionsRef.current.commitMutation(task(a.id)));
+  return (
+    <Reader
+      key={a.id}
+      tabId={tab.id}
+      view={view}
+      act={act}
+      focus={tab.focus}
+      matches={matches}
+      mode={lang.mode}
+      percent={lang.percent}
+      onLang={(m, p) => {
+        actionsRef.current.setReaderLang(tab.id, { mode: m, percent: p });
+        actionsRef.current.translateOnPick(view, m);
+      }}
+      onPage={() => actionsRef.current.openPage(pageUrl(a), undefined, a, "active", paneId)}
+      onLink={(href, nt) => actionsRef.current.openPage(href, undefined, undefined, nt ? "behind" : "active", paneId)}
+      onRetry={vAct(() => api.saveUrl(a.original_url))}
+      onTranslate={vAct(api.translateArticle)}
+      onTag={(name, add) => actionsRef.current.act(() => actionsRef.current.commitMutation(add ? api.addTag(a.id, name) : api.removeTag(a.id, name)))}
+      onRelevance={(score) => actionsRef.current.act(() => actionsRef.current.commitMutation(api.setRelevance(a.id, score)))}
+      initialCompanion={tab.companion}
+      groups={groupRows}
+      onGroup={(id, add) => actionsRef.current.groupMembers(id, [a.id], add)}
+      onCreateGroup={(name) => actionsRef.current.createGroup(name)}
+      site={site}
+    />
+  );
+});
+
+/** Per-tab Page container: isolates an open BrowserView from unrelated layout and other-article updates. */
+const PageTabView = memo(function PageTabView({
+  tab,
+  paneId,
+  hidden,
+  focusMode,
+  saved,
+  view,
+  saving,
+  pageLang,
+  site,
+  saveGroup,
+  groupRows,
+  setLayout,
+  actionsRef,
+}: {
+  tab: PageTab;
+  paneId: Id;
+  hidden: boolean;
+  focusMode: boolean;
+  saved: ArticleRow | null;
+  view: ArticleView | null;
+  saving: boolean;
+  pageLang: PageLang;
+  site: StudySiteRow | null;
+  saveGroup: number | null;
+  groupRows: GroupRow[];
+  setLayout: (f: (l: Workspace) => Workspace) => void;
+  actionsRef: RefObject<DocAreaActions>;
+}) {
+  const t = useT();
+  const act = useDocActions(saved, paneId, focusMode, actionsRef);
+  const saveGroupLabel = saved || saveGroup == null ? null : groupName(saveGroup, groupRows, t);
+  return (
+    <BrowserView
+      key={tab.id}
+      tab={tab}
+      hidden={hidden}
+      saved={saved}
+      view={view}
+      act={act}
+      saving={saving}
+      lang={pageLang}
+      site={site}
+      onNavigate={(url) => actionsRef.current.openPage(url, undefined, undefined, "active", paneId)}
+      onLang={(l) => actionsRef.current.setPageLang(l)}
+      onSave={() => actionsRef.current.savePage(tab, saved ? null : saveGroup)}
+      saveGroup={saveGroupLabel}
+      onReader={() => saved && actionsRef.current.openReader(saved.id, undefined, "active", paneId)}
+      onError={(e) => actionsRef.current.fail(e)}
+      // A tab restored, popped out or evicted while hidden says it is loaded: its new webview's load, redirects included, is still its first.
+      onLoading={(loading) => setLayout((l) => update(l, tab.id, { loading }))}
+    />
+  );
+});
+
+/** Per-tab Tool container: keeps tool panes isolated from unrelated workspace and library updates. */
+const ToolTabView = memo(function ToolTabView({
+  tab,
+  paneId,
+  setLayout,
+  articles,
+  groupRows,
+  desks,
+  desksLoaded,
+  chatArticle,
+  chatDocs,
+  chatGroups,
+  chatCurrentKey,
+  chatCurrentLabel,
+  importInitialGroupId,
+  allSettled,
+  actionsRef,
+}: {
+  tab: ToolTab;
+  paneId: Id;
+  setLayout: (f: (l: Workspace) => Workspace) => void;
+  articles: ArticleRow[];
+  groupRows: GroupRow[];
+  desks: WorkbenchRow[];
+  desksLoaded: boolean;
+  chatArticle: { id: number; title: string } | null;
+  chatDocs: OpenDoc[];
+  chatGroups: FilterGroup[];
+  chatCurrentKey: string | null;
+  chatCurrentLabel: string | null;
+  importInitialGroupId: number | null;
+  allSettled: boolean;
+  actionsRef: RefObject<DocAreaActions>;
+}) {
+  const change = (patch: Partial<ToolTab>) => setLayout((l) => replaceTab(l, { ...tab, ...patch } as Tab));
+  const chatCurrent = chatCurrentKey != null && chatCurrentLabel != null ? { key: chatCurrentKey, label: chatCurrentLabel } : null;
+  const importInitialGroups = importInitialGroupId != null ? [importInitialGroupId] : EMPTY_IDS;
+
+  let body: React.ReactNode;
+  switch (tab.kind) {
+    case "research":
+      body = (
+        <ChatPane
+          tab={tab.id}
+          saved={{ threadId: tab.threadId ?? null, scopeKey: tab.scopeKey, draft: tab.draft, pending: tab.pending }}
+          onSaved={(saved) =>
+            setLayout((l) => {
+              const now = tabById(l, tab.id)?.tab;
+              // The pane has taken what it was asked by now: neither it nor the tab moved to another window takes it again.
+              return now?.kind === "research" ? replaceTab(l, { ...now, ...saved, quote: undefined, ask: undefined, draft: undefined, pending: undefined }) : l;
+            })
+          }
+          article={chatArticle}
+          open={chatDocs}
+          groups={chatGroups}
+          loading={!allSettled}
+          request={tab.ask != null && tab.scopeKey ? { key: tab.scopeKey, seq: tab.ask, quote: tab.quote } : null}
+          onCite={(c, newTab) => {
+            // Beside the conversation, so it stays in view: in the other pane's document, else in a pane split off.
+            const other = panes(workspaceStore.getState().layout.root).find((p) => p.id !== paneId);
+            if (!other && !newTab) {
+              setLayout((l) => split(l, paneId, "row"));
+            }
+            actionsRef.current.openCitation(c, newTab, other?.id);
+          }}
+          current={chatCurrent}
+        />
+      );
+      break;
+    case "settings":
+      body = (
+        <SettingsView
+          section={tab.section ?? "general"}
+          onSection={(section, block) => setLayout((l) => askTab(l, tab.id, { section, block }))}
+          block={tab.block}
+          ask={tab.ask}
+          onFeeds={() => actionsRef.current.openView({ kind: "feeds" })}
+          onOpenUrl={(url) => actionsRef.current.openPage(url, undefined, undefined, "new")}
+        />
+      );
+      break;
+    case "import":
+      body = (
+        <ImportView
+          tab={tab.tab ?? "urls"}
+          onTab={(next) => change({ tab: next })}
+          onOpen={(id) => actionsRef.current.openReader(id, undefined, "new")}
+          groups={groupRows}
+          initialGroups={importInitialGroups}
+          onCreateGroup={(name) => actionsRef.current.createGroup(name)}
+        />
+      );
+      break;
+    case "feeds":
+      body = <FeedsView key={tab.ask} articles={articles} initialUrl={tab.initialUrl} onShowFeed={(id) => actionsRef.current.setScope({ kind: "feed", id })} />;
+      break;
+    case "organize":
+      body = (
+        <OrganizeView
+          groups={groupRows}
+          onCreateGroup={(name) => actionsRef.current.createGroup(name)}
+          onRenameGroup={(id, name) => actionsRef.current.commitMutation(api.renameGroup(id, name)).then(() => {})}
+          onDescribeGroup={(id, description) => actionsRef.current.commitMutation(api.setGroupDescription(id, description)).then(() => {})}
+          describing={tab.describing ?? null}
+          onDescribed={() => change({ describing: null })}
+          onDeleteGroup={(id) => actionsRef.current.deleteGroup(id)}
+        />
+      );
+      break;
+    case "jobs":
+      body = <JobsView onChanged={() => actionsRef.current.loadJobs()} />;
+      break;
+    case "pad":
+      body = (
+        <PadView
+          desk={desks.find((d) => d.id === tab.workbenchId)}
+          loaded={desksLoaded}
+          onSavePad={(desk, bodyText, revision) => actionsRef.current.savePad(desk, bodyText, revision)}
+          onClose={() => setLayout((l) => close(l, tab.id))}
+        />
+      );
+      break;
+    case "knowledge":
+      body = (
+        <KnowledgeView
+          concept={tab.concept}
+          tab={tab.tab ?? "concepts"}
+          onTab={(next) => change({ tab: next })}
+          vocab={{ onSource: (c) => actionsRef.current.openContext(c) }}
+        />
+      );
+      break;
+  }
+
+  return (
+    <TabIdContext.Provider value={tab.id}>
+      <div className="tool">
+        <Suspense fallback={null}>{body}</Suspense>
+      </div>
+    </TabIdContext.Provider>
+  );
+});
 
 /**
  * Isolates `<DocArea>` and all open document panes (`<Reader>`, `<BrowserView>`, `<ChatPane>`, etc.) from
@@ -308,105 +590,6 @@ const DocAreaSection = memo(function DocAreaSection({
 }) {
   const t = useT();
   const savedOf = (tab: PageTab) => (tab.saved == null ? null : (views.get(tab.saved)?.article ?? articleById.get(tab.saved) ?? null));
-  const readerLangOf = (tab: Tab | undefined) => (tab?.kind === "reader" || tab?.kind === "page" ? tab.readerLang : undefined) ?? lastLang;
-  const readerMatches =
-    readerMatchCount > 0 ? { i: readerMatchIndex, n: readerMatchCount, onStep: (d: 1 | -1) => actionsRef.current.stepReaderMatch(d) } : undefined;
-  const chatCurrent = chatCurrentKey != null && chatCurrentLabel != null ? { key: chatCurrentKey, label: chatCurrentLabel } : null;
-  const importInitialGroups = importInitialGroupId != null ? [importInitialGroupId] : EMPTY_IDS;
-
-  const renderTool = (tab: ToolTab, pane: Pane) => {
-    const change = (patch: Partial<ToolTab>) => setLayout((l) => replaceTab(l, { ...tab, ...patch } as Tab));
-    switch (tab.kind) {
-      case "research":
-        return (
-          <ChatPane
-            tab={tab.id}
-            saved={{ threadId: tab.threadId ?? null, scopeKey: tab.scopeKey, draft: tab.draft, pending: tab.pending }}
-            onSaved={(saved) =>
-              setLayout((l) => {
-                const now = tabById(l, tab.id)?.tab;
-                // The pane has taken what it was asked by now: neither it nor the tab moved to another window takes it again.
-                return now?.kind === "research"
-                  ? replaceTab(l, { ...now, ...saved, quote: undefined, ask: undefined, draft: undefined, pending: undefined })
-                  : l;
-              })
-            }
-            article={chatArticle}
-            open={chatDocs}
-            groups={chatGroups}
-            loading={!allSettled}
-            request={tab.ask != null && tab.scopeKey ? { key: tab.scopeKey, seq: tab.ask, quote: tab.quote } : null}
-            onCite={(c, newTab) => {
-              // Beside the conversation, so it stays in view: in the other pane's document, else in a pane split off.
-              const other = panes(layout.root).find((p) => p.id !== pane.id);
-              if (!other && !newTab) {
-                setLayout((l) => split(l, pane.id, "row"));
-              }
-              actionsRef.current.openCitation(c, newTab, other?.id);
-            }}
-            current={chatCurrent}
-          />
-        );
-      case "settings":
-        return (
-          <SettingsView
-            section={tab.section ?? "general"}
-            onSection={(section, block) => setLayout((l) => askTab(l, tab.id, { section, block }))}
-            block={tab.block}
-            ask={tab.ask}
-            onFeeds={() => actionsRef.current.openView({ kind: "feeds" })}
-            onOpenUrl={(url) => actionsRef.current.openPage(url, undefined, undefined, "new")}
-          />
-        );
-      case "import":
-        return (
-          <ImportView
-            tab={tab.tab ?? "urls"}
-            onTab={(next) => change({ tab: next })}
-            onOpen={(id) => actionsRef.current.openReader(id, undefined, "new")}
-            groups={groupRows}
-            initialGroups={importInitialGroups}
-            onCreateGroup={(name) => actionsRef.current.createGroup(name)}
-          />
-        );
-      case "feeds":
-        return (
-          <FeedsView key={tab.ask} articles={articles} initialUrl={tab.initialUrl} onShowFeed={(id) => actionsRef.current.setScope({ kind: "feed", id })} />
-        );
-      case "organize":
-        return (
-          <OrganizeView
-            groups={groupRows}
-            onCreateGroup={(name) => actionsRef.current.createGroup(name)}
-            onRenameGroup={(id, name) => actionsRef.current.commitMutation(api.renameGroup(id, name)).then(() => {})}
-            onDescribeGroup={(id, description) => actionsRef.current.commitMutation(api.setGroupDescription(id, description)).then(() => {})}
-            describing={tab.describing ?? null}
-            onDescribed={() => change({ describing: null })}
-            onDeleteGroup={(id) => actionsRef.current.deleteGroup(id)}
-          />
-        );
-      case "jobs":
-        return <JobsView onChanged={() => actionsRef.current.loadJobs()} />;
-      case "pad":
-        return (
-          <PadView
-            desk={desks.find((d) => d.id === tab.workbenchId)}
-            loaded={desksLoaded}
-            onSavePad={(desk, body, revision) => actionsRef.current.savePad(desk, body, revision)}
-            onClose={() => setLayout((l) => close(l, tab.id))}
-          />
-        );
-      case "knowledge":
-        return (
-          <KnowledgeView
-            concept={tab.concept}
-            tab={tab.tab ?? "concepts"}
-            onTab={(next) => change({ tab: next })}
-            vocab={{ onSource: (c) => actionsRef.current.openContext(c) }}
-          />
-        );
-    }
-  };
 
   const renderPane = (pane: Pane) => {
     const tab = activeTab(pane);
@@ -432,56 +615,44 @@ const DocAreaSection = memo(function DocAreaSection({
     }
     if (tab.kind !== "reader" && tab.kind !== "page") {
       return (
-        <TabIdContext.Provider value={tab.id} key={tab.id}>
-          <div className="tool">
-            <Suspense fallback={null}>{renderTool(tab, pane)}</Suspense>
-          </div>
-        </TabIdContext.Provider>
+        <ToolTabView
+          key={tab.id}
+          tab={tab}
+          paneId={pane.id}
+          setLayout={setLayout}
+          articles={tab.kind === "feeds" ? articles : EMPTY_ARTICLES}
+          groupRows={tab.kind === "import" || tab.kind === "organize" ? groupRows : EMPTY_GROUPS}
+          desks={tab.kind === "pad" ? desks : EMPTY_WORKBENCHES}
+          desksLoaded={tab.kind === "pad" ? desksLoaded : false}
+          chatArticle={tab.kind === "research" ? chatArticle : null}
+          chatDocs={tab.kind === "research" ? chatDocs : EMPTY_OPEN_DOCS}
+          chatGroups={tab.kind === "research" ? chatGroups : EMPTY_FILTER_GROUPS}
+          chatCurrentKey={tab.kind === "research" ? chatCurrentKey : null}
+          chatCurrentLabel={tab.kind === "research" ? chatCurrentLabel : null}
+          importInitialGroupId={tab.kind === "import" ? importInitialGroupId : null}
+          allSettled={tab.kind === "research" ? allSettled : true}
+          actionsRef={actionsRef}
+        />
       );
     }
-    /** What both toolbars do with the article `a` (H14). */
-    const articleActs = (a: ArticleRow): DocActions => {
-      const vAct = (task: (id: number) => Promise<Mutated<unknown>>) => () => void actionsRef.current.act(() => actionsRef.current.commitMutation(task(a.id)));
-      return {
-        focusMode: layout.zoomed === pane.id,
-        onReextract: () => void runReextract(a.id, () => actionsRef.current.act(() => actionsRef.current.commitMutation(api.reextractArticle(a.id)))),
-        onRender: vAct(api.renderArticle),
-        onClassify: vAct(api.classifyArticle),
-        onRetranslate: vAct(api.retranslateArticle),
-        onTranslateManual: (on) => vAct((id) => api.setTranslateManual(id, on))(),
-        onSummarize: vAct(api.summarizeArticle),
-        onFocusBlock: (block, from) =>
-          actionsRef.current.openReader(
-            a.id,
-            { block, label: t(`reader.${from}Source`), terms: [], tone: "cite", summary: from === "summary" },
-            "active",
-            pane.id,
-          ),
-        onDoc: (doc) => actionsRef.current.openDoc(doc),
-        onConcept: (name) => actionsRef.current.openView({ kind: "knowledge", tab: "concepts", concept: name }),
-      };
-    };
     if (tab.kind === "page") {
       const saved = savedOf(tab);
       return (
-        <BrowserView
+        <PageTabView
           key={tab.id}
           tab={tab}
+          paneId={pane.id}
           hidden={layout.zoomed != null && layout.zoomed !== pane.id}
+          focusMode={layout.zoomed === pane.id}
           saved={saved}
-          view={saved && (views.get(saved.id) ?? null)}
-          act={saved && articleActs(saved)}
+          view={saved ? (views.get(saved.id) ?? null) : null}
           saving={saving === tab.id}
-          lang={pageLang}
+          pageLang={pageLang}
           site={studySiteOf(sites, tab.url)}
-          onNavigate={(url) => actionsRef.current.openPage(url, undefined, undefined, "active", pane.id)}
-          onLang={(l) => actionsRef.current.setPageLang(l)}
-          onSave={() => actionsRef.current.savePage(tab, saved ? null : saveGroup)}
-          saveGroup={saved || saveGroup == null ? null : groupName(saveGroup, groupRows, t)}
-          onReader={() => saved && actionsRef.current.openReader(saved.id, undefined, "active", pane.id)}
-          onError={(e) => actionsRef.current.fail(e)}
-          // A tab restored, popped out or evicted while hidden says it is loaded: its new webview's load, redirects included, is still its first.
-          onLoading={(loading) => setLayout((l) => update(l, tab.id, { loading }))}
+          saveGroup={saveGroup}
+          groupRows={groupRows}
+          setLayout={setLayout}
+          actionsRef={actionsRef}
         />
       );
     }
@@ -489,33 +660,19 @@ const DocAreaSection = memo(function DocAreaSection({
     if (!v) {
       return null;
     }
-    const a = v.article;
-    const vAct = (task: (id: number) => Promise<Mutated<unknown>>) => () => actionsRef.current.act(() => actionsRef.current.commitMutation(task(a.id)));
     return (
-      <Reader
-        key={a.id}
-        tabId={tab.id}
+      <ReaderTabView
+        key={v.article.id}
+        tab={tab}
+        paneId={pane.id}
         view={v}
-        act={articleActs(a)}
-        focus={tab.focus}
-        matches={tab === cur ? readerMatches : undefined}
-        mode={readerLangOf(tab).mode}
-        percent={readerLangOf(tab).percent}
-        onLang={(m, p) => {
-          actionsRef.current.setReaderLang(tab.id, { mode: m, percent: p });
-          actionsRef.current.translateOnPick(v, m);
-        }}
-        onPage={() => actionsRef.current.openPage(pageUrl(a), undefined, a, "active", pane.id)}
-        onLink={(href, nt) => actionsRef.current.openPage(href, undefined, undefined, nt ? "behind" : "active", pane.id)}
-        onRetry={vAct(() => api.saveUrl(a.original_url))}
-        onTranslate={vAct(api.translateArticle)}
-        onTag={(name, add) => actionsRef.current.act(() => actionsRef.current.commitMutation(add ? api.addTag(a.id, name) : api.removeTag(a.id, name)))}
-        onRelevance={(score) => actionsRef.current.act(() => actionsRef.current.commitMutation(api.setRelevance(a.id, score)))}
-        initialCompanion={tab.companion}
-        groups={groupRows}
-        onGroup={(id, add) => actionsRef.current.groupMembers(id, [a.id], add)}
-        onCreateGroup={(name) => actionsRef.current.createGroup(name)}
-        site={studySiteOf(sites, a.original_url)}
+        focusMode={layout.zoomed === pane.id}
+        readerMatchIndex={tab === cur ? readerMatchIndex : -1}
+        readerMatchCount={tab === cur ? readerMatchCount : 0}
+        lastLang={lastLang}
+        groupRows={groupRows}
+        site={studySiteOf(sites, v.article.original_url)}
+        actionsRef={actionsRef}
       />
     );
   };

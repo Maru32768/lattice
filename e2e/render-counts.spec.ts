@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
-import { SNAPSHOT_ID } from "./fixtures.ts";
-import { drawer, expect, invoke, list, test } from "./harness.ts";
+import { ARTICLES, SNAPSHOT_ID } from "./fixtures.ts";
+import { callsOf, drawer, expect, invoke, list, test } from "./harness.ts";
 import { assertMounted, expectZeroRenders, installRenderProbe, measureRenders } from "./renderCounts.ts";
 
 const SNAPSHOT_HEADING = SNAPSHOT_ID * 100 + 1;
@@ -139,15 +139,25 @@ test("reextract progress for another article never re-renders the open Reader", 
   expect(selfReport.counts.Reader ?? 0, "positive control: own reextract updates Reader").toBeGreaterThan(0);
 });
 
-test.fixme("starring another article or opening a background tab never re-renders the open Reader", async ({ app }) => {
+test("starring another article or opening a background tab never re-renders the open Reader", async ({ app }) => {
   await openSnapshotAndInstall(app);
-  const otherId = SNAPSHOT_ID + 1;
+  const other = ARTICLES.find((a) => a.id !== SNAPSHOT_ID)!;
 
+  const readsBefore = (await callsOf(app, "list_articles")).length;
   const starReport = await measureRenders(app, async () => {
-    await invoke(app, "set_article_favorite", { id: otherId, favorite: true });
-    await app.evaluate((id) => window.__e2e.emitDataChange([{ kind: "article", id }]), otherId);
+    await invoke(app, "set_favorite", { id: other.id, favorite: !other.favorite });
+    await app.evaluate((id) => window.__e2e.emitDataChange([{ kind: "article", id }]), other.id);
+    await expect.poll(async () => (await callsOf(app, "list_articles")).length).toBeGreaterThan(readsBefore);
   });
-  expectZeroRenders(starReport, ["Reader", "ReaderBlock"], "starring another article");
+  expect(starReport.counts.App ?? 0, "positive control: library updates on other article star").toBeGreaterThan(0);
+  expectZeroRenders(starReport, ["Reader", "ReaderBlock", "ArticleTools"], "starring another article");
+
+  const bgReport = await measureRenders(app, async () => {
+    await list(app).locator(".row").nth(1).click({ button: "middle" });
+    await expect(app.locator(".dpane").first().getByRole("tab")).toHaveCount(2);
+  });
+  expect(bgReport.counts.TabStrip ?? 0, "positive control: TabStrip renders the new background tab").toBeGreaterThan(0);
+  expectZeroRenders(bgReport, ["Reader", "ReaderBlock", "ArticleTools"], "opening a background tab");
 });
 
 test.fixme("moving the list cursor with j only re-renders at most two ArticleRowView rows", async ({ app }) => {
