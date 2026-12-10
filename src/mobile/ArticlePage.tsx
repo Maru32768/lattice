@@ -81,6 +81,8 @@ function copyText(text: string): Promise<boolean> {
   return Promise.resolve(done);
 }
 
+const isTooLong = (p: Picked | null) => !!p && Array.from(p.quote).length > MAX_QUOTE;
+
 const openLink = (href: string) => {
   if (/^https?:/i.test(href)) {
     window.open(href, "_blank", "noopener,noreferrer");
@@ -364,7 +366,7 @@ export function ArticlePage({
   const answered = withEncounters(concepts, vocab, ops);
   const met = matches ? metIn(matches, answered.concepts, answered.vocab, openedAt) : { concepts: [], vocab: [] };
   const due = met.concepts.filter((c) => c.due).length + met.vocab.length;
-  const cards = shownDoc ? cardsOf(shownDoc.stickies, [], shownDoc.blocks) : [];
+  const cards = useMemo(() => (shownDoc ? cardsOf(shownDoc.stickies, [], shownDoc.blocks) : []), [shownDoc]);
   const known = doc === null ? undefined : (row ?? (typeof doc === "object" ? doc.article : undefined));
   const article = known && withOps(known, ops);
   const progress = writable && typeof doc === "object" && doc != null ? translationProgress(doc.blocks, doc.target_language) : null;
@@ -781,11 +783,12 @@ export function ArticlePage({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another language or a flipped sentence reflows the columns
   }, [id, shownBlocks, paged, mode, percent, flipped]);
 
-  // After every render: a sentence shown in its other language, another language, a reload all draw the text anew.
+  // Re-mark only when the rendered article text or its stickies can change, not on selection-driven re-renders.
   useEffect(() => {
     const text = textRef.current;
     stickyMarks.current = text ? markStickies(text, cards) : [];
-  });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- language, mix, and flipped sentences redraw the text nodes
+  }, [shownDoc, cards, mode, percent, smart, flipped, vocab, t.lang]);
   useEffect(() => unmarkStickies, []);
 
   /**
@@ -903,7 +906,6 @@ export function ArticlePage({
       return next;
     });
   const nothing = nothingToTranslate(blocks, doc.target_language);
-  const tooLong = !!picked && Array.from(picked.quote).length > MAX_QUOTE;
   const untranslated = mode !== "original" && !nothing && blocks.length > 0 && !blocks.some((b) => b.translation != null);
 
   return (
@@ -1040,9 +1042,9 @@ export function ArticlePage({
       )}
       {(word || picked) && (
         <div className="m-word">
-          {picked && tooLong && <span className="m-word-taken">{t("be.stickies.badQuote", { max: MAX_QUOTE })}</span>}
+          {picked && isTooLong(picked) && <span className="m-word-taken">{t("be.stickies.badQuote", { max: MAX_QUOTE })}</span>}
           {picked &&
-            !tooLong &&
+            !isTooLong(picked) &&
             STICKY_KINDS.map((kind) => (
               <button
                 key={kind}
