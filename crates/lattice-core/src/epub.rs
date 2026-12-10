@@ -550,7 +550,7 @@ pub(crate) mod tests {
     #[test]
     fn counts_zip64_end_records_too() {
         let with = |n: usize| {
-            let stored = b"PK".repeat(n);
+            let stored = b"PK\x06\x06".repeat(n);
             book(&[("OEBPS/content.opf", OPF.as_bytes()), ("OEBPS/Text/ch2.xhtml", CH2.as_bytes()), ("OEBPS/data.bin", &stored)])
         };
         assert!(to_ir(&with(15), None).is_ok(), "the archive's own end record and 15 more");
