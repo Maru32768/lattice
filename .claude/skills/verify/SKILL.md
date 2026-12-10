@@ -51,7 +51,7 @@ mise exec -- node .claude/skills/verify/scripts/verify-live.ts --mode pdf-assets
 
 ## Evidence(証跡の基準と出力先)
 
-- 証跡は必ず作業ツリー外(例: `~/.local/state/jigu/runs/<run_id>/artifacts/verify/`または一時ディレクトリ)に保存し、リポジトリを汚さない(`STALE`防止)。
+- 証跡は必ず作業ツリー外(例: OSの一時ディレクトリや外部の検証出力先)に保存し、リポジトリを汚さない(`STALE`防止)。
 - 出力物: `verify-report.json`(各チェックの実行コマンド･終了コード･HTTPステータス･DB実副作用･資産件数)および`server.stderr.log`。
 - 基準: 内部セッターではなく実バイナリ/実HTTPエンドポイントを通し、拒否系(無認証`401`･読取専用での書込拒否)と実副作用(SQLiteへの永続化と再読込一致)の両方を記録する。
 
