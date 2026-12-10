@@ -826,7 +826,6 @@ export default function App() {
   const facetsKept = useStore(drawerStore, (s) => s.facetsKept);
   const group = useStore(drawerStore, (s) => s.group);
   const pathShown = useStore(drawerStore, (s) => s.pathShown);
-  const cursor = useStore(drawerStore, (s) => s.cursor);
   const drawerActions = drawerStore.getState();
   const {
     setPinned,
@@ -1156,7 +1155,7 @@ export default function App() {
         setHitSel(clampIndex(hitSel + d, flatHits.length));
       }
     } else {
-      const next = articleFrom(cursor ?? selectedId, d);
+      const next = articleFrom(drawerStore.getState().cursor ?? selectedId, d);
       if (next) {
         setCursor(next.id);
       }
@@ -1176,7 +1175,8 @@ export default function App() {
     if (search) {
       return flatHits[hitSel] && openHit(flatHits[hitSel], asPage);
     }
-    const a = cursor == null ? undefined : articleById.get(cursor);
+    const curCursor = drawerStore.getState().cursor;
+    const a = curCursor == null ? undefined : articleById.get(curCursor);
     if (a && asPage) {
       openPage(pageUrl(a), undefined, a);
     } else if (a) {
@@ -2285,7 +2285,7 @@ export default function App() {
       group={group}
       onGroup={setGroup}
       selectedId={selectedId}
-      cursorId={cursor ?? selectedId}
+      cursorStore={drawerStore}
       onCursor={setCursor}
       translating={translatingLabel}
       onOpen={(a, newTab) => {

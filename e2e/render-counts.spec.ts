@@ -160,7 +160,7 @@ test("starring another article or opening a background tab never re-renders the 
   expectZeroRenders(bgReport, ["Reader", "ReaderBlock", "ArticleTools"], "opening a background tab");
 });
 
-test.fixme("moving the list cursor with j only re-renders at most two ArticleRowView rows", async ({ app }) => {
+test("moving the list cursor with j only re-renders at most two ArticleRowView rows", async ({ app }) => {
   await openSnapshotAndInstall(app);
   await assertMounted(app, ["ArticleRowView"]);
   await list(app).locator(".row").first().focus();
@@ -170,5 +170,5 @@ test.fixme("moving the list cursor with j only re-renders at most two ArticleRow
   });
   expect(moveReport.counts.ArticleRowView ?? 0, "positive control: cursor move updates the previous and next rows").toBeGreaterThan(0);
   expect(moveReport.counts.ArticleRowView ?? 0, "cursor move should only update the two rows whose selection changed").toBeLessThanOrEqual(2);
-  expectZeroRenders(moveReport, DOC_COMPONENTS, "list cursor move");
+  expectZeroRenders(moveReport, ["App", "ListPane", ...DOC_COMPONENTS], "list cursor move");
 });

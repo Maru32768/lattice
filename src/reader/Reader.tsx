@@ -221,6 +221,7 @@ export function Reader({
   /** The passage an agent's `current` gets: the bar closes on a scroll or after a copy while the text stays selected. */
   const [picked, setPicked] = useState<ScreenPassage | null>(null);
   const [opened, setOpened] = useState<Opened>({ pinned: null, on: [] });
+  const reextract = useReextractProgress(a.id);
   const onAsk = (ask: number) => setOpened((o) => ({ ...o, on: [...o.on, ask] }));
   const failed = a.fetch_status === "failed" || a.extraction_status === "failed";
   const markers = listMarkers(blocks);
@@ -246,7 +247,6 @@ export function Reader({
   const images = view.jobs.find((j) => j.type === "images");
   const imagesJob = images && `${images.status}:${images.attempt_count}`;
   const rendering = busy(view.jobs.find((j) => j.type === "render"));
-  const reextract = useReextractProgress(a.id);
   const chars = blocks.reduce((n, b) => n + b.text.length, 0);
 
   const focusBlock = focus?.block;

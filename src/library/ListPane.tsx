@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { siteOf, type ArticleKind, type ArticleRow, type ArticleSort, type GroupRow, type PadSave, type WorkbenchRow } from "../api";
 import {
@@ -33,6 +33,12 @@ import { UpButton } from "./ListDrawer";
 import { DeskHeader } from "./DeskHeader";
 
 export type Grouping = "none" | "feed";
+
+/** Minimal read-only store slice so list rows subscribe to cursor moves without importing `app/`. */
+export interface CursorStore {
+  getState: () => { cursor: number | null };
+  subscribe: (listener: (state: { cursor: number | null }) => void) => () => void;
+}
 
 export const SORTS: [ArticleSort, PlainKey][] = [
   ["saved_desc", "listPane.savedDesc"],
@@ -84,7 +90,8 @@ function itemsOf(groups: Group<ArticleRow>[], depth = 0, path = "", out: Item[] 
 export function ArticleRowView({
   a,
   sel,
-  cur,
+  cursorStore,
+  fallbackCursorId,
   sort,
   translating,
   picked,
@@ -95,7 +102,8 @@ export function ArticleRowView({
 }: {
   a: ArticleRow;
   sel: boolean;
-  cur: boolean;
+  cursorStore: CursorStore;
+  fallbackCursorId: number | null;
   sort: ArticleSort;
   translating: string | null;
   picked?: boolean;
@@ -105,6 +113,7 @@ export function ArticleRowView({
   onMenu?: (e: React.MouseEvent<HTMLElement>) => void;
 }) {
   const t = useT();
+  const cur = useSyncExternalStore(cursorStore.subscribe, () => (cursorStore.getState().cursor ?? fallbackCursorId) === a.id);
   const b = badge(a, translating, t);
   const unread = a.read_status === "unread";
   return (
@@ -171,9 +180,9 @@ export function FacetBar({
   trailing?: React.ReactNode;
 }) {
   const t = useT();
+  const [open, setOpen] = useState<{ dim: Dim; el: HTMLElement } | null>(null);
   // Without groups the dimension would only open an empty popover.
   const dims = (shownDims ?? DIMS).filter((d) => groups.length > 0 || d !== "groups");
-  const [open, setOpen] = useState<{ dim: Dim; el: HTMLElement } | null>(null);
   const active = activeDims(facets).filter((d) => !hidden?.includes(d));
   const toggleOpen = (dim: Dim) => (e: React.MouseEvent<HTMLElement>) => {
     const el = e.currentTarget.closest<HTMLElement>(".chip")!;
@@ -282,12 +291,14 @@ function keepPlace(place: string, scroller: HTMLElement | Window | null, items: 
 function Rows({
   place,
   items,
-  cursorId,
+  cursorStore,
+  selectedId,
   renderItem,
 }: {
   place: string;
   items: Item[];
-  cursorId: number | null;
+  cursorStore: CursorStore;
+  selectedId: number | null;
   renderItem: (i: number, it: Item) => ReactNode;
 }) {
   const virtuoso = useRef<VirtuosoHandle>(null);
@@ -299,7 +310,7 @@ function Rows({
     return p ? { index: i >= 0 ? i : Math.min(p.index, items.length - 1), align: "start" as const, offset: i >= 0 ? p.offset : 0 } : 0;
   });
   // The cursor's row may be out of view and so not mounted: scroll to it, then focus it as the shell's revealCursor would.
-  const revealCursor = useEffectEvent(() => {
+  const revealCursor = useEffectEvent((cursorId: number | null) => {
     const index = items.findIndex((it) => it.kind === "row" && it.a.id === cursorId);
     // A click focused the row (onFocus moved the cursor): it is in view. Virtuoso, not yet caught up with the scroll that
     // brought it there, would scroll again and move another row under the mouse before mouseup, losing the click.
@@ -320,13 +331,30 @@ function Rows({
   });
   // Once per cursor move, not per list reload; nor when the list comes back, which shows its own place (the open
   // article's row may be far from it, as when the app starts again).
-  const revealed = useRef(cursorId);
-  useEffect(() => {
-    if (revealed.current !== cursorId) {
-      revealed.current = cursorId;
-      revealCursor();
+  const revealed = useRef<number | null>(null);
+  const seeded = useRef(false);
+  const seedReveal = useEffectEvent((cursor: number | null) => {
+    revealed.current = cursor ?? selectedId;
+    seeded.current = true;
+  });
+  const revealIfChanged = useEffectEvent((next: number | null) => {
+    if (seeded.current && revealed.current !== next) {
+      revealed.current = next;
+      revealCursor(next);
     }
-  }, [cursorId]);
+  });
+  const onStoreCursor = useEffectEvent((cursor: number | null) => {
+    revealIfChanged(cursor ?? selectedId);
+  });
+  useEffect(() => {
+    seedReveal(cursorStore.getState().cursor);
+    return cursorStore.subscribe((state) => {
+      onStoreCursor(state.cursor);
+    });
+  }, [cursorStore]);
+  useEffect(() => {
+    revealIfChanged(cursorStore.getState().cursor ?? selectedId);
+  }, [cursorStore, selectedId]);
   return (
     <Virtuoso
       ref={virtuoso}
@@ -365,7 +393,7 @@ export function ListPane({
   group,
   onGroup,
   selectedId,
-  cursorId,
+  cursorStore,
   onCursor,
   translating,
   onOpen,
@@ -405,7 +433,7 @@ export function ListPane({
   group: Grouping;
   onGroup: (g: Grouping) => void;
   selectedId: number | null;
-  cursorId: number | null;
+  cursorStore: CursorStore;
   onCursor: (id: number) => void;
   /** The label of an article being translated or waiting to be; none once it is done. */
   translating: (id: number) => string | undefined;
@@ -523,7 +551,8 @@ export function ListPane({
         <ArticleRowView
           a={it.a}
           sel={it.a.id === selectedId}
-          cur={it.a.id === cursorId}
+          cursorStore={cursorStore}
+          fallbackCursorId={selectedId}
           sort={sort}
           onOpen={(t) => onOpen(it.a, t)}
           onCursor={() => onCursor(it.a.id)}
@@ -688,7 +717,14 @@ export function ListPane({
       </header>
       {count > 0 ? (
         // The estimates apply only to a new list: another list or grouping starts afresh rather than keep headings' heights by index.
-        <Rows key={`${listKey}|${group}`} place={`${listKey}|${group}`} items={items} cursorId={cursorId} renderItem={renderItem} />
+        <Rows
+          key={`${listKey}|${group}`}
+          place={`${listKey}|${group}`}
+          items={items}
+          cursorStore={cursorStore}
+          selectedId={selectedId}
+          renderItem={renderItem}
+        />
       ) : (
         <div className="list-body">
           {!loaded ? null : total > 0 ? (
