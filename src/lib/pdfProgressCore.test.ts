@@ -81,3 +81,43 @@ test("pdfProgressStore deduplicates concurrent reextracts per article and cleans
   );
   assert.equal(store.getState().reextract.has(219), false);
 });
+
+test("per-article reextract snapshots stay reference-identical while another article runs", async () => {
+  const store = createPdfProgressStore();
+  let releaseOther!: () => void;
+  const otherBlocker = new Promise<void>((resolve) => {
+    releaseOther = resolve;
+  });
+  let releaseSelf!: () => void;
+  const selfBlocker = new Promise<void>((resolve) => {
+    releaseSelf = resolve;
+  });
+
+  const snapshotOf = (id: number) => store.getState().reextract.get(id);
+  const idleBefore = snapshotOf(1);
+  assert.equal(idleBefore, undefined);
+
+  const otherRun = store.runReextract(2, () => otherBlocker);
+  assert.equal(Object.is(snapshotOf(1), idleBefore), true);
+  assert.equal(snapshotOf(2), null);
+
+  store.applyEvent({ op: "reextract", article_id: 2, phase: "pages", done: 1, total: 4 });
+  assert.equal(Object.is(snapshotOf(1), idleBefore), true);
+
+  const selfRun = store.runReextract(1, () => selfBlocker);
+  assert.equal(snapshotOf(1), null);
+  const p1: PdfProgress = { op: "reextract", article_id: 1, phase: "pages", done: 2, total: 5 };
+  store.applyEvent(p1);
+  assert.equal(snapshotOf(1), p1);
+
+  // Events and completion for article 2 keep article 1's exact snapshot reference intact.
+  store.applyEvent({ op: "reextract", article_id: 2, phase: "pages", done: 2, total: 4 });
+  assert.equal(Object.is(snapshotOf(1), p1), true);
+  releaseOther();
+  await otherRun;
+  assert.equal(Object.is(snapshotOf(1), p1), true);
+
+  releaseSelf();
+  await selfRun;
+  assert.equal(snapshotOf(1), undefined);
+});

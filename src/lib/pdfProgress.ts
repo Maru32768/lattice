@@ -29,7 +29,6 @@ function subscribe(listener: () => void) {
 }
 
 const getImportProgress = () => store.getState().importProgress;
-const getReextractMap = () => store.getState().reextract;
 
 export function beginPdfImportFile() {
   void ensurePdfProgressListening();
@@ -52,8 +51,8 @@ export function usePdfImportProgress(): PdfProgress | null {
 }
 
 export function useReextractProgress(articleId: number): { active: boolean; progress: PdfProgress | null } {
-  const map = useSyncExternalStore(subscribe, getReextractMap);
-  return { active: map.has(articleId), progress: map.get(articleId) ?? null };
+  const snapshot = useSyncExternalStore(subscribe, () => store.getState().reextract.get(articleId));
+  return { active: snapshot !== undefined, progress: snapshot ?? null };
 }
 
 export function formatPdfProgress(p: PdfProgress | null, t: T, fallback: "pdfProgress.model" | "reader.reextracting"): string {

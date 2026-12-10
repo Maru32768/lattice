@@ -242,6 +242,7 @@ interface DocAreaActions {
   act: (task: () => Promise<unknown>) => Promise<boolean>;
   commitMutation: <T>(task: Promise<Mutated<T>>) => Promise<T>;
   fail: (e: unknown) => void;
+  stepReaderMatch: (d: 1 | -1) => void;
   passTab: (tab: Id, label: string, at?: DropTarget) => Promise<void>;
   popOutTab: (tab: Id, drag?: boolean) => Promise<void>;
 }
@@ -267,12 +268,14 @@ const DocAreaSection = memo(function DocAreaSection({
   desks,
   desksLoaded,
   cur,
-  readerMatches,
+  readerMatchIndex,
+  readerMatchCount,
   chatArticle,
   chatDocs,
   chatGroups,
-  chatCurrent,
-  importInitialGroups,
+  chatCurrentKey,
+  chatCurrentLabel,
+  importInitialGroupId,
   allSettled,
   actionsRef,
 }: {
@@ -292,18 +295,24 @@ const DocAreaSection = memo(function DocAreaSection({
   desks: WorkbenchRow[];
   desksLoaded: boolean;
   cur: Tab | undefined;
-  readerMatches: { i: number; n: number; onStep: (d: 1 | -1) => void } | undefined;
+  readerMatchIndex: number;
+  readerMatchCount: number;
   chatArticle: { id: number; title: string } | null;
   chatDocs: OpenDoc[];
   chatGroups: FilterGroup[];
-  chatCurrent: { key: string; label: string } | null;
-  importInitialGroups: number[];
+  chatCurrentKey: string | null;
+  chatCurrentLabel: string | null;
+  importInitialGroupId: number | null;
   allSettled: boolean;
   actionsRef: RefObject<DocAreaActions>;
 }) {
   const t = useT();
   const savedOf = (tab: PageTab) => (tab.saved == null ? null : (views.get(tab.saved)?.article ?? articleById.get(tab.saved) ?? null));
   const readerLangOf = (tab: Tab | undefined) => (tab?.kind === "reader" || tab?.kind === "page" ? tab.readerLang : undefined) ?? lastLang;
+  const readerMatches =
+    readerMatchCount > 0 ? { i: readerMatchIndex, n: readerMatchCount, onStep: (d: 1 | -1) => actionsRef.current.stepReaderMatch(d) } : undefined;
+  const chatCurrent = chatCurrentKey != null && chatCurrentLabel != null ? { key: chatCurrentKey, label: chatCurrentLabel } : null;
+  const importInitialGroups = importInitialGroupId != null ? [importInitialGroupId] : EMPTY_IDS;
 
   const renderTool = (tab: ToolTab, pane: Pane) => {
     const change = (patch: Partial<ToolTab>) => setLayout((l) => replaceTab(l, { ...tab, ...patch } as Tab));
@@ -1935,22 +1944,20 @@ export default function App() {
     return p && (p.running ? t("app.translating", { length: p.done, length2: p.total }) : t("reader.waiting"));
   };
   const docHits = search && cur?.kind === "reader" ? flatHits.filter((h) => h.article_id === cur.articleId) : [];
-  const readerMatches =
-    docHits.length > 0 && cur?.kind === "reader"
-      ? {
-          i: docHits.findIndex((h) => h.block_id === cur.focus?.block),
-          n: docHits.length,
-          onStep: (d: 1 | -1) => {
-            const at = docHits.findIndex((h) => h.block_id === cur.focus?.block);
-            const h = docHits[Math.max(0, Math.min(docHits.length - 1, at + d))];
-            if (!h) {
-              return;
-            }
-            setHitSel(flatHits.indexOf(h));
-            openHit(h);
-          },
-        }
-      : undefined;
+  const readerMatchCount = cur?.kind === "reader" ? docHits.length : 0;
+  const readerMatchIndex = readerMatchCount > 0 && cur?.kind === "reader" ? docHits.findIndex((h) => h.block_id === cur.focus?.block) : -1;
+  const stepReaderMatch = (d: 1 | -1) => {
+    if (cur?.kind !== "reader" || docHits.length === 0) {
+      return;
+    }
+    const at = docHits.findIndex((h) => h.block_id === cur.focus?.block);
+    const h = docHits[Math.max(0, Math.min(docHits.length - 1, at + d))];
+    if (!h) {
+      return;
+    }
+    setHitSel(flatHits.indexOf(h));
+    openHit(h);
+  };
   /** The view the focused tab shows, for the rail to mark. */
   const shownView: ToolKind | null = cur && cur.kind !== "reader" && cur.kind !== "page" ? cur.kind : null;
   const adds: AddActions = {
@@ -2216,8 +2223,10 @@ export default function App() {
 
   const hasChatTab = allTabs(layout).some((tab) => tab.kind === "research");
   const hasImportTab = allTabs(layout).some((tab) => tab.kind === "import");
-  const chatCurrent = hasChatTab && scope.kind !== "all" && scope.kind !== "recent" ? { key: filterKey(toFilter(scope)), label: title } : null;
-  const importInitialGroups = hasImportTab && scope.kind === "group" ? [scope.id] : EMPTY_IDS;
+  const hasScopedChat = hasChatTab && scope.kind !== "all" && scope.kind !== "recent";
+  const chatCurrentKey = hasScopedChat ? filterKey(toFilter(scope)) : null;
+  const chatCurrentLabel = hasScopedChat ? title : null;
+  const importInitialGroupId = hasImportTab && scope.kind === "group" ? scope.id : null;
   const docAreaActionsRef = useLatest<DocAreaActions>({
     tabMenu,
     adds,
@@ -2240,6 +2249,7 @@ export default function App() {
     act,
     commitMutation,
     fail,
+    stepReaderMatch,
     passTab: win.passTab,
     popOutTab: win.popOutTab,
   });
@@ -2319,12 +2329,14 @@ export default function App() {
               desks={desks}
               desksLoaded={desksQuery.data !== undefined}
               cur={cur}
-              readerMatches={readerMatches}
+              readerMatchIndex={readerMatchIndex}
+              readerMatchCount={readerMatchCount}
               chatArticle={chatArticle}
               chatDocs={chat.docs}
               chatGroups={chatGroups}
-              chatCurrent={chatCurrent}
-              importInitialGroups={importInitialGroups}
+              chatCurrentKey={chatCurrentKey}
+              chatCurrentLabel={chatCurrentLabel}
+              importInitialGroupId={importInitialGroupId}
               allSettled={allSettled}
               actionsRef={docAreaActionsRef}
             />

@@ -3,6 +3,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit, listen } from "@tauri-apps/api/event";
 import { emitDataChange, handle, mcpActivity, mcpAgentError, mcpApprovals } from "./mock.ts";
 import { api } from "../src/api.ts";
+import { runReextract } from "../src/lib/pdfProgress.ts";
 
 declare global {
   interface Window {
@@ -16,6 +17,7 @@ declare global {
       deliverLocal: (event: string, payload?: unknown) => Promise<void>;
       fromPage: typeof emit;
       deleteArticles: typeof api.deleteArticles;
+      runReextract: typeof runReextract;
       mcpActivity: typeof mcpActivity;
       mcpAgentError: typeof mcpAgentError;
       mcpApprovals: typeof mcpApprovals;
@@ -71,6 +73,7 @@ const e2e: Window["__e2e"] = {
   deliverLocal,
   fromPage,
   deleteArticles: api.deleteArticles,
+  runReextract,
   mcpActivity,
   mcpAgentError,
   mcpApprovals,

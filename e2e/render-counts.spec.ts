@@ -98,30 +98,45 @@ test("palette toggle, filter chip toggle, and window focus never re-render Reade
   expectZeroRenders(focusToggle, DOC_COMPONENTS, "window focus");
 });
 
-test.fixme("palette toggle while search hits are shown never re-renders Reader", async ({ app }) => {
+test("palette toggle while search hits are shown never re-renders Reader", async ({ app }) => {
   await openSnapshotAndInstall(app);
   await app.locator("#search-q").fill("mvcc");
   await app.locator("#search-q").press("Enter");
   await expect(app.getByRole("region", { name: "検索結果" })).toBeVisible();
   await app.getByRole("region", { name: "検索結果" }).locator(".hit").first().click();
+  await expect(app.locator(".docbar")).toContainText(/\d+\s*\/\s*\d+/);
 
   const report = await measureRenders(app, async () => {
     await app.keyboard.press("Control+p");
     await expect(app.getByRole("dialog", { name: "コマンドパレット" })).toBeVisible();
   });
-  expect(report.counts.App ?? 0).toBeGreaterThan(0);
+  expect(report.counts.App ?? 0, "positive control: palette open commits").toBeGreaterThan(0);
   expectZeroRenders(report, DOC_COMPONENTS, "palette open with active search hits");
 });
 
-test.fixme("reextract progress for another article never re-renders the open Reader", async ({ app }) => {
+test("reextract progress for another article never re-renders the open Reader", async ({ app }) => {
   await openSnapshotAndInstall(app);
   const otherId = SNAPSHOT_ID + 1;
-  const report = await measureRenders(app, async () => {
+
+  const otherReport = await measureRenders(app, async () => {
     await app.evaluate(async (id) => {
-      await window.__e2e.emit("pdf-progress", { op: "reextract", article_id: id, phase: "pages", done: 1, total: 5 });
+      await window.__e2e.runReextract(id, async () => {
+        await window.__e2e.emit("pdf-progress", { op: "reextract", article_id: id, phase: "pages", done: 1, total: 5 });
+        await new Promise((r) => setTimeout(r, 50));
+      });
     }, otherId);
   });
-  expectZeroRenders(report, DOC_COMPONENTS, "other article pdf reextract progress");
+  expectZeroRenders(otherReport, [...DOC_COMPONENTS, "ReaderToolbar"], "other article pdf reextract lifecycle");
+
+  const selfReport = await measureRenders(app, async () => {
+    await app.evaluate(async (id) => {
+      await window.__e2e.runReextract(id, async () => {
+        await window.__e2e.emit("pdf-progress", { op: "reextract", article_id: id, phase: "pages", done: 1, total: 5 });
+        await new Promise((r) => setTimeout(r, 50));
+      });
+    }, SNAPSHOT_ID);
+  });
+  expect(selfReport.counts.Reader ?? 0, "positive control: own reextract updates Reader").toBeGreaterThan(0);
 });
 
 test.fixme("starring another article or opening a background tab never re-renders the open Reader", async ({ app }) => {
