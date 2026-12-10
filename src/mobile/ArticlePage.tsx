@@ -239,7 +239,7 @@ export function ArticlePage({
   /** When the page opened: what is due is shown once, and one answered is no longer due after it. */
   const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const [paged, setPaged] = useState(savedPaged);
-  /** Paged, the bar is hidden until a tap that is no turn and on no sentence, or a flick up, shows it; a flick down hides it. */
+  /** Paged, the bar is hidden until a tap that is no turn and on no sentence, or a flick down, shows it; a flick up hides it. */
   const [bar, setBar] = useState(false);
   /** Scrolled, the bar hides while scrolling down and comes back on scrolling up or at the top. */
   const [scrollBar, setScrollBar] = useState(true);
@@ -925,10 +925,10 @@ export function ArticlePage({
           const from = flick.current;
           const to = e.changedTouches[0];
           flick.current = null;
-          const up = from && to ? from.y - to.clientY : 0;
-          // Up shows the bars and down hides them. Not a selection's handle dragged.
-          if (from && to && Math.abs(up) > 48 && Math.abs(to.clientX - from.x) * 2 < Math.abs(up) && window.getSelection()?.isCollapsed !== false) {
-            setBar(up > 0);
+          const down = from && to ? to.clientY - from.y : 0;
+          // Down shows the bars and up hides them, matching scrolled reading. Not a selection's handle dragged.
+          if (from && to && Math.abs(down) > 48 && Math.abs(to.clientX - from.x) * 2 < Math.abs(down) && window.getSelection()?.isCollapsed !== false) {
+            setBar(down > 0);
           }
         }}
       >

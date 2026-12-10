@@ -743,7 +743,7 @@
   .m-paged::-webkit-scrollbar {
     display: none;
   }
-  /* A flick down hides the bars: on a page that does not scroll, Chrome on Android would take it to reload the page. */
+  /* A flick down shows the bars: on a page that does not scroll, Chrome on Android would take it to reload the page. */
   html:has(.m-paged) {
     overscroll-behavior-y: none;
   }

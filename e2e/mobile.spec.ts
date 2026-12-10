@@ -1384,7 +1384,7 @@ test("paged, a tap where no sentence can show another language shows the bars, a
   await expect(bar, "a sentence with no translation has no other language to show").toBeVisible();
 });
 
-test("paged, a flick up anywhere shows the bars and one down hides them, but not one across, nor one in a table", async ({ page }) => {
+test("paged, a flick down anywhere shows the bars and one up hides them, but not one across, nor one in a table", async ({ page }) => {
   const rows = Array.from({ length: 30 }, (_, r) => Array.from({ length: 3 }, (_, c) => `r${r}c${c}`));
   await openPaged(page, {
     ...ARTICLE,
@@ -1395,20 +1395,20 @@ test("paged, a flick up anywhere shows the bars and one down hides them, but not
   });
   const bar = page.getByRole("link", { name: "一覧" });
   await expect(page.locator(".table-wrap")).toBeVisible();
-  await touchOn(page, [195, 600], [195, 520], ".table-wrap");
-  await touchOn(page, [100, 600], [300, 520]);
-  await touchOn(page, [195, 600], [195, 570]);
-  await page.waitForTimeout(300);
-  await expect(bar).toBeHidden();
-  await touchOn(page, [195, 600], [215, 520]);
-  await expect(bar).toBeVisible();
-
   await touchOn(page, [195, 520], [195, 600], ".table-wrap");
-  await touchOn(page, [300, 520], [100, 600]);
+  await touchOn(page, [100, 520], [300, 600]);
   await touchOn(page, [195, 570], [195, 600]);
   await page.waitForTimeout(300);
-  await expect(bar).toBeVisible();
+  await expect(bar).toBeHidden();
   await touchOn(page, [195, 520], [215, 600]);
+  await expect(bar).toBeVisible();
+
+  await touchOn(page, [195, 600], [195, 520], ".table-wrap");
+  await touchOn(page, [300, 600], [100, 520]);
+  await touchOn(page, [195, 600], [195, 570]);
+  await page.waitForTimeout(300);
+  await expect(bar).toBeVisible();
+  await touchOn(page, [195, 600], [215, 520]);
   await expect(bar).toBeHidden();
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY), "a flick down reloads no page in Chrome on Android").toBe(
     "none",
