@@ -12,6 +12,7 @@ interface FiberLike {
   flags: number;
   key: string | null;
   type: unknown;
+  stateNode?: unknown;
   child: FiberLike | null;
   sibling: FiberLike | null;
   alternate: FiberLike | null;
@@ -27,6 +28,7 @@ interface RenderProbeState {
   byKey: Record<string, Record<string, number>>;
   error: string | null;
   lastCommitAt: number;
+  mountedVerified: Record<string, boolean>;
   installed: boolean;
 }
 
@@ -56,6 +58,7 @@ export async function installRenderProbe(page: Page): Promise<void> {
       byKey: {},
       error: null,
       lastCommitAt: performance.now(),
+      mountedVerified: {},
       installed: true,
     };
     window.__renderProbe = state;
@@ -129,7 +132,9 @@ export async function mountedComponents(page: Page): Promise<Record<string, numb
     if (!key) {
       throw new Error("React container fiber key not found on #root");
     }
-    const rootFiber = container[key] as FiberLike;
+    const rawRoot = container[key] as FiberLike;
+    // __reactContainer$ points at the initial HostRoot fiber; FiberRoot.current tracks the latest committed tree.
+    const rootFiber = (rawRoot.stateNode as { current?: FiberLike } | null | undefined)?.current ?? rawRoot;
     const present: Record<string, number> = {};
 
     const nameOf = (fiber: FiberLike): string | null => {
@@ -172,24 +177,36 @@ export async function assertMounted(page: Page, names: string[]): Promise<void> 
   for (const name of names) {
     expect(present[name] ?? 0, `expected ${name} to be mounted before measuring renders`).toBeGreaterThan(0);
   }
+  await page.evaluate((verified) => {
+    const p = window.__renderProbe;
+    if (p) {
+      for (const n of verified) {
+        p.mountedVerified[n] = true;
+      }
+    }
+  }, names);
 }
 
-/** Waits until React commits have been idle for `quietMs`. */
-export async function waitForQuiet(page: Page, quietMs = 350, timeoutMs = 5_000): Promise<void> {
+/**
+ * Waits until React commits have been idle for `quietMs` starting no earlier than `minSinceMs`
+ * (in page `performance.now()` time). Throws if commits never settle within `timeoutMs`.
+ */
+export async function waitForQuiet(page: Page, quietMs = 350, timeoutMs = 5_000, minSinceMs = 0): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const idleFor = await page.evaluate(() => {
+    const idleFor = await page.evaluate((since) => {
       const p = window.__renderProbe;
       if (!p) {
         throw new Error("render probe not installed");
       }
-      return performance.now() - p.lastCommitAt;
-    });
+      return performance.now() - Math.max(p.lastCommitAt, since);
+    }, minSinceMs);
     if (idleFor >= quietMs) {
       return;
     }
     await page.waitForTimeout(Math.min(100, Math.max(25, Math.ceil(quietMs - idleFor))));
   }
+  throw new Error(`React commits did not settle for ${quietMs}ms within ${timeoutMs}ms`);
 }
 
 export async function resetRenderCounts(page: Page): Promise<void> {
@@ -215,18 +232,22 @@ export async function readRenderCounts(page: Page): Promise<RenderReport> {
   });
 }
 
-/** Measures committed renders during `action`, waiting for commits to settle both before and after. */
+/** Measures committed renders during `action`, waiting for commits to settle both before and after `action` finishes. */
 export async function measureRenders(page: Page, action: () => Promise<void>, quietMs = 350): Promise<RenderReport> {
   await waitForQuiet(page, quietMs);
   await resetRenderCounts(page);
   await action();
-  await waitForQuiet(page, quietMs);
+  const afterActionAt = await page.evaluate(() => performance.now());
+  await waitForQuiet(page, quietMs, 5_000, afterActionAt);
   const report = await readRenderCounts(page);
   expect(report.error, "render probe error").toBeNull();
   return report;
 }
 
-export function expectZeroRenders(report: RenderReport, names: string[], context: string): void {
+export async function expectZeroRenders(page: Page, report: RenderReport, names: string[], context: string): Promise<void> {
+  const verified = await page.evaluate(() => window.__renderProbe?.mountedVerified ?? {});
+  const unverified = names.filter((n) => !verified[n]);
+  expect(unverified, `${context}: assertMounted() must verify each watched component before expecting 0 renders`).toEqual([]);
   const nonZero = names.filter((n) => (report.counts[n] ?? 0) > 0).map((n) => `${n}=${report.counts[n]}`);
   expect(nonZero, `${context}: expected 0 renders for ${names.join(", ")}`).toEqual([]);
 }
