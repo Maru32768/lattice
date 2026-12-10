@@ -24,6 +24,7 @@ export default defineConfig({
   ...(workers ? { workers } : {}),
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  globalTimeout: 15 * 60_000,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   // A window opened by `goto` renders after the dev server serves its modules, which under every
   // worker at once can pass the default 5 s.
@@ -36,5 +37,6 @@ export default defineConfig({
     { name: "english", use: { locale: "en-US" }, testMatch: "english.spec.ts" },
   ],
   globalSetup: "./e2e/warm.ts",
-  webServer: { command: "npx vite -c e2e/vite.config.ts", url: `http://localhost:${port}`, reuseExistingServer: !process.env.CI },
+  // Run Vite directly with node: npx adds a cmd.exe layer on Windows that can leave child processes holding stdio pipes open on exit.
+  webServer: { command: "node ./node_modules/vite/bin/vite.js -c e2e/vite.config.ts", url: `http://localhost:${port}`, reuseExistingServer: !process.env.CI },
 });
