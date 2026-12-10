@@ -1,44 +1,111 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { transformSync } from "@babel/core";
+import { analyzeFile, inspectBoundaryProps, inspectMemoizedTargets } from "./react-compiler-check.ts";
 
-function compileWithReactCompiler(file: string): string {
-  const result = transformSync(readFileSync(file, "utf8"), {
-    filename: file,
-    babelrc: false,
-    configFile: false,
-    parserOpts: { plugins: ["typescript", "jsx"] },
-    plugins: [["babel-plugin-react-compiler", { panicThreshold: "none" }]],
-  });
-  assert.ok(result?.code, `expected compiled code for ${file}`);
-  return result.code;
-}
-
-/** Extracts the `if (...)` guard immediately preceding the last occurrence (call site) of `needle`. */
-function guardBefore(code: string, needle: string): string {
-  const at = code.lastIndexOf(needle);
-  assert.ok(at >= 0, `expected ${needle} in compiled output`);
-  const before = code.slice(Math.max(0, at - 1200), at);
-  const matches = [...before.matchAll(/if\s*\(([^)]+)\)\s*\{/g)];
-  assert.ok(matches.length > 0, `expected React Compiler memo guard before ${needle}`);
-  return matches.at(-1)![1];
-}
-
-test("App memoizes DocAreaSection independently of drawer and overlay state", () => {
-  const code = compileWithReactCompiler("src/app/App.tsx");
-  const guard = guardBefore(code, "<DocAreaSection");
-  for (const forbidden of ["drawerOpen", "pinned", "level", "facets", "cursor", "search", "widths", "ctxItems", "palette", "keySeq", "paneFocus"]) {
-    assert.ok(!new RegExp(`\\b${forbidden}\\b`).test(guard), `DocAreaSection guard must not depend on ${forbidden}: ${guard}`);
+test("Reader memoizes block pieces, mixed sentence selection, and the ReaderBlock list inside same-function guards", () => {
+  const src = readFileSync("src/reader/Reader.tsx", "utf8");
+  const results = inspectMemoizedTargets("src/reader/Reader.tsx", src, "Reader", [
+    { kind: "call", callee: "buildBlockPieces" },
+    { kind: "call", callee: "buildSelectedSentences" },
+    { kind: "mapJsx", object: "blocks", jsxName: "ReaderBlock" },
+  ]);
+  for (const r of results) {
+    assert.equal(r.ok, true, `${r.label}: ${r.reason ?? "failed"}`);
   }
 });
 
-test("Reader memoizes block pieces, mixed sentence selection, and the ReaderBlock list", () => {
-  const code = compileWithReactCompiler("src/reader/Reader.tsx");
-  const piecesGuard = guardBefore(code, "buildBlockPieces(");
-  assert.match(piecesGuard, /\$\[\d+\]/, "buildBlockPieces must be inside a React Compiler memo cache guard");
-  const selectedGuard = guardBefore(code, "buildSelectedSentences(");
-  assert.match(selectedGuard, /\$\[\d+\]/, "buildSelectedSentences must be inside a React Compiler memo cache guard");
-  const blocksGuard = guardBefore(code, "<ReaderBlock");
-  assert.match(blocksGuard, /\$\[\d+\]/, "ReaderBlock list must be inside a React Compiler memo cache guard");
+test("App memo-guards DocAreaSection and passes no uncached fresh allocations to it", () => {
+  const src = readFileSync("src/app/App.tsx", "utf8");
+  const audit = inspectBoundaryProps("src/app/App.tsx", src, "App", "DocAreaSection");
+  assert.equal(audit.jsxGuarded, true, "<DocAreaSection> must be cached and reused inside a React Compiler memo guard");
+  assert.deepEqual(audit.unstableProps, [], `DocAreaSection must not receive uncached fresh allocations: ${audit.unstableProps.join(", ")}`);
+});
+
+test("detector catches a hook placed between Map/derived computations (minimal pre-fix Reader reproduction)", () => {
+  const brokenReader = `
+    import { useState } from "react";
+    function buildBlockPieces(blocks: { id: number }[]) { return new Map(blocks.map((b) => [b.id, b.id])); }
+    function buildSelectedSentences(blocks: { id: number }[], pieces: Map<number, number>, smart: boolean) { return smart ? pieces.size : blocks.length; }
+    function ReaderBlock({ id }: { id: number }) { return <div>{id}</div>; }
+    function useSmartMix() { const [on] = useState(true); return on; }
+    export function Reader({ blocks, panelOpen }: { blocks: { id: number }[]; panelOpen: boolean }) {
+      const pieces = buildBlockPieces(blocks);
+      const smart = useSmartMix();
+      const selected = buildSelectedSentences(blocks, pieces, smart);
+      return <div data-open={panelOpen} data-n={selected}>{blocks.map((b) => <ReaderBlock key={b.id} id={b.id} />)}</div>;
+    }
+  `;
+  const analysis = analyzeFile("virtual/BrokenReader.tsx", brokenReader);
+  assert.ok(
+    analysis.prunedScopes.some((p) => p.fnName === "Reader" && p.pass === "FlattenScopesWithHooksOrUseHIR"),
+    "expected FlattenScopesWithHooksOrUseHIR pruned scope for hook placed after buildBlockPieces",
+  );
+  const results = inspectMemoizedTargets("virtual/BrokenReader.tsx", brokenReader, "Reader", [
+    { kind: "call", callee: "buildBlockPieces" },
+    { kind: "call", callee: "buildSelectedSentences" },
+  ]);
+  assert.equal(results[0].ok, false, "buildBlockPieces after which a hook runs must fail memo guard check (must not match a prior closed if)");
+});
+
+test("detector rejects a map whose callback is cached while the .map() call itself runs outside a guard", () => {
+  const unguardedMap = `
+    import { useState } from "react";
+    function Row({ id }: { id: number }) { return <span>{id}</span>; }
+    function useExtra() { const [n] = useState(0); return n; }
+    export function BrokenList({ items }: { items: { id: number }[] }) {
+      const renderRow = (x: { id: number }) => <Row key={x.id} id={x.id} />;
+      const extra = useExtra();
+      const rows = items.map(renderRow);
+      return <div data-n={extra}>{rows}</div>;
+    }
+  `;
+  const results = inspectMemoizedTargets("virtual/BrokenList.tsx", unguardedMap, "BrokenList", [{ kind: "mapJsx", object: "items", jsxName: "Row" }]);
+  assert.equal(results[0].ok, false, "items.map(renderRow) running outside a cache guard must fail even when renderRow itself is cached");
+});
+
+test("detector does not mistake a prior closed if-guard for a guard wrapping the target call", () => {
+  const afterClosedIf = `
+    import { useState } from "react";
+    function buildBlockPieces(blocks: { id: number }[]) { return new Map(blocks.map((b) => [b.id, b.id])); }
+    function buildSelectedSentences(blocks: { id: number }[], pieces: Map<number, number>, smart: boolean) { return smart ? pieces.size : blocks.length; }
+    function useSmartMix() { const [on] = useState(true); return on; }
+    export function Reader({ blocks }: { blocks: { id: number }[] }) {
+      const header = blocks.map((b) => b.id);
+      const pieces = buildBlockPieces(blocks);
+      const smart = useSmartMix();
+      const selected = buildSelectedSentences(blocks, pieces, smart);
+      return <div data-h={header.length} data-n={selected} />;
+    }
+  `;
+  const results = inspectMemoizedTargets("virtual/AfterClosedIf.tsx", afterClosedIf, "Reader", [
+    { kind: "call", callee: "buildBlockPieces" },
+    { kind: "call", callee: "buildSelectedSentences" },
+  ]);
+  assert.equal(results[0].ok, false, "buildBlockPieces outside any enclosing guard must fail even immediately after a closed memo if-block");
+});
+
+test("boundary audit rejects uncached object/function props passed from a pruned scope (pre-fix renderPane / readerMatches reproduction)", () => {
+  const brokenApp = `
+    import { memo, useState } from "react";
+    const DocAreaSection = memo(function DocAreaSection(_p: { matches?: { n: number }; renderPane: () => unknown }) { return <div />; });
+    function useLateHook() { const [v] = useState(0); return v; }
+    export function App({ count }: { count: number }) {
+      const bag: { n: number } = { n: count };
+      const renderPane = () => <span>{bag.n}</span>;
+      const late = useLateHook();
+      bag.n = count + late;
+      const matches = count > 0 ? { n: bag.n } : undefined;
+      return <DocAreaSection matches={matches} renderPane={renderPane} />;
+    }
+  `;
+  const audit = inspectBoundaryProps("virtual/BrokenApp.tsx", brokenApp, "App", "DocAreaSection");
+  assert.ok(
+    audit.unstableProps.some((p) => p.startsWith("renderPane")),
+    `expected renderPane to be flagged as unstable, got: ${audit.unstableProps.join(", ")}`,
+  );
+  assert.ok(
+    audit.unstableProps.some((p) => p.startsWith("matches")),
+    `expected matches to be flagged as unstable, got: ${audit.unstableProps.join(", ")}`,
+  );
 });
