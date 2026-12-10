@@ -12,12 +12,14 @@ import {
   type StickyKind,
   type StudySiteRow,
   type VocabCapture,
+  type VocabEntry,
 } from "../api";
 import { fireAndForget } from "../lib/fireAndForget";
 import { translatedShare } from "../lib/mixedBase";
 import { hasReachedReadingEnd, hasReadThrough, planFlipSignals, selectCleanReadWordIds } from "../lib/readingSignals";
 import {
   type LanguageMode,
+  type Piece,
   TRANSLATABLE,
   blockPieces,
   flipCandidate,
@@ -61,6 +63,34 @@ const READER_TABS: readonly CompanionTab[] = ["note", "summary", "learn", "info"
 
 /** Articles whose clean reads this app session has sent: a Reader built again (a tab switch, opening it again) is no new read. */
 const cleanReadsSent = new Set<number>();
+
+function buildBlockPieces(blocks: Block[]): Map<number, Piece[]> {
+  return new Map(blocks.map((b) => [b.id, blockPieces(b)]));
+}
+
+function buildSelectedSentences(
+  blocks: Block[],
+  pieces: Map<number, Piece[]>,
+  vocab: VocabEntry[],
+  targetLanguage: ArticleView["target_language"],
+  mode: LanguageMode,
+  percent: number,
+  displayLanguage: string,
+  originalUrl: string,
+  smart: boolean,
+): { english: boolean; learning: VocabEntry[]; selected: Set<string>; selectedKey: string } {
+  // The word book is about English: an English article translated into Japanese.
+  const english = targetLanguage === "ja";
+  const learning = english ? vocab.filter((e) => !e.suspended && !e.graduated) : [];
+  const selected = translatedSentences(
+    blocks.map((b) => ({ id: b.id, text: b.text, pieces: pieces.get(b.id)! })),
+    mode,
+    translatedShare(percent, targetLanguage, displayLanguage),
+    originalUrl,
+    { smart, keepWords: learning.flatMap(formsOf) },
+  );
+  return { english, learning, selected, selectedKey: [...selected].join() };
+}
 
 export function Reader({
   tabId,
@@ -114,6 +144,7 @@ export function Reader({
   const vocabLoaded = vocabQuery.data !== undefined;
   const vocab = vocabQuery.data ?? EMPTY_VOCAB;
   const [marksOn] = useVocabMarks();
+  const [smart] = useSmartMix();
   const wordMarkMap = marksOn ? wordMarks(vocab) : null;
   const commitMutation = useCommitMutation();
   const { article: a, blocks } = view;
@@ -193,20 +224,19 @@ export function Reader({
   const onAsk = (ask: number) => setOpened((o) => ({ ...o, on: [...o.on, ask] }));
   const failed = a.fetch_status === "failed" || a.extraction_status === "failed";
   const markers = listMarkers(blocks);
-  const pieces = new Map(blocks.map((b) => [b.id, blockPieces(b)]));
-  const [smart] = useSmartMix();
-  // The word book is about English: an English article translated into Japanese.
-  const english = view.target_language === "ja";
-  const learning = english ? vocab.filter((e) => !e.suspended && !e.graduated) : [];
-  const selected = translatedSentences(
-    blocks.map((b) => ({ id: b.id, text: b.text, pieces: pieces.get(b.id)! })),
-    mode,
-    translatedShare(percent, view.target_language, t.lang),
-    a.original_url,
-    { smart, keepWords: learning.flatMap(formsOf) },
-  );
+  const pieces = buildBlockPieces(blocks);
   // Smart Mix and the words being learnt choose the sentences shown too.
-  const selectedKey = [...selected].join();
+  const { english, learning, selected, selectedKey } = buildSelectedSentences(
+    blocks,
+    pieces,
+    vocab,
+    view.target_language,
+    mode,
+    percent,
+    t.lang,
+    a.original_url,
+    smart,
+  );
   // oxlint-disable-next-line react/exhaustive-effect-dependencies -- what changes the text shown, or the terms due, marks it again
   useEffect(() => remark(), [dueTerms, mode, selectedKey, flipped, view]);
   const { done, total } = translationProgress(blocks, view.target_language);
