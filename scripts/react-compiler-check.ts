@@ -15,6 +15,45 @@ export interface PrunedScopeEntry {
   key: string;
 }
 
+export interface PrunedAllowlistDiff {
+  unexpected: PrunedScopeEntry[];
+  stale: { key: string; allowed: number; actual: number }[];
+  matchedCount: number;
+}
+
+/**
+ * Compares observed pruned scopes against per-key allowed counts so duplicate scopes sharing a
+ * key (e.g. a second `<>` scope in the same function) fail lint instead of collapsing into a Set.
+ */
+export function diffPrunedAllowlist(entries: PrunedScopeEntry[], allowlist: ReadonlyMap<string, number>): PrunedAllowlistDiff {
+  const byKey = new Map<string, PrunedScopeEntry[]>();
+  for (const entry of entries) {
+    let list = byKey.get(entry.key);
+    if (!list) {
+      list = [];
+      byKey.set(entry.key, list);
+    }
+    list.push(entry);
+  }
+  const unexpected: PrunedScopeEntry[] = [];
+  let matchedCount = 0;
+  for (const [key, list] of byKey) {
+    const allowed = allowlist.get(key) ?? 0;
+    matchedCount += Math.min(list.length, allowed);
+    if (list.length > allowed) {
+      unexpected.push(...list.slice(allowed));
+    }
+  }
+  const stale: { key: string; allowed: number; actual: number }[] = [];
+  for (const [key, allowed] of allowlist) {
+    const actual = byKey.get(key)?.length ?? 0;
+    if (actual < allowed) {
+      stale.push({ key, allowed, actual });
+    }
+  }
+  return { unexpected, stale, matchedCount };
+}
+
 export interface FileAnalysis {
   file: string;
   compiled: number;

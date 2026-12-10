@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { analyzeFile, inspectBoundaryProps, inspectMemoizedTargets } from "./react-compiler-check.ts";
+import { analyzeFile, diffPrunedAllowlist, inspectBoundaryProps, inspectMemoizedTargets } from "./react-compiler-check.ts";
 
 test("Reader memoizes block pieces, mixed sentence selection, and the ReaderBlock list inside same-function guards", () => {
   const src = readFileSync("src/reader/Reader.tsx", "utf8");
@@ -108,4 +108,27 @@ test("boundary audit rejects uncached object/function props passed from a pruned
     audit.unstableProps.some((p) => p.startsWith("matches")),
     `expected matches to be flagged as unstable, got: ${audit.unstableProps.join(", ")}`,
   );
+});
+
+test("pruned-scope ratchet counts duplicates per key instead of collapsing them in a Set", () => {
+  const key = "src/example.tsx::Example::PruneAlwaysInvalidatingScopes::<>";
+  const make = (startLine: number) => ({
+    file: "src/example.tsx",
+    fnName: "Example",
+    fnLine: 1,
+    pass: "PruneAlwaysInvalidatingScopes",
+    startLine,
+    endLine: startLine + 2,
+    firstLine: "<>",
+    key,
+  });
+  const allow = new Map([[key, 1]]);
+  const doubled = diffPrunedAllowlist([make(10), make(30)], allow);
+  assert.equal(doubled.unexpected.length, 1, "a second pruned scope sharing an allowlisted key must fail");
+  assert.equal(doubled.unexpected[0].startLine, 30);
+  assert.equal(doubled.stale.length, 0);
+
+  const cleared = diffPrunedAllowlist([], allow);
+  assert.equal(cleared.unexpected.length, 0);
+  assert.deepEqual(cleared.stale, [{ key, allowed: 1, actual: 0 }]);
 });
