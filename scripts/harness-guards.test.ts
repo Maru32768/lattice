@@ -1,8 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { checkCommandPermissions, findRawControlChars, findUncodedLocalErrors, readRepoText, walkSourceFiles } from "./harness-guards.ts";
+import {
+  checkCommandPermissions,
+  findDisallowedReviewArtifacts,
+  findRawControlChars,
+  findUncodedLocalErrors,
+  readRepoText,
+  walkSourceFiles,
+} from "./harness-guards.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -25,6 +33,11 @@ test("every UI-facing LlmError in crates/lattice-core/src/local.rs uses msg! or 
   assert.deepEqual(findUncodedLocalErrors(localRs), []);
 });
 
+test("no disposable review logs or findings.tsv files are tracked in the repository", () => {
+  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+  assert.deepEqual(findDisallowedReviewArtifacts(tracked), []);
+});
+
 test("guards reject the real past defect shapes (Red proof)", () => {
   const missingPerm = checkCommandPermissions('const COMMANDS: &[&str] = &["set_article_title"];', 'invoke("set_article_title")', []);
   assert.equal(missingPerm.length, 1);
@@ -36,4 +49,8 @@ test("guards reject the real past defect shapes (Red proof)", () => {
 
   const rawErr = findUncodedLocalErrors('LlmError::Malformed("the server lists no model".into())\nLlmError::Failed(detail)');
   assert.equal(rawErr.length, 2);
+
+  const reviewLog = findDisallowedReviewArtifacts(["docs/review-2026-11-stickies/findings.tsv", "docs/design-review/01-spec.md"]);
+  assert.equal(reviewLog.length, 1);
+  assert.match(reviewLog[0], /docs\/review-2026-11-stickies\/findings\.tsv/);
 });

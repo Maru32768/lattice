@@ -81,7 +81,18 @@ export function findUncodedLocalErrors(localRs: string): string[] {
   return errors;
 }
 
-const SKIP_DIRS = new Set(["target", "node_modules", "dist", "overlay-dist", "pdfview-dist", "mobile-dist", "test-audit-2026-10-23"]);
+const SKIP_DIRS = new Set(["target", "node_modules", "dist", "overlay-dist", "pdfview-dist", "mobile-dist"]);
+
+export function findDisallowedReviewArtifacts(relPaths: string[]): string[] {
+  const errors: string[] = [];
+  for (const rel of relPaths) {
+    const normalized = rel.replaceAll("\\", "/");
+    if (normalized.startsWith("docs/review-") || normalized === "findings.tsv" || normalized.endsWith("/findings.tsv")) {
+      errors.push(`${normalized}: disposable review logs do not belong in the repository; record structured findings with jigu finding add instead`);
+    }
+  }
+  return errors;
+}
 
 export function walkSourceFiles(rootDir: string, subdirs: string[]): string[] {
   const out: string[] = [];
