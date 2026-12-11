@@ -96,6 +96,10 @@ mise run e2e
 
 CI (`.github/workflows/ci.yml`) runs the lints, all tests and the e2e suite on Windows for every push and pull request to `master`.
 
+### Dependency updates and audits
+
+`renovate.json` configures weekly dependency updates (grouped non-major PRs on Monday morning JST, with major upgrades and pinned dependencies such as `ort`, `webview2-com`, `windows`, and PDFium held behind the Dependency Dashboard). `.github/workflows/dependency-audit.yml` runs `cargo-audit` and `npm audit` weekly on `ubuntu-latest` (and via `workflow_dispatch`).
+
 ### Summary quality
 
 Measure a change to the summary prompt or its input before it lands. `crates/lattice-core/examples/summary_eval.rs` sends the summary model exactly what the app sends and grades the summaries that come back. Its module doc lists the commands and options. The first command copies a sample of a library's articles into an eval dir, reading the library read-only:
