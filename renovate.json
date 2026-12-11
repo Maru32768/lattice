@@ -9,6 +9,11 @@
   "prConcurrentLimit": 5,
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "osvVulnerabilityAlerts": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 9am on monday"]
+  },
   "vulnerabilityAlerts": {
     "enabled": true,
     "labels": ["security"],

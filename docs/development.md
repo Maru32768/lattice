@@ -98,7 +98,7 @@ CI (`.github/workflows/ci.yml`) runs the lints, all tests and the e2e suite on W
 
 ### Dependency updates and audits
 
-`renovate.json` configures weekly dependency updates (grouped non-major PRs on Monday morning JST, with major upgrades and pinned dependencies such as `ort`, `webview2-com`, `windows`, and PDFium held behind the Dependency Dashboard). `.github/workflows/dependency-audit.yml` runs `cargo-audit` and `npm audit` weekly on `ubuntu-latest` (and via `workflow_dispatch`).
+`renovate.json` configures weekly dependency updates (grouped non-major PRs and lockfile maintenance on Monday morning JST, with major updates, breaking Cargo 0.x minors, and pinned dependencies such as `fastembed`/`ort`, `webview2-com`/`windows`, and PDFium held behind the Dependency Dashboard). Enabling the Mend Renovate GitHub App and GitHub Dependabot alerts (with Dependency graph enabled) activates scheduled PRs and GitHub advisory alerts alongside OSV vulnerability alerts. `.github/workflows/dependency-audit.yml` runs `cargo-audit` and `npm audit` weekly on `ubuntu-latest` (and via `workflow_dispatch`).
 
 ### Summary quality
 
