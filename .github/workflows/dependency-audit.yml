@@ -38,4 +38,4 @@ jobs:
           install_args: node
 
       - name: Audit package-lock.json
-        run: npm audit --package-lock-only --audit-level=moderate
+        run: mise exec node -- npm audit --package-lock-only --audit-level=moderate
