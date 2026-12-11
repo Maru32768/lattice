@@ -93,19 +93,30 @@
     },
     {
       "matchManagers": ["cargo"],
-      "matchPackageNames": ["ort"],
+      "matchIsBreaking": true,
+      "groupName": null,
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["fastembed", "ort"],
+      "groupName": "fastembed-ort",
+      "separateMajorMinor": false,
       "dependencyDashboardApproval": true,
-      "prBodyNotes": ["`ort` is pinned to match `fastembed`; verify compatibility before merging."]
+      "prBodyNotes": ["`ort` is pinned to match `fastembed`; update them together and verify compatibility before merging."]
     },
     {
       "matchManagers": ["cargo"],
       "matchPackageNames": ["webview2-com", "windows", "windows-sys"],
+      "groupName": "windows-webview2",
+      "separateMajorMinor": false,
       "dependencyDashboardApproval": true,
       "prBodyNotes": ["`webview2-com` and `windows` must match the versions `wry` uses so WebView2 controller types stay compatible."]
     },
     {
       "matchPackageNames": ["pdfium-render", "bblanchon/pdfium-binaries"],
       "groupName": "pdfium",
+      "separateMajorMinor": false,
       "dependencyDashboardApproval": true,
       "prBodyNotes": [
         "When updating `scripts/prepare-windows-pdfium.ps1`, also update `$slug` and `$expectedSha256`, and verify compatibility with `pdfium-render`."
