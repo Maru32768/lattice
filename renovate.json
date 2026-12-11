@@ -124,7 +124,7 @@
       "separateMajorMinor": false,
       "dependencyDashboardApproval": true,
       "prBodyNotes": [
-        "When updating `scripts/prepare-windows-pdfium.ps1`, also update `$slug` and `$expectedSha256`, and verify compatibility with `pdfium-render`."
+        "When updating `scripts/prepare-windows-pdfium.ps1`, also update `$expectedSha256` and verify compatibility with `pdfium-render`."
       ]
     }
   ]

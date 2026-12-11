@@ -7,7 +7,7 @@ if ($env:OS -ne 'Windows_NT') { throw 'PDFium preparation requires Windows.' }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $tag = 'chromium/8179'
-$slug = 'chromium-8179'
+$slug = $tag -replace '/', '-'
 $url = "https://github.com/bblanchon/pdfium-binaries/releases/download/$tag/pdfium-win-x64.tgz"
 $expectedSha256 = '836a77c9053f624839c66010cddea7b675628a36b8831d2330178bb169d241b6'
 
