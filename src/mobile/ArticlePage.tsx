@@ -255,13 +255,20 @@ export function ArticlePage({
   const marksRef = useRef<HTMLDivElement>(null);
   /**
    * Paged, what is at the top of the page shown while the article stays open, how far down it (px, and as a share of its
-   * height), and what its lines were laid out by then (the page's width, the text size, the language): a layout change
-   * goes back to the page that holds that point of it. Another width, text size or language wraps the element anew, which
-   * moves its lines at a px but leaves a share on about the same line. With those the same the px holds, where a share
-   * would not: a sentence that runs on from the page before and is shown in its other language changes its height, but
-   * hardly its part on that page. Kept here, as the effect below runs again for each sentence shown in its other language.
+   * height), its leading visible character (when not inside a horizontally scrollable table), and what its lines were laid
+   * out by then (the page's width, the text size, the language): a layout change goes back to the page that holds that
+   * point of it. When the same text node and content survive reflow (another width or text size), the leading character's
+   * page is exact, avoiding height-share drift across fonts. When the text changes (another language or a flipped sentence),
+   * it falls back to share (layout changed) or px (same layout, where a flipped sentence running on from the page before
+   * keeps its earlier height). Kept here, as the effect below runs again for each sentence shown in its other language.
    */
-  const anchorRef = useRef<{ el: Element; px: number; share: number; laidOut: string } | null>(null);
+  const anchorRef = useRef<{
+    el: Element;
+    px: number;
+    share: number;
+    laidOut: string;
+    point: { node: Text; offset: number; end: number; data: string } | null;
+  } | null>(null);
   /** The stickies' passages on the text shown, and the stickies the sheet shows. */
   const stickyMarks = useRef<Mark[]>([]);
   /**
@@ -421,7 +428,14 @@ export function ArticlePage({
     },
   ];
   const reading = paged && typeof doc === "object" && doc != null;
-  const modalOpen = summaryOpen || learning || sheet != null || menuOpen;
+  const dialogOpen = summaryOpen || learning || sheet != null;
+  const modalOpen = dialogOpen || menuOpen;
+  const dialogOpenRef = useRef(dialogOpen);
+  const menuOpenRef = useRef(menuOpen);
+  useLayoutEffect(() => {
+    dialogOpenRef.current = dialogOpen;
+    menuOpenRef.current = menuOpen;
+  }, [dialogOpen, menuOpen]);
   const scrollHidden = !reading && !scrollBar && !modalOpen;
   useEffect(() => {
     if (paged) {
@@ -430,6 +444,7 @@ export function ArticlePage({
     let lastY = window.scrollY;
     let anchorY = lastY;
     let dir = 0;
+    const isMenuOpen = () => ("showPopover" in HTMLElement.prototype ? document.querySelector(".m-menu:popover-open") != null : menuOpenRef.current);
     const onScroll = () => {
       const y = window.scrollY;
       if (performance.now() < ignoreScrollUntil.current) {
@@ -442,6 +457,12 @@ export function ArticlePage({
         setScrollBar(true);
         anchorY = y;
         lastY = y;
+        dir = 0;
+        return;
+      }
+      if (dialogOpenRef.current || isMenuOpen()) {
+        lastY = y;
+        anchorY = y;
         dir = 0;
         return;
       }
@@ -655,10 +676,85 @@ export function ArticlePage({
     // Not `clientWidth`, a whole number: a phone's screen can be 392.727px wide, and the difference adds up page by page.
     const width = () => main.getBoundingClientRect().width;
     const laidOut = () => `${width()} ${getComputedStyle(text).fontSize} ${mode} ${percent}`;
+    const pageOfRect = (r: DOMRect, start: number, pageWidth: number) => Math.floor((r.left - start) / pageWidth);
+    const charRect = (node: Text, offset: number, end: number) => {
+      const range = document.createRange();
+      range.setStart(node, offset);
+      range.setEnd(node, end);
+      return range.getClientRects()[0];
+    };
+    const codePointAt = (data: string, i: number): [number, number] => {
+      const code = data.charCodeAt(i);
+      if (code >= 0xdc00 && code <= 0xdfff && i > 0) {
+        return [i - 1, i + 1];
+      }
+      const cp = data.codePointAt(i);
+      return [i, Math.min(data.length, i + (cp != null && cp > 0xffff ? 2 : 1))];
+    };
+    /** First visible character of `el` on `page`, so reflowing unchanged text returns to the exact page. */
+    const textPointOnPage = (el: Element, page: number) => {
+      const box = main.getBoundingClientRect();
+      const start = box.left - main.scrollLeft;
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+        const data = node.data;
+        if (data.length === 0 || node.parentElement?.closest(".table-wrap")) {
+          continue;
+        }
+        const whole = document.createRange();
+        whole.selectNodeContents(node);
+        const rects = whole.getClientRects();
+        const tail = rects[rects.length - 1];
+        if (!tail || pageOfRect(tail, start, box.width) < page) {
+          continue;
+        }
+        let lo = 0;
+        let hi = data.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          const [s, e] = codePointAt(data, mid);
+          const r = charRect(node, s, data.length);
+          if (!r || pageOfRect(r, start, box.width) >= page) {
+            hi = s;
+          } else {
+            lo = e;
+          }
+        }
+        let pos = lo;
+        while (pos < data.length) {
+          const [s, e] = codePointAt(data, pos);
+          const r = charRect(node, s, e);
+          if (r) {
+            const p = pageOfRect(r, start, box.width);
+            if (p === page && !/\s/.test(data.slice(s, e))) {
+              return { node, offset: s, end: e, data };
+            }
+            if (p > page) {
+              break;
+            }
+          }
+          pos = e;
+        }
+      }
+      return null;
+    };
+    const pageOfPoint = (anchor: NonNullable<typeof anchorRef.current>, parts: { page: number }[], pages: number) => {
+      const point = anchor.point;
+      if (!point || !anchor.el.contains(point.node) || point.node.data !== point.data) {
+        return undefined;
+      }
+      const r = charRect(point.node, point.offset, point.end);
+      if (!r) {
+        return undefined;
+      }
+      const box = main.getBoundingClientRect();
+      const page = pageOfRect(r, box.left - main.scrollLeft, box.width);
+      return page >= 0 && page < pages && parts.some((p) => p.page === page) ? page : undefined;
+    };
     const partsOf = (el: Element) => {
       const box = main.getBoundingClientRect();
       const start = box.left - main.scrollLeft;
-      return [...el.getClientRects()].map((r) => ({ page: Math.floor((r.left - start) / box.width), height: r.height }));
+      return [...el.getClientRects()].map((r) => ({ page: pageOfRect(r, start, box.width), height: r.height }));
     };
     /**
      * What is at the top of `page`, from the text's child `from` on: the first child with a part on it, or the first of that
@@ -674,7 +770,7 @@ export function ArticlePage({
         return null;
       }
       const parts = partsOf(el);
-      return { el, px: heightBefore(parts, page), share: shareBefore(parts, page), laidOut: laidOut() };
+      return { el, px: heightBefore(parts, page), share: shareBefore(parts, page), laidOut: laidOut(), point: textPointOnPage(el, page) };
     };
     /** The page the place was taken on or brought back to. */
     let shown = -1;
@@ -703,13 +799,15 @@ export function ArticlePage({
       }
       let anchor = anchorRef.current;
       const parts = anchor && main.contains(anchor.el) ? partsOf(anchor.el) : undefined;
+      const pointPage = anchor && parts ? pageOfPoint(anchor, parts, pages) : undefined;
       const now = laidOut();
       if (anchor && parts && now !== anchor.laidOut) {
         // The px is kept for the new layout, or a sentence flipped next, with no turn between, would take the share of the
         // flipped sentence's height. The share stays as taken, so that going back to the first layout returns to its page.
-        anchor = anchorRef.current = { ...anchor, px: anchor.share * heightOf(parts), laidOut: now };
+        const px = pointPage !== undefined ? heightBefore(parts, pointPage) : anchor.share * heightOf(parts);
+        anchor = anchorRef.current = { ...anchor, px, laidOut: now };
       }
-      const kept = anchor && parts ? pageAt(parts, anchor.px) : undefined;
+      const kept = pointPage ?? (anchor && parts ? pageAt(parts, anchor.px) : undefined);
       const place = readingPlaces.get(String(id));
       const showing = place && pageShowing(els(), place, blockAt, partsOf);
       if (kept === undefined) {

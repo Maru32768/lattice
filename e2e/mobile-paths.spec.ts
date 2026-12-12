@@ -2,7 +2,7 @@
 // servers. Here the "PC" (its server's API, without the Rust behind it) comes and goes as the test says.
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { INDEX, expectInMenu, pickInMenu, showScope } from "./phone.ts";
@@ -12,7 +12,6 @@ import { handle } from "../infra/mobile/worker.js";
 
 const TOKEN = "secret";
 const DIST = new URL("../crates/lattice-server/mobile-dist/", import.meta.url);
-const FILES = ["index.html", "mobile.js", "mobile.css", "manifest.webmanifest", "icon-256.png", "icon-512.png", "sw.js"];
 
 const row = (id: number, title: string) => ({
   id,
@@ -113,7 +112,11 @@ function snapshotBucket(generatedAt: number, liveOrigin: string | null) {
     ["articles/1.json", gzipSync(JSON.stringify(article(1, "Snapshot one", "the snapshot's text")))],
     ["articles/2.json", gzipSync(JSON.stringify(article(2, "Snapshot two", "the second text")))],
   ]);
-  for (const file of FILES) {
+  for (const entry of readdirSync(DIST, { withFileTypes: true })) {
+    if (!entry.isFile()) {
+      continue;
+    }
+    const file = entry.name;
     const bytes = readFileSync(new URL(file, DIST));
     store.set(`page/${file}`, file.endsWith(".png") ? bytes : gzipSync(bytes));
   }
