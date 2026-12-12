@@ -164,7 +164,7 @@ impl Server {
     }
 
     async fn chat(&self, body: &Value) -> Result<Reply, LlmError> {
-        let _slot = IN_FLIGHT.acquire().await.map_err(|e| LlmError::Failed(e.to_string()))?;
+        let _slot = IN_FLIGHT.acquire().await.map_err(|e| LlmError::Failed(self.failed(e)))?;
         let req = CLIENT.post(format!("{}/v1/chat/completions", self.url)).header(reqwest::header::CONTENT_TYPE, "application/json").body(body.to_string());
         reply(&self.send(req).await?).map_err(|e| LlmError::Malformed(self.failed(e)))
     }

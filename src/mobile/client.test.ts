@@ -2,7 +2,26 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { ArticleRow, ChatMessage, GroupRow, Sticky, StickyKind } from "../bindings";
-import { type LocalOp, answeredIn, answeredInChat, askStateOf, fragmentOf, inboxWaits, newOpId, resultOf, settled, settledByPc, withOps } from "./client.ts";
+import {
+  type LocalOp,
+  adoptToken,
+  answeredIn,
+  answeredInChat,
+  askStateOf,
+  disconnect,
+  fragmentOf,
+  inboxWaits,
+  loadIndex,
+  localAsks,
+  newOpId,
+  resultOf,
+  retryAsk,
+  settled,
+  settledByPc,
+  skipAskOnOrigin,
+  submitAsk,
+  withOps,
+} from "./client.ts";
 import { savableUrl } from "./urls.ts";
 import { FIRST_VIEW, type ListView, importantUnread, isOldList, options, visibleArticles } from "./list.ts";
 import { findLowered, isDue, metIn, nextInterval, textMatches, withEncounters } from "./learn.ts";
@@ -443,3 +462,241 @@ test("the text is searched once; the encounters answered since only change what 
   assert.equal(metIn(matches, concepts, vocab, now).vocab.length, 1);
   assert.equal(metIn(matches, after.concepts, after.vocab, now).vocab.length, 0, "answered on the phone: no longer due");
 });
+
+test("skipAskOnOrigin skips only a snapshot Worker whose remote PC is unreachable, never a direct PC origin", () => {
+  assert.equal(skipAskOnOrigin({ remoteLive: false, originServesAi: false, liveReachable: false }), false, "same-origin direct PC");
+  assert.equal(skipAskOnOrigin({ remoteLive: true, originServesAi: true, liveReachable: false }), false, "LAN PC with unreachable public_url");
+  assert.equal(skipAskOnOrigin({ remoteLive: true, originServesAi: null, liveReachable: false }), false, "origin capability not yet observed");
+  assert.equal(skipAskOnOrigin({ remoteLive: true, originServesAi: false, liveReachable: true }), false, "snapshot Worker with live PC reachable");
+  assert.equal(skipAskOnOrigin({ remoteLive: true, originServesAi: false, liveReachable: false }), true, "snapshot Worker with PC offline");
+});
+
+function withMobileGlobals(origin: string, fn: (env: { storage: Map<string, string>; setFetch: (f: typeof fetch) => void }) => Promise<void>) {
+  return async () => {
+    const storage = new Map<string, string>();
+    const prevStorage = globalThis.localStorage;
+    const prevLocation = globalThis.location;
+    const prevFetch = globalThis.fetch;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => void storage.set(k, v),
+        removeItem: (k: string) => void storage.delete(k),
+        clear: () => storage.clear(),
+      },
+    });
+    Object.defineProperty(globalThis, "location", {
+      configurable: true,
+      value: { origin, href: `${origin}/`, pathname: "/", search: "", hash: "" },
+    });
+    const setFetch = (f: typeof fetch) => {
+      globalThis.fetch = f;
+    };
+    try {
+      await disconnect();
+      await fn({ storage, setFetch });
+    } finally {
+      await disconnect();
+      globalThis.fetch = prevFetch;
+      if (prevLocation === undefined) {
+        Reflect.deleteProperty(globalThis, "location");
+      } else {
+        Object.defineProperty(globalThis, "location", { configurable: true, value: prevLocation });
+      }
+      if (prevStorage === undefined) {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      } else {
+        Object.defineProperty(globalThis, "localStorage", { configurable: true, value: prevStorage });
+      }
+    }
+  };
+}
+
+const sampleIndex = (overrides: Record<string, unknown> = {}) => ({
+  format: 2,
+  generated_at: 1,
+  snapshot_at: null,
+  ui_language: "ja",
+  articles: [],
+  groups: [],
+  applied_ops: [],
+  read_only: false,
+  ai: true,
+  live_url: null,
+  ...overrides,
+});
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
+const urlOf = (input: RequestInfo | URL) => (typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+const passageAsk = (quote: string, question: string) => ({
+  type: "passage" as const,
+  article_id: 1,
+  block_id: 1,
+  kind: "question" as const,
+  quote,
+  quote_prefix: null,
+  quote_suffix: null,
+  question,
+});
+
+test(
+  "switching libraries while a probe is in flight never sends the old question with the new token",
+  withMobileGlobals("https://worker.example", async ({ setFetch }) => {
+    let releasePing!: () => void;
+    const pingHeld = new Promise<void>((resolve) => {
+      releasePing = resolve;
+    });
+    const posts: { url: string; auth: string | null }[] = [];
+    let failFirstPing = true;
+    setFetch(async (input, init) => {
+      const url = urlOf(input);
+      if (url.endsWith("/api/ping")) {
+        if (failFirstPing) {
+          failFirstPing = false;
+          return new Response(null, { status: 503 });
+        }
+        await pingHeld;
+        return new Response("ok", { status: 200 });
+      }
+      if (url === "api/index") {
+        return Response.json(sampleIndex({ ai: false, live_url: "https://tunnel.example" }));
+      }
+      if (url.endsWith("api/asks")) {
+        posts.push({ url, auth: new Headers(init?.headers).get("Authorization") });
+        return Response.json({ status: "done", chat: { id: 1, thread_id: 1, question: "q", answer: "a", sources: [], mode: "full", created_at: "" } });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    adoptToken("https://worker.example/#t=tok-old&l=lib-old");
+    await loadIndex();
+    submitAsk(1, passageAsk("old quote", "old?"));
+    await flush();
+    // Switch to another library before the probe resolves.
+    adoptToken("https://worker.example/#t=tok-new&l=lib-new");
+    releasePing();
+    await flush();
+
+    assert.deepEqual(posts, [], "old ask must not POST after library switch");
+    assert.deepEqual(localAsks(), []);
+  }),
+);
+
+test(
+  "a failed tunnel POST invalidates cached reachability so manual retry immediately re-probes",
+  withMobileGlobals("https://worker.example", async ({ setFetch }) => {
+    let pings = 0;
+    let tunnelPosts = 0;
+    setFetch((input) => {
+      const url = urlOf(input);
+      if (url === "https://tunnel.example/api/ping") {
+        pings += 1;
+        return Promise.resolve(new Response(null, { status: 200 }));
+      }
+      if (url === "api/index" || url === "https://tunnel.example/api/index") {
+        return Promise.resolve(Response.json(sampleIndex({ ai: url.startsWith("https://tunnel"), live_url: "https://tunnel.example" })));
+      }
+      if (url === "https://tunnel.example/api/asks") {
+        tunnelPosts += 1;
+        if (tunnelPosts === 1) {
+          return Promise.reject(new TypeError("network down"));
+        }
+        return Promise.resolve(
+          Response.json({ status: "done", sticky: { id: 1, article_id: 1, block_id: 1, origin: "text", kind: "question", quote: "q", messages: [] } }),
+        );
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    adoptToken("https://worker.example/#t=tok&l=lib1");
+    await loadIndex();
+    const pingsBeforeAsk = pings;
+
+    const id = submitAsk(1, passageAsk("q", "q?"));
+    await flush();
+    assert.equal(localAsks()[0]?.error, "", "network error records failure without PC reply");
+
+    retryAsk(id);
+    await flush();
+    assert.equal(pings, pingsBeforeAsk + 1, "manual retry must re-probe immediately after tunnel failure");
+    assert.equal(tunnelPosts, 2);
+    assert.deepEqual(localAsks(), [], "retried ask settles once tunnel responds");
+  }),
+);
+
+test(
+  "direct LAN access falls back to own origin when the saved tunnel drops, even after a tunnel-served reload",
+  withMobileGlobals("http://192.168.1.5:4173", async ({ setFetch }) => {
+    let tunnelUp = true;
+    const lanPosts: string[] = [];
+    setFetch((input) => {
+      const url = urlOf(input);
+      if (url === "https://tunnel.example/api/ping") {
+        return Promise.resolve(new Response(null, { status: tunnelUp ? 200 : 503 }));
+      }
+      if (url === "api/index" || url === "https://tunnel.example/api/index") {
+        return Promise.resolve(Response.json(sampleIndex({ ai: true, live_url: "https://tunnel.example" })));
+      }
+      if (url === "https://tunnel.example/api/asks") {
+        return Promise.reject(new TypeError("tunnel down"));
+      }
+      if (url === "api/asks") {
+        lanPosts.push(url);
+        return Promise.resolve(
+          Response.json({ status: "done", sticky: { id: 1, article_id: 1, block_id: 1, origin: "text", kind: "question", quote: "q", messages: [] } }),
+        );
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    adoptToken("http://192.168.1.5:4173/#t=tok&l=lib1");
+    await loadIndex();
+    // Simulate a second load whose index comes from the tunnel (fromLive = true).
+    await loadIndex();
+    // Tunnel now drops; sending an ask must still reach the direct LAN origin.
+    tunnelUp = false;
+    submitAsk(1, passageAsk("q", "LAN?"));
+    await flush();
+
+    assert.deepEqual(lanPosts, ["api/asks"]);
+    assert.deepEqual(localAsks(), []);
+  }),
+);
+
+test(
+  "loadIndex clears a previously saved tunnel URL once the origin index stops advertising a remote live_url",
+  withMobileGlobals("http://192.168.1.5:4173", async ({ storage, setFetch }) => {
+    let advertiseRemote = true;
+    let tunnelPings = 0;
+    setFetch((input) => {
+      const url = urlOf(input);
+      if (url === "https://tunnel.example/api/ping") {
+        tunnelPings += 1;
+        return Promise.resolve(new Response(null, { status: 503 }));
+      }
+      if (url === "api/index") {
+        return Promise.resolve(Response.json(sampleIndex({ ai: true, live_url: advertiseRemote ? "https://tunnel.example" : "http://192.168.1.5:4173" })));
+      }
+      if (url === "api/asks") {
+        return Promise.resolve(
+          Response.json({ status: "done", sticky: { id: 1, article_id: 1, block_id: 1, origin: "text", kind: "question", quote: "q", messages: [] } }),
+        );
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    adoptToken("http://192.168.1.5:4173/#t=tok&l=lib1");
+    await loadIndex();
+    assert.equal(storage.get("lattice.mobile.live"), "https://tunnel.example");
+
+    advertiseRemote = false;
+    await loadIndex();
+    assert.equal(storage.get("lattice.mobile.live"), undefined, "withdrawn remote live_url must be removed from storage");
+
+    const pingsAfterClear = tunnelPings;
+    submitAsk(1, passageAsk("q", "local?"));
+    await flush();
+    assert.equal(tunnelPings, pingsAfterClear, "must not ping cleared tunnel URL on subsequent asks");
+  }),
+);

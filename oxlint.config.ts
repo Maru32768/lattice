@@ -84,16 +84,5 @@ export default defineConfig({
       files: ["src/**/*.test.ts", "e2e/*.test.ts", "scripts/*.test.ts"],
       rules: { "typescript/no-floating-promises": "off" },
     },
-    {
-      // The frozen test-audit snapshot stays untyped JavaScript: every JSON.parse and regex result is `any` there.
-      files: ["scripts/test-audit-2026-10-23/*.mjs"],
-      rules: {
-        "typescript/no-unsafe-argument": "off",
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-call": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off",
-      },
-    },
   ],
 });

@@ -291,7 +291,7 @@
   .ib:disabled {
     color: var(--disabled);
   }
-  .ib:is([aria-pressed="true"], [aria-current="page"], [data-active="true"]) {
+  .ib:is([aria-pressed="true"], [aria-current="page"], [data-active="true"], [data-state="open"]) {
     background: var(--active);
     color: var(--ink);
   }
@@ -311,6 +311,10 @@
   }
   .tb:hover:not(:disabled) {
     background: var(--hover);
+    color: var(--ink);
+  }
+  .tb[data-state="open"] {
+    background: var(--active);
     color: var(--ink);
   }
   .tb[data-active="true"] {

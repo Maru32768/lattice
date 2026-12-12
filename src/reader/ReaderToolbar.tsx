@@ -200,12 +200,12 @@ export function ArticleTools({
   const failed = a.fetch_status === "failed" || a.extraction_status === "failed";
   const local = isLocal(a.original_url);
   const noted = useHasNote(view);
+  const reextract = useReextractProgress(a.id);
   const done = view.blocks.filter((b) => b.translation != null).length;
   const [retranslate, dialog] = useRetranslate(done, act.onRetranslate);
   const job = (type: string) => busy(view.jobs.find((j) => j.type === type));
   const readLabel = a.read_status === "read" ? t("reader.markUnread") : t("reader.markRead");
   const rendering = job("render");
-  const reextract = useReextractProgress(a.id);
   const reextractPct = pdfProgressPercent(reextract.progress);
   return (
     <div className="docbar-r">
@@ -235,10 +235,6 @@ export function ArticleTools({
       >
         <Icon name="check" />
         <span className="lbl">{readLabel}</span>
-      </button>
-      <button className="tb" onClick={() => commands.execute("tab.ask", { kind: "tab", tabId })} title={t("reader.chatAbout")} aria-label={t("reader.ask")}>
-        <Icon name="chat" />
-        <span className="lbl">{t("reader.ask")}</span>
       </button>
       <button
         className={`tb qz-btn${companion ? " qz-open" : ""}`}

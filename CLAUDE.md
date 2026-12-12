@@ -68,7 +68,7 @@ A command touches several places, and tests catch the misses:
   - Half-width alphanumerics, and no space between Japanese and alphanumerics: `AIを使って最大100件の記事を要約する`, `Google CloudのAPI`.
   - Half-width parentheses `()` with no space inside or outside: `残す世代数(既定30)を超えると`. Other brackets (「」, 【】) stay as they are.
   - Keep spaces that are not between Japanese and alphanumerics: inside English names and phrases (`Google Cloud`), around separators like `·`, `/`, `›`, after a URL, and leading/trailing spaces that sit next to markup. Code spans, identifiers, paths, commands, URLs and Markdown syntax are unchanged; leave kanji numerals (`一部`, `一度`) alone.
-  - Not covered: English prose quoting a Japanese label (code comments, test titles keep English spacing: `returns the article to 未分類`), article and other external data, `Intl` output, migrations, and the dated audit records under `docs/` (`*-audit-*`, `review-*`, `audits/`).
+  - Not covered: English prose quoting a Japanese label (code comments, test titles keep English spacing: `returns the article to 未分類`), article and other external data, `Intl` output, migrations, and the dated audit records under `docs/audits/`.
   - `src/i18n/i18n.test.ts` checks the catalog. UI labels quoted in the docs match the catalog exactly.
 - Comments explain *why* (constraints, past bugs), often citing roadmap ids like `F3`, `G51` or numbered sections of the design review (`design-review §43` is `docs/design-review/43-*.md`). A deliberate deferral is marked `// shortcut: …`.
 - The app version is shared by `package.json` and the workspace `Cargo.toml`; bump with `npm run bump -- <x.y.z>`. Releases: `docs/release.md`.

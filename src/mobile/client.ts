@@ -28,6 +28,7 @@ const OPS = "lattice.mobile.ops";
 const ASKS = "lattice.mobile.asks";
 const CHAT = "lattice.mobile.chat";
 const LIVE = "lattice.mobile.live";
+const ORIGIN_AI = "lattice.mobile.originAi";
 const DOCS = "lattice-docs";
 /** Articles kept for reading without a connection, newest first. */
 const KEEP_DOCS = 200;
@@ -102,13 +103,17 @@ export function adoptToken(pasted?: string): "same library" | "other library" | 
     write(TOKEN, found.token);
     // Article ids mean something else in another library, so nothing kept from one may reach the other. A new token of the same library keeps it all.
     if (other) {
+      session += 1;
       updateOps(() => []);
       updateAsks(() => []);
       setChat(null);
       void dropDocs();
       forget(LIVE);
+      forget(ORIGIN_AI);
       live = null;
+      originServesAi = null;
       liveAnswers = false;
+      liveAskedAt = 0;
       write(LIBRARY, found.library ?? "");
     }
     if (pasted === undefined) {
@@ -128,23 +133,63 @@ export class FormatMismatch extends Error {}
 
 const authorization = () => ({ Authorization: `Bearer ${read(TOKEN) ?? ""}` });
 
+function isOtherOrigin(url: string | null): boolean {
+  if (url == null || typeof location === "undefined") {
+    return false;
+  }
+  try {
+    return new URL(url).origin !== location.origin;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The PC's own address, as the list last said, and whether it answered the last time it was asked. A page
  * on the Worker then reads from the PC, which is up to date, and falls back on the snapshot whenever it does not answer.
  */
-let live: string | null = read(LIVE);
+let live: string | null = (() => {
+  const stored = read(LIVE);
+  if (stored != null && !isOtherOrigin(stored)) {
+    forget(LIVE);
+    return null;
+  }
+  return stored;
+})();
+/** Bumped on library switch or disconnect so in-flight probes and sends cannot cross libraries. */
+let session = 0;
+/**
+ * Whether this page's own origin serves AI (`true` = direct PC, `false` = snapshot Worker / AI off, `null` = not yet observed).
+ * Persisted so a reload served by a reachable tunnel remembers whether its own origin can take over if the tunnel drops.
+ */
+let originServesAi: boolean | null = (() => {
+  const stored = read(ORIGIN_AI);
+  return stored === "1" ? true : stored === "0" ? false : null;
+})();
 let liveAnswers = false;
 let liveAskedAt = 0;
 
+function setOriginServesAi(serves: boolean) {
+  originServesAi = serves;
+  write(ORIGIN_AI, serves ? "1" : "0");
+}
+
 async function askLive() {
+  const s = session;
+  const target = live;
+  const headers = authorization();
   liveAskedAt = Date.now();
-  liveAnswers =
-    live != null &&
-    new URL(live).origin !== location.origin &&
-    (await fetch(`${live}/api/ping`, { headers: authorization(), signal: AbortSignal.timeout(PROBE_MS) }).then(
+  const ok =
+    target != null &&
+    isOtherOrigin(target) &&
+    (await fetch(`${target}/api/ping`, { headers, signal: AbortSignal.timeout(PROBE_MS) }).then(
       (r) => r.ok,
       () => false,
     ));
+  if (s === session && target === live) {
+    liveAnswers = ok;
+    liveAskedAt = Date.now();
+  }
 }
 
 /** As of now: a PC that has gone to sleep since would hold up a request for the whole timeout. */
@@ -152,21 +197,33 @@ async function liveNow(): Promise<boolean> {
   if (live != null && Date.now() - liveAskedAt > LIVE_ANSWER_MS) {
     await askLive();
   }
-  return liveAnswers;
+  return live != null && liveAnswers;
 }
 
 /** The API by way of the PC if it answers, then of wherever this page came from. */
 async function request(path: string): Promise<{ response: Response; fromLive: boolean }> {
+  const s = session;
   if (await liveNow()) {
-    try {
-      const response = await fetch(`${live}/${path}`, { headers: authorization(), signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (response.status !== 401 && response.status < 500) {
-        return { response, fromLive: true };
-      }
-    } catch {
-      // Gone since it was last asked.
+    if (s !== session) {
+      throw new Error("session changed");
     }
-    liveAnswers = false;
+    const target = live;
+    if (target != null && isOtherOrigin(target)) {
+      try {
+        const response = await fetch(`${target}/${path}`, { headers: authorization(), signal: AbortSignal.timeout(TIMEOUT_MS) });
+        if (response.status !== 401 && response.status < 500) {
+          return { response, fromLive: true };
+        }
+      } catch {
+        // Gone since it was last asked.
+      }
+      if (s === session && target === live) {
+        liveAnswers = false;
+      }
+    }
+  }
+  if (s !== session) {
+    throw new Error("session changed");
   }
   const response = await fetch(path, { headers: authorization(), signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (response.status === 401) {
@@ -251,24 +308,39 @@ async function document(path: string): Promise<Found> {
 
 /** The list, and whether it is the saved copy. */
 export async function loadIndex(): Promise<{ index: MobileIndex; saved: boolean }> {
+  const s = session;
   await askLive();
   let found = await document("api/index");
   if (found.doc == null) {
     throw new Error("no list yet");
   }
   // The snapshot says where the PC is. It may be there right now.
-  const named = (found.doc as MobileIndex).live_url;
-  if (!found.saved && !found.fromLive && named && named !== live) {
-    live = named;
-    write(LIVE, named);
-    await askLive();
-    if (liveAnswers) {
-      const fromPc = await document("api/index").catch(() => null);
-      // A saved copy here is the snapshot's list just read, and nothing newer.
-      found = fromPc?.doc && !fromPc.saved ? fromPc : found;
+  const firstIndex = found.doc as MobileIndex;
+  const named = firstIndex.live_url;
+  if (s === session && !found.saved && !found.fromLive) {
+    setOriginServesAi(firstIndex.ai === true);
+    if (named && isOtherOrigin(named)) {
+      if (named !== live) {
+        live = named;
+        write(LIVE, named);
+        await askLive();
+        if (s === session && liveAnswers) {
+          const fromPc = await document("api/index").catch(() => null);
+          // A saved copy here is the snapshot's list just read, and nothing newer.
+          found = fromPc?.doc && !fromPc.saved ? fromPc : found;
+        }
+      }
+    } else if (live != null) {
+      live = null;
+      liveAnswers = false;
+      liveAskedAt = 0;
+      forget(LIVE);
     }
   }
   const index = found.doc as MobileIndex;
+  if (s !== session) {
+    return { index, saved: found.saved };
+  }
   appliedInList = new Set(index.applied_ops);
   // The PC's list settles only what the snapshot has too: if the PC goes off, the snapshot takes over, and the phone must go on
   // showing what it did. A saved copy settles nothing: it may be the PC's list, and settled what it could when it arrived.
@@ -313,6 +385,7 @@ export async function loadArticle(id: number): Promise<{ doc: ArticleDoc | null;
 
 /** Leaves nothing of the library on this phone. Other tabs follow through `storage`. */
 export async function disconnect() {
+  session += 1;
   try {
     localStorage.clear();
   } catch {
@@ -322,7 +395,9 @@ export async function disconnect() {
   asks = [];
   chat = null;
   live = null;
+  originServesAi = null;
   liveAnswers = false;
+  liveAskedAt = 0;
   listeners.forEach((l) => l());
   await dropDocs();
 }
@@ -612,18 +687,73 @@ function settle(ask: LocalAsk, state: MobileAskState) {
   }
 }
 
-async function askPc(ask: LocalAsk, send: boolean): Promise<MobileAskState | null> {
-  const base = (await liveNow()) ? `${live}/` : "";
-  // The snapshot's server takes no questions and knows none: asking it every two seconds tells nothing.
-  if (live != null && !base) {
-    return null;
-  }
+/** Whether a question request should skip falling back to this page's own origin (true only when this origin is known not to serve AI and the remote PC is unreachable). */
+export function skipAskOnOrigin(opts: { remoteLive: boolean; originServesAi: boolean | null; liveReachable: boolean }): boolean {
+  return opts.remoteLive && opts.originServesAi === false && !opts.liveReachable;
+}
+
+async function fetchAsk(
+  base: string,
+  ask: LocalAsk,
+  send: boolean,
+  headers: Record<string, string>,
+): Promise<{ status: number; state: MobileAskState | null }> {
   const response = await fetch(`${base}api/asks${send ? "" : `/${ask.id}`}`, {
     ...(send ? { method: "POST", body: JSON.stringify({ id: ask.id, ask: ask.ask }) } : {}),
-    headers: { ...authorization(), ...(send ? { "Content-Type": "application/json" } : {}) },
+    headers: { ...headers, ...(send ? { "Content-Type": "application/json" } : {}) },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  return askStateOf(response.status, await response.json().catch(() => null));
+  return { status: response.status, state: askStateOf(response.status, await response.json().catch(() => null)) };
+}
+
+async function askPc(ask: LocalAsk, send: boolean): Promise<MobileAskState | null> {
+  const s = session;
+  const remoteLive = isOtherOrigin(live);
+  // Explicit sends (including manual retry) re-probe immediately instead of waiting out the cached negative probe.
+  if (send && remoteLive && !liveAnswers) {
+    await askLive();
+  }
+  const liveReachable = await liveNow();
+  if (s !== session) {
+    return null;
+  }
+  const target = live;
+  const headers = authorization();
+  if (liveReachable && target != null && isOtherOrigin(target)) {
+    try {
+      const { state } = await fetchAsk(`${target}/`, ask, send, headers);
+      if (s !== session) {
+        return null;
+      }
+      if (state != null) {
+        return state;
+      }
+    } catch {
+      // Tunnel dropped since the last ping.
+    }
+    if (s !== session) {
+      return null;
+    }
+    if (target === live) {
+      liveAnswers = false;
+    }
+    // The snapshot's server takes no questions and knows none: asking it every two seconds tells nothing.
+    if (skipAskOnOrigin({ remoteLive: isOtherOrigin(live), originServesAi, liveReachable: false })) {
+      return null;
+    }
+  } else if (skipAskOnOrigin({ remoteLive: isOtherOrigin(target), originServesAi, liveReachable: false })) {
+    return null;
+  }
+  const { status, state } = await fetchAsk("", ask, send, headers);
+  if (s !== session) {
+    return null;
+  }
+  if (state != null && originServesAi !== true) {
+    setOriginServesAi(true);
+  } else if (state == null && send && (status === 404 || status === 405) && originServesAi == null) {
+    setOriginServesAi(false);
+  }
+  return state;
 }
 
 /** The questions on their way to the PC: one looked up before the PC has it would seem lost. */

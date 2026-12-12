@@ -34,6 +34,8 @@ import {
 import { blockOf, heightBefore, heightOf, keepOnRest, pageAt, pageShowing, placeIn, placeOnPage, scrollFor, shareBefore } from "../lib/places";
 import { readingPlaces } from "../reader/useReadingPlace";
 import { Menu } from "./Menu";
+import { Sheet } from "./Sheet";
+import { Icon } from "../ui/Icon";
 import { contextOf } from "../reader/passage";
 import { MAX_QUOTE, STICKY_KINDS, cardsOf } from "../reader/stickies";
 import { type Picked, StickySheet, cardsAt, markStickies, unmarkStickies, type Mark } from "./Stickies";
@@ -78,6 +80,8 @@ function copyText(text: string): Promise<boolean> {
   area.remove();
   return Promise.resolve(done);
 }
+
+const isTooLong = (p: Picked | null) => !!p && Array.from(p.quote).length > MAX_QUOTE;
 
 const openLink = (href: string) => {
   if (/^https?:/i.test(href)) {
@@ -230,11 +234,17 @@ export function ArticlePage({
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
   const [smart, setSmart] = useState(savedSmart);
   const [learning, setLearning] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   /** When the page opened: what is due is shown once, and one answered is no longer due after it. */
   const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const [paged, setPaged] = useState(savedPaged);
-  /** Paged, the bar is hidden until a tap that is no turn and on no sentence, or a flick up, shows it; a flick down hides it. */
+  /** Paged, the bar is hidden until a tap that is no turn and on no sentence, or a flick down, shows it; a flick up hides it. */
   const [bar, setBar] = useState(false);
+  /** Scrolled, the bar hides while scrolling down and comes back on scrolling up or at the top. */
+  const [scrollBar, setScrollBar] = useState(true);
+  /** Suppresses auto-hide for the scroll event produced by restoring the reading place. */
+  const ignoreScrollUntil = useRef(0);
   /** Paged, the page shown and how many there are, from 0. */
   const [folio, setFolio] = useState<{ at: number; of: number } | null>(null);
   /** The page the slider goes to: the bar stays there for the next move. */
@@ -245,13 +255,20 @@ export function ArticlePage({
   const marksRef = useRef<HTMLDivElement>(null);
   /**
    * Paged, what is at the top of the page shown while the article stays open, how far down it (px, and as a share of its
-   * height), and what its lines were laid out by then (the page's width, the text size, the language): a layout change
-   * goes back to the page that holds that point of it. Another width, text size or language wraps the element anew, which
-   * moves its lines at a px but leaves a share on about the same line. With those the same the px holds, where a share
-   * would not: a sentence that runs on from the page before and is shown in its other language changes its height, but
-   * hardly its part on that page. Kept here, as the effect below runs again for each sentence shown in its other language.
+   * height), its leading visible character (when not inside a horizontally scrollable table), and what its lines were laid
+   * out by then (the page's width, the text size, the language): a layout change goes back to the page that holds that
+   * point of it. When the same text node and content survive reflow (another width or text size), the leading character's
+   * page is exact, avoiding height-share drift across fonts. When the text changes (another language or a flipped sentence),
+   * it falls back to share (layout changed) or px (same layout, where a flipped sentence running on from the page before
+   * keeps its earlier height). Kept here, as the effect below runs again for each sentence shown in its other language.
    */
-  const anchorRef = useRef<{ el: Element; px: number; share: number; laidOut: string } | null>(null);
+  const anchorRef = useRef<{
+    el: Element;
+    px: number;
+    share: number;
+    laidOut: string;
+    point: { node: Text; offset: number; end: number; data: string } | null;
+  } | null>(null);
   /** The stickies' passages on the text shown, and the stickies the sheet shows. */
   const stickyMarks = useRef<Mark[]>([]);
   /**
@@ -356,7 +373,7 @@ export function ArticlePage({
   const answered = withEncounters(concepts, vocab, ops);
   const met = matches ? metIn(matches, answered.concepts, answered.vocab, openedAt) : { concepts: [], vocab: [] };
   const due = met.concepts.filter((c) => c.due).length + met.vocab.length;
-  const cards = shownDoc ? cardsOf(shownDoc.stickies, [], shownDoc.blocks) : [];
+  const cards = useMemo(() => (shownDoc ? cardsOf(shownDoc.stickies, [], shownDoc.blocks) : []), [shownDoc]);
   const known = doc === null ? undefined : (row ?? (typeof doc === "object" ? doc.article : undefined));
   const article = known && withOps(known, ops);
   const progress = writable && typeof doc === "object" && doc != null ? translationProgress(doc.blocks, doc.target_language) : null;
@@ -396,7 +413,7 @@ export function ArticlePage({
             : []),
         ]
       : []),
-    ...(ai ? [{ label: t("mobile.askArticle"), onSelect: () => onChat({ thread: null, scope: { kind: "article", id } }) }] : []),
+    ...(ai ? [{ label: t("common.chat"), onSelect: () => onChat({ thread: null, scope: { kind: "article", id } }) }] : []),
     ...(cards.length > 0 || asks.length > 0
       ? [{ label: t("mobile.stickies"), onSelect: () => setSheet({ all: true, roots: [], asks: [], writing: null }) }]
       : []),
@@ -406,14 +423,75 @@ export function ArticlePage({
         setPaged(!paged);
         savePaged(!paged);
         setBar(false);
+        setScrollBar(true);
       },
     },
   ];
   const reading = paged && typeof doc === "object" && doc != null;
+  const dialogOpen = summaryOpen || learning || sheet != null;
+  const modalOpen = dialogOpen || menuOpen;
+  const dialogOpenRef = useRef(dialogOpen);
+  const menuOpenRef = useRef(menuOpen);
+  useLayoutEffect(() => {
+    dialogOpenRef.current = dialogOpen;
+    menuOpenRef.current = menuOpen;
+  }, [dialogOpen, menuOpen]);
+  const scrollHidden = !reading && !scrollBar && !modalOpen;
+  useEffect(() => {
+    if (paged) {
+      return;
+    }
+    let lastY = window.scrollY;
+    let anchorY = lastY;
+    let dir = 0;
+    const isMenuOpen = () => ("showPopover" in HTMLElement.prototype ? document.querySelector(".m-menu:popover-open") != null : menuOpenRef.current);
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (performance.now() < ignoreScrollUntil.current) {
+        lastY = y;
+        anchorY = y;
+        dir = 0;
+        return;
+      }
+      if (y <= 8) {
+        setScrollBar(true);
+        anchorY = y;
+        lastY = y;
+        dir = 0;
+        return;
+      }
+      if (dialogOpenRef.current || isMenuOpen()) {
+        lastY = y;
+        anchorY = y;
+        dir = 0;
+        return;
+      }
+      const nextDir = y > lastY ? 1 : y < lastY ? -1 : dir;
+      if (nextDir !== dir) {
+        dir = nextDir;
+        anchorY = lastY;
+      }
+      if (dir > 0 && y > 48 && y - anchorY > 16) {
+        setScrollBar(false);
+        anchorY = y;
+      } else if (dir < 0 && anchorY - y > 12) {
+        setScrollBar(true);
+        anchorY = y;
+      }
+      lastY = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [paged]);
   const toolbar = (
     <header
-      className={reading ? "m-bar m-over" : "m-bar"}
+      className={reading ? "m-bar m-over" : scrollHidden ? "m-bar m-bar-hidden" : "m-bar"}
       hidden={reading && !bar}
+      onFocus={() => {
+        if (!paged) {
+          setScrollBar(true);
+        }
+      }}
       onClick={(e) => {
         // Paged, the bar covers the top of the screen that showed it: a tap there that is no button hides it again.
         if (reading && e.target === e.currentTarget) {
@@ -421,8 +499,8 @@ export function ArticlePage({
         }
       }}
     >
-      <a className="btn" href="#/" onClick={onBack}>
-        {t("mobile.back")}
+      <a className="m-icon m-back" href="#/" onClick={onBack} aria-label={t("mobile.back")}>
+        <Icon name="left" />
       </a>
       <div className="seg" role="group" aria-label={t("reader.language")}>
         <button aria-pressed={mode === "original"} onClick={() => choose("original", percent)}>
@@ -460,6 +538,11 @@ export function ArticlePage({
           </button>
         </div>
       )}
+      {shownDoc?.summary && (
+        <button className="btn m-summary-btn" aria-haspopup="dialog" onClick={() => setSummaryOpen(true)}>
+          {t("mobile.summary")}
+        </button>
+      )}
       {shownDoc && (
         <button
           className="btn m-learn"
@@ -475,7 +558,7 @@ export function ArticlePage({
           )}
         </button>
       )}
-      <Menu items={menu} />
+      <Menu items={menu} onOpenChange={setMenuOpen} />
     </header>
   );
 
@@ -553,7 +636,11 @@ export function ArticlePage({
     const b = place && blockOf(blocks.map(placeable), place);
     const el = b && document.querySelector(`[data-block='${b.id}']`);
     if (place && el) {
-      window.scrollBy(0, scrollFor(el, place, 0));
+      const delta = scrollFor(el, place, 0);
+      if (Math.abs(delta) >= 1) {
+        ignoreScrollUntil.current = performance.now() + 200;
+        window.scrollBy(0, delta);
+      }
     }
     const keep = () => {
       const els = [...document.querySelectorAll<HTMLElement>("[data-block]")];
@@ -589,10 +676,85 @@ export function ArticlePage({
     // Not `clientWidth`, a whole number: a phone's screen can be 392.727px wide, and the difference adds up page by page.
     const width = () => main.getBoundingClientRect().width;
     const laidOut = () => `${width()} ${getComputedStyle(text).fontSize} ${mode} ${percent}`;
+    const pageOfRect = (r: DOMRect, start: number, pageWidth: number) => Math.floor((r.left - start) / pageWidth);
+    const charRect = (node: Text, offset: number, end: number) => {
+      const range = document.createRange();
+      range.setStart(node, offset);
+      range.setEnd(node, end);
+      return range.getClientRects()[0];
+    };
+    const codePointAt = (data: string, i: number): [number, number] => {
+      const code = data.charCodeAt(i);
+      if (code >= 0xdc00 && code <= 0xdfff && i > 0) {
+        return [i - 1, i + 1];
+      }
+      const cp = data.codePointAt(i);
+      return [i, Math.min(data.length, i + (cp != null && cp > 0xffff ? 2 : 1))];
+    };
+    /** First visible character of `el` on `page`, so reflowing unchanged text returns to the exact page. */
+    const textPointOnPage = (el: Element, page: number) => {
+      const box = main.getBoundingClientRect();
+      const start = box.left - main.scrollLeft;
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+        const data = node.data;
+        if (data.length === 0 || node.parentElement?.closest(".table-wrap")) {
+          continue;
+        }
+        const whole = document.createRange();
+        whole.selectNodeContents(node);
+        const rects = whole.getClientRects();
+        const tail = rects[rects.length - 1];
+        if (!tail || pageOfRect(tail, start, box.width) < page) {
+          continue;
+        }
+        let lo = 0;
+        let hi = data.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          const [s, e] = codePointAt(data, mid);
+          const r = charRect(node, s, data.length);
+          if (!r || pageOfRect(r, start, box.width) >= page) {
+            hi = s;
+          } else {
+            lo = e;
+          }
+        }
+        let pos = lo;
+        while (pos < data.length) {
+          const [s, e] = codePointAt(data, pos);
+          const r = charRect(node, s, e);
+          if (r) {
+            const p = pageOfRect(r, start, box.width);
+            if (p === page && !/\s/.test(data.slice(s, e))) {
+              return { node, offset: s, end: e, data };
+            }
+            if (p > page) {
+              break;
+            }
+          }
+          pos = e;
+        }
+      }
+      return null;
+    };
+    const pageOfPoint = (anchor: NonNullable<typeof anchorRef.current>, parts: { page: number }[], pages: number) => {
+      const point = anchor.point;
+      if (!point || !anchor.el.contains(point.node) || point.node.data !== point.data) {
+        return undefined;
+      }
+      const r = charRect(point.node, point.offset, point.end);
+      if (!r) {
+        return undefined;
+      }
+      const box = main.getBoundingClientRect();
+      const page = pageOfRect(r, box.left - main.scrollLeft, box.width);
+      return page >= 0 && page < pages && parts.some((p) => p.page === page) ? page : undefined;
+    };
     const partsOf = (el: Element) => {
       const box = main.getBoundingClientRect();
       const start = box.left - main.scrollLeft;
-      return [...el.getClientRects()].map((r) => ({ page: Math.floor((r.left - start) / box.width), height: r.height }));
+      return [...el.getClientRects()].map((r) => ({ page: pageOfRect(r, start, box.width), height: r.height }));
     };
     /**
      * What is at the top of `page`, from the text's child `from` on: the first child with a part on it, or the first of that
@@ -608,7 +770,7 @@ export function ArticlePage({
         return null;
       }
       const parts = partsOf(el);
-      return { el, px: heightBefore(parts, page), share: shareBefore(parts, page), laidOut: laidOut() };
+      return { el, px: heightBefore(parts, page), share: shareBefore(parts, page), laidOut: laidOut(), point: textPointOnPage(el, page) };
     };
     /** The page the place was taken on or brought back to. */
     let shown = -1;
@@ -637,13 +799,15 @@ export function ArticlePage({
       }
       let anchor = anchorRef.current;
       const parts = anchor && main.contains(anchor.el) ? partsOf(anchor.el) : undefined;
+      const pointPage = anchor && parts ? pageOfPoint(anchor, parts, pages) : undefined;
       const now = laidOut();
       if (anchor && parts && now !== anchor.laidOut) {
         // The px is kept for the new layout, or a sentence flipped next, with no turn between, would take the share of the
         // flipped sentence's height. The share stays as taken, so that going back to the first layout returns to its page.
-        anchor = anchorRef.current = { ...anchor, px: anchor.share * heightOf(parts), laidOut: now };
+        const px = pointPage !== undefined ? heightBefore(parts, pointPage) : anchor.share * heightOf(parts);
+        anchor = anchorRef.current = { ...anchor, px, laidOut: now };
       }
-      const kept = anchor && parts ? pageAt(parts, anchor.px) : undefined;
+      const kept = pointPage ?? (anchor && parts ? pageAt(parts, anchor.px) : undefined);
       const place = readingPlaces.get(String(id));
       const showing = place && pageShowing(els(), place, blockAt, partsOf);
       if (kept === undefined) {
@@ -717,11 +881,12 @@ export function ArticlePage({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another language or a flipped sentence reflows the columns
   }, [id, shownBlocks, paged, mode, percent, flipped]);
 
-  // After every render: a sentence shown in its other language, another language, a reload all draw the text anew.
+  // Re-mark only when the rendered article text or its stickies can change, not on selection-driven re-renders.
   useEffect(() => {
     const text = textRef.current;
     stickyMarks.current = text ? markStickies(text, cards) : [];
-  });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- language, mix, and flipped sentences redraw the text nodes
+  }, [shownDoc, cards, mode, percent, smart, flipped, vocab, t.lang]);
   useEffect(() => unmarkStickies, []);
 
   /**
@@ -758,7 +923,14 @@ export function ArticlePage({
       e.target instanceof Element &&
       e.target.closest(".sent") != null &&
       shownDoc?.blocks.find((b) => String(b.id) === block?.dataset.block)?.translation != null;
-    if (!paged || (edge === 0 && !top && flips)) {
+    if (!paged) {
+      if (!scrollBar && e.clientY < window.innerHeight / 8) {
+        e.stopPropagation();
+        setScrollBar(true);
+      }
+      return;
+    }
+    if (edge === 0 && !top && flips) {
       return;
     }
     e.stopPropagation();
@@ -832,7 +1004,6 @@ export function ArticlePage({
       return next;
     });
   const nothing = nothingToTranslate(blocks, doc.target_language);
-  const tooLong = !!picked && Array.from(picked.quote).length > MAX_QUOTE;
   const untranslated = mode !== "original" && !nothing && blocks.length > 0 && !blocks.some((b) => b.translation != null);
 
   return (
@@ -852,10 +1023,10 @@ export function ArticlePage({
           const from = flick.current;
           const to = e.changedTouches[0];
           flick.current = null;
-          const up = from && to ? from.y - to.clientY : 0;
-          // Up shows the bars and down hides them. Not a selection's handle dragged.
-          if (from && to && Math.abs(up) > 48 && Math.abs(to.clientX - from.x) * 2 < Math.abs(up) && window.getSelection()?.isCollapsed !== false) {
-            setBar(up > 0);
+          const down = from && to ? to.clientY - from.y : 0;
+          // Down shows the bars and up hides them, matching scrolled reading. Not a selection's handle dragged.
+          if (from && to && Math.abs(down) > 48 && Math.abs(to.clientX - from.x) * 2 < Math.abs(down) && window.getSelection()?.isCollapsed !== false) {
+            setBar(down > 0);
           }
         }}
       >
@@ -874,13 +1045,6 @@ export function ArticlePage({
             )}
           </p>
           {unsent > 0 && <p className="m-note">{t("mobile.pending", { n: unsent })}</p>}
-          {doc.summary && (
-            <details className="m-summary">
-              <summary>{t("mobile.summary")}</summary>
-              {doc.summary.stale && <p className="m-note">{t("reader.summaryStale")}</p>}
-              <p>{doc.summary.text}</p>
-            </details>
-          )}
           {untranslated && (
             <p className="m-note">
               {t("mobile.notTranslated")}
@@ -933,6 +1097,12 @@ export function ArticlePage({
             {folio.at + 1} / {folio.of}
           </button>
         ))}
+      {summaryOpen && shownDoc?.summary && (
+        <Sheet open onClose={() => setSummaryOpen(false)} title={t("mobile.summary")} className="m-summary-sheet">
+          {shownDoc.summary.stale && <p className="m-note">{t("reader.summaryStale")}</p>}
+          <p className="m-summary-text">{shownDoc.summary.text}</p>
+        </Sheet>
+      )}
       {learning && (
         <LearnSheet
           open
@@ -970,9 +1140,9 @@ export function ArticlePage({
       )}
       {(word || picked) && (
         <div className="m-word">
-          {picked && tooLong && <span className="m-word-taken">{t("be.stickies.badQuote", { max: MAX_QUOTE })}</span>}
+          {picked && isTooLong(picked) && <span className="m-word-taken">{t("be.stickies.badQuote", { max: MAX_QUOTE })}</span>}
           {picked &&
-            !tooLong &&
+            !isTooLong(picked) &&
             STICKY_KINDS.map((kind) => (
               <button
                 key={kind}

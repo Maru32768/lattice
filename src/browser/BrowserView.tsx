@@ -280,19 +280,33 @@ export function BrowserView({
     };
   }, []);
   useEffect(() => {
+    const isOverlayOpener = (target: EventTarget | null) => {
+      const el = (target as Element | null)?.closest?.("[aria-haspopup], .docbar-r");
+      return !!el && !OFF_PAGE_PANES.has(el.closest("[data-pane]")?.getAttribute("data-pane") ?? "");
+    };
     const over = (e: PointerEvent) => {
-      const el = (e.target as Element).closest?.("[aria-haspopup]");
-      if (el && !OFF_PAGE_PANES.has(el.closest("[data-pane]")?.getAttribute("data-pane") ?? "")) {
+      if (isOverlayOpener(e.target)) {
         warmUp();
       }
     };
-    // A context menu opens when the right button is released, anywhere a row or a tab is: start on the press.
-    const press = (e: PointerEvent) => void (e.button === 2 && warmUp());
+    // A context menu opens on right-button release, and rail/toolbar buttons open on click release; start capturing on press.
+    const press = (e: PointerEvent) => {
+      if (e.button === 2 || (e.button === 0 && isOverlayOpener(e.target))) {
+        warmUp();
+      }
+    };
+    const focusIn = (e: FocusEvent) => {
+      if (isOverlayOpener(e.target)) {
+        warmUp();
+      }
+    };
     document.addEventListener("pointerover", over);
     document.addEventListener("pointerdown", press);
+    document.addEventListener("focusin", focusIn);
     return () => {
       document.removeEventListener("pointerover", over);
       document.removeEventListener("pointerdown", press);
+      document.removeEventListener("focusin", focusIn);
     };
   }, []);
 

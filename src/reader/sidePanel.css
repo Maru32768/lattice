@@ -10,7 +10,8 @@
     min-width: 0;
   }
   .qz-panel {
-    width: 380px;
+    width: var(--companion-w, 380px);
+    max-width: calc(100% - 280px);
     flex: none;
     min-height: 0;
     display: flex;
@@ -18,10 +19,8 @@
     border-left: 1px solid var(--line);
     background: var(--raise);
   }
-  @container (max-width: 820px) {
-    .qz-panel {
-      width: 300px;
-    }
+  .splitter.at-companion ~ .qz-panel {
+    border-left: 0;
   }
   /* A narrow pane (a split) would squeeze the article beside the panel to a sliver: the panel covers it instead. The article stays laid
    out underneath, keeping its scroll and reading place; the page's webview, drawn over everything, gives way. */
@@ -29,10 +28,14 @@
     .doc-body:has(> .qz-panel) {
       position: relative;
     }
+    .doc-body > .splitter.at-companion {
+      display: none;
+    }
     .doc-body > .qz-panel {
       position: absolute;
       inset: 0;
       width: auto;
+      max-width: none;
       border-left: 0;
     }
     .doc-body:has(> .qz-panel) > .doc-scroll {

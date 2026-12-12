@@ -302,3 +302,27 @@ test("with a word selected, the questions and the word are offered side by side"
   );
   expect(fits).toBe(true);
 });
+
+test("changing a text selection does not rewrite CSS.highlights", async ({ page }) => {
+  await start(page, { stickies: [sticky(5, "detail", "First sentence", [[50, "", "一文目の説明。"]])] });
+  await expect.poll(() => marks(page)).toBe(1);
+  await page.evaluate(() => {
+    const w = window as unknown as { __hlMut: number };
+    w.__hlMut = 0;
+    const origSet = CSS.highlights.set.bind(CSS.highlights);
+    const origDel = CSS.highlights.delete.bind(CSS.highlights);
+    CSS.highlights.set = (...args) => {
+      w.__hlMut++;
+      return origSet(...args);
+    };
+    CSS.highlights.delete = (...args) => {
+      w.__hlMut++;
+      return origDel(...args);
+    };
+  });
+  await select(page, "Second");
+  await expect(page.getByRole("button", { name: "単語を登録: Second", exact: true })).toBeVisible();
+  await select(page, "Second sentence");
+  await expect(page.getByRole("button", { name: "単語を登録: Second sentence", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __hlMut: number }).__hlMut)).toBe(0);
+});

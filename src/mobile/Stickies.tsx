@@ -27,6 +27,12 @@ export function markStickies(text: HTMLElement, cards: Card[]): Mark[] {
     const range = block && passageIn(block, text, c.sticky.quote, { prefix: c.sticky.quote_prefix, suffix: c.sticky.quote_suffix });
     return range ? [{ root: c.key, range }] : [];
   });
+  if (marks.length === 0) {
+    if (CSS.highlights.has("sticky")) {
+      CSS.highlights.delete("sticky");
+    }
+    return [];
+  }
   CSS.highlights.set("sticky", new Highlight(...marks.map((m) => m.range)));
   return marks;
 }
