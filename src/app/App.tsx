@@ -1777,6 +1777,12 @@ export default function App() {
       if (commands.execute("tab.toggleFocusMode", tabId != null ? { kind: "tab", tabId } : undefined)) {
         // What the zoom hides cannot keep the keyboard.
         paneFocus.enterDoc(workspaceStore.getState().layout.focused);
+        return;
+      }
+      // Keyboard zoom works on an empty focused pane too (e.g. right after splitting).
+      if (tabId == null) {
+        workspaceStore.getState().setLayout((l) => toggleZoom(l));
+        paneFocus.enterDoc(workspaceStore.getState().layout.focused);
       }
     },
     view: (_n, _seq, tabId) => void commands.execute("tab.toggleView", tabId != null ? { kind: "tab", tabId } : undefined),
