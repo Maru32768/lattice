@@ -24,7 +24,7 @@ export default defineConfig({
   ...(workers ? { workers } : {}),
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  globalTimeout: 15 * 60_000,
+  globalTimeout: (process.env.CI ? 40 : 15) * 60_000,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   // A window opened by `goto` renders after the dev server serves its modules, which under every
   // worker at once can pass the default 5 s.
