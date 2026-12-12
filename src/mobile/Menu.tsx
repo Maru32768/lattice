@@ -2,7 +2,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { Icon } from "../ui/Icon";
 
-const popovers = typeof HTMLElement !== "undefined" && "showPopover" in HTMLElement.prototype;
+export const hasPopovers = typeof HTMLElement !== "undefined" && "showPopover" in HTMLElement.prototype;
+
+/** Synchronous open check for native popovers, whose `toggle` event fires asynchronously. */
+export const isPopoverMenuOpen = () => hasPopovers && document.querySelector(".m-menu:popover-open") != null;
 
 export type MenuItem = { label: string; onSelect: () => void; danger?: boolean };
 
@@ -38,7 +41,7 @@ export function Menu({ items, label, onOpenChange }: { items: MenuItem[]; label?
     };
   }, [open]);
   useEffect(() => {
-    if (!popovers) {
+    if (!hasPopovers) {
       onOpenChange?.(open);
     }
   }, [open, onOpenChange]);
@@ -48,7 +51,7 @@ export function Menu({ items, label, onOpenChange }: { items: MenuItem[]; label?
         ref={toggle}
         className="m-icon m-menu-btn"
         popoverTarget={id}
-        onClick={popovers ? undefined : () => setOpen(!open)}
+        onClick={hasPopovers ? undefined : () => setOpen(!open)}
         aria-label={label ?? t("mobile.menu")}
         aria-haspopup="menu"
       >
@@ -62,7 +65,7 @@ export function Menu({ items, label, onOpenChange }: { items: MenuItem[]; label?
         role="menu"
         aria-label={label ?? t("mobile.menu")}
         onToggle={(e) => {
-          if (popovers) {
+          if (hasPopovers) {
             onOpenChange?.(e.nativeEvent.newState === "open");
           }
         }}
@@ -74,7 +77,7 @@ export function Menu({ items, label, onOpenChange }: { items: MenuItem[]; label?
             className={item.danger ? "danger" : undefined}
             onClick={() => {
               // Not popoverTargetAction: an item whose label changes is a new button by then, and a removed one hides nothing.
-              if (popovers) {
+              if (hasPopovers) {
                 menu.current?.hidePopover();
               }
               setOpen(false);

@@ -33,7 +33,7 @@ import {
 } from "./client";
 import { blockOf, heightBefore, heightOf, keepOnRest, pageAt, pageShowing, placeIn, placeOnPage, scrollFor, shareBefore } from "../lib/places";
 import { readingPlaces } from "../reader/useReadingPlace";
-import { Menu } from "./Menu";
+import { Menu, hasPopovers, isPopoverMenuOpen } from "./Menu";
 import { Sheet } from "./Sheet";
 import { Icon } from "../ui/Icon";
 import { contextOf } from "../reader/passage";
@@ -430,13 +430,8 @@ export function ArticlePage({
   const reading = paged && typeof doc === "object" && doc != null;
   const dialogOpen = summaryOpen || learning || sheet != null;
   const modalOpen = dialogOpen || menuOpen;
-  const dialogOpenRef = useRef(dialogOpen);
-  const menuOpenRef = useRef(menuOpen);
-  useLayoutEffect(() => {
-    dialogOpenRef.current = dialogOpen;
-    menuOpenRef.current = menuOpen;
-  }, [dialogOpen, menuOpen]);
   const scrollHidden = !reading && !scrollBar && !modalOpen;
+  const isScrollBlocked = useEffectEvent(() => dialogOpen || (hasPopovers ? isPopoverMenuOpen() : menuOpen));
   useEffect(() => {
     if (paged) {
       return;
@@ -444,7 +439,6 @@ export function ArticlePage({
     let lastY = window.scrollY;
     let anchorY = lastY;
     let dir = 0;
-    const isMenuOpen = () => ("showPopover" in HTMLElement.prototype ? document.querySelector(".m-menu:popover-open") != null : menuOpenRef.current);
     const onScroll = () => {
       const y = window.scrollY;
       if (performance.now() < ignoreScrollUntil.current) {
@@ -460,7 +454,7 @@ export function ArticlePage({
         dir = 0;
         return;
       }
-      if (dialogOpenRef.current || isMenuOpen()) {
+      if (isScrollBlocked()) {
         lastY = y;
         anchorY = y;
         dir = 0;
