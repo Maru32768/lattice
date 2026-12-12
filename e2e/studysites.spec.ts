@@ -77,7 +77,6 @@ test("continue is set on purpose and the last page read is kept apart, each open
   await expect(site.getByRole("button", { name: "最近見たページ" })).toHaveAttribute("title", CH2);
   await site.getByRole("button", { name: "続きから" }).click();
   await expect.poll(async () => ((await callsOf(app, "browser_open")).at(-1) as { url: string }).url).toBe(INTRO);
-  await rail(app).getByRole("button", { name: "学習サイト" }).click();
   await site.getByRole("button", { name: "最近見たページ" }).click();
   await expect.poll(async () => ((await callsOf(app, "browser_open")).at(-1) as { url: string }).url).toBe(CH2);
 });
@@ -114,7 +113,6 @@ test("a site's profile is edited in Study Sites, and its key guard toggled from 
   await expect(guard).toHaveAttribute("aria-pressed", "false");
 
   // Deleting asks first; the pages kept stay.
-  await rail(app).getByRole("button", { name: "学習サイト" }).click();
   await site.getByRole("button", { name: "サイトの設定" }).click();
   await site.getByRole("button", { name: "サイトを削除" }).click();
   await app.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
