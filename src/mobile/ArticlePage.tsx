@@ -255,11 +255,12 @@ export function ArticlePage({
   const marksRef = useRef<HTMLDivElement>(null);
   /**
    * Paged, what is at the top of the page shown while the article stays open, how far down it (px, and as a share of its
-   * height), and what its lines were laid out by then (the page's width, the text size, the language): a layout change
-   * goes back to the page that holds that point of it. Another width, text size or language wraps the element anew, which
-   * moves its lines at a px but leaves a share on about the same line. With those the same the px holds, where a share
-   * would not: a sentence that runs on from the page before and is shown in its other language changes its height, but
-   * hardly its part on that page. Kept here, as the effect below runs again for each sentence shown in its other language.
+   * height), its leading visible character (when not inside a horizontally scrollable table), and what its lines were laid
+   * out by then (the page's width, the text size, the language): a layout change goes back to the page that holds that
+   * point of it. When the same text node and content survive reflow (another width or text size), the leading character's
+   * page is exact, avoiding height-share drift across fonts. When the text changes (another language or a flipped sentence),
+   * it falls back to share (layout changed) or px (same layout, where a flipped sentence running on from the page before
+   * keeps its earlier height). Kept here, as the effect below runs again for each sentence shown in its other language.
    */
   const anchorRef = useRef<{
     el: Element;
@@ -683,7 +684,7 @@ export function ArticlePage({
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
         const data = node.data;
-        if (data.length === 0) {
+        if (data.length === 0 || node.parentElement?.closest(".table-wrap")) {
           continue;
         }
         const whole = document.createRange();
@@ -723,7 +724,7 @@ export function ArticlePage({
       }
       return null;
     };
-    const pageOfPoint = (anchor: NonNullable<typeof anchorRef.current>, pages: number) => {
+    const pageOfPoint = (anchor: NonNullable<typeof anchorRef.current>, parts: { page: number }[], pages: number) => {
       const point = anchor.point;
       if (!point || !anchor.el.contains(point.node) || point.node.data !== point.data) {
         return undefined;
@@ -734,7 +735,7 @@ export function ArticlePage({
       }
       const box = main.getBoundingClientRect();
       const page = pageOfRect(r, box.left - main.scrollLeft, box.width);
-      return page >= 0 && page < pages ? page : undefined;
+      return page >= 0 && page < pages && parts.some((p) => p.page === page) ? page : undefined;
     };
     const partsOf = (el: Element) => {
       const box = main.getBoundingClientRect();
@@ -784,7 +785,7 @@ export function ArticlePage({
       }
       let anchor = anchorRef.current;
       const parts = anchor && main.contains(anchor.el) ? partsOf(anchor.el) : undefined;
-      const pointPage = anchor && parts ? pageOfPoint(anchor, pages) : undefined;
+      const pointPage = anchor && parts ? pageOfPoint(anchor, parts, pages) : undefined;
       const now = laidOut();
       if (anchor && parts && now !== anchor.laidOut) {
         // The px is kept for the new layout, or a sentence flipped next, with no turn between, would take the share of the
