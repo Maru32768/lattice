@@ -2,7 +2,7 @@
 // servers. Here the "PC" (its server's API, without the Rust behind it) comes and goes as the test says.
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { INDEX, expectInMenu, pickInMenu, showScope } from "./phone.ts";
@@ -12,7 +12,9 @@ import { handle } from "../infra/mobile/worker.js";
 
 const TOKEN = "secret";
 const DIST = new URL("../crates/lattice-server/mobile-dist/", import.meta.url);
-const FILES = ["index.html", "mobile.js", "mobile.css", "manifest.webmanifest", "icon-256.png", "icon-512.png", "sw.js"];
+const FILES = readdirSync(DIST, { withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => entry.name);
 
 const row = (id: number, title: string) => ({
   id,
