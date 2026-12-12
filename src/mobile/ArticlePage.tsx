@@ -428,7 +428,14 @@ export function ArticlePage({
     },
   ];
   const reading = paged && typeof doc === "object" && doc != null;
-  const modalOpen = summaryOpen || learning || sheet != null || menuOpen;
+  const dialogOpen = summaryOpen || learning || sheet != null;
+  const modalOpen = dialogOpen || menuOpen;
+  const dialogOpenRef = useRef(dialogOpen);
+  const menuOpenRef = useRef(menuOpen);
+  useLayoutEffect(() => {
+    dialogOpenRef.current = dialogOpen;
+    menuOpenRef.current = menuOpen;
+  }, [dialogOpen, menuOpen]);
   const scrollHidden = !reading && !scrollBar && !modalOpen;
   useEffect(() => {
     if (paged) {
@@ -437,9 +444,10 @@ export function ArticlePage({
     let lastY = window.scrollY;
     let anchorY = lastY;
     let dir = 0;
+    const isMenuOpen = () => ("showPopover" in HTMLElement.prototype ? document.querySelector(".m-menu:popover-open") != null : menuOpenRef.current);
     const onScroll = () => {
       const y = window.scrollY;
-      if (performance.now() < ignoreScrollUntil.current) {
+      if (dialogOpenRef.current || isMenuOpen() || performance.now() < ignoreScrollUntil.current) {
         lastY = y;
         anchorY = y;
         dir = 0;
