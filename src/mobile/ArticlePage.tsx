@@ -447,7 +447,7 @@ export function ArticlePage({
     const isMenuOpen = () => ("showPopover" in HTMLElement.prototype ? document.querySelector(".m-menu:popover-open") != null : menuOpenRef.current);
     const onScroll = () => {
       const y = window.scrollY;
-      if (dialogOpenRef.current || isMenuOpen() || performance.now() < ignoreScrollUntil.current) {
+      if (performance.now() < ignoreScrollUntil.current) {
         lastY = y;
         anchorY = y;
         dir = 0;
@@ -457,6 +457,12 @@ export function ArticlePage({
         setScrollBar(true);
         anchorY = y;
         lastY = y;
+        dir = 0;
+        return;
+      }
+      if (dialogOpenRef.current || isMenuOpen()) {
+        lastY = y;
+        anchorY = y;
         dir = 0;
         return;
       }
