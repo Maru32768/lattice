@@ -12,9 +12,6 @@ import { handle } from "../infra/mobile/worker.js";
 
 const TOKEN = "secret";
 const DIST = new URL("../crates/lattice-server/mobile-dist/", import.meta.url);
-const FILES = readdirSync(DIST, { withFileTypes: true })
-  .filter((entry) => entry.isFile())
-  .map((entry) => entry.name);
 
 const row = (id: number, title: string) => ({
   id,
@@ -115,7 +112,11 @@ function snapshotBucket(generatedAt: number, liveOrigin: string | null) {
     ["articles/1.json", gzipSync(JSON.stringify(article(1, "Snapshot one", "the snapshot's text")))],
     ["articles/2.json", gzipSync(JSON.stringify(article(2, "Snapshot two", "the second text")))],
   ]);
-  for (const file of FILES) {
+  for (const entry of readdirSync(DIST, { withFileTypes: true })) {
+    if (!entry.isFile()) {
+      continue;
+    }
+    const file = entry.name;
     const bytes = readFileSync(new URL(file, DIST));
     store.set(`page/${file}`, file.endsWith(".png") ? bytes : gzipSync(bytes));
   }
