@@ -101,6 +101,11 @@ test("本文の幅 widens the Reader across narrow, normal, wide and full, inclu
   await expect.poll(async () => (await layout()).readerW).toBe(820);
   await group2.getByRole("button", { name: "狭め" }).click();
   await expect.poll(async () => (await layout()).readerW).toBe(660);
+
+  await app.keyboard.press("Escape");
+  await app.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "対訳", exact: true }).click();
+  await expect.poll(async () => (await layout()).readerW > 1000).toBe(true);
+  await expect(app.locator(".bi").first()).toHaveCSS("display", "grid");
 });
 
 test("the side panel's tabs: メモ, 要約･目次 with the article's headings, and 情報; the Reader keeps its stickies beside the text", async ({ app }) => {

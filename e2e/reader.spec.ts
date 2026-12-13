@@ -298,7 +298,7 @@ test("the ratio slider and Smart Mix are offered with 混在, and 対訳 pairs e
 });
 
 test("対訳 stacks each pair while the stickies' column narrows the text beside it", async ({ app }) => {
-  await app.setViewportSize({ width: 1440, height: 900 });
+  await app.setViewportSize({ width: 1360, height: 900 });
   await invoke(app, "sticky_ask", {
     articleId: snapshot.id,
     blockId: blocks[1].id,

@@ -31,6 +31,10 @@
       grid-template-columns: minmax(0, var(--prose-track, 820px)) clamp(240px, 30%, 300px);
       justify-content: center;
     }
+    /* Match .reader.bilingual's 1200px floor (minus 20px narrower right padding) so two columns stay wide beside stickies. */
+    .doc-scroll:has(> .stickies[data-beside]):has(> .reader.bilingual) {
+      grid-template-columns: minmax(0, var(--prose-bi-track, 1180px)) clamp(240px, 30%, 300px);
+    }
     .doc-scroll:has(> .stickies[data-beside]) > .reader {
       align-self: start;
       margin: 0;

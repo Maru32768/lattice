@@ -61,6 +61,7 @@ function apply(t: Typography) {
   const { prose, track } = WIDTHS[t.width];
   root.style.setProperty("--prose-w", prose);
   root.style.setProperty("--prose-track", track);
+  root.style.setProperty("--prose-bi-track", t.width === "full" ? "1fr" : "1180px");
 }
 
 const load = () => parseTypography(readPref(KEY));
