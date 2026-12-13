@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Popover } from "../ui/Popover";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { useT } from "../i18n";
-import { MAX_SIZE, MIN_SIZE, STEPS, THEMES, WIDTH_STEPS, useTypography, type Step, type WidthStep } from "./typography";
+import { MAX_SIZE, MAX_WIDTH, MIN_SIZE, MIN_WIDTH, STEPS, THEMES, useTypography, type Step } from "./typography";
 
 /** One row of choices, as a segmented control. */
 function Choices<V extends string>({
@@ -26,13 +26,50 @@ function Choices<V extends string>({
   );
 }
 
+/** One numeric row with − / + step buttons and a live readout. */
+function Stepper({
+  label,
+  value,
+  min,
+  max,
+  display,
+  decLabel,
+  incLabel,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  display: string;
+  decLabel: string;
+  incLabel: string;
+  onChange: (next: number) => void;
+}) {
+  return (
+    <div className="ty-row">
+      <span className="ty-label">{label}</span>
+      <div className="seg" role="group" aria-label={label}>
+        <button className="step" disabled={value <= min} onClick={() => onChange(value - 1)} aria-label={decLabel} title={decLabel}>
+          −
+        </button>
+        <span className="ty-size mono" role="status">
+          {display}
+        </span>
+        <button className="step" disabled={value >= max} onClick={() => onChange(value + 1)} aria-label={incLabel} title={incLabel}>
+          +
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Aa in the Reader's toolbar: the theme, typeface, size, line spacing and measure of the text. */
 export function TypographyButton() {
   const t = useT();
   const [ty, set] = useTypography();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const step = (s: Step) => t(`typography.${s}`);
-  const widthStep = (s: WidthStep) => t(`typography.${s}`);
   return (
     <>
       <button
@@ -57,34 +94,27 @@ export function TypographyButton() {
               name={(v) => t(`typography.${v}`)}
               onPick={(font) => set({ font })}
             />
-            <div className="ty-row">
-              <span className="ty-label">{t("typography.size")}</span>
-              <div className="seg" role="group" aria-label={t("typography.size")}>
-                <button
-                  className="step"
-                  disabled={ty.size <= MIN_SIZE}
-                  onClick={() => set({ size: ty.size - 1 })}
-                  aria-label={t("typography.smaller")}
-                  title={t("typography.smaller")}
-                >
-                  −
-                </button>
-                <span className="ty-size mono" role="status">
-                  {ty.size}px
-                </span>
-                <button
-                  className="step"
-                  disabled={ty.size >= MAX_SIZE}
-                  onClick={() => set({ size: ty.size + 1 })}
-                  aria-label={t("typography.larger")}
-                  title={t("typography.larger")}
-                >
-                  +
-                </button>
-              </div>
-            </div>
+            <Stepper
+              label={t("typography.size")}
+              value={ty.size}
+              min={MIN_SIZE}
+              max={MAX_SIZE}
+              display={`${ty.size}px`}
+              decLabel={t("typography.smaller")}
+              incLabel={t("typography.larger")}
+              onChange={(size) => set({ size })}
+            />
             <Choices label={t("typography.lineHeight")} of={STEPS} value={ty.lineHeight} name={step} onPick={(lineHeight) => set({ lineHeight })} />
-            <Choices label={t("typography.width")} of={WIDTH_STEPS} value={ty.width} name={widthStep} onPick={(width) => set({ width })} />
+            <Stepper
+              label={t("typography.width")}
+              value={ty.width}
+              min={MIN_WIDTH}
+              max={MAX_WIDTH}
+              display={ty.width >= MAX_WIDTH ? t("typography.full") : `${ty.width}/${MAX_WIDTH}`}
+              decLabel={t("typography.narrower")}
+              incLabel={t("typography.wider")}
+              onChange={(width) => set({ width })}
+            />
           </div>
         </Popover>
       )}

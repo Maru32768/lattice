@@ -5,8 +5,6 @@ import { THEMES, setDocumentTheme, type Theme, type ResolvedTheme } from "../lib
 export { THEMES, type Theme, type ResolvedTheme };
 export const STEPS = ["narrow", "normal", "wide"] as const;
 export type Step = (typeof STEPS)[number];
-export const WIDTH_STEPS = ["narrow", "normal", "wide", "full"] as const;
-export type WidthStep = (typeof WIDTH_STEPS)[number];
 
 /** How the Reader's text looks, and the app's colors (`system` follows the OS between paper and dark). */
 export interface Typography {
@@ -14,20 +12,28 @@ export interface Typography {
   font: "serif" | "sans";
   size: number;
   lineHeight: Step;
-  width: WidthStep;
+  width: number;
 }
 
 export const MIN_SIZE = 14;
 export const MAX_SIZE = 22;
-export const DEFAULT: Typography = { theme: "system", font: "serif", size: 17, lineHeight: "normal", width: "normal" };
+export const MIN_WIDTH = 1;
+export const MAX_WIDTH = 10;
+export const DEFAULT: Typography = { theme: "system", font: "serif", size: 17, lineHeight: "normal", width: 4 };
 const LINE_HEIGHTS: Record<Step, string> = { narrow: "1.55", normal: "1.78", wide: "2.0" };
-// `.reader` uses border-box with 48px horizontal padding (28px right beside stickies), so track is 20px narrower than prose.
-const WIDTHS: Record<WidthStep, { prose: string; track: string }> = {
-  narrow: { prose: "680px", track: "660px" },
-  normal: { prose: "840px", track: "820px" },
-  wide: { prose: "1080px", track: "1060px" },
-  full: { prose: "100%", track: "1fr" },
-};
+// Steps 1–9 run 540px–1340px in 100px increments (default 4 = 840px); step 10 fills the pane.
+const WIDTH_BASE_PX = 540;
+const WIDTH_STEP_PX = 100;
+const LEGACY_WIDTH: Record<string, number> = { narrow: 2, normal: 4, wide: 6, full: MAX_WIDTH };
+
+function widthVars(step: number): { prose: string; track: string; biTrack: string } {
+  if (step >= MAX_WIDTH) {
+    return { prose: "100%", track: "1fr", biTrack: "1fr" };
+  }
+  const px = WIDTH_BASE_PX + (step - MIN_WIDTH) * WIDTH_STEP_PX;
+  // `.reader` has 20px narrower right padding beside stickies (28px vs 48px), so track is 20px narrower than prose.
+  return { prose: `${px}px`, track: `${px - 20}px`, biTrack: `${Math.max(px, 1200) - 20}px` };
+}
 
 const KEY = "lattice.typography";
 
@@ -42,12 +48,18 @@ export function parseTypography(raw: string | null): Typography {
     // A broken value is no value.
   }
   const size = typeof v.size === "number" && Number.isInteger(v.size) ? Math.min(MAX_SIZE, Math.max(MIN_SIZE, v.size)) : DEFAULT.size;
+  const width =
+    typeof v.width === "number" && Number.isInteger(v.width)
+      ? Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, v.width))
+      : typeof v.width === "string" && Object.hasOwn(LEGACY_WIDTH, v.width)
+        ? LEGACY_WIDTH[v.width]!
+        : DEFAULT.width;
   return {
     theme: pick(THEMES, v.theme, DEFAULT.theme),
     font: pick(["serif", "sans"] as const, v.font, DEFAULT.font),
     size,
     lineHeight: pick(STEPS, v.lineHeight, DEFAULT.lineHeight),
-    width: pick(WIDTH_STEPS, v.width, DEFAULT.width),
+    width,
   };
 }
 
@@ -58,10 +70,10 @@ function apply(t: Typography) {
   root.style.setProperty("--prose-font", t.font === "sans" ? "var(--sans)" : "var(--serif)");
   root.style.setProperty("--prose-size", `${t.size}px`);
   root.style.setProperty("--prose-lh", LINE_HEIGHTS[t.lineHeight]);
-  const { prose, track } = WIDTHS[t.width];
+  const { prose, track, biTrack } = widthVars(t.width);
   root.style.setProperty("--prose-w", prose);
   root.style.setProperty("--prose-track", track);
-  root.style.setProperty("--prose-bi-track", t.width === "full" ? "1fr" : "1180px");
+  root.style.setProperty("--prose-bi-track", biTrack);
 }
 
 const load = () => parseTypography(readPref(KEY));

@@ -775,6 +775,8 @@ export const en = {
   "typography.larger": "Larger text",
   "typography.lineHeight": "Line spacing",
   "typography.width": "Text width",
+  "typography.narrower": "Narrower text",
+  "typography.wider": "Wider text",
   "typography.narrow": "Narrow",
   "typography.normal": "Normal",
   "typography.wide": "Wide",

@@ -19,8 +19,11 @@ test("Aa sets the theme, typeface, size, line spacing and width of the Reader, a
   await pop.getByRole("button", { name: "文字を大きく" }).click();
   await pop.getByRole("button", { name: "文字を大きく" }).click();
   await pop.getByRole("group", { name: "行間" }).getByRole("button", { name: "広め" }).click();
-  await pop.getByRole("group", { name: "本文の幅" }).getByRole("button", { name: "広め" }).click();
-  await expect(pop.getByRole("status")).toHaveText("19px");
+  const wider = pop.getByRole("button", { name: "本文の幅を広く" });
+  await wider.click();
+  await wider.click();
+  await expect(pop.getByRole("group", { name: "文字サイズ" }).getByRole("status")).toHaveText("19px");
+  await expect(pop.getByRole("group", { name: "本文の幅" }).getByRole("status")).toHaveText("6/10");
 
   const looks = () =>
     app.evaluate(() => {
@@ -33,15 +36,19 @@ test("Aa sets the theme, typeface, size, line spacing and width of the Reader, a
         width: getComputedStyle(document.querySelector(".reader")!).maxWidth,
       };
     });
-  const set = { theme: "sepia", size: "19px", lineHeight: "38px", sans: true, width: "1080px" };
+  const set = { theme: "sepia", size: "19px", lineHeight: "38px", sans: true, width: "1040px" };
   await expect.poll(looks).toEqual(set);
   const saved = ((await callsOf(app, "set_ui_prefs")).at(-1) as { prefs: Record<string, string> }).prefs["lattice.typography"];
-  expect(JSON.parse(saved ?? "null") as unknown).toEqual({ theme: "sepia", font: "sans", size: 19, lineHeight: "wide", width: "wide" });
+  expect(JSON.parse(saved ?? "null") as unknown).toEqual({ theme: "sepia", font: "sans", size: 19, lineHeight: "wide", width: 6 });
 
-  await pop.getByRole("group", { name: "本文の幅" }).getByRole("button", { name: "最大" }).click();
+  for (let i = 0; i < 4; i++) {
+    await wider.click();
+  }
+  await expect(pop.getByRole("group", { name: "本文の幅" }).getByRole("status")).toHaveText("最大");
+  await expect(wider).toBeDisabled();
   await expect.poll(async () => (await looks()).width).toBe("100%");
   const savedFull = ((await callsOf(app, "set_ui_prefs")).at(-1) as { prefs: Record<string, string> }).prefs["lattice.typography"];
-  expect(JSON.parse(savedFull ?? "null") as unknown).toEqual({ theme: "sepia", font: "sans", size: 19, lineHeight: "wide", width: "full" });
+  expect(JSON.parse(savedFull ?? "null") as unknown).toEqual({ theme: "sepia", font: "sans", size: 19, lineHeight: "wide", width: 10 });
 
   await app.reload();
   await openSnapshot(app);
@@ -57,7 +64,7 @@ test("Aa sets the theme, typeface, size, line spacing and width of the Reader, a
   await expect.poll(async () => (await looks()).theme, "system theme follows OS light live").toBe("paper");
 });
 
-test("本文の幅 widens the Reader across narrow, normal, wide and full, including beside stickies", async ({ app }) => {
+test("本文の幅 steps the Reader across 1 to 10 (full), including beside stickies", async ({ app }) => {
   await app.setViewportSize({ width: 1800, height: 900 });
   await openSnapshot(app);
   const readerWidth = () => app.locator(".reader").evaluate((el) => Math.round(el.getBoundingClientRect().width));
@@ -65,11 +72,21 @@ test("本文の幅 widens the Reader across narrow, normal, wide and full, inclu
 
   await app.locator(".docbar").getByRole("button", { name: "文字と配色" }).click();
   const group = app.getByRole("dialog", { name: "文字と配色" }).getByRole("group", { name: "本文の幅" });
-  await group.getByRole("button", { name: "狭め" }).click();
-  await expect.poll(readerWidth).toBe(680);
-  await group.getByRole("button", { name: "広め" }).click();
-  await expect.poll(readerWidth).toBe(1080);
-  await group.getByRole("button", { name: "最大" }).click();
+  const narrower = group.getByRole("button", { name: "本文の幅を狭く" });
+  const wider = group.getByRole("button", { name: "本文の幅を広く" });
+  await narrower.click();
+  await narrower.click();
+  await expect(group.getByRole("status")).toHaveText("2/10");
+  await expect.poll(readerWidth).toBe(640);
+  for (let i = 0; i < 4; i++) {
+    await wider.click();
+  }
+  await expect(group.getByRole("status")).toHaveText("6/10");
+  await expect.poll(readerWidth).toBe(1040);
+  for (let i = 0; i < 4; i++) {
+    await wider.click();
+  }
+  await expect(group.getByRole("status")).toHaveText("最大");
   await expect.poll(async () => (await readerWidth()) > 1200).toBe(true);
 
   await app.keyboard.press("Escape");
@@ -95,12 +112,17 @@ test("本文の幅 widens the Reader across narrow, normal, wide and full, inclu
 
   await app.locator(".docbar").getByRole("button", { name: "文字と配色" }).click();
   const group2 = app.getByRole("dialog", { name: "文字と配色" }).getByRole("group", { name: "本文の幅" });
-  await group2.getByRole("button", { name: "広め" }).click();
-  await expect.poll(async () => (await layout()).readerW).toBe(1060);
-  await group2.getByRole("button", { name: "標準" }).click();
+  const narrower2 = group2.getByRole("button", { name: "本文の幅を狭く" });
+  for (let i = 0; i < 4; i++) {
+    await narrower2.click();
+  }
+  await expect.poll(async () => (await layout()).readerW).toBe(1020);
+  await narrower2.click();
+  await narrower2.click();
   await expect.poll(async () => (await layout()).readerW).toBe(820);
-  await group2.getByRole("button", { name: "狭め" }).click();
-  await expect.poll(async () => (await layout()).readerW).toBe(660);
+  await narrower2.click();
+  await narrower2.click();
+  await expect.poll(async () => (await layout()).readerW).toBe(620);
 
   await app.keyboard.press("Escape");
   await app.getByRole("group", { name: "表示言語" }).getByRole("button", { name: "対訳", exact: true }).click();
@@ -191,7 +213,7 @@ test("Aa in one pane's Reader starts from what another pane's changed", async ({
   await left.locator(".docbar").getByRole("button", { name: "文字と配色" }).click();
   await expect(pop.getByRole("group", { name: "テーマ" }).getByRole("button", { name: "セピア" })).toHaveAttribute("aria-pressed", "true");
   await pop.getByRole("button", { name: "文字を大きく" }).click();
-  await expect(pop.getByRole("status")).toHaveText("18px");
+  await expect(pop.getByRole("group", { name: "文字サイズ" }).getByRole("status")).toHaveText("18px");
   await expect.poll(() => shell.evaluate(() => document.documentElement.dataset.theme), "the theme stays").toBe("sepia");
   const saved = ((await callsOf(shell, "set_ui_prefs")).at(-1) as { prefs: Record<string, string> }).prefs["lattice.typography"];
   expect(JSON.parse(saved ?? "null")).toMatchObject({ theme: "sepia", size: 18 });

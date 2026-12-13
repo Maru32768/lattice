@@ -767,6 +767,8 @@ export const ja = {
   "typography.larger": "文字を大きく",
   "typography.lineHeight": "行間",
   "typography.width": "本文の幅",
+  "typography.narrower": "本文の幅を狭く",
+  "typography.wider": "本文の幅を広く",
   "typography.narrow": "狭め",
   "typography.normal": "標準",
   "typography.wide": "広め",
