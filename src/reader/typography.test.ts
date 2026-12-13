@@ -13,6 +13,8 @@ test("parseTypography: keeps each valid part, and falls back to the default for 
     lineHeight: "wide",
     width: "narrow",
   });
+  assert.equal(parseTypography(JSON.stringify({ width: "full" })).width, "full");
+  assert.equal(parseTypography(JSON.stringify({ lineHeight: "full" })).lineHeight, DEFAULT.lineHeight, "full is width-only");
   assert.deepEqual(parseTypography(JSON.stringify({ theme: "neon", font: "comic", lineHeight: 2, width: "huge" })), DEFAULT);
   assert.equal(parseTypography(JSON.stringify({ size: 99 })).size, MAX_SIZE, "clamped to the largest");
   assert.equal(parseTypography(JSON.stringify({ size: 3 })).size, MIN_SIZE, "clamped to the smallest");

@@ -770,6 +770,7 @@ export const ja = {
   "typography.narrow": "狭め",
   "typography.normal": "標準",
   "typography.wide": "広め",
+  "typography.full": "最大",
   "stickies.title": "付箋",
   "stickies.question": "質問",
   "stickies.detail": "詳しく",

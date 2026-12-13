@@ -1918,7 +1918,7 @@
 
   /* --prose-*: the Aa popover's settings (src/reader/typography.ts). */
   .reader {
-    max-width: var(--prose-w, 680px);
+    max-width: var(--prose-w, 840px);
     margin: 0 auto;
     padding: 40px 48px 120px;
   }
@@ -2155,7 +2155,7 @@
   }
   @container (min-width: 720px) {
     .reader.bilingual {
-      max-width: max(var(--prose-w, 680px), 1200px);
+      max-width: max(var(--prose-w, 840px), 1200px);
     }
   }
   /* Side by side by the text's own width: the pane's also holds the companion and the stickies' column. */

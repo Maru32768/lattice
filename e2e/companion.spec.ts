@@ -33,14 +33,19 @@ test("Aa sets the theme, typeface, size, line spacing and width of the Reader, a
         width: getComputedStyle(document.querySelector(".reader")!).maxWidth,
       };
     });
-  const set = { theme: "sepia", size: "19px", lineHeight: "38px", sans: true, width: "820px" };
+  const set = { theme: "sepia", size: "19px", lineHeight: "38px", sans: true, width: "1080px" };
   await expect.poll(looks).toEqual(set);
   const saved = ((await callsOf(app, "set_ui_prefs")).at(-1) as { prefs: Record<string, string> }).prefs["lattice.typography"];
   expect(JSON.parse(saved ?? "null") as unknown).toEqual({ theme: "sepia", font: "sans", size: 19, lineHeight: "wide", width: "wide" });
 
+  await pop.getByRole("group", { name: "本文の幅" }).getByRole("button", { name: "最大" }).click();
+  await expect.poll(async () => (await looks()).width).toBe("100%");
+  const savedFull = ((await callsOf(app, "set_ui_prefs")).at(-1) as { prefs: Record<string, string> }).prefs["lattice.typography"];
+  expect(JSON.parse(savedFull ?? "null") as unknown).toEqual({ theme: "sepia", font: "sans", size: 19, lineHeight: "wide", width: "full" });
+
   await app.reload();
   await openSnapshot(app);
-  await expect.poll(looks, "the next start reads them back").toEqual(set);
+  await expect.poll(looks, "the next start reads them back").toEqual({ ...set, width: "100%" });
 
   await app.emulateMedia({ colorScheme: "light" });
   await app.locator(".docbar").getByRole("button", { name: "文字と配色" }).click();
@@ -50,6 +55,52 @@ test("Aa sets the theme, typeface, size, line spacing and width of the Reader, a
   await expect.poll(async () => (await looks()).theme, "system theme follows OS dark live").toBe("dark");
   await app.emulateMedia({ colorScheme: "light" });
   await expect.poll(async () => (await looks()).theme, "system theme follows OS light live").toBe("paper");
+});
+
+test("本文の幅 widens the Reader across narrow, normal, wide and full, including beside stickies", async ({ app }) => {
+  await app.setViewportSize({ width: 1800, height: 900 });
+  await openSnapshot(app);
+  const readerWidth = () => app.locator(".reader").evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  await expect.poll(readerWidth).toBe(840);
+
+  await app.locator(".docbar").getByRole("button", { name: "文字と配色" }).click();
+  const group = app.getByRole("dialog", { name: "文字と配色" }).getByRole("group", { name: "本文の幅" });
+  await group.getByRole("button", { name: "狭め" }).click();
+  await expect.poll(readerWidth).toBe(680);
+  await group.getByRole("button", { name: "広め" }).click();
+  await expect.poll(readerWidth).toBe(1080);
+  await group.getByRole("button", { name: "最大" }).click();
+  await expect.poll(async () => (await readerWidth()) > 1200).toBe(true);
+
+  await app.keyboard.press("Escape");
+  await invoke(app, "sticky_ask", {
+    articleId: SNAPSHOT_ID,
+    blockId: SNAPSHOT_ID * 100 + 3,
+    parent: null,
+    origin: "text",
+    kind: "term",
+    quote: "MVCC",
+    question: "",
+  });
+  await expect(app.locator(".stickies[data-beside]")).toHaveCount(1);
+  const layout = () =>
+    app.evaluate(() => {
+      const r = document.querySelector(".reader")!.getBoundingClientRect();
+      const s = document.querySelector(".stickies[data-beside] > .sticky")!.getBoundingClientRect();
+      return { readerW: Math.round(r.width), readerRight: Math.round(r.right), stickyLeft: Math.round(s.left) };
+    });
+  await expect.poll(async () => (await layout()).readerW > 1060).toBe(true);
+  const fullBeside = await layout();
+  expect(fullBeside.stickyLeft, "sticky stays right of full-width text").toBeGreaterThanOrEqual(fullBeside.readerRight - 1);
+
+  await app.locator(".docbar").getByRole("button", { name: "文字と配色" }).click();
+  const group2 = app.getByRole("dialog", { name: "文字と配色" }).getByRole("group", { name: "本文の幅" });
+  await group2.getByRole("button", { name: "広め" }).click();
+  await expect.poll(async () => (await layout()).readerW).toBe(1060);
+  await group2.getByRole("button", { name: "標準" }).click();
+  await expect.poll(async () => (await layout()).readerW).toBe(820);
+  await group2.getByRole("button", { name: "狭め" }).click();
+  await expect.poll(async () => (await layout()).readerW).toBe(660);
 });
 
 test("the side panel's tabs: メモ, 要約･目次 with the article's headings, and 情報; the Reader keeps its stickies beside the text", async ({ app }) => {

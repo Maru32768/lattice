@@ -5,6 +5,8 @@ import { THEMES, setDocumentTheme, type Theme, type ResolvedTheme } from "../lib
 export { THEMES, type Theme, type ResolvedTheme };
 export const STEPS = ["narrow", "normal", "wide"] as const;
 export type Step = (typeof STEPS)[number];
+export const WIDTH_STEPS = ["narrow", "normal", "wide", "full"] as const;
+export type WidthStep = (typeof WIDTH_STEPS)[number];
 
 /** How the Reader's text looks, and the app's colors (`system` follows the OS between paper and dark). */
 export interface Typography {
@@ -12,14 +14,20 @@ export interface Typography {
   font: "serif" | "sans";
   size: number;
   lineHeight: Step;
-  width: Step;
+  width: WidthStep;
 }
 
 export const MIN_SIZE = 14;
 export const MAX_SIZE = 22;
 export const DEFAULT: Typography = { theme: "system", font: "serif", size: 17, lineHeight: "normal", width: "normal" };
 const LINE_HEIGHTS: Record<Step, string> = { narrow: "1.55", normal: "1.78", wide: "2.0" };
-const WIDTHS: Record<Step, string> = { narrow: "580px", normal: "680px", wide: "820px" };
+// `.reader` uses border-box with 48px horizontal padding (28px right beside stickies), so track is 20px narrower than prose.
+const WIDTHS: Record<WidthStep, { prose: string; track: string }> = {
+  narrow: { prose: "680px", track: "660px" },
+  normal: { prose: "840px", track: "820px" },
+  wide: { prose: "1080px", track: "1060px" },
+  full: { prose: "100%", track: "1fr" },
+};
 
 const KEY = "lattice.typography";
 
@@ -39,7 +47,7 @@ export function parseTypography(raw: string | null): Typography {
     font: pick(["serif", "sans"] as const, v.font, DEFAULT.font),
     size,
     lineHeight: pick(STEPS, v.lineHeight, DEFAULT.lineHeight),
-    width: pick(STEPS, v.width, DEFAULT.width),
+    width: pick(WIDTH_STEPS, v.width, DEFAULT.width),
   };
 }
 
@@ -50,7 +58,9 @@ function apply(t: Typography) {
   root.style.setProperty("--prose-font", t.font === "sans" ? "var(--sans)" : "var(--serif)");
   root.style.setProperty("--prose-size", `${t.size}px`);
   root.style.setProperty("--prose-lh", LINE_HEIGHTS[t.lineHeight]);
-  root.style.setProperty("--prose-w", WIDTHS[t.width]);
+  const { prose, track } = WIDTHS[t.width];
+  root.style.setProperty("--prose-w", prose);
+  root.style.setProperty("--prose-track", track);
 }
 
 const load = () => parseTypography(readPref(KEY));

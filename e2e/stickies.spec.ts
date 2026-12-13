@@ -1690,7 +1690,7 @@ test("in a narrow pane stickies that come all at once leave the text at the top 
 });
 
 test("the cards are under their block in a narrow pane, and beside it in a wider one", async ({ shell }) => {
-  await shell.setViewportSize({ width: 1500, height: 900 });
+  await shell.setViewportSize({ width: 1800, height: 900 });
   await startLong(shell);
   const plain = await boxOf(shell.locator(paraBlock(10)));
   await askElsewhere(shell, LONG_ID, paraId(0), "one");
@@ -1709,12 +1709,12 @@ test("the cards are under their block in a narrow pane, and beside it in a wider
   expect(await roomless()).toBe(true);
   // The pane keeps what the sidebar and the list leave.
   const pane = await doc(shell).evaluate((el) => el.clientWidth);
-  await shell.setViewportSize({ width: 1500 - pane + 720, height: 900 });
+  await shell.setViewportSize({ width: 1800 - pane + 720, height: 900 });
   expect(await doc(shell).evaluate((el) => el.clientWidth)).toBe(720);
   await expect.poll(beside).toBe(true);
   const text = await boxOf(shell.locator(".reader .blocks"));
   expect(text.width, "the text gives up width").toBeGreaterThan(240);
-  await shell.setViewportSize({ width: 1500 - pane + 719, height: 900 });
+  await shell.setViewportSize({ width: 1800 - pane + 719, height: 900 });
   await expect.poll(under).toBe(true);
 
   // Asked here it is under those before too.
@@ -1736,7 +1736,7 @@ test("the cards are under their block in a narrow pane, and beside it in a wider
   await expect.poll(async () => (await next()) - before).toBeGreaterThan(100);
   expect(await callsOf(shell, "log_ui_error"), "in the app's log").toEqual([]);
   await shell.keyboard.press("Escape");
-  await shell.setViewportSize({ width: 1500, height: 900 });
+  await shell.setViewportSize({ width: 1800, height: 900 });
   await expect.poll(beside).toBe(true);
   await doc(shell).evaluate((el) => el.scrollTo(0, 0));
   await expect.poll(roomless).toBe(true);

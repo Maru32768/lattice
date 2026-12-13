@@ -778,6 +778,7 @@ export const en = {
   "typography.narrow": "Narrow",
   "typography.normal": "Normal",
   "typography.wide": "Wide",
+  "typography.full": "Full",
   "stickies.title": "Stickies",
   "stickies.question": "Ask",
   "stickies.detail": "Explain",

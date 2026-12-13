@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Popover } from "../ui/Popover";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { useT } from "../i18n";
-import { MAX_SIZE, MIN_SIZE, STEPS, THEMES, useTypography, type Step } from "./typography";
+import { MAX_SIZE, MIN_SIZE, STEPS, THEMES, WIDTH_STEPS, useTypography, type Step, type WidthStep } from "./typography";
 
 /** One row of choices, as a segmented control. */
 function Choices<V extends string>({
@@ -32,6 +32,7 @@ export function TypographyButton() {
   const [ty, set] = useTypography();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const step = (s: Step) => t(`typography.${s}`);
+  const widthStep = (s: WidthStep) => t(`typography.${s}`);
   return (
     <>
       <button
@@ -83,7 +84,7 @@ export function TypographyButton() {
               </div>
             </div>
             <Choices label={t("typography.lineHeight")} of={STEPS} value={ty.lineHeight} name={step} onPick={(lineHeight) => set({ lineHeight })} />
-            <Choices label={t("typography.width")} of={STEPS} value={ty.width} name={step} onPick={(width) => set({ width })} />
+            <Choices label={t("typography.width")} of={WIDTH_STEPS} value={ty.width} name={widthStep} onPick={(width) => set({ width })} />
           </div>
         </Popover>
       )}

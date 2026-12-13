@@ -28,7 +28,7 @@
     /* The text and the column, centered together. The text's lines stay about as long as without the column. */
     .doc-scroll:has(> .stickies[data-beside]) {
       display: grid;
-      grid-template-columns: minmax(0, 660px) clamp(240px, 30%, 300px);
+      grid-template-columns: minmax(0, var(--prose-track, 820px)) clamp(240px, 30%, 300px);
       justify-content: center;
     }
     .doc-scroll:has(> .stickies[data-beside]) > .reader {
@@ -43,8 +43,8 @@
     overflow-anchor: none;
     position: absolute;
     top: 0;
-    left: max(48px, 50% - 292px);
-    right: max(48px, 50% - 292px);
+    left: max(48px, 50% - (var(--prose-w, 840px) - 96px) / 2);
+    right: max(48px, 50% - (var(--prose-w, 840px) - 96px) / 2);
   }
   .stickies > * {
     position: absolute;
