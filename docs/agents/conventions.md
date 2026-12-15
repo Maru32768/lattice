@@ -1,0 +1,17 @@
+# Conventions
+
+- **UI text** lives in `src/i18n/ja.ts` (key source) and `src/i18n/en.ts` (must match). A Japanese literal in UI code fails `src/i18n/literals.test.ts`.
+- **Backend errors/messages that reach the UI** are codes: `msg!("code", name = value)` in Rust, with a `be.<code>` entry in both catalogs (`src/i18n/backend.test.ts`). They travel as JSON strings through `Result<_, String>` and `last_error` columns.
+- **Untrusted content.** Article text, pages and feed data are untrusted: the UI renders them as text only, and LLM providers get no tool that reaches files, commands or the network (the CLI adapters disable tools, MCP and settings and run in an empty directory). Codex keeps a few tools its flags cannot remove (code mode's `exec`, `apply_patch`), so keep its read-only sandbox; `codex.rs` says why each is harmless and tests the installed CLI against that list.
+- **Migrations** are numbered files in `crates/lattice-core/db/migrations/`, listed in `MIGRATIONS` in `store.rs`, and append-only; `db/master.sql` is the resulting schema (regenerate with `UPDATE_MASTER_SQL=1 cargo test -p lattice-core master_sql`). A migration test finds its migration by content, not by index. Credential settings use the `secret.` prefix and are excluded from backups.
+- **React Compiler** must compile every component (`scripts/react-compiler.ts`); it silently skips constructs like try/finally, so restructure rather than suppress.
+- **Formatting:** 160-column lines in both rustfmt and Prettier; rustfmt puts every `if/else` and `let … else` block on its own lines; every TS block is braced. Workspace clippy denies `unwrap_used`, `todo`, `dbg_macro` etc. outside tests; `#[allow]` needs a `reason`.
+- **User docs come in pairs** (`README.md` / `README.ja.md`, `docs/guide.md` / `docs/guide.ja.md`, `CHANGELOG.md` / `CHANGELOG.ja.md`) that match line for line: edit the same lines in both. `scripts/doc-pairs.ts` (in `npm run lint` and CI) fails when a line's shape or the changed lines differ; `[one-language]` in a commit message skips the latter.
+- **Japanese text** (UI catalog, docs, Japanese comments, prompts and Japanese test strings that mirror them) applies to everything you write or edit:
+  - Half-width alphanumerics, and no space between Japanese and alphanumerics: `AIを使って最大100件の記事を要約する`, `Google CloudのAPI`.
+  - Half-width parentheses `()` with no space inside or outside: `残す世代数(既定30)を超えると`. Other brackets (「」, 【】) stay as they are.
+  - Keep spaces that are not between Japanese and alphanumerics: inside English names and phrases (`Google Cloud`), around separators like `·`, `/`, `›`, after a URL, and leading/trailing spaces that sit next to markup. Code spans, identifiers, paths, commands, URLs and Markdown syntax are unchanged; leave kanji numerals (`一部`, `一度`) alone.
+  - Not covered: English prose quoting a Japanese label (code comments, test titles keep English spacing: `returns the article to 未分類`), article and other external data, `Intl` output, migrations, and the dated audit records under `docs/audits/`.
+  - `src/i18n/i18n.test.ts` checks the catalog. UI labels quoted in the docs match the catalog exactly.
+- Comments explain *why* (constraints, past bugs), often citing roadmap ids like `F3`, `G51` or numbered sections of the design review (`design-review §43` is `docs/design-review/43-*.md`). A deliberate deferral is marked `// shortcut: …`.
+- The app version is shared by `package.json` and the workspace `Cargo.toml`; bump with `npm run bump -- <x.y.z>`. Releases: `docs/release.md`.
