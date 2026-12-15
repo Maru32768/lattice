@@ -42,6 +42,18 @@ export const invoke = (page: Page, cmd: string, args: object) =>
 /** The memo of article `id` as stored. */
 export const storedNote = async (page: Page, id: number) => ((await invoke(page, "get_article", { id })) as ArticleView).note;
 
+/** Clicks `save` just after another window saves the pad of desk `id` from `revision`: in one task, since the news of that save disables the button. */
+export const clickAsAnotherSavesPad = (save: Locator, id: number, body: string, revision: number) =>
+  save.evaluate(
+    async (button, args) => {
+      type Invoke = (cmd: string, args: object) => Promise<unknown>;
+      const saved = (window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } }).__TAURI_INTERNALS__.invoke("set_workbench_pad", args);
+      (button as HTMLButtonElement).click();
+      await saved;
+    },
+    { id, body, revision },
+  );
+
 /** Types `text` at the end of the memo of article `id` and, before that can be saved, another window saves `body` from `revision`. */
 export const typedAsAnotherSaves = (page: Page, id: number, text: string, body: string, revision: number) =>
   page.evaluate(

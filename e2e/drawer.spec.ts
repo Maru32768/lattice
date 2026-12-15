@@ -1,4 +1,4 @@
-import { test, expect, list, listCount, listTitle, callsOf, drawer, invoke, navItem, toRoot } from "./harness.ts";
+import { test, expect, list, listCount, listTitle, callsOf, clickAsAnotherSavesPad, drawer, invoke, navItem, toRoot } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 
 const rail = (page: import("@playwright/test").Page) => page.getByRole("navigation", { name: "アイコンレール" });
@@ -246,8 +246,7 @@ test("a pad saved elsewhere since it was opened is not saved over until the user
   await head.getByRole("button", { name: "まとめメモ" }).click();
   await pad.fill("mine");
   const id = ((await invoke(app, "list_workbenches", {})) as { id: number; is_scratch: boolean }[]).find((d) => d.is_scratch)!.id;
-  await invoke(app, "set_workbench_pad", { id, body: "theirs", revision: 1 });
-  await head.getByRole("button", { name: "保存", exact: true }).click();
+  await clickAsAnotherSavesPad(head.getByRole("button", { name: "保存", exact: true }), id, "theirs", 1);
   const banner = head.getByRole("alert");
   await expect(banner).toHaveText(/ほかの場所で保存されました/);
   await expect(pad, "what was typed stays").toHaveValue("mine");
@@ -258,8 +257,7 @@ test("a pad saved elsewhere since it was opened is not saved over until the user
   await expect(pad).toHaveValue("theirs");
   await expect(banner).toBeHidden();
   await pad.fill("mine again");
-  await invoke(app, "set_workbench_pad", { id, body: "theirs again", revision: 2 });
-  await head.getByRole("button", { name: "保存", exact: true }).click();
+  await clickAsAnotherSavesPad(head.getByRole("button", { name: "保存", exact: true }), id, "theirs again", 2);
   await head.getByRole("alert").getByRole("button", { name: "ここでの入力で上書き" }).click();
   await expect(pad).toBeHidden();
   expect((await callsOf(app, "set_workbench_pad")).at(-1)).toEqual({ id, body: "mine again", revision: 3 });

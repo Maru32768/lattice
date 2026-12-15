@@ -1,7 +1,7 @@
 // Named workbenches (design-review §43): the main window's tabs and panes are the active desk's, switched whole; a desk's
 // pad is shared by the drawer's header and its Pad tab.
 import type { Page } from "@playwright/test";
-import { test, expect, list, callsOf, invoke, navItem, openPage, toRoot } from "./harness.ts";
+import { test, expect, list, callsOf, clickAsAnotherSavesPad, invoke, navItem, openPage, toRoot } from "./harness.ts";
 import { ARTICLES } from "./fixtures.ts";
 
 const [a, b] = ARTICLES;
@@ -116,8 +116,7 @@ test("the Pad tab and the drawer's pad share the writing, the save and the choic
 
   // Saved elsewhere meanwhile: both views warn, and the choice made in one ends it in both.
   await view.getByRole("textbox", { name: "まとめメモ" }).fill("mine");
-  await invoke(app, "set_workbench_pad", { id: MVCC, body: "theirs", revision: 2 });
-  await head.getByRole("button", { name: "保存", exact: true }).click();
+  await clickAsAnotherSavesPad(head.getByRole("button", { name: "保存", exact: true }), MVCC, "theirs", 2);
   await expect(head.getByRole("alert")).toHaveText(/ほかの場所で保存されました/);
   await expect(view.getByRole("alert")).toHaveText(/ほかの場所で保存されました/);
   await expect(view.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
@@ -127,8 +126,7 @@ test("the Pad tab and the drawer's pad share the writing, the save and the choic
   await expect(head.getByRole("alert")).toBeHidden();
 
   await view.getByRole("textbox", { name: "まとめメモ" }).fill("mine again");
-  await invoke(app, "set_workbench_pad", { id: MVCC, body: "theirs again", revision: 3 });
-  await view.getByRole("button", { name: "保存", exact: true }).click();
+  await clickAsAnotherSavesPad(view.getByRole("button", { name: "保存", exact: true }), MVCC, "theirs again", 3);
   await head.getByRole("alert").getByRole("button", { name: "ここでの入力で上書き" }).click();
   await expect(view.getByRole("alert")).toBeHidden();
   expect((await callsOf(app, "set_workbench_pad")).at(-1)).toEqual({ id: MVCC, body: "mine again", revision: 4 });
