@@ -229,12 +229,13 @@ pub async fn subscribe(store: &Store, client: &HttpClient, url: &str, folder: Op
 }
 
 pub fn list(store: &Store) -> Result<Vec<FeedRow>, String> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c
         .prepare(
             "SELECT id, url, title, site_url, last_fetched_at, last_error, (SELECT count(*) FROM articles WHERE feed_id = feeds.id),
                     custom_title, icon IS NOT NULL,
-                    (SELECT count(*) FROM feed_items WHERE feed_id = feeds.id AND filter_status = 'rejected'), filter IS NOT NULL, filter_note,
+                    (SELECT count(*) FROM feed_items WHERE feed_id = feeds.id AND filter_status IN ('rejected', 'pending') AND filter_status = 'rejected'),
+                    filter IS NOT NULL, filter_note,
                     folder_id, (SELECT name FROM feed_folders WHERE id = feeds.folder_id)
              FROM feeds
              ORDER BY folder_id IS NULL, (SELECT position FROM feed_folders WHERE id = feeds.folder_id), folder_id, position, id",
@@ -302,7 +303,7 @@ fn is_svg(b: &[u8]) -> bool {
 /// The user's icon for a feed as a `data:` URL; `None` when it has none.
 pub fn icon(store: &Store, id: i64) -> Result<Option<String>, String> {
     let row: Option<(Option<String>, Option<Vec<u8>>)> =
-        store.conn().query_row("SELECT icon_mime, icon FROM feeds WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(err)?;
+        store.read_conn().query_row("SELECT icon_mime, icon FROM feeds WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(err)?;
     Ok(row.and_then(|(mime, bytes)| Some(format!("data:{};base64,{}", mime?, crate::images::base64(&bytes?)))))
 }
 

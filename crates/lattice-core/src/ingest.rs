@@ -228,16 +228,35 @@ pub const REEXTRACT_JOB: &str = "reextract";
 
 /// At startup: every web page extracted by an older `EXTRACTION_VERSION`. Returns the number of jobs queued.
 pub fn enqueue_outdated(store: &Store) -> Result<usize, String> {
-    store
-        .conn()
-        .execute(
-            "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
-             SELECT ?1, id, '{}', ?1 || ':' || id FROM articles WHERE extraction_status = 'ok' AND extraction_version < ?2
-             ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
-             WHERE status IN ('succeeded', 'failed')",
-            params![REEXTRACT_JOB, EXTRACTION_VERSION],
-        )
-        .map_err(|e| e.to_string())
+    let ids: Vec<i64> = {
+        let c = store.read_conn();
+        let mut st = c.prepare("SELECT id FROM articles WHERE extraction_status = 'ok' AND extraction_version < ?1 ORDER BY id").map_err(|e| e.to_string())?;
+        st.query_map([EXTRACTION_VERSION], |r| r.get(0)).map_err(|e| e.to_string())?.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+    };
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    // Chunk writes so an EXTRACTION_VERSION bump across tens of thousands of articles never holds the write lock for seconds.
+    let mut queued = 0usize;
+    for chunk in ids.chunks(500) {
+        let mut c = store.conn();
+        let tx = c.transaction().map_err(|e| e.to_string())?;
+        {
+            let mut ins = tx
+                .prepare_cached(
+                    "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
+                     VALUES (?1, ?2, '{}', ?1 || ':' || ?2)
+                     ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
+                     WHERE status IN ('succeeded', 'failed')",
+                )
+                .map_err(|e| e.to_string())?;
+            for &id in chunk {
+                queued += ins.execute(params![REEXTRACT_JOB, id]).map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+    Ok(queued)
 }
 
 /// The job. A page that does not read now (gone, damaged, or no longer extracting) keeps the article as it is: what it

@@ -144,7 +144,7 @@ pub fn enqueue(store: &Store) -> Result<(), String> {
 
 /// At startup: a capture that raced the job's last look is asked about now.
 pub fn enqueue_missing(store: &Store) -> Result<(), String> {
-    let any: bool = store.conn().query_row("SELECT EXISTS (SELECT 1 FROM vocab_entries WHERE state = 'pending')", [], |r| r.get(0)).map_err(err)?;
+    let any: bool = store.read_conn().query_row("SELECT EXISTS (SELECT 1 FROM vocab_entries WHERE state = 'pending')", [], |r| r.get(0)).map_err(err)?;
     if any {
         enqueue(store)
     } else {
@@ -374,7 +374,7 @@ fn sense_row(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Sense> {
 
 /// Every entry, newest first.
 pub fn list(store: &Store) -> Result<Vec<Entry>, String> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c
         .prepare(&format!(
             "SELECT e.id, {SENSE_COLS}, e.state, e.suspended, e.created_at,

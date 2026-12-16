@@ -4,10 +4,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -78,6 +78,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../db/migrations/00054_drop_legacy_classify_and_quiz.sql"),
     include_str!("../db/migrations/00055_redesign_core_models.sql"),
     include_str!("../db/migrations/00056_user_notes_index.sql"),
+    include_str!("../db/migrations/00057_startup_indexes.sql"),
 ];
 /// After this migration every article's `content_hash` is recomputed (`rehash_content`). Not after 38 or 39, whose
 /// definitions 43 replaced: a library before 43 recomputes once. The files of 38 and 39 still say they recompute;
@@ -166,7 +167,46 @@ pub const SECRET_PREFIX: &str = "secret.";
 
 pub type Result<T> = rusqlite::Result<T>;
 
+const READ_POOL_SIZE: usize = 3;
+
+struct ReadPool {
+    conns: Vec<Mutex<Connection>>,
+    next: AtomicUsize,
+}
+
+impl ReadPool {
+    fn open(path: &Path, size: usize) -> Result<Self> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let mut conns = Vec::with_capacity(size);
+        for _ in 0..size {
+            let conn = Connection::open_with_flags(path, flags)?;
+            conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA query_only=ON; PRAGMA cache_size=-8192; PRAGMA temp_store=MEMORY;")?;
+            conn.create_scalar_function("sha256_hex", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
+                Ok(sha256_hex(ctx.get::<String>(0)?))
+            })?;
+            conns.push(Mutex::new(conn));
+        }
+        Ok(Self { conns, next: AtomicUsize::new(0) })
+    }
+
+    fn acquire(&self) -> std::sync::MutexGuard<'_, Connection> {
+        let start = self.next.fetch_add(1, Ordering::Relaxed) % self.conns.len();
+        for offset in 0..self.conns.len() {
+            let idx = (start + offset) % self.conns.len();
+            match self.conns[idx].try_lock() {
+                Ok(guard) => return guard,
+                Err(std::sync::TryLockError::Poisoned(e)) => return e.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => {}
+            }
+        }
+        self.conns[start].lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 pub struct Store {
+    /// Read-only WAL connections for concurrent UI reads without blocking on background writers.
+    /// Declared before `conn` so readers close first and SQLite can checkpoint cleanly on drop.
+    readers: Option<ReadPool>,
     conn: Mutex<Connection>,
     /// Jobs claimed through this Store and not finished: the ones `heartbeat` keeps alive. Never
     /// locked while waiting for `conn`.
@@ -586,6 +626,96 @@ fn article_row(r: &rusqlite::Row) -> Result<ArticleRow> {
     })
 }
 
+/// `list_articles_sorted` avoids correlated subqueries per row by joining `feeds` and `relevance`,
+/// fetching `tags` and `groups` in bulk, and sorting in Rust. `?2` is `settings['user_profile_hash']`.
+const LIST_ARTICLE_COLS: &str = concat!(
+    "articles.id, articles.original_url, articles.canonical_url, articles.domain,
+    coalesce(articles.title, (SELECT title FROM feed_items WHERE feed_id = articles.feed_id AND normalized_url = articles.normalized_url)),
+    articles.author, articles.site_name, articles.published_at, articles.language, articles.saved_at, articles.fetch_status, articles.extraction_status,
+    articles.last_error, articles.read_status, articles.favorite,
+    articles.feed_id, coalesce(f.custom_title, f.title, f.url), articles.text_length,
+    (SELECT content_type FROM snapshots WHERE article_id = articles.id ORDER BY id DESC LIMIT 1),
+    coalesce(articles.relevance_manual, r.score), r.reason,
+    articles.relevance_manual IS NULL AND r.article_id IS NOT NULL AND NOT (r.profile_hash IS ?2 AND r.prompt_version = '",
+    crate::relevance::prompt_version!(),
+    "'),
+    f.folder_id, articles.relevance_manual IS NOT NULL, r.score, articles.translate_manual, articles.auto_title, articles.kind, articles.study_site_id"
+);
+
+fn list_article_row(r: &rusqlite::Row) -> Result<ArticleRow> {
+    let snapshot_type: Option<String> = r.get(18)?;
+    let original_url: String = r.get(1)?;
+    let extraction_status: String = r.get(11)?;
+    let text_length: Option<i64> = r.get(17)?;
+    Ok(ArticleRow {
+        id: r.get(0)?,
+        thin: extraction_status == "ok"
+            && text_length.unwrap_or(0) < THIN_TEXT_CHARS
+            && !original_url.starts_with("local:")
+            && snapshot_type.as_deref() != Some(crate::pdf::CONTENT_TYPE),
+        original_url,
+        canonical_url: r.get(2)?,
+        domain: r.get(3)?,
+        title: r.get(4)?,
+        author: r.get(5)?,
+        site_name: r.get(6)?,
+        published_at: r.get(7)?,
+        language: r.get(8)?,
+        saved_at: r.get(9)?,
+        fetch_status: r.get(10)?,
+        extraction_status,
+        last_error: r.get(12)?,
+        read_status: r.get(13)?,
+        favorite: r.get(14)?,
+        tags: Vec::new(),
+        groups: Vec::new(),
+        feed_id: r.get(15)?,
+        feed_title: r.get(16)?,
+        folder_id: r.get(22)?,
+        from_feed: snapshot_type.as_deref() == Some(FEED_CONTENT_TYPE),
+        pdf: snapshot_type.as_deref() == Some(crate::pdf::CONTENT_TYPE),
+        relevance: r.get(19)?,
+        relevance_reason: r.get(20)?,
+        relevance_stale: r.get(21)?,
+        relevance_manual: r.get(23)?,
+        relevance_ai: r.get(24)?,
+        translate_manual: r.get(25)?,
+        auto_title: r.get(26)?,
+        kind: r.get(27)?,
+        study_site_id: r.get(28)?,
+    })
+}
+
+/// ASCII case-insensitive comparison matching SQLite's `COLLATE NOCASE`.
+fn cmp_ascii_nocase(a: &str, b: &str) -> std::cmp::Ordering {
+    for (x, y) in a.bytes().zip(b.bytes()) {
+        let ord = x.to_ascii_lowercase().cmp(&y.to_ascii_lowercase());
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
+fn sort_articles(rows: &mut [ArticleRow], sort: ArticleSort) {
+    match sort {
+        ArticleSort::SavedDesc => rows.sort_unstable_by(|a, b| b.saved_at.cmp(&a.saved_at).then_with(|| b.id.cmp(&a.id))),
+        ArticleSort::SavedAsc => rows.sort_unstable_by(|a, b| a.saved_at.cmp(&b.saved_at).then_with(|| a.id.cmp(&b.id))),
+        // shortcut: published_at is whatever the page declared (usually ISO 8601); normalize at extraction if odd formats show up.
+        ArticleSort::PublishedDesc => {
+            rows.sort_unstable_by(|a, b| b.published_at.cmp(&a.published_at).then_with(|| b.saved_at.cmp(&a.saved_at)).then_with(|| b.id.cmp(&a.id)))
+        }
+        ArticleSort::RelevanceDesc => {
+            rows.sort_unstable_by(|a, b| b.relevance.cmp(&a.relevance).then_with(|| b.saved_at.cmp(&a.saved_at)).then_with(|| b.id.cmp(&a.id)))
+        }
+        ArticleSort::TitleAsc => rows.sort_unstable_by(|a, b| {
+            let ta = a.title.as_deref().unwrap_or(&a.original_url);
+            let tb = b.title.as_deref().unwrap_or(&b.original_url);
+            cmp_ascii_nocase(ta, tb).then_with(|| a.id.cmp(&b.id))
+        }),
+    }
+}
+
 /// The text translations read (`PROSE_KINDS`): no images, code or tables.
 fn prose(blocks: &[Block]) -> impl Iterator<Item = &str> {
     blocks.iter().filter(|b| PROSE_KINDS.contains(&b.kind.as_str())).map(|b| b.text.as_str())
@@ -784,7 +914,7 @@ impl Store {
     }
 
     pub(crate) fn init(mut conn: Connection) -> Result<Self> {
-        conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+        conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA cache_size=-16384; PRAGMA temp_store=MEMORY;")?;
         // The triggers that keep `user_docs` current hash its text with it, so every connection that writes needs it.
         conn.create_scalar_function("sha256_hex", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
             Ok(sha256_hex(ctx.get::<String>(0)?))
@@ -818,7 +948,15 @@ impl Store {
         }
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let data_version: i64 = conn.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        let readers = conn.path().filter(|p| !p.is_empty() && *p != ":memory:").and_then(|p| match ReadPool::open(Path::new(p), READ_POOL_SIZE) {
+            Ok(pool) => Some(pool),
+            Err(e) => {
+                log::warn!("opening read-only SQLite pool for {p}: {e}");
+                None
+            }
+        });
         Ok(Self {
+            readers,
             conn: Mutex::new(conn),
             running: Mutex::default(),
             pdf_regions: Mutex::default(),
@@ -860,12 +998,19 @@ impl Store {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub(crate) fn read_conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        match &self.readers {
+            Some(pool) => pool.acquire(),
+            None => self.conn(),
+        }
+    }
+
     fn running(&self) -> std::sync::MutexGuard<'_, HashSet<i64>> {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn summary_source(&self, article_id: i64) -> Result<Option<SummarySource>> {
-        let c = self.conn();
+        let c = self.read_conn();
         let Some((title, content_hash)) = c
             .query_row("SELECT coalesce(title, original_url), content_hash FROM articles WHERE id = ?1 AND extraction_status = 'ok'", [article_id], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
@@ -900,7 +1045,7 @@ impl Store {
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
-        self.conn().query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()
+        self.read_conn().query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()
     }
 
     pub fn set_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
@@ -946,16 +1091,16 @@ impl Store {
     }
 
     pub fn article_row(&self, id: i64) -> Result<Option<ArticleRow>> {
-        self.conn().query_row(&format!("SELECT {ARTICLE_COLS} FROM articles WHERE id = ?1"), [id], article_row).optional()
+        self.read_conn().query_row(&format!("SELECT {ARTICLE_COLS} FROM articles WHERE id = ?1"), [id], article_row).optional()
     }
 
     pub fn article_url(&self, id: i64) -> Result<Option<String>> {
-        self.conn().query_row("SELECT original_url FROM articles WHERE id = ?1", [id], |r| r.get(0)).optional()
+        self.read_conn().query_row("SELECT original_url FROM articles WHERE id = ?1", [id], |r| r.get(0)).optional()
     }
 
     /// The saved article for a normalized URL (matching either its own or its canonical URL).
     pub fn find_article_by_url(&self, normalized_url: &str) -> Result<Option<i64>> {
-        self.conn()
+        self.read_conn()
             // Its own URL first: another article's canonical can name this one's URL without being a copy of it.
             .query_row(
                 "SELECT id FROM articles WHERE normalized_url = ?1 OR canonical_url = ?1 ORDER BY normalized_url = ?1 DESC, id LIMIT 1",
@@ -985,7 +1130,7 @@ impl Store {
 
     /// Whether the article still needs fetching, for a job queued before it was saved another way.
     pub fn needs_fetch(&self, id: i64) -> Result<bool> {
-        self.conn().query_row(&format!("SELECT {NEEDS_FETCH} FROM articles WHERE id = ?1"), params![id, FEED_CONTENT_TYPE], |r| r.get(0))
+        self.read_conn().query_row(&format!("SELECT {NEEDS_FETCH} FROM articles WHERE id = ?1"), params![id, FEED_CONTENT_TYPE], |r| r.get(0))
     }
 
     pub fn record_fetch_failure(&self, id: i64, error: &str) -> Result<()> {
@@ -1166,7 +1311,7 @@ impl Store {
 
     pub fn latest_snapshot(&self, article_id: i64) -> Result<Option<Snapshot>> {
         let row: Option<(String, Option<String>, String, Vec<u8>)> = self
-            .conn()
+            .read_conn()
             .query_row("SELECT final_url, content_type, encoding, body FROM snapshots WHERE article_id = ?1 ORDER BY id DESC LIMIT 1", [article_id], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
@@ -1196,7 +1341,7 @@ impl Store {
     /// Loads cached Page view regions when they match `snapshot_hash`. Returns `Ok(None)` on miss or corrupt JSON.
     pub fn load_pdf_regions(&self, article_id: i64, snapshot_hash: &str) -> Result<Option<Vec<crate::pdf::Region>>> {
         let raw: Option<String> = self
-            .conn()
+            .read_conn()
             .query_row("SELECT regions_json FROM pdf_regions WHERE article_id = ?1 AND snapshot_hash = ?2", params![article_id, snapshot_hash], |r| r.get(0))
             .optional()?;
         Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
@@ -1207,19 +1352,68 @@ impl Store {
     }
 
     pub fn list_articles_sorted(&self, filter: &ArticleFilter, sort: ArticleSort) -> Result<Vec<ArticleRow>> {
-        let order = match sort {
-            ArticleSort::SavedDesc => "saved_at DESC, id DESC",
-            ArticleSort::SavedAsc => "saved_at, id",
-            // shortcut: published_at is whatever the page declared (usually ISO 8601); normalize at extraction if odd formats show up.
-            ArticleSort::PublishedDesc => "published_at DESC, saved_at DESC, id DESC", // NULLs sort last when descending
-            ArticleSort::RelevanceDesc => concat!(crate::relevance::score_sql!(), " DESC NULLS LAST, saved_at DESC, id DESC"),
-            ArticleSort::TitleAsc => "coalesce(shown_title, original_url) COLLATE NOCASE, id",
-        };
         let (cond, arg) = filter_cond(filter);
-        let c = self.conn();
-        let mut st = c.prepare(&format!("SELECT {ARTICLE_COLS} FROM articles WHERE {cond} ORDER BY {order}"))?;
-        let rows = st.query_map(rusqlite::params_from_iter(arg), article_row)?;
-        rows.collect()
+        let arg = arg.unwrap_or(rusqlite::types::Value::Null);
+        let mut rows: Vec<ArticleRow> = {
+            let c = self.read_conn();
+            let profile_hash: Option<String> = c.query_row("SELECT value FROM settings WHERE key = 'user_profile_hash'", [], |r| r.get(0)).optional()?;
+            let mut st = c.prepare(&format!(
+                "SELECT {LIST_ARTICLE_COLS} FROM articles
+                 LEFT JOIN feeds f ON f.id = articles.feed_id
+                 LEFT JOIN relevance r ON r.article_id = articles.id
+                 WHERE {cond}"
+            ))?;
+            let mut rows: Vec<ArticleRow> = st.query_map(params![arg, profile_hash], list_article_row)?.collect::<Result<_>>()?;
+            if rows.is_empty() {
+                return Ok(rows);
+            }
+            let by_id: HashMap<i64, usize> = rows.iter().enumerate().map(|(i, a)| (a.id, i)).collect();
+            if rows.len() <= 64 {
+                let ids_json = json(&rows.iter().map(|a| a.id).collect::<Vec<_>>());
+                let mut st = c.prepare_cached(
+                    "SELECT x.article_id, t.name FROM article_tags x JOIN tags t ON t.id = x.tag_id
+                     WHERE x.article_id IN (SELECT value FROM json_each(?1)) ORDER BY t.name",
+                )?;
+                let mut tag_rows = st.query([&ids_json])?;
+                while let Some(r) = tag_rows.next()? {
+                    if let Some(&idx) = by_id.get(&r.get::<_, i64>(0)?) {
+                        rows[idx].tags.push(r.get(1)?);
+                    }
+                }
+                let mut st = c.prepare_cached(
+                    "SELECT x.article_id, x.workbench_id FROM workbench_articles x
+                     JOIN workbenches w ON w.id = x.workbench_id AND NOT w.is_scratch
+                     WHERE x.article_id IN (SELECT value FROM json_each(?1)) ORDER BY x.workbench_id",
+                )?;
+                let mut wb_rows = st.query([&ids_json])?;
+                while let Some(r) = wb_rows.next()? {
+                    if let Some(&idx) = by_id.get(&r.get::<_, i64>(0)?) {
+                        rows[idx].groups.push(r.get(1)?);
+                    }
+                }
+            } else {
+                let mut st = c.prepare_cached("SELECT x.article_id, t.name FROM article_tags x JOIN tags t ON t.id = x.tag_id ORDER BY t.name")?;
+                let mut tag_rows = st.query([])?;
+                while let Some(r) = tag_rows.next()? {
+                    if let Some(&idx) = by_id.get(&r.get::<_, i64>(0)?) {
+                        rows[idx].tags.push(r.get(1)?);
+                    }
+                }
+                let mut st = c.prepare_cached(
+                    "SELECT x.article_id, x.workbench_id FROM workbench_articles x
+                     JOIN workbenches w ON w.id = x.workbench_id AND NOT w.is_scratch ORDER BY x.workbench_id",
+                )?;
+                let mut wb_rows = st.query([])?;
+                while let Some(r) = wb_rows.next()? {
+                    if let Some(&idx) = by_id.get(&r.get::<_, i64>(0)?) {
+                        rows[idx].groups.push(r.get(1)?);
+                    }
+                }
+            }
+            rows
+        };
+        sort_articles(&mut rows, sort);
+        Ok(rows)
     }
 
     /// Ids of the articles in `filter`, as a search/chat restriction: `None` for `All`, so
@@ -1229,7 +1423,7 @@ impl Store {
             return Ok(None);
         }
         let (cond, arg) = filter_cond(filter);
-        let c = self.conn();
+        let c = self.read_conn();
         let mut st = c.prepare(&format!("SELECT id FROM articles WHERE {cond}"))?;
         let ids = st.query_map(rusqlite::params_from_iter(arg), |r| r.get(0))?.collect::<Result<_>>()?;
         Ok(Some(ids))
@@ -1314,19 +1508,19 @@ impl Store {
     }
 
     pub fn list_tags(&self) -> Result<Vec<TagCount>> {
-        let c = self.conn();
+        let c = self.read_conn();
         let mut st = c.prepare("SELECT t.name, count(*) FROM tags t JOIN article_tags x ON x.tag_id = t.id GROUP BY t.id ORDER BY t.name COLLATE NOCASE")?;
         st.query_map([], |r| Ok(TagCount { name: r.get(0)?, count: r.get(1)? }))?.collect()
     }
 
     /// Whether the article is Japanese (`segments::is_japanese`), from its declared language or its opening prose.
     pub fn article_is_japanese(&self, id: i64) -> Result<bool> {
-        article_is_japanese(&self.conn(), id)
+        article_is_japanese(&self.read_conn(), id)
     }
 
     /// `target_language` is a `Target::key`.
     pub fn get_article(&self, id: i64, target_language: &str) -> Result<Option<ArticleView>> {
-        let c = self.conn();
+        let c = self.read_conn();
         let Some(article) = c.query_row(&format!("SELECT {ARTICLE_COLS} FROM articles WHERE id = ?1"), [id], article_row).optional()? else {
             return Ok(None);
         };
@@ -1410,7 +1604,7 @@ impl Store {
 
     /// Blocks of `kinds` of an article lacking a current translation in `target_language`.
     pub fn untranslated_blocks(&self, article_id: i64, target_language: &str, kinds: &[&str]) -> Result<Vec<PendingBlock>> {
-        let c = self.conn();
+        let c = self.read_conn();
         let mut st = c.prepare(&format!("SELECT b.id, b.kind, b.text, b.text_hash, b.inlines FROM blocks b WHERE {UNTRANSLATED} ORDER BY b.ordinal"))?;
         let rows = st.query_map(params![article_id, target_language, json(&kinds)], |r| {
             Ok(PendingBlock { id: r.get(0)?, kind: r.get(1)?, text: r.get(2)?, text_hash: r.get(3)?, inlines: opt_json_col(r, 4)? })
@@ -1420,7 +1614,7 @@ impl Store {
 
     /// The texts of [`untranslated_blocks`](Self::untranslated_blocks), for counting what is left.
     pub fn untranslated_texts(&self, article_id: i64, target_language: &str, kinds: &[&str]) -> Result<Vec<String>> {
-        let c = self.conn();
+        let c = self.read_conn();
         let mut st = c.prepare(&format!("SELECT b.text FROM blocks b WHERE {UNTRANSLATED}"))?;
         let rows = st.query_map(params![article_id, target_language, json(&kinds)], |r| r.get(0))?;
         rows.collect()
@@ -1428,7 +1622,7 @@ impl Store {
 
     /// Jobs of `job_type` queued or running, not waiting to retry after an error, oldest first.
     pub fn active_jobs(&self, job_type: &str) -> Result<Vec<JobRow>> {
-        let c = self.conn();
+        let c = self.read_conn();
         let mut st = c.prepare(&format!(
             "SELECT {JOB_COLS} FROM processing_jobs
              WHERE type = ?1 AND (status = 'running' OR (status = 'pending' AND last_error IS NULL)) ORDER BY id"
@@ -1438,7 +1632,7 @@ impl Store {
 
     /// How many of the article's blocks of `kinds` have a translation into `target_language`.
     pub fn translated_count(&self, article_id: i64, target_language: &str, kinds: &[&str]) -> Result<usize> {
-        self.conn()
+        self.read_conn()
             .query_row(
                 "SELECT count(*) FROM blocks b WHERE b.article_id = ?1 AND b.kind IN (SELECT value FROM json_each(?3)) AND EXISTS (
                  SELECT 1 FROM segment_translations st WHERE st.source_hash = b.text_hash AND st.target_language = ?2)",
@@ -1468,7 +1662,7 @@ impl Store {
 
     /// Newest cached reading units per source hash.
     pub fn cached_segments(&self, hashes: &[String], target_language: &str) -> Result<HashMap<String, Vec<Unit>>> {
-        let c = self.conn();
+        let c = self.read_conn();
         let mut st = c.prepare(
             "SELECT source_hash, units FROM segment_translations
              WHERE source_hash IN (SELECT value FROM json_each(?1)) AND target_language = ?2 ORDER BY id",
@@ -1483,7 +1677,7 @@ impl Store {
 
     /// The article's translated blocks: each one's text and its newest units.
     pub fn translated_blocks(&self, article_id: i64, target_language: &str) -> Result<Vec<(String, Vec<Unit>)>> {
-        let c = self.conn();
+        let c = self.read_conn();
         let mut st = c.prepare(
             "SELECT b.text, st.units FROM blocks b
              JOIN segment_translations st ON st.id = (SELECT id FROM segment_translations
@@ -1576,7 +1770,7 @@ impl Store {
     }
 
     pub fn job_exists(&self, id: i64) -> Result<bool> {
-        self.conn().query_row("SELECT EXISTS (SELECT 1 FROM processing_jobs WHERE id = ?1)", [id], |r| r.get(0))
+        self.read_conn().query_row("SELECT EXISTS (SELECT 1 FROM processing_jobs WHERE id = ?1)", [id], |r| r.get(0))
     }
 
     /// Marks the jobs this Store is running as alive, so other processes leave them running.
@@ -1699,7 +1893,7 @@ impl Store {
 
     /// Blocks of `kinds` lacking a current embedding for `model`, with their section heading.
     pub fn unembedded_blocks(&self, article_id: i64, model: &str, kinds: &[&str]) -> Result<Vec<EmbedSource>> {
-        let c = self.conn();
+        let c = self.read_conn();
         let mut st = c.prepare(
             "SELECT b.id, b.text_hash, b.text, h.text FROM blocks b LEFT JOIN blocks h ON h.id = b.heading_id
              WHERE b.article_id = ?1 AND b.kind IN (SELECT value FROM json_each(?3)) AND NOT EXISTS (
@@ -1726,7 +1920,7 @@ impl Store {
     }
 
     /// Enqueues an embed job for every extracted article that has blocks missing a current
-    /// embedding for `model`. Cheap to call at startup; covers model switches and backfill.
+    /// embedding for `model`. Covers model switches and backfill.
     pub fn enqueue_missing_embeddings(&self, job_type: &str, model: &str, kinds: &[&str]) -> Result<usize> {
         self.conn().execute(
             "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
@@ -1741,6 +1935,101 @@ impl Store {
         )
     }
 
+    /// Startup backfill of missing embeddings in chunks on the read connection, remembering the
+    /// highest `blocks.id` checked for `model` so subsequent starts scan only newly added blocks
+    /// instead of re-reading every embedding vector in the library. Resets automatically when `model`
+    /// changes and stops cleanly between chunks when `should_stop` returns true.
+    pub fn enqueue_missing_embeddings_incremental(&self, job_type: &str, model: &str, kinds: &[&str], should_stop: impl Fn() -> bool) -> Result<usize> {
+        const MODEL_KEY: &str = "embed.backfilled_model";
+        const BLOCK_KEY: &str = "embed.backfilled_block_id";
+        const CHUNK: i64 = 2000;
+
+        let saved_model = self.setting(MODEL_KEY)?;
+        let saved_block = self.setting(BLOCK_KEY)?.and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+        let max_block_id: i64 = self.read_conn().query_row("SELECT coalesce(max(id), 0) FROM blocks", [], |r| r.get(0))?;
+        let mut after = if saved_model.as_deref() == Some(model) {
+            saved_block
+        } else {
+            0
+        };
+        if saved_model.as_deref() == Some(model) && after >= max_block_id {
+            if saved_block > max_block_id {
+                self.set_setting(BLOCK_KEY, Some(&max_block_id.to_string()))?;
+            }
+            return Ok(0);
+        }
+
+        let kinds_json = json(&kinds);
+        let mut total_enqueued = 0usize;
+        let mut chunks_since_checkpoint = 0usize;
+        let save_watermark = |block_id: i64| -> Result<()> {
+            let mut c = self.conn();
+            let tx = c.transaction()?;
+            tx.execute("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2", params![MODEL_KEY, model])?;
+            tx.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2",
+                params![BLOCK_KEY, block_id.to_string()],
+            )?;
+            tx.commit()
+        };
+
+        while after < max_block_id {
+            if should_stop() {
+                if chunks_since_checkpoint > 0 {
+                    save_watermark(after)?;
+                }
+                return Ok(total_enqueued);
+            }
+            let (chunk_end, missing): (Option<i64>, Vec<i64>) = {
+                let c = self.read_conn();
+                let end: Option<i64> = c
+                    .prepare_cached("SELECT max(id) FROM (SELECT id FROM blocks WHERE id > ?1 AND id <= ?2 ORDER BY id LIMIT ?3)")?
+                    .query_row(params![after, max_block_id, CHUNK], |r| r.get(0))?;
+                let Some(end) = end else {
+                    break;
+                };
+                let mut st = c.prepare_cached(
+                    "SELECT DISTINCT b.article_id FROM blocks b
+                     JOIN articles a ON a.id = b.article_id
+                     WHERE b.id > ?1 AND b.id <= ?2
+                       AND a.extraction_status = 'ok'
+                       AND b.kind IN (SELECT value FROM json_each(?4))
+                       AND NOT EXISTS (
+                           SELECT 1 FROM embeddings e
+                           WHERE e.block_id = b.id AND e.model = ?3 AND e.source_hash = b.text_hash)",
+                )?;
+                let ids = st.query_map(params![after, end, model, &kinds_json], |r| r.get(0))?.collect::<Result<Vec<i64>>>()?;
+                (Some(end), ids)
+            };
+            let Some(chunk_end) = chunk_end else {
+                break;
+            };
+            if !missing.is_empty() {
+                let mut c = self.conn();
+                let tx = c.transaction()?;
+                let mut ins = tx.prepare_cached(
+                    "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
+                     VALUES (?1, ?2, json_object('model', ?3), ?1 || ':' || ?2 || ':' || ?3)
+                     ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
+                     WHERE status = 'succeeded'",
+                )?;
+                for article_id in missing {
+                    total_enqueued += ins.execute(params![job_type, article_id, model])?;
+                }
+                drop(ins);
+                tx.commit()?;
+            }
+            after = chunk_end;
+            chunks_since_checkpoint += 1;
+            if chunks_since_checkpoint >= 10 {
+                save_watermark(after)?;
+                chunks_since_checkpoint = 0;
+            }
+        }
+        save_watermark(max_block_id)?;
+        Ok(total_enqueued)
+    }
+
     /// Calls `f` for every stored vector of `model`, only for blocks of `articles` when given.
     /// shortcut: brute-force scan, fine to ~10^5-10^6 blocks; move to sqlite-vec or an ANN index beyond that.
     pub fn scan_embeddings(&self, model: &str, articles: Option<&[i64]>, mut f: impl FnMut(i64, &[f32])) -> Result<()> {
@@ -1751,7 +2040,7 @@ impl Store {
         let (mut after, mut buf) = (0i64, Vec::new());
         loop {
             let chunk: Vec<(i64, i64, Vec<u8>)> = {
-                let c = self.conn();
+                let c = self.read_conn();
                 let row = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
                 match &ids {
                     None => c
@@ -1807,7 +2096,7 @@ impl Store {
             w1 = branch("blocks_fts"),
             w2 = branch("translations_fts"),
         );
-        let c = self.conn();
+        let c = self.read_conn();
         let mut st = c.prepare(&sql)?;
         st.query_map(rusqlite::params_from_iter(args), |r| r.get(0))?.collect()
     }
@@ -1815,7 +2104,7 @@ impl Store {
     /// Display data for search hits, in the order of `block_ids`. Each hit's translation is in its
     /// article's target language (`settings` adapted per article).
     pub fn hit_details(&self, block_ids: &[i64], settings: &Target) -> Result<Vec<HitDetail>> {
-        let c = self.conn();
+        let c = self.read_conn();
         let mut st = c.prepare(
             "SELECT b.id, b.article_id, coalesce(a.title, a.original_url), h.text, b.text, b.text_hash, b.ordinal
              FROM blocks b JOIN articles a ON a.id = b.article_id LEFT JOIN blocks h ON h.id = b.heading_id
@@ -3105,5 +3394,167 @@ mod tests {
         s.copy_to(&moved).unwrap();
         assert_eq!(Store::open(&moved).unwrap().setting("secret.openai_api_key").unwrap().as_deref(), Some("sk-test"), "moving keeps secrets");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn read_pool_serves_reads_while_write_lock_is_held() {
+        let dir = std::env::temp_dir().join(format!("lattice-readpool-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = std::sync::Arc::new(Store::open(&dir.join("test.db")).unwrap());
+        store.upsert_pending("https://a.dev/1", "https://a.dev/1", "a.dev").unwrap();
+
+        let mut writer = store.conn();
+        let tx = writer.transaction().unwrap();
+        tx.execute("INSERT INTO settings (key, value) VALUES ('in_flight', '1')", []).unwrap();
+
+        let reader = store.clone();
+        let read_result = std::thread::spawn(move || reader.list_articles(&ArticleFilter::All).unwrap().len()).join().unwrap();
+        assert_eq!(read_result, 1, "read pool does not block behind an open write transaction");
+
+        tx.commit().unwrap();
+        drop(writer);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn list_articles_sorted_covers_both_bulk_paths_relevance_and_sorts() {
+        let s = Store::open_in_memory().unwrap();
+        s.set_setting("user_profile_hash", Some("hash-now")).unwrap();
+        s.exec_for_test("INSERT INTO feeds (id, url, title, custom_title) VALUES (1, 'https://f.dev/rss', 'Orig', 'Custom')");
+        let wb = crate::workbenches::create(&s, "Topics").unwrap();
+        let scratch = crate::workbenches::scratch(&s).unwrap().id;
+
+        // 70 articles to exercise the >64 full-scan bulk tag/workbench path as well as filtered <=64 paths.
+        for i in 1..=70 {
+            let u = format!("https://a.dev/{i:03}");
+            let (id, _) = s.upsert_pending(&u, &u, "a.dev").unwrap();
+            if i == 1 {
+                s.exec_for_test(&format!(
+                    "UPDATE articles SET title = 'beta', feed_id = 1, published_at = '2024-02-01' WHERE id = {id};
+                     INSERT INTO snapshots (article_id, final_url, http_status, content_type, encoding, body)
+                         VALUES ({id}, '{u}', 200, 'text/html', 'identity', X'00');
+                     INSERT INTO snapshots (article_id, final_url, http_status, content_type, encoding, body)
+                         VALUES ({id}, '{u}', 200, 'application/pdf', 'identity', X'00');
+                     INSERT INTO relevance (article_id, score, reason, profile_hash, provider, prompt_version)
+                         VALUES ({id}, 3, 'ok', 'hash-old', 'p', '{}');",
+                    crate::relevance::PROMPT_VERSION
+                ));
+                s.add_tag(id, "zeta").unwrap();
+                s.add_tag(id, "alpha").unwrap();
+                crate::workbenches::add(&s, wb, &[id]).unwrap();
+                crate::workbenches::add(&s, scratch, &[id]).unwrap();
+            } else if i == 2 {
+                s.exec_for_test(&format!(
+                    "UPDATE articles SET title = 'Alpha', relevance_manual = 5, published_at = '2024-03-01' WHERE id = {id};
+                     INSERT INTO relevance (article_id, score, reason, profile_hash, provider, prompt_version)
+                         VALUES ({id}, 2, 'ok', 'hash-old', 'p', '{}');",
+                    crate::relevance::PROMPT_VERSION
+                ));
+            } else if i == 3 {
+                s.exec_for_test(&format!(
+                    "INSERT INTO relevance (article_id, score, reason, profile_hash, provider, prompt_version)
+                         VALUES ({id}, 4, 'ok', 'hash-now', 'p', '{}');",
+                    crate::relevance::PROMPT_VERSION
+                ));
+            }
+        }
+
+        let all = s.list_articles_sorted(&ArticleFilter::Everything, ArticleSort::SavedDesc).unwrap();
+        assert_eq!(all.len(), 70);
+        let a1 = all.iter().find(|a| a.id == 1).unwrap();
+        assert_eq!(a1.tags, ["alpha", "zeta"]);
+        assert_eq!(a1.groups, [wb], "scratch desk is excluded from groups");
+        assert_eq!(a1.feed_title.as_deref(), Some("Custom"));
+        assert!(a1.pdf, "uses newest snapshot");
+        assert_eq!((a1.relevance, a1.relevance_stale), (Some(3), true));
+
+        let a2 = all.iter().find(|a| a.id == 2).unwrap();
+        assert_eq!((a2.relevance, a2.relevance_manual, a2.relevance_stale), (Some(5), true, false));
+        let a3 = all.iter().find(|a| a.id == 3).unwrap();
+        assert_eq!((a3.relevance, a3.relevance_stale), (Some(4), false));
+        let a4 = all.iter().find(|a| a.id == 4).unwrap();
+        assert_eq!((a4.relevance, a4.relevance_stale), (None, false), "unscored article is not stale");
+
+        // Filtered <=64 path gives the exact same tags and groups.
+        let one = s.list_articles_sorted(&ArticleFilter::Feed { id: Some(1) }, ArticleSort::SavedDesc).unwrap();
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].tags, ["alpha", "zeta"]);
+        assert_eq!(one[0].groups, [wb]);
+
+        let by_rel = s.list_articles_sorted(&ArticleFilter::Everything, ArticleSort::RelevanceDesc).unwrap();
+        assert_eq!(by_rel[0].id, 2);
+        assert_eq!(by_rel[1].id, 3);
+        assert_eq!(by_rel[2].id, 1);
+
+        let by_pub = s.list_articles_sorted(&ArticleFilter::Everything, ArticleSort::PublishedDesc).unwrap();
+        assert_eq!(by_pub[0].id, 2);
+        assert_eq!(by_pub[1].id, 1);
+
+        let by_title = s.list_articles_sorted(&ArticleFilter::Everything, ArticleSort::TitleAsc).unwrap();
+        assert_eq!(by_title[0].id, 2, "Alpha precedes beta case-insensitively");
+        assert_eq!(by_title[1].id, 1);
+    }
+
+    #[test]
+    fn enqueue_missing_embeddings_incremental_tracks_watermark_model_and_stop() {
+        let s = Store::open_in_memory().unwrap();
+        let save = |url: &str, text: &str| {
+            let (id, _) = s.upsert_pending(url, url, "a.dev").unwrap();
+            let f = Fetched { final_url: url.into(), status: 200, content_type: None, html: "<p>x</p>".into() };
+            let b = Block { kind: crate::ir::BlockKind::Paragraph, text: text.into(), inlines: vec![], attrs: Default::default() };
+            s.save_fetched(id, Some(&f), Ok(ArticleIr { meta: Default::default(), blocks: vec![b] }), None).unwrap();
+            id
+        };
+        let a1 = save("https://a.dev/1", "first paragraph");
+        let a2 = save("https://a.dev/2", "second paragraph");
+
+        // Early stop on first call leaves watermark unset so a resumed call still scans everything.
+        assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || true).unwrap(), 0);
+        assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || false).unwrap(), 2);
+        // Watermark now covers all existing blocks, so a repeat scan does nothing.
+        assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || false).unwrap(), 0);
+
+        // New article added after watermark is picked up incrementally.
+        let a3 = save("https://a.dev/3", "third paragraph");
+        assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || false).unwrap(), 1);
+        assert!(s.job_exists(3).unwrap());
+
+        // Switching embedding model resets the watermark and queues all articles for the new model.
+        assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m2", crate::ir::PROSE_KINDS, || false).unwrap(), 3);
+        assert_eq!(s.setting("embed.backfilled_model").unwrap().as_deref(), Some("m2"));
+
+        // Deleting the latest article clamps the watermark down so a reused max rowid is never skipped.
+        s.delete_article(a3).unwrap();
+        let max_id: i64 = s.read_conn().query_row("SELECT max(id) FROM blocks", [], |r| r.get(0)).unwrap();
+        assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m2", crate::ir::PROSE_KINDS, || false).unwrap(), 0);
+        assert_eq!(s.setting("embed.backfilled_block_id").unwrap().as_deref(), Some(max_id.to_string().as_str()));
+        let _ = (a1, a2);
+    }
+
+    #[test]
+    fn startup_indexes_are_used_by_query_plans() {
+        let s = Store::open_in_memory().unwrap();
+        let plan = |sql: &str| -> String {
+            let c = s.read_conn();
+            let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            st.query_map([], |r| r.get::<_, String>(3)).unwrap().map(Result::unwrap).collect::<Vec<_>>().join(" | ")
+        };
+        let snap_plan = plan("SELECT content_type FROM snapshots WHERE article_id = 1 ORDER BY id DESC LIMIT 1");
+        assert!(snap_plan.contains("COVERING INDEX snapshots_article_type"), "unexpected plan: {snap_plan}");
+
+        let img_plan = plan(
+            "SELECT DISTINCT b.article_id FROM blocks b
+             JOIN articles a ON a.id = b.article_id
+             WHERE b.kind = 'image' AND a.extraction_status = 'ok'
+               AND NOT EXISTS (SELECT 1 FROM article_images ai WHERE ai.article_id = b.article_id AND ai.src = json_extract(b.attrs, '$.src'))",
+        );
+        // SQLite labels expression-based partial indexes as `USING INDEX` (using `DeferredSeek`
+        // without reading the `blocks` table because both columns come from the index).
+        assert!(img_plan.contains("USING INDEX blocks_image_src"), "unexpected plan: {img_plan}");
+
+        let feed_plan = plan("SELECT count(*) FROM feed_items WHERE feed_id = 1 AND filter_status IN ('rejected', 'pending') AND filter_status = 'rejected'");
+        assert!(feed_plan.contains("COVERING INDEX feed_items_filter"), "unexpected plan: {feed_plan}");
     }
 }

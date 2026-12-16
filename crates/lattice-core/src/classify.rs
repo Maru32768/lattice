@@ -71,7 +71,35 @@ pub fn enqueue_missing(store: &Store) -> Result<usize, String> {
     if !auto_enabled(store)? {
         return Ok(0);
     }
-    enqueue_lacking(store, "DO NOTHING")
+    let ids: Vec<i64> = {
+        let c = store.read_conn();
+        let mut st = c
+            .prepare(&format!(
+                "SELECT id FROM articles WHERE extraction_status = 'ok' AND {UNTAGGED}
+                 AND NOT EXISTS (SELECT 1 FROM processing_jobs WHERE dedup_key = ?1 || ':' || articles.id)
+                 ORDER BY id"
+            ))
+            .map_err(err)?;
+        st.query_map([JOB_TYPE], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?
+    };
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let mut queued = 0usize;
+    for chunk in ids.chunks(500) {
+        let mut c = store.conn();
+        let tx = c.transaction().map_err(err)?;
+        {
+            let mut ins = tx
+                .prepare_cached("INSERT INTO processing_jobs (type, article_id, params, dedup_key) VALUES (?1, ?2, '{}', ?1 || ':' || ?2) ON CONFLICT(dedup_key) DO NOTHING")
+                .map_err(err)?;
+            for &id in chunk {
+                queued += ins.execute(params![JOB_TYPE, id]).map_err(err)?;
+            }
+        }
+        tx.commit().map_err(err)?;
+    }
+    Ok(queued)
 }
 
 fn enqueue_lacking(store: &Store, on_conflict: &str) -> Result<usize, String> {

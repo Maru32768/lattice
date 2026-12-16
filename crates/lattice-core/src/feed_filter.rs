@@ -324,8 +324,9 @@ pub fn enqueue(store: &Store, feed_id: i64) -> Result<(), String> {
 /// entries left pending while a run was finishing converge here).
 pub fn enqueue_pending(store: &Store) -> Result<usize, String> {
     let feeds: Vec<i64> = {
-        let c = store.conn();
-        let mut st = c.prepare("SELECT DISTINCT feed_id FROM feed_items WHERE filter_status = 'pending'").map_err(err)?;
+        let c = store.read_conn();
+        let mut st =
+            c.prepare("SELECT DISTINCT feed_id FROM feed_items WHERE filter_status IN ('rejected', 'pending') AND filter_status = 'pending'").map_err(err)?;
         st.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?
     };
     for &id in &feeds {
@@ -371,10 +372,11 @@ fn set_status(store: &Store, feed_id: i64, norm: &str, status: &str, reason: Opt
 
 /// (normalized URL, input) of entries in `status`, newest first (all feeds when `feed_id` is `None`).
 fn entries(store: &Store, feed_id: Option<i64>, status: &str, limit: i64) -> Result<Vec<(i64, String, Input)>, String> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c
         .prepare(
-            "SELECT feed_id, normalized_url, filter_input FROM feed_items WHERE filter_status = ?1 AND (?2 IS NULL OR feed_id = ?2)
+            "SELECT feed_id, normalized_url, filter_input FROM feed_items
+             WHERE filter_status IN ('rejected', 'pending') AND filter_status = ?1 AND (?2 IS NULL OR feed_id = ?2)
              ORDER BY published_at DESC, rowid DESC LIMIT ?3",
         )
         .map_err(err)?;
@@ -403,11 +405,12 @@ pub struct Rejected {
 
 /// A feed's rejected entries, newest first.
 pub fn rejected(store: &Store, feed_id: i64) -> Result<Vec<Rejected>, String> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c
         .prepare(
             "SELECT normalized_url, title, published_at, filter_input ->> 'excerpt', filter_reason FROM feed_items
-             WHERE feed_id = ?1 AND filter_status = 'rejected' ORDER BY published_at DESC, rowid DESC",
+             WHERE feed_id = ?1 AND filter_status IN ('rejected', 'pending') AND filter_status = 'rejected'
+             ORDER BY published_at DESC, rowid DESC",
         )
         .map_err(err)?;
     st.query_map([feed_id], |r| {

@@ -56,13 +56,13 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<GroupRow> {
 }
 
 pub fn list(store: &Store) -> Result<Vec<GroupRow>, String> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c.prepare(&format!("{SELECT} ORDER BY g.name COLLATE NOCASE")).map_err(err)?;
     st.query_map([], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)
 }
 
 pub fn get(store: &Store, id: i64) -> Result<GroupRow, String> {
-    store.conn().query_row(&format!("{SELECT} AND g.id = ?1"), [id], row).optional().map_err(err)?.ok_or_else(|| msg!("groups.notFound"))
+    store.read_conn().query_row(&format!("{SELECT} AND g.id = ?1"), [id], row).optional().map_err(err)?.ok_or_else(|| msg!("groups.notFound"))
 }
 
 pub fn create(store: &Store, name: &str) -> Result<i64, String> {

@@ -55,7 +55,7 @@ pub fn set_settings(store: &Store, s: ImageSettings) -> Result<(), String> {
 /// Returns whether a job was queued.
 pub fn enqueue(store: &Store, article_id: i64) -> Result<bool, String> {
     let wanted: bool = store
-        .conn()
+        .read_conn()
         .query_row(
             "SELECT EXISTS (SELECT 1 FROM blocks WHERE article_id = ?1 AND kind = 'image')
                  OR EXISTS (SELECT 1 FROM article_images WHERE article_id = ?1)",
@@ -75,19 +75,44 @@ pub fn enqueue_missing(store: &Store) -> Result<usize, String> {
     if !settings(store)?.save {
         return Ok(0);
     }
-    store
-        .conn()
-        .execute(
-            "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
-             SELECT ?1, a.id, '{}', ?1 || ':' || a.id FROM articles a
-             WHERE a.extraction_status = 'ok' AND EXISTS (
-                 SELECT 1 FROM blocks b WHERE b.article_id = a.id AND b.kind = 'image' AND NOT EXISTS (
-                     SELECT 1 FROM article_images ai WHERE ai.article_id = a.id AND ai.src = json_extract(b.attrs, '$.src')))
-             ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
-             WHERE status = 'succeeded'",
-            [JOB_TYPE],
-        )
-        .map_err(err)
+    // Read on `read_conn` using the partial covering index `blocks_image_src`, taking the write
+    // lock only when there are actually missing images to enqueue.
+    let missing: Vec<i64> = {
+        let c = store.read_conn();
+        let mut st = c
+            .prepare(
+                "SELECT DISTINCT b.article_id FROM blocks b
+                 JOIN articles a ON a.id = b.article_id
+                 WHERE b.kind = 'image' AND a.extraction_status = 'ok'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM article_images ai WHERE ai.article_id = b.article_id AND ai.src = json_extract(b.attrs, '$.src'))",
+            )
+            .map_err(err)?;
+        st.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?
+    };
+    if missing.is_empty() {
+        return Ok(0);
+    }
+    let mut queued = 0usize;
+    for chunk in missing.chunks(500) {
+        let mut c = store.conn();
+        let tx = c.transaction().map_err(err)?;
+        {
+            let mut ins = tx
+                .prepare_cached(
+                    "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
+                     VALUES (?1, ?2, '{}', ?1 || ':' || ?2)
+                     ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
+                     WHERE status = 'succeeded'",
+                )
+                .map_err(err)?;
+            for &id in chunk {
+                queued += ins.execute(params![JOB_TYPE, id]).map_err(err)?;
+            }
+        }
+        tx.commit().map_err(err)?;
+    }
+    Ok(queued)
 }
 
 /// Why an image was not stored. Transient failures (timeouts, 5xx, 429) leave no record, so
@@ -328,7 +353,7 @@ pub fn data_url(store: &Store, block_id: i64) -> Result<Option<String>, String> 
 /// The stored copy of an image block's image, with its type: `None` when there is none.
 pub fn stored(store: &Store, block_id: i64) -> Result<Option<(String, Vec<u8>)>, String> {
     store
-        .conn()
+        .read_conn()
         .query_row(
             "SELECT i.mime, i.bytes FROM blocks b
              JOIN article_images ai ON ai.article_id = b.article_id AND ai.src = json_extract(b.attrs, '$.src')

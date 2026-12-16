@@ -52,7 +52,7 @@ fn err(e: impl ToString) -> String {
 }
 
 pub fn overview(store: &Store) -> Result<JobOverview, String> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c
         .prepare(&format!(
             "SELECT type, CASE WHEN status = 'pending' AND next_run_at > {NOW} THEN 'backoff' ELSE status END, count(*)

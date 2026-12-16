@@ -100,7 +100,7 @@ pub fn lexical(store: &Store, query: &str, within: DocScope, limit: usize) -> ru
         scope(k),
         rank.replace("{t}", "user_docs_fts"),
     );
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c.prepare(&sql)?;
     let params = args.into_iter().map(Some).chain(within.params()).map(rusqlite::types::Value::from).chain([within.workbench.into()]);
     st.query_map(rusqlite::params_from_iter(params), |r| r.get(0))?.collect()
@@ -111,7 +111,7 @@ pub fn scan_embeddings(store: &Store, model: &str, within: DocScope, mut f: impl
     // shortcut: one read of every vector, fine while the user's own writing stays in the thousands; chunk it as
     // `Store::scan_embeddings` does if it grows past that.
     let rows: Vec<(i64, Option<i64>, Vec<u8>)> = {
-        let c = store.conn();
+        let c = store.read_conn();
         let mut st = c.prepare(&format!(
             "SELECT d.id, d.article_id, e.vector FROM user_doc_embeddings e JOIN user_docs d ON d.id = e.doc_id
              WHERE e.model = ?1 AND e.source_hash = d.text_hash AND {}",
@@ -131,7 +131,7 @@ pub fn scan_embeddings(store: &Store, model: &str, within: DocScope, mut f: impl
 
 /// The documents of `ids`, in that order.
 pub fn get(store: &Store, ids: &[i64]) -> rusqlite::Result<Vec<UserDoc>> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c.prepare(
         "SELECT d.id, d.kind, d.entity_id, d.article_id, coalesce(a.title, a.original_url), d.workbench_id, d.title, d.text, d.updated_at
          FROM user_docs d LEFT JOIN articles a ON a.id = d.article_id WHERE d.id IN (SELECT value FROM json_each(?1))",
@@ -168,7 +168,7 @@ pub struct Unembedded {
 }
 
 pub fn unembedded(store: &Store, model: &str, limit: usize) -> rusqlite::Result<Vec<Unembedded>> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c.prepare(
         "SELECT d.id, d.text_hash, d.text FROM user_docs d
          WHERE NOT EXISTS (SELECT 1 FROM user_doc_embeddings e WHERE e.doc_id = d.id AND e.model = ?1 AND e.source_hash = d.text_hash)

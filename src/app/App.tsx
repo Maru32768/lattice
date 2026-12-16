@@ -162,14 +162,16 @@ const OrganizeView = lazy(() => chunkOrganize().then((m) => ({ default: m.Organi
 const JobsView = lazy(() => chunkJobs().then((m) => ({ default: m.JobsView })));
 const KnowledgeView = lazy(() => chunkKnowledge().then((m) => ({ default: m.KnowledgeView })));
 // Loaded on demand, the settings tab stayed blank for a moment the first time it opened; fetch them once the
-// main window is idle so the first open is instant too.
-requestIdleCallback(() => {
-  if (IS_MAIN) {
-    for (const chunk of [chunkSettings, chunkFeeds, chunkOrganize, chunkImport, chunkJobs, chunkKnowledge]) {
-      fireAndForget(chunk());
+// main window has finished its initial render and is idle so the first open is instant without slowing startup.
+setTimeout(() => {
+  requestIdleCallback(() => {
+    if (IS_MAIN) {
+      for (const chunk of [chunkSettings, chunkFeeds, chunkOrganize, chunkImport, chunkJobs, chunkKnowledge]) {
+        fireAndForget(chunk());
+      }
     }
-  }
-});
+  });
+}, 1500);
 import { HOST, IS_MAIN, type Where } from "./host";
 import { FirstRun, PrefixHint } from "./FirstRun";
 import { KeyHelp } from "./KeyHelp";

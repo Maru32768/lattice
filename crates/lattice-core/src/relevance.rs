@@ -109,7 +109,7 @@ pub fn set_threshold(store: &Store, min: i64) -> Result<(), String> {
 
 pub fn status(store: &Store) -> Result<Status, String> {
     let (scored, stale, unscored) = store
-        .conn()
+        .read_conn()
         .query_row(
             concat!(
                 "SELECT (SELECT count(*) FROM relevance),

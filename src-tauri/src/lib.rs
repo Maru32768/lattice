@@ -14,6 +14,7 @@ mod webview_recovery;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use lattice_core::chain::{self, ChainEntry, LlmChain, ProviderKind};
 use lattice_core::changes::{ChangeEnvelope, DATA_CHANGED_EVENT, DataChange, Mutated, SyncToken};
@@ -2452,41 +2453,149 @@ fn translation_changed(store: &Store, handle: &tauri::AppHandle, job: &JobRow) {
 pub(crate) const WEBVIEW_ARGS: &str =
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,MediaEngagementBypassAutoplayPolicies --autoplay-policy=document-user-activation-required";
 
+/// Grace period after the main window appears before background workers, feed polling, and
+/// startup housekeeping start touching SQLite, so initial UI queries run uncontended.
+const STARTUP_DEFER: Duration = Duration::from_secs(2);
+
+async fn defer_startup(wake: &Notify) {
+    tokio::select! {
+        _ = wake.notified() => {}
+        _ = tokio::time::sleep(STARTUP_DEFER) => {}
+    }
+}
+
+struct StartupLibrary {
+    loc: Location,
+    store: Arc<Store>,
+    llm: LlmChain,
+    http: HttpClient,
+    skip_sites: Vec<String>,
+    study_sites: Vec<StudySiteRow>,
+    elapsed_ms: u128,
+}
+
+fn open_startup_library(loc: Location) -> Result<StartupLibrary, String> {
+    let started = Instant::now();
+    // Only a chosen folder reads the default, and detect() has found that one.
+    let (loc, store) = location::open_library(loc, &location::default_dir().unwrap_or_default())?;
+    let store = Arc::new(store);
+    let llm = LlmChain::new(chain::load(&store)?);
+    let http = HttpClient::configured(&network::settings(&store)?)?;
+    let skip_sites = translate::page_skip_sites(&store)?;
+    let study_sites = study_sites::list(&store)?;
+    Ok(StartupLibrary { loc, store, llm, http, skip_sites, study_sites, elapsed_ms: started.elapsed().as_millis() })
+}
+
+fn run_startup_housekeeping(
+    handle: &tauri::AppHandle,
+    store: &Store,
+    embed_model: &str,
+    wake_local: &Notify,
+    wake_bulk: &Notify,
+    wake_net: &[Arc<Notify>],
+    wake_llm: &[Arc<Notify>],
+) {
+    let started = Instant::now();
+    if popout::is_closing() {
+        return;
+    }
+    match store.enqueue_missing_embeddings_incremental(embed::JOB_TYPE, embed_model, PROSE_KINDS, popout::is_closing) {
+        Ok(n) if n > 0 => wake_local.notify_one(),
+        Ok(_) => {}
+        Err(e) => log::warn!("startup housekeeping (embeddings): {e}"),
+    }
+    if popout::is_closing() {
+        return;
+    }
+    match embed::enqueue_user_docs(store, embed_model) {
+        Ok(()) => wake_local.notify_one(),
+        Err(e) => log::warn!("startup housekeeping (user docs): {e}"),
+    }
+    if popout::is_closing() {
+        return;
+    }
+    match images::enqueue_missing(store) {
+        Ok(n) if n > 0 => wake_net.iter().for_each(|w| w.notify_one()),
+        Ok(_) => {}
+        Err(e) => log::warn!("startup housekeeping (images): {e}"),
+    }
+    if popout::is_closing() {
+        return;
+    }
+    match ingest::enqueue_outdated(store) {
+        Ok(n) if n > 0 => wake_bulk.notify_one(),
+        Ok(_) => {}
+        Err(e) => log::warn!("startup housekeeping (reextract): {e}"),
+    }
+    if popout::is_closing() {
+        return;
+    }
+    match store.inbox_auto_archive_days().and_then(|days| store.archive_stale_inbox(days)) {
+        Ok(n) if n > 0 => {
+            emit_change(store, handle, vec![DataChange::Articles]);
+        }
+        Ok(_) => {}
+        Err(e) => log::warn!("startup housekeeping (archive stale inbox): {e}"),
+    }
+    if popout::is_closing() {
+        return;
+    }
+    match classify::enqueue_missing(store) {
+        Ok(n) if n > 0 => wake_llm[0].notify_one(),
+        Ok(_) => {}
+        Err(e) => log::warn!("startup housekeeping (classify): {e}"),
+    }
+    if popout::is_closing() {
+        return;
+    }
+    match vocab::enqueue_missing(store) {
+        Ok(()) => wake_llm[0].notify_one(),
+        Err(e) => log::warn!("startup housekeeping (vocab): {e}"),
+    }
+    if popout::is_closing() {
+        return;
+    }
+    match feed_filter::enqueue_pending(store) {
+        Ok(n) if n > 0 => wake_llm[0].notify_one(),
+        Ok(_) => {}
+        Err(e) => log::warn!("startup housekeeping (feed filter): {e}"),
+    }
+    log::info!("startup: housekeeping finished in {}ms", started.elapsed().as_millis());
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// Opens the library and starts everything that works on it.
 fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let started = Instant::now();
     let loc = location::detect()?;
     let log_dir = location::log_dir(&loc, || app.path().local_data_dir())?;
     logging::init(&log_dir)?;
+
+    // `webview_dir()` depends only on `Kind::Portable`, which `open_library` never changes, so
+    // WebView2 creation and opening SQLite can overlap.
+    let open_loc = loc.clone();
+    let open_library = std::thread::spawn(move || open_startup_library(open_loc));
+
     // Created here rather than from the config so a portable install can give it its own
     // WebView2 profile folder (tauri.conf.json has `create: false`).
+    let window_started = Instant::now();
     popout::build_main(app.handle(), &loc)?;
+    let window_ms = window_started.elapsed().as_millis();
 
-    // Only a chosen folder reads the default, and detect() has found that one.
-    let (loc, store) = location::open_library(loc, &location::default_dir().unwrap_or_default())?;
+    let StartupLibrary { loc, store, llm, http, skip_sites, study_sites, elapsed_ms: library_ms } =
+        open_library.join().map_err(|_| "opening the library panicked")??;
     if let Some(w) = &loc.warning {
         log::warn!("{w}");
     }
     let (dir, fell_back) = (loc.dir.clone(), loc.warning.is_some());
     app.manage(loc);
     let path = dir.join(location::DB_FILE);
-    let store = Arc::new(store);
-    let llm = LlmChain::new(chain::load(&store)?);
-    let http = HttpClient::configured(&network::settings(&store)?)?;
     let models_dir = dir.join("models");
     pdf::configure_models(models_dir.clone(), true);
     let providers = Arc::new(Providers { llm, embedder: LocalE5::new(models_dir), http });
 
-    app.state::<Browser>().set_skip_sites(app.handle(), translate::page_skip_sites(&store)?)?;
-    app.state::<Browser>().set_study_sites(app.handle(), study_sites::list(&store)?)?;
-    store.enqueue_missing_embeddings(embed::JOB_TYPE, providers.embedder.model_id(), PROSE_KINDS)?;
-    embed::enqueue_user_docs(&store, providers.embedder.model_id())?;
-    images::enqueue_missing(&store)?;
-    ingest::enqueue_outdated(&store)?;
-    store.archive_stale_inbox(store.inbox_auto_archive_days()?)?;
-    classify::enqueue_missing(&store)?;
-    vocab::enqueue_missing(&store)?;
-    feed_filter::enqueue_pending(&store)?;
+    app.state::<Browser>().set_skip_sites(app.handle(), skip_sites)?;
+    app.state::<Browser>().set_study_sites(app.handle(), study_sites)?;
 
     let wake_llm: Vec<Arc<Notify>> = (0..=translate::MAX_PARALLEL).map(|_| Arc::new(Notify::new())).collect();
     let wake_local = Arc::new(Notify::new());
@@ -2495,7 +2604,10 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let wake_render = Arc::new(Notify::new());
     // Also puts back the jobs left running by a process that is gone (this app's last run, a stopped CLI).
     let keeper = store.clone();
-    tauri::async_runtime::spawn(async move { jobs::keep_alive(&keeper).await });
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(STARTUP_DEFER).await;
+        jobs::keep_alive(&keeper).await;
+    });
     let runners = [(OTHER_LLM_JOBS, wake_llm[0].clone()), (LOCAL_JOBS, wake_local.clone()), (BULK_JOBS, wake_bulk.clone())]
         .into_iter()
         .chain(wake_net.iter().map(|w| (NET_JOBS, w.clone())));
@@ -2529,7 +2641,11 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 render_wake.notify_one(); // ... and, if it came back thin, a render job
             }
         };
-        tauri::async_runtime::spawn(jobs::run_worker(store.clone(), providers.clone(), types, wake, on_change));
+        let (worker_store, worker_providers) = (store.clone(), providers.clone());
+        tauri::async_runtime::spawn(async move {
+            defer_startup(&wake).await;
+            jobs::run_worker(worker_store, worker_providers, types, wake, on_change).await;
+        });
     }
     // Rendering is heavy and needs the webview, so it has its own single runner here.
     let (handle, render_store, embedder_wake, llm_wake, net_wake) =
@@ -2543,9 +2659,13 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Translation's own pool: 並列実行数 of its runners take an article each, sharing one gate.
     let gate = Arc::new(translate::Gate::default());
     for (index, wake) in wake_llm[1..].iter().enumerate() {
-        let (handle, translate_store) = (app.handle().clone(), store.clone());
+        let (handle, translate_store, worker_store, worker_providers, worker_gate, worker_wake) =
+            (app.handle().clone(), store.clone(), store.clone(), providers.clone(), gate.clone(), wake.clone());
         let on_change = move |job: &JobRow, _phase: jobs::JobPhase| translation_changed(&translate_store, &handle, job);
-        tauri::async_runtime::spawn(jobs::run_translate_worker(store.clone(), providers.clone(), index, gate.clone(), wake.clone(), on_change));
+        tauri::async_runtime::spawn(async move {
+            defer_startup(&worker_wake).await;
+            jobs::run_translate_worker(worker_store, worker_providers, index, worker_gate, worker_wake, on_change).await;
+        });
     }
     // The reserved slot for the articles on screen, beside the LLM runners above.
     let (on_screen, wake_foreground): (OnScreen, _) = (Arc::default(), Arc::new(Notify::new()));
@@ -2556,12 +2676,20 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         ids.dedup();
         ids
     };
-    let (handle, fg_store) = (app.handle().clone(), store.clone());
+    let (handle, fg_store, worker_store, worker_providers, fg_wake) =
+        (app.handle().clone(), store.clone(), store.clone(), providers.clone(), wake_foreground.clone());
     let on_change = move |job: &JobRow, _phase: jobs::JobPhase| translation_changed(&fg_store, &handle, job);
-    tauri::async_runtime::spawn(jobs::run_foreground(store.clone(), providers.clone(), ids, wake_foreground.clone(), on_change));
+    tauri::async_runtime::spawn(async move {
+        defer_startup(&fg_wake).await;
+        jobs::run_foreground(worker_store, worker_providers, ids, fg_wake, on_change).await;
+    });
 
     let embed_model = providers.embedder.model_id().to_string();
-    tauri::async_runtime::spawn(renderer::run(app.handle().clone(), store.clone(), embed_model, wake_render.clone(), on_render));
+    let (render_handle, render_store, render_model, render_wake) = (app.handle().clone(), store.clone(), embed_model.clone(), wake_render.clone());
+    tauri::async_runtime::spawn(async move {
+        defer_startup(&render_wake).await;
+        renderer::run(render_handle, render_store, render_model, render_wake, on_render).await;
+    });
 
     // Not from a fallback folder: its database is an old copy when the library has moved, and R2 keeps
     // a set number of generations per device, so its uploads would push out the real library's backups.
@@ -2572,16 +2700,30 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         }));
     }
 
-    let (handle, poll_store, fetchers) = (app.handle().clone(), store.clone(), wake_net.clone());
-    tauri::async_runtime::spawn(feeds::poll_forever(store.clone(), providers.http.clone(), move |queued| {
-        let changes = if queued > 0 {
-            fetchers.iter().for_each(|w| w.notify_one());
-            vec![DataChange::Feeds, DataChange::Articles]
-        } else {
-            vec![DataChange::Feeds]
-        };
-        emit_change(&poll_store, &handle, changes);
-    }));
+    let (handle, poll_store, poll_http, fetchers) = (app.handle().clone(), store.clone(), providers.http.clone(), wake_net.clone());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(STARTUP_DEFER).await;
+        feeds::poll_forever(poll_store.clone(), poll_http, move |queued| {
+            let changes = if queued > 0 {
+                fetchers.iter().for_each(|w| w.notify_one());
+                vec![DataChange::Feeds, DataChange::Articles]
+            } else {
+                vec![DataChange::Feeds]
+            };
+            emit_change(&poll_store, &handle, changes);
+        })
+        .await;
+    });
+
+    let (hk_handle, hk_store, hk_local, hk_bulk, hk_net, hk_llm) =
+        (app.handle().clone(), store.clone(), wake_local.clone(), wake_bulk.clone(), wake_net.clone(), wake_llm.clone());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(STARTUP_DEFER).await;
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            run_startup_housekeeping(&hk_handle, &hk_store, &embed_model, &hk_local, &hk_bulk, &hk_net, &hk_llm);
+        })
+        .await;
+    });
 
     app.manage(App {
         store,
@@ -2616,6 +2758,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Before the main window would show: a launch at sign-in starts hidden only with the icon there.
     tray::start(app.handle(), &app.state::<App>());
     popout::restore_main(app.handle(), &app.state::<App>());
+    log::info!("startup: ready in {}ms (window={}ms, library={}ms)", started.elapsed().as_millis(), window_ms, library_ms);
     Ok(())
 }
 

@@ -167,13 +167,13 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<StudySiteRow> {
 }
 
 pub fn list(store: &Store) -> Result<Vec<StudySiteRow>, String> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c.prepare(&format!("{SELECT} ORDER BY s.name COLLATE NOCASE, s.id")).map_err(err)?;
     st.query_map([], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)
 }
 
 pub fn get(store: &Store, id: i64) -> Result<StudySiteRow, String> {
-    store.conn().query_row(&format!("{SELECT} WHERE s.id = ?1"), [id], row).optional().map_err(err)?.ok_or_else(|| msg!("studySites.notFound"))
+    store.read_conn().query_row(&format!("{SELECT} WHERE s.id = ?1"), [id], row).optional().map_err(err)?.ok_or_else(|| msg!("studySites.notFound"))
 }
 
 pub fn create(store: &Store, name: &str, url_prefix: &str, profile: StudySiteProfile) -> Result<i64, String> {

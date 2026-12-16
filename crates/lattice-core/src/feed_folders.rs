@@ -47,7 +47,7 @@ fn taken(name: &str) -> impl Fn(rusqlite::Error) -> String + '_ {
 
 /// In the user's order.
 pub fn list(store: &Store) -> Result<Vec<FolderRow>, String> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st =
         c.prepare("SELECT id, name, (SELECT count(*) FROM feeds WHERE folder_id = feed_folders.id) FROM feed_folders ORDER BY position, id").map_err(err)?;
     st.query_map([], |r| Ok(FolderRow { id: r.get(0)?, name: r.get(1)?, feeds: r.get(2)? })).map_err(err)?.collect::<Result<_, _>>().map_err(err)

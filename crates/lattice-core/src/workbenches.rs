@@ -98,17 +98,17 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<WorkbenchRow> {
 
 /// The scratch desk first, then the user's order.
 pub fn list(store: &Store) -> Result<Vec<WorkbenchRow>, String> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c.prepare(&format!("{SELECT} ORDER BY w.is_scratch DESC, w.position, w.name COLLATE NOCASE")).map_err(err)?;
     st.query_map([], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)
 }
 
 pub fn get(store: &Store, id: i64) -> Result<WorkbenchRow, String> {
-    store.conn().query_row(&format!("{SELECT} WHERE w.id = ?1"), [id], row).optional().map_err(err)?.ok_or_else(|| msg!("workbenches.notFound"))
+    store.read_conn().query_row(&format!("{SELECT} WHERE w.id = ?1"), [id], row).optional().map_err(err)?.ok_or_else(|| msg!("workbenches.notFound"))
 }
 
 pub fn scratch(store: &Store) -> Result<WorkbenchRow, String> {
-    store.conn().query_row(&format!("{SELECT} WHERE w.is_scratch"), [], row).optional().map_err(err)?.ok_or_else(|| msg!("workbenches.notFound"))
+    store.read_conn().query_row(&format!("{SELECT} WHERE w.is_scratch"), [], row).optional().map_err(err)?.ok_or_else(|| msg!("workbenches.notFound"))
 }
 
 /// Last in the order.
@@ -262,7 +262,7 @@ pub fn remove(store: &Store, id: i64, articles: &[i64]) -> Result<(), String> {
 
 /// The named desks with something on them, for the importance judge: the themes the user is working on.
 pub fn active_topics(store: &Store) -> Result<Vec<(String, Option<String>)>, String> {
-    let c = store.conn();
+    let c = store.read_conn();
     let mut st = c
         .prepare("SELECT name, description FROM workbenches w WHERE NOT is_scratch AND EXISTS (SELECT 1 FROM workbench_articles WHERE workbench_id = w.id) ORDER BY position, name COLLATE NOCASE")
         .map_err(err)?;
