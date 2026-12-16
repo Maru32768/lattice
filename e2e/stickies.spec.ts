@@ -2244,6 +2244,32 @@ test("the bar of a passage at either end of a line is in a window hardly wider t
   }
 });
 
+test("the bar stays as fonts arriving move the text above it, and goes as the article is scrolled", async ({ shell }) => {
+  const held: (() => void)[] = [];
+  await shell.route(/\.woff2(\?|$)/, async (route) => {
+    await new Promise<void>((go) => held.push(go));
+    await route.continue();
+  });
+  await makeLong(shell, 4);
+  await shell.setViewportSize({ width: 520, height: 800 });
+  await shell.addInitScript((l) => localStorage.setItem("lattice.window.doc-1", l), JSON.stringify({ root: longPane(1), focused: 1 }));
+  await shell.goto("/?window=doc-1");
+  await scrollTo(shell, paraBlock(40), "center");
+  const line = await boxOf(shell.locator(`${paraBlock(40)} p`));
+  await shell.mouse.dblclick(line.x + 10, line.y + 14);
+  await expect(bar(shell)).toBeVisible();
+  const before = await scrollTop(shell);
+  await shell.unroute(/\.woff2(\?|$)/);
+  held.forEach((go) => go());
+  await expect.poll(() => scrollTop(shell), "the text above changed height").not.toBe(before);
+  // The scroll event comes with the next frame.
+  await shell.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(bar(shell)).toBeVisible();
+
+  await doc(shell).evaluate((el) => el.scrollBy(0, 40));
+  await expect(bar(shell)).toHaveCount(0);
+});
+
 /** The place kept for an article. */
 const placeOf = (page: Page, article = LONG_ID) =>
   page.evaluate(

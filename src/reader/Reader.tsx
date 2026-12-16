@@ -218,6 +218,8 @@ export function Reader({
   const pressed = useRef<Range | null>(null);
   /** The bar over the selection: what to ask about the passage, 単語を登録 for a word, then what came of that. */
   const [cap, setCap] = useState<SelectionBarState | null>(null);
+  /** Where the selection was on screen when its bar was offered. */
+  const capTop = useRef<number | null>(null);
   /** The passage an agent's `current` gets: the bar closes on a scroll or after a copy while the text stays selected. */
   const [picked, setPicked] = useState<ScreenPassage | null>(null);
   const [opened, setOpened] = useState<Opened>({ pinned: null, on: [] });
@@ -316,12 +318,14 @@ export function Reader({
     timers.current.cap = window.setTimeout(() => setCap(null), 2000);
   }
 
+  const selectedTop = () => selectedRange()?.getBoundingClientRect().top ?? null;
   const offerBar = () => {
     clearTimeout(timers.current.cap);
     const word = selectionCapture();
     const selected = selectionPassage() ?? answerPassage();
     // A word of a tooltip is no passage, but one to save.
     setCap(selected ? { ...selected, capture: word?.capture } : word);
+    capTop.current = selectedTop();
   };
   /** On a sticky or its dialog, whose events come to the scroller too. */
   const onSticky = (e: React.SyntheticEvent) => {
@@ -589,8 +593,12 @@ export function Reader({
           tabIndex={-1}
           data-pane-target
           onScroll={(e) => {
+            // The browser scrolls too, to hold the text in place as what is above it changes height (a font or an image arriving).
             if (cap && !cap.status) {
-              setCap(null);
+              const top = selectedTop();
+              if (top === null || capTop.current === null || Math.abs(top - capTop.current) >= 1) {
+                setCap(null);
+              }
             }
             read(e.currentTarget);
           }}
