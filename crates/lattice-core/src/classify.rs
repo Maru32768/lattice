@@ -87,16 +87,22 @@ pub fn enqueue_missing(store: &Store) -> Result<usize, String> {
     }
     let mut queued = 0usize;
     for chunk in ids.chunks(500) {
+        let ids_json = serde_json::to_string(chunk).expect("json serializes");
         let mut c = store.conn();
         let tx = c.transaction().map_err(err)?;
-        {
-            let mut ins = tx
-                .prepare_cached("INSERT INTO processing_jobs (type, article_id, params, dedup_key) VALUES (?1, ?2, '{}', ?1 || ':' || ?2) ON CONFLICT(dedup_key) DO NOTHING")
-                .map_err(err)?;
-            for &id in chunk {
-                queued += ins.execute(params![JOB_TYPE, id]).map_err(err)?;
-            }
-        }
+        queued += tx
+            .execute(
+                &format!(
+                    "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
+                     SELECT ?1, id, '{{}}', ?1 || ':' || id
+                     FROM articles
+                     WHERE id IN (SELECT value FROM json_each(?2))
+                       AND extraction_status = 'ok' AND {UNTAGGED}
+                     ON CONFLICT(dedup_key) DO NOTHING"
+                ),
+                params![JOB_TYPE, ids_json],
+            )
+            .map_err(err)?;
         tx.commit().map_err(err)?;
     }
     Ok(queued)

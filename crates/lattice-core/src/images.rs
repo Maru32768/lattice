@@ -95,21 +95,26 @@ pub fn enqueue_missing(store: &Store) -> Result<usize, String> {
     }
     let mut queued = 0usize;
     for chunk in missing.chunks(500) {
+        let ids_json = serde_json::to_string(chunk).expect("json serializes");
         let mut c = store.conn();
         let tx = c.transaction().map_err(err)?;
-        {
-            let mut ins = tx
-                .prepare_cached(
-                    "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
-                     VALUES (?1, ?2, '{}', ?1 || ':' || ?2)
-                     ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
-                     WHERE status = 'succeeded'",
-                )
-                .map_err(err)?;
-            for &id in chunk {
-                queued += ins.execute(params![JOB_TYPE, id]).map_err(err)?;
-            }
-        }
+        queued += tx
+            .execute(
+                "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
+                 SELECT ?1, a.id, '{}', ?1 || ':' || a.id
+                 FROM articles a
+                 WHERE a.id IN (SELECT value FROM json_each(?2))
+                   AND a.extraction_status = 'ok'
+                   AND EXISTS (
+                       SELECT 1 FROM blocks b
+                       WHERE b.article_id = a.id AND b.kind = 'image'
+                         AND NOT EXISTS (
+                             SELECT 1 FROM article_images ai WHERE ai.article_id = a.id AND ai.src = json_extract(b.attrs, '$.src')))
+                 ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
+                 WHERE status = 'succeeded'",
+                params![JOB_TYPE, ids_json],
+            )
+            .map_err(err)?;
         tx.commit().map_err(err)?;
     }
     Ok(queued)

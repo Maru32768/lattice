@@ -98,6 +98,15 @@ CREATE INDEX blocks_image_src ON blocks(article_id, json_extract(attrs, '$.src')
 
 CREATE INDEX blocks_text_hash ON blocks(text_hash);
 
+CREATE TRIGGER blocks_embed_dirty_ai AFTER INSERT ON blocks BEGIN
+    INSERT OR IGNORE INTO embed_dirty (article_id) VALUES (new.article_id);
+END;
+
+CREATE TRIGGER blocks_embed_dirty_au AFTER UPDATE OF kind, text_hash ON blocks
+WHEN new.kind != old.kind OR new.text_hash != old.text_hash BEGIN
+    INSERT OR IGNORE INTO embed_dirty (article_id) VALUES (new.article_id);
+END;
+
 CREATE TRIGGER blocks_fts_ad AFTER DELETE ON blocks BEGIN
     INSERT INTO blocks_fts(blocks_fts, rowid, text) VALUES ('delete', old.id, old.text);
 END;
@@ -155,6 +164,10 @@ CREATE TRIGGER concepts_doc_ad AFTER DELETE ON concepts BEGIN INSERT INTO user_d
 CREATE TRIGGER concepts_doc_ai AFTER INSERT ON concepts BEGIN INSERT INTO user_doc_refresh VALUES ('concept', new.id); END;
 
 CREATE TRIGGER concepts_doc_au AFTER UPDATE OF name, aliases, definition, edge_cases ON concepts BEGIN INSERT INTO user_doc_refresh VALUES ('concept', new.id); END;
+
+CREATE TABLE embed_dirty (
+    article_id INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE
+) WITHOUT ROWID;
 
 CREATE TABLE embeddings (
     block_id    INTEGER NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,

@@ -52,44 +52,40 @@ fn err(e: impl ToString) -> String {
 }
 
 pub fn overview(store: &Store) -> Result<JobOverview, String> {
-    let c = store.read_conn();
-    let mut st = c
-        .prepare(&format!(
-            "SELECT type, CASE WHEN status = 'pending' AND next_run_at > {NOW} THEN 'backoff' ELSE status END, count(*)
-             FROM processing_jobs WHERE status IN ('pending', 'running', 'failed') GROUP BY 1, 2 ORDER BY 1, 2"
-        ))
-        .map_err(err)?;
-    let counts =
-        st.query_map([], |r| Ok(JobCount { job_type: r.get(0)?, state: r.get(1)?, count: r.get(2)? })).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-    let mut st = c
-        .prepare(&format!(
-            "SELECT j.id, j.type, j.article_id, coalesce(a.title, a.original_url, json_extract(j.params, '$.domain'),
-                             (SELECT coalesce(custom_title, title, url) FROM feeds WHERE id = json_extract(j.params, '$.feed_id'))), j.status, j.attempt_count, j.last_error,
-                    j.next_run_at, j.created_at, j.started_at, j.completed_at
-             FROM processing_jobs j LEFT JOIN articles a ON a.id = j.article_id
-             WHERE {ISSUE} ORDER BY j.completed_at DESC, j.id DESC LIMIT ?1"
-        ))
-        .map_err(err)?;
-    let issues = st
-        .query_map([MAX_ISSUES], |r| {
-            Ok(JobIssue {
-                id: r.get(0)?,
-                job_type: r.get(1)?,
-                article_id: r.get(2)?,
-                article_title: r.get(3)?,
-                status: r.get(4)?,
-                attempt_count: r.get(5)?,
-                last_error: r.get(6)?,
-                next_run_at: r.get(7)?,
-                created_at: r.get(8)?,
-                started_at: r.get(9)?,
-                completed_at: r.get(10)?,
-            })
+    store
+        .read_tx(|c| {
+            let mut st = c.prepare(&format!(
+                "SELECT type, CASE WHEN status = 'pending' AND next_run_at > {NOW} THEN 'backoff' ELSE status END, count(*)
+                 FROM processing_jobs WHERE status IN ('pending', 'running', 'failed') GROUP BY 1, 2 ORDER BY 1, 2"
+            ))?;
+            let counts = st.query_map([], |r| Ok(JobCount { job_type: r.get(0)?, state: r.get(1)?, count: r.get(2)? }))?.collect::<Result<_, _>>()?;
+            let mut st = c.prepare(&format!(
+                "SELECT j.id, j.type, j.article_id, coalesce(a.title, a.original_url, json_extract(j.params, '$.domain'),
+                                 (SELECT coalesce(custom_title, title, url) FROM feeds WHERE id = json_extract(j.params, '$.feed_id'))), j.status, j.attempt_count, j.last_error,
+                        j.next_run_at, j.created_at, j.started_at, j.completed_at
+                 FROM processing_jobs j LEFT JOIN articles a ON a.id = j.article_id
+                 WHERE {ISSUE} ORDER BY j.completed_at DESC, j.id DESC LIMIT ?1"
+            ))?;
+            let issues = st
+                .query_map([MAX_ISSUES], |r| {
+                    Ok(JobIssue {
+                        id: r.get(0)?,
+                        job_type: r.get(1)?,
+                        article_id: r.get(2)?,
+                        article_title: r.get(3)?,
+                        status: r.get(4)?,
+                        attempt_count: r.get(5)?,
+                        last_error: r.get(6)?,
+                        next_run_at: r.get(7)?,
+                        created_at: r.get(8)?,
+                        started_at: r.get(9)?,
+                        completed_at: r.get(10)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            Ok(JobOverview { counts, issues })
         })
-        .map_err(err)?
-        .collect::<Result<_, _>>()
-        .map_err(err)?;
-    Ok(JobOverview { counts, issues })
+        .map_err(err)
 }
 
 /// Manual retry: ready now, error cleared. A failed job gets a fresh set of attempts; one waiting

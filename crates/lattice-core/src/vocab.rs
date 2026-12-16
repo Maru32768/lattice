@@ -374,43 +374,42 @@ fn sense_row(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Sense> {
 
 /// Every entry, newest first.
 pub fn list(store: &Store) -> Result<Vec<Entry>, String> {
-    let c = store.read_conn();
-    let mut st = c
-        .prepare(&format!(
-            "SELECT e.id, {SENSE_COLS}, e.state, e.suspended, e.created_at,
-                    e.last_seen_at, e.interval_days, e.encounters, e.clean_reads, e.auto_candidate, e.graduated
-             FROM vocab_entries e ORDER BY e.id DESC"
-        ))
-        .map_err(err)?;
-    let mut entries: Vec<Entry> = st
-        .query_map([], |r| {
-            Ok(Entry {
-                id: r.get(0)?,
-                sense: sense_row(r, 1)?,
-                state: r.get(7)?,
-                suspended: r.get(8)?,
-                created_at: r.get(9)?,
-                contexts: Vec::new(),
-                last_seen_at: r.get(10)?,
-                interval_days: r.get(11)?,
-                encounters: r.get(12)?,
-                clean_reads: r.get(13)?,
-                auto_candidate: r.get(14)?,
-                graduated: r.get(15)?,
-            })
+    store
+        .read_tx(|c| {
+            let mut st = c.prepare(&format!(
+                "SELECT e.id, {SENSE_COLS}, e.state, e.suspended, e.created_at,
+                        e.last_seen_at, e.interval_days, e.encounters, e.clean_reads, e.auto_candidate, e.graduated
+                 FROM vocab_entries e ORDER BY e.id DESC"
+            ))?;
+            let mut entries: Vec<Entry> = st
+                .query_map([], |r| {
+                    Ok(Entry {
+                        id: r.get(0)?,
+                        sense: sense_row(r, 1)?,
+                        state: r.get(7)?,
+                        suspended: r.get(8)?,
+                        created_at: r.get(9)?,
+                        contexts: Vec::new(),
+                        last_seen_at: r.get(10)?,
+                        interval_days: r.get(11)?,
+                        encounters: r.get(12)?,
+                        clean_reads: r.get(13)?,
+                        auto_candidate: r.get(14)?,
+                        graduated: r.get(15)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            let mut st = c.prepare(&format!("SELECT x.entry_id, {CONTEXT_COLS} FROM {CONTEXT_FROM} ORDER BY x.id"))?;
+            let mut rows = st.query([])?;
+            let at: std::collections::HashMap<i64, usize> = entries.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
+            while let Some(r) = rows.next()? {
+                if let Some(&i) = at.get(&r.get::<_, i64>(0)?) {
+                    entries[i].contexts.push(context_row(r, 1)?);
+                }
+            }
+            Ok(entries)
         })
-        .map_err(err)?
-        .collect::<Result<_, _>>()
-        .map_err(err)?;
-    let mut st = c.prepare(&format!("SELECT x.entry_id, {CONTEXT_COLS} FROM {CONTEXT_FROM} ORDER BY x.id")).map_err(err)?;
-    let mut rows = st.query([]).map_err(err)?;
-    let at: std::collections::HashMap<i64, usize> = entries.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
-    while let Some(r) = rows.next().map_err(err)? {
-        if let Some(&i) = at.get(&r.get::<_, i64>(0).map_err(err)?) {
-            entries[i].contexts.push(context_row(r, 1).map_err(err)?);
-        }
-    }
-    Ok(entries)
+        .map_err(err)
 }
 
 /// The user's own meaning. An entry still pending or failed becomes ready with it.

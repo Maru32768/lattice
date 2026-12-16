@@ -80,6 +80,9 @@ struct App {
     log_dir: PathBuf,
     /// The folder `pick_data_dir` returned, waiting for `set_data_dir`.
     picked_dir: Mutex<Option<PathBuf>>,
+    /// Automatic background refreshes triggered by initial UI mount (e.g. favicons) wait until
+    /// this deadline instead of waking the deferred worker pools early.
+    startup_grace_until: Instant,
 }
 
 type OnScreen = Arc<Mutex<std::collections::HashMap<String, Vec<i64>>>>;
@@ -408,7 +411,7 @@ fn article_image(app: State<'_, App>, block_id: i64) -> Result<Option<String>, S
 #[tauri::command(async)]
 fn favicon(app: State<'_, App>, domain: String) -> Result<Option<String>, String> {
     let (icon, queued) = favicons::get(&app.store, &domain)?;
-    if queued {
+    if queued && Instant::now() >= app.startup_grace_until {
         app.wake_net.iter().for_each(|w| w.notify_one());
     }
     Ok(icon)
@@ -2457,10 +2460,10 @@ pub(crate) const WEBVIEW_ARGS: &str =
 /// startup housekeeping start touching SQLite, so initial UI queries run uncontended.
 const STARTUP_DEFER: Duration = Duration::from_secs(2);
 
-async fn defer_startup(wake: &Notify) {
+async fn defer_startup(wake: &Notify, until: Instant) {
     tokio::select! {
         _ = wake.notified() => {}
-        _ = tokio::time::sleep(STARTUP_DEFER) => {}
+        _ = tokio::time::sleep_until(tokio::time::Instant::from_std(until)) => {}
     }
 }
 
@@ -2602,10 +2605,50 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let wake_bulk = Arc::new(Notify::new());
     let wake_net: Vec<Arc<Notify>> = (0..NET_WORKERS).map(|_| Arc::new(Notify::new())).collect();
     let wake_render = Arc::new(Notify::new());
+    let (on_screen, wake_foreground): (OnScreen, _) = (Arc::default(), Arc::new(Notify::new()));
+    let startup_grace_until = Instant::now() + STARTUP_DEFER;
+
+    app.manage(App {
+        store: store.clone(),
+        providers: providers.clone(),
+        wake_llm: wake_llm.clone(),
+        wake_local: wake_local.clone(),
+        wake_bulk: wake_bulk.clone(),
+        wake_net: wake_net.clone(),
+        wake_render: wake_render.clone(),
+        on_screen: on_screen.clone(),
+        wake_foreground: wake_foreground.clone(),
+        overlay_llm: Semaphore::new(OVERLAY_LLM_CONCURRENCY),
+        chat_llm: Semaphore::new(CHAT_LLM_CONCURRENCY),
+        db_path: path.display().to_string(),
+        data_dir: dir.clone(),
+        log_dir,
+        picked_dir: Mutex::new(None),
+        startup_grace_until,
+    });
+    // Before the main window would show: a launch at sign-in starts hidden only with the icon there.
+    tray::start(app.handle(), &app.state::<App>());
+    popout::restore_main(app.handle(), &app.state::<App>());
+    log::info!("startup: ready in {}ms (window={}ms, library={}ms)", started.elapsed().as_millis(), window_ms, library_ms);
+
+    // Not from a fallback folder either: a phone or an agent would read and write the old copy.
+    if !fell_back {
+        mobile::start_publisher(app.handle());
+        let handle = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = mobile::apply(&handle).await {
+                log::warn!("starting the mobile server: {e}");
+            }
+            if let Err(e) = mcp::apply(&handle).await {
+                log::warn!("starting the MCP server: {e}");
+            }
+        });
+    }
+
     // Also puts back the jobs left running by a process that is gone (this app's last run, a stopped CLI).
     let keeper = store.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(STARTUP_DEFER).await;
+        tokio::time::sleep_until(tokio::time::Instant::from_std(startup_grace_until)).await;
         jobs::keep_alive(&keeper).await;
     });
     let runners = [(OTHER_LLM_JOBS, wake_llm[0].clone()), (LOCAL_JOBS, wake_local.clone()), (BULK_JOBS, wake_bulk.clone())]
@@ -2635,7 +2678,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 embedder_wake.notify_one(); // ... and its embed job
                 llm_wake.iter().for_each(|w| w.notify_one()); // ... and, if its paragraphs break otherwise now, their translation
             }
-            if types == NET_JOBS {
+            if job.job_type == ingest::JOB_TYPE {
                 embedder_wake.notify_one(); // a fetched article has just queued its embed job
                 llm_wake.iter().for_each(|w| w.notify_one()); // ... and maybe its classify (and translate) job
                 render_wake.notify_one(); // ... and, if it came back thin, a render job
@@ -2643,7 +2686,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         };
         let (worker_store, worker_providers) = (store.clone(), providers.clone());
         tauri::async_runtime::spawn(async move {
-            defer_startup(&wake).await;
+            defer_startup(&wake, startup_grace_until).await;
             jobs::run_worker(worker_store, worker_providers, types, wake, on_change).await;
         });
     }
@@ -2663,12 +2706,11 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             (app.handle().clone(), store.clone(), store.clone(), providers.clone(), gate.clone(), wake.clone());
         let on_change = move |job: &JobRow, _phase: jobs::JobPhase| translation_changed(&translate_store, &handle, job);
         tauri::async_runtime::spawn(async move {
-            defer_startup(&worker_wake).await;
+            defer_startup(&worker_wake, startup_grace_until).await;
             jobs::run_translate_worker(worker_store, worker_providers, index, worker_gate, worker_wake, on_change).await;
         });
     }
     // The reserved slot for the articles on screen, beside the LLM runners above.
-    let (on_screen, wake_foreground): (OnScreen, _) = (Arc::default(), Arc::new(Notify::new()));
     let shown = on_screen.clone();
     let ids = move || {
         let mut ids: Vec<i64> = shown.lock().unwrap_or_else(|e| e.into_inner()).values().flatten().copied().collect();
@@ -2680,14 +2722,14 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         (app.handle().clone(), store.clone(), store.clone(), providers.clone(), wake_foreground.clone());
     let on_change = move |job: &JobRow, _phase: jobs::JobPhase| translation_changed(&fg_store, &handle, job);
     tauri::async_runtime::spawn(async move {
-        defer_startup(&fg_wake).await;
+        defer_startup(&fg_wake, startup_grace_until).await;
         jobs::run_foreground(worker_store, worker_providers, ids, fg_wake, on_change).await;
     });
 
     let embed_model = providers.embedder.model_id().to_string();
     let (render_handle, render_store, render_model, render_wake) = (app.handle().clone(), store.clone(), embed_model.clone(), wake_render.clone());
     tauri::async_runtime::spawn(async move {
-        defer_startup(&render_wake).await;
+        defer_startup(&render_wake, startup_grace_until).await;
         renderer::run(render_handle, render_store, render_model, render_wake, on_render).await;
     });
 
@@ -2702,7 +2744,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     let (handle, poll_store, poll_http, fetchers) = (app.handle().clone(), store.clone(), providers.http.clone(), wake_net.clone());
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(STARTUP_DEFER).await;
+        tokio::time::sleep_until(tokio::time::Instant::from_std(startup_grace_until)).await;
         feeds::poll_forever(poll_store.clone(), poll_http, move |queued| {
             let changes = if queued > 0 {
                 fetchers.iter().for_each(|w| w.notify_one());
@@ -2718,47 +2760,13 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let (hk_handle, hk_store, hk_local, hk_bulk, hk_net, hk_llm) =
         (app.handle().clone(), store.clone(), wake_local.clone(), wake_bulk.clone(), wake_net.clone(), wake_llm.clone());
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(STARTUP_DEFER).await;
+        tokio::time::sleep_until(tokio::time::Instant::from_std(startup_grace_until)).await;
         let _ = tauri::async_runtime::spawn_blocking(move || {
             run_startup_housekeeping(&hk_handle, &hk_store, &embed_model, &hk_local, &hk_bulk, &hk_net, &hk_llm);
         })
         .await;
     });
 
-    app.manage(App {
-        store,
-        providers,
-        wake_llm,
-        wake_local,
-        wake_bulk,
-        wake_net,
-        wake_render,
-        on_screen,
-        wake_foreground,
-        overlay_llm: Semaphore::new(OVERLAY_LLM_CONCURRENCY),
-        chat_llm: Semaphore::new(CHAT_LLM_CONCURRENCY),
-        db_path: path.display().to_string(),
-        data_dir: dir,
-        log_dir,
-        picked_dir: Mutex::new(None),
-    });
-    // Not from a fallback folder either: a phone or an agent would read and write the old copy.
-    if !fell_back {
-        mobile::start_publisher(app.handle());
-        let handle = app.handle().clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(e) = mobile::apply(&handle).await {
-                log::warn!("starting the mobile server: {e}");
-            }
-            if let Err(e) = mcp::apply(&handle).await {
-                log::warn!("starting the MCP server: {e}");
-            }
-        });
-    }
-    // Before the main window would show: a launch at sign-in starts hidden only with the icon there.
-    tray::start(app.handle(), &app.state::<App>());
-    popout::restore_main(app.handle(), &app.state::<App>());
-    log::info!("startup: ready in {}ms (window={}ms, library={}ms)", started.elapsed().as_millis(), window_ms, library_ms);
     Ok(())
 }
 

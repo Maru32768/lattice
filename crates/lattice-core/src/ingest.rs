@@ -239,21 +239,21 @@ pub fn enqueue_outdated(store: &Store) -> Result<usize, String> {
     // Chunk writes so an EXTRACTION_VERSION bump across tens of thousands of articles never holds the write lock for seconds.
     let mut queued = 0usize;
     for chunk in ids.chunks(500) {
+        let ids_json = serde_json::to_string(chunk).expect("json serializes");
         let mut c = store.conn();
         let tx = c.transaction().map_err(|e| e.to_string())?;
-        {
-            let mut ins = tx
-                .prepare_cached(
-                    "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
-                     VALUES (?1, ?2, '{}', ?1 || ':' || ?2)
-                     ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
-                     WHERE status IN ('succeeded', 'failed')",
-                )
-                .map_err(|e| e.to_string())?;
-            for &id in chunk {
-                queued += ins.execute(params![REEXTRACT_JOB, id]).map_err(|e| e.to_string())?;
-            }
-        }
+        queued += tx
+            .execute(
+                "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
+                 SELECT ?1, a.id, '{}', ?1 || ':' || a.id
+                 FROM articles a
+                 WHERE a.id IN (SELECT value FROM json_each(?2))
+                   AND a.extraction_status = 'ok' AND a.extraction_version < ?3
+                 ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
+                 WHERE status IN ('succeeded', 'failed')",
+                params![REEXTRACT_JOB, ids_json, EXTRACTION_VERSION],
+            )
+            .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
     }
     Ok(queued)

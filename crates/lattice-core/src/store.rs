@@ -914,7 +914,7 @@ impl Store {
     }
 
     pub(crate) fn init(mut conn: Connection) -> Result<Self> {
-        conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA cache_size=-16384; PRAGMA temp_store=MEMORY;")?;
+        conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA cache_size=-16384; PRAGMA temp_store=MEMORY;")?;
         // The triggers that keep `user_docs` current hash its text with it, so every connection that writes needs it.
         conn.create_scalar_function("sha256_hex", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
             Ok(sha256_hex(ctx.get::<String>(0)?))
@@ -1005,24 +1005,33 @@ impl Store {
         }
     }
 
+    /// Runs `f` inside a `DEFERRED` read transaction on a pooled reader so multi-statement reads
+    /// observe a single consistent WAL snapshot even while writers commit concurrently.
+    pub(crate) fn read_tx<T>(&self, f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>) -> Result<T> {
+        let mut c = self.read_conn();
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
+        f(&tx)
+    }
+
     fn running(&self) -> std::sync::MutexGuard<'_, HashSet<i64>> {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn summary_source(&self, article_id: i64) -> Result<Option<SummarySource>> {
-        let c = self.read_conn();
-        let Some((title, content_hash)) = c
-            .query_row("SELECT coalesce(title, original_url), content_hash FROM articles WHERE id = ?1 AND extraction_status = 'ok'", [article_id], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })
-            .optional()?
-        else {
-            return Ok(None);
-        };
-        let mut st = c.prepare("SELECT id, kind, text FROM blocks WHERE article_id = ?1 AND kind != 'image' ORDER BY ordinal")?;
-        let rows: Vec<(i64, String, String)> = st.query_map([article_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_>>()?;
-        let (block_ids, blocks) = rows.into_iter().map(|(id, kind, text)| (id, (kind, text))).unzip();
-        Ok(Some(SummarySource { title, content_hash, blocks, block_ids }))
+        self.read_tx(|c| {
+            let Some((title, content_hash)) = c
+                .query_row("SELECT coalesce(title, original_url), content_hash FROM articles WHERE id = ?1 AND extraction_status = 'ok'", [article_id], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
+                .optional()?
+            else {
+                return Ok(None);
+            };
+            let mut st = c.prepare("SELECT id, kind, text FROM blocks WHERE article_id = ?1 AND kind != 'image' ORDER BY ordinal")?;
+            let rows: Vec<(i64, String, String)> = st.query_map([article_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_>>()?;
+            let (block_ids, blocks) = rows.into_iter().map(|(id, kind, text)| (id, (kind, text))).unzip();
+            Ok(Some(SummarySource { title, content_hash, blocks, block_ids }))
+        })
     }
 
     #[allow(clippy::too_many_arguments, reason = "the columns of one row")]
@@ -1354,8 +1363,7 @@ impl Store {
     pub fn list_articles_sorted(&self, filter: &ArticleFilter, sort: ArticleSort) -> Result<Vec<ArticleRow>> {
         let (cond, arg) = filter_cond(filter);
         let arg = arg.unwrap_or(rusqlite::types::Value::Null);
-        let mut rows: Vec<ArticleRow> = {
-            let c = self.read_conn();
+        let mut rows: Vec<ArticleRow> = self.read_tx(|c| {
             let profile_hash: Option<String> = c.query_row("SELECT value FROM settings WHERE key = 'user_profile_hash'", [], |r| r.get(0)).optional()?;
             let mut st = c.prepare(&format!(
                 "SELECT {LIST_ARTICLE_COLS} FROM articles
@@ -1410,8 +1418,8 @@ impl Store {
                     }
                 }
             }
-            rows
-        };
+            Ok(rows)
+        })?;
         sort_articles(&mut rows, sort);
         Ok(rows)
     }
@@ -1520,50 +1528,51 @@ impl Store {
 
     /// `target_language` is a `Target::key`.
     pub fn get_article(&self, id: i64, target_language: &str) -> Result<Option<ArticleView>> {
-        let c = self.read_conn();
-        let Some(article) = c.query_row(&format!("SELECT {ARTICLE_COLS} FROM articles WHERE id = ?1"), [id], article_row).optional()? else {
-            return Ok(None);
-        };
-        let mut st = c.prepare(
-            "SELECT b.id, b.ordinal, b.heading_id, b.kind, b.text, b.inlines, b.attrs,
-                    st.text, st.units
-             FROM blocks b
-             LEFT JOIN segment_translations st ON st.id = (SELECT id FROM segment_translations
-                 WHERE source_hash = b.text_hash AND target_language = ?2 ORDER BY id DESC LIMIT 1)
-             WHERE b.article_id = ?1 ORDER BY b.ordinal",
-        )?;
-        let blocks = st
-            .query_map(params![id, target_language], |r| {
-                Ok(StoredBlock {
-                    id: r.get(0)?,
-                    ordinal: r.get(1)?,
-                    heading_id: r.get(2)?,
-                    block: Block {
-                        kind: from_json_col(r, 3, |s| format!("\"{s}\""))?,
-                        text: r.get(4)?,
-                        inlines: opt_json_col(r, 5)?,
-                        attrs: opt_json_col(r, 6)?,
-                    },
-                    translation: r.get(7)?,
-                    units: opt_json_col::<Vec<Unit>>(r, 8)?
-                        .into_iter()
-                        .map(|u| Unit { source: plain_text(&u.source), translation: plain_text(&u.translation) })
-                        .collect(),
-                })
-            })?
-            .collect::<Result<_>>()?;
-        let mut st = c.prepare(&format!("SELECT {JOB_COLS} FROM processing_jobs WHERE article_id = ?1 ORDER BY id"))?;
-        let jobs = st.query_map([id], job_row)?.collect::<Result<_>>()?;
-        let summary = c
-            .query_row(
-                "SELECT s.text, s.created_at, s.source_hash IS NOT a.content_hash, s.prompt_version, s.items FROM summaries s JOIN articles a ON a.id = s.article_id
-                 WHERE s.article_id = ?1 AND s.type = 'normal' ORDER BY s.id DESC LIMIT 1",
-                [id],
-                |r| Ok(SummaryView { text: r.get(0)?, items: opt_json_col(r, 4)?, created_at: r.get(1)?, stale: r.get(2)?, prompt_version: r.get(3)? }),
-            )
-            .optional()?;
-        let note = note_in(&c, id)?;
-        Ok(Some(ArticleView { article, target_language: Target::from_key(target_language, "").language, blocks, jobs, summary, note }))
+        self.read_tx(|c| {
+            let Some(article) = c.query_row(&format!("SELECT {ARTICLE_COLS} FROM articles WHERE id = ?1"), [id], article_row).optional()? else {
+                return Ok(None);
+            };
+            let mut st = c.prepare(
+                "SELECT b.id, b.ordinal, b.heading_id, b.kind, b.text, b.inlines, b.attrs,
+                        st.text, st.units
+                 FROM blocks b
+                 LEFT JOIN segment_translations st ON st.id = (SELECT id FROM segment_translations
+                     WHERE source_hash = b.text_hash AND target_language = ?2 ORDER BY id DESC LIMIT 1)
+                 WHERE b.article_id = ?1 ORDER BY b.ordinal",
+            )?;
+            let blocks = st
+                .query_map(params![id, target_language], |r| {
+                    Ok(StoredBlock {
+                        id: r.get(0)?,
+                        ordinal: r.get(1)?,
+                        heading_id: r.get(2)?,
+                        block: Block {
+                            kind: from_json_col(r, 3, |s| format!("\"{s}\""))?,
+                            text: r.get(4)?,
+                            inlines: opt_json_col(r, 5)?,
+                            attrs: opt_json_col(r, 6)?,
+                        },
+                        translation: r.get(7)?,
+                        units: opt_json_col::<Vec<Unit>>(r, 8)?
+                            .into_iter()
+                            .map(|u| Unit { source: plain_text(&u.source), translation: plain_text(&u.translation) })
+                            .collect(),
+                    })
+                })?
+                .collect::<Result<_>>()?;
+            let mut st = c.prepare(&format!("SELECT {JOB_COLS} FROM processing_jobs WHERE article_id = ?1 ORDER BY id"))?;
+            let jobs = st.query_map([id], job_row)?.collect::<Result<_>>()?;
+            let summary = c
+                .query_row(
+                    "SELECT s.text, s.created_at, s.source_hash IS NOT a.content_hash, s.prompt_version, s.items FROM summaries s JOIN articles a ON a.id = s.article_id
+                     WHERE s.article_id = ?1 AND s.type = 'normal' ORDER BY s.id DESC LIMIT 1",
+                    [id],
+                    |r| Ok(SummaryView { text: r.get(0)?, items: opt_json_col(r, 4)?, created_at: r.get(1)?, stale: r.get(2)?, prompt_version: r.get(3)? }),
+                )
+                .optional()?;
+            let note = note_in(c, id)?;
+            Ok(Some(ArticleView { article, target_language: Target::from_key(target_language, "").language, blocks, jobs, summary, note }))
+        })
     }
 
     /// The user's memo on an article, written from the memo at `revision`: refused when another save landed since. None
@@ -1935,98 +1944,160 @@ impl Store {
         )
     }
 
-    /// Startup backfill of missing embeddings in chunks on the read connection, remembering the
-    /// highest `blocks.id` checked for `model` so subsequent starts scan only newly added blocks
-    /// instead of re-reading every embedding vector in the library. Resets automatically when `model`
-    /// changes and stops cleanly between chunks when `should_stop` returns true.
+    /// Startup backfill of missing embeddings without rescanning every embedding vector on every
+    /// launch: runs a resumable one-time chunked scan per `model`, then on subsequent starts checks
+    /// only articles whose blocks changed (`embed_dirty`, populated by `blocks` triggers to catch
+    /// rowid reuse and in-place `kind`/`text_hash` updates) and `ok` articles lacking an embed job
+    /// row (e.g. cancelled failed jobs or crashes before enqueue).
     pub fn enqueue_missing_embeddings_incremental(&self, job_type: &str, model: &str, kinds: &[&str], should_stop: impl Fn() -> bool) -> Result<usize> {
         const MODEL_KEY: &str = "embed.backfilled_model";
         const BLOCK_KEY: &str = "embed.backfilled_block_id";
-        const CHUNK: i64 = 2000;
-
-        let saved_model = self.setting(MODEL_KEY)?;
-        let saved_block = self.setting(BLOCK_KEY)?.and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
-        let max_block_id: i64 = self.read_conn().query_row("SELECT coalesce(max(id), 0) FROM blocks", [], |r| r.get(0))?;
-        let mut after = if saved_model.as_deref() == Some(model) {
-            saved_block
-        } else {
-            0
-        };
-        if saved_model.as_deref() == Some(model) && after >= max_block_id {
-            if saved_block > max_block_id {
-                self.set_setting(BLOCK_KEY, Some(&max_block_id.to_string()))?;
-            }
-            return Ok(0);
-        }
+        const DONE: &str = "done";
+        const BLOCK_CHUNK: i64 = 2000;
+        const WRITE_CHUNK: usize = 500;
 
         let kinds_json = json(&kinds);
         let mut total_enqueued = 0usize;
-        let mut chunks_since_checkpoint = 0usize;
-        let save_watermark = |block_id: i64| -> Result<()> {
+
+        let enqueue_candidates = |ids: &[i64], clear_dirty: bool| -> Result<usize> {
+            let mut queued = 0usize;
+            for chunk in ids.chunks(WRITE_CHUNK) {
+                if should_stop() {
+                    break;
+                }
+                let ids_json = json(&chunk);
+                let mut c = self.conn();
+                let tx = c.transaction()?;
+                queued += tx.execute(
+                    "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
+                     SELECT ?1, a.id, json_object('model', ?2), ?1 || ':' || a.id || ':' || ?2
+                     FROM articles a
+                     WHERE a.id IN (SELECT value FROM json_each(?3))
+                       AND a.extraction_status = 'ok'
+                       AND EXISTS (
+                           SELECT 1 FROM blocks b
+                           WHERE b.article_id = a.id
+                             AND b.kind IN (SELECT value FROM json_each(?4))
+                             AND NOT EXISTS (
+                                 SELECT 1 FROM embeddings e
+                                 WHERE e.block_id = b.id AND e.model = ?2 AND e.source_hash = b.text_hash))
+                     ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
+                     WHERE status = 'succeeded'",
+                    params![job_type, model, &ids_json, &kinds_json],
+                )?;
+                if clear_dirty {
+                    tx.execute("DELETE FROM embed_dirty WHERE article_id IN (SELECT value FROM json_each(?1))", [&ids_json])?;
+                }
+                tx.commit()?;
+            }
+            Ok(queued)
+        };
+
+        let save_state = |value: &str| -> Result<()> {
             let mut c = self.conn();
             let tx = c.transaction()?;
             tx.execute("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2", params![MODEL_KEY, model])?;
-            tx.execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2",
-                params![BLOCK_KEY, block_id.to_string()],
-            )?;
+            tx.execute("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2", params![BLOCK_KEY, value])?;
             tx.commit()
         };
 
-        while after < max_block_id {
-            if should_stop() {
-                if chunks_since_checkpoint > 0 {
-                    save_watermark(after)?;
+        let saved_model = self.setting(MODEL_KEY)?;
+        let saved_block = self.setting(BLOCK_KEY)?;
+        if saved_model.as_deref() != Some(model) || saved_block.as_deref() != Some(DONE) {
+            let max_block_id: i64 = self.read_conn().query_row("SELECT coalesce(max(id), 0) FROM blocks", [], |r| r.get(0))?;
+            let mut after: i64 = if saved_model.as_deref() == Some(model) {
+                saved_block.as_deref().and_then(|v| v.parse().ok()).unwrap_or(0)
+            } else {
+                0
+            };
+            let mut chunks_since_checkpoint = 0usize;
+            while after < max_block_id {
+                if should_stop() {
+                    if chunks_since_checkpoint > 0 {
+                        save_state(&after.to_string())?;
+                    }
+                    return Ok(total_enqueued);
                 }
-                return Ok(total_enqueued);
-            }
-            let (chunk_end, missing): (Option<i64>, Vec<i64>) = {
-                let c = self.read_conn();
-                let end: Option<i64> = c
-                    .prepare_cached("SELECT max(id) FROM (SELECT id FROM blocks WHERE id > ?1 AND id <= ?2 ORDER BY id LIMIT ?3)")?
-                    .query_row(params![after, max_block_id, CHUNK], |r| r.get(0))?;
-                let Some(end) = end else {
+                let (chunk_end, missing): (Option<i64>, Vec<i64>) = self.read_tx(|c| {
+                    let end: Option<i64> = c
+                        .prepare_cached("SELECT max(id) FROM (SELECT id FROM blocks WHERE id > ?1 AND id <= ?2 ORDER BY id LIMIT ?3)")?
+                        .query_row(params![after, max_block_id, BLOCK_CHUNK], |r| r.get(0))?;
+                    let Some(end) = end else {
+                        return Ok((None, Vec::new()));
+                    };
+                    let mut st = c.prepare_cached(
+                        "SELECT DISTINCT b.article_id FROM blocks b
+                         JOIN articles a ON a.id = b.article_id
+                         WHERE b.id > ?1 AND b.id <= ?2
+                           AND a.extraction_status = 'ok'
+                           AND b.kind IN (SELECT value FROM json_each(?4))
+                           AND NOT EXISTS (
+                               SELECT 1 FROM embeddings e
+                               WHERE e.block_id = b.id AND e.model = ?3 AND e.source_hash = b.text_hash)",
+                    )?;
+                    let ids = st.query_map(params![after, end, model, &kinds_json], |r| r.get(0))?.collect::<Result<Vec<i64>>>()?;
+                    Ok((Some(end), ids))
+                })?;
+                let Some(chunk_end) = chunk_end else {
                     break;
                 };
-                let mut st = c.prepare_cached(
-                    "SELECT DISTINCT b.article_id FROM blocks b
-                     JOIN articles a ON a.id = b.article_id
-                     WHERE b.id > ?1 AND b.id <= ?2
-                       AND a.extraction_status = 'ok'
-                       AND b.kind IN (SELECT value FROM json_each(?4))
-                       AND NOT EXISTS (
-                           SELECT 1 FROM embeddings e
-                           WHERE e.block_id = b.id AND e.model = ?3 AND e.source_hash = b.text_hash)",
-                )?;
-                let ids = st.query_map(params![after, end, model, &kinds_json], |r| r.get(0))?.collect::<Result<Vec<i64>>>()?;
-                (Some(end), ids)
-            };
-            let Some(chunk_end) = chunk_end else {
-                break;
-            };
-            if !missing.is_empty() {
-                let mut c = self.conn();
-                let tx = c.transaction()?;
-                let mut ins = tx.prepare_cached(
-                    "INSERT INTO processing_jobs (type, article_id, params, dedup_key)
-                     VALUES (?1, ?2, json_object('model', ?3), ?1 || ':' || ?2 || ':' || ?3)
-                     ON CONFLICT(dedup_key) DO UPDATE SET status = 'pending', attempt_count = 0, last_error = NULL, next_run_at = NULL
-                     WHERE status = 'succeeded'",
-                )?;
-                for article_id in missing {
-                    total_enqueued += ins.execute(params![job_type, article_id, model])?;
+                if !missing.is_empty() {
+                    total_enqueued += enqueue_candidates(&missing, false)?;
                 }
-                drop(ins);
-                tx.commit()?;
+                after = chunk_end;
+                chunks_since_checkpoint += 1;
+                if chunks_since_checkpoint >= 10 {
+                    save_state(&after.to_string())?;
+                    chunks_since_checkpoint = 0;
+                }
             }
-            after = chunk_end;
-            chunks_since_checkpoint += 1;
-            if chunks_since_checkpoint >= 10 {
-                save_watermark(after)?;
-                chunks_since_checkpoint = 0;
+            if should_stop() {
+                return Ok(total_enqueued);
             }
+            save_state(DONE)?;
         }
-        save_watermark(max_block_id)?;
+
+        if should_stop() {
+            return Ok(total_enqueued);
+        }
+        let dirty: Vec<i64> =
+            self.read_conn().prepare_cached("SELECT article_id FROM embed_dirty ORDER BY article_id")?.query_map([], |r| r.get(0))?.collect::<Result<_>>()?;
+        if !dirty.is_empty() {
+            total_enqueued += enqueue_candidates(&dirty, true)?;
+        }
+
+        if should_stop() {
+            return Ok(total_enqueued);
+        }
+        // Two-step read so SQLite probes `processing_jobs(dedup_key)` per article first and only
+        // inspects `blocks`/`embeddings` for the handful of articles missing a job row.
+        let no_job: Vec<i64> = self.read_tx(|c| {
+            let ids: Vec<i64> = c
+                .prepare_cached(
+                    "SELECT a.id FROM articles a
+                     WHERE a.extraction_status = 'ok'
+                       AND NOT EXISTS (SELECT 1 FROM processing_jobs j WHERE j.dedup_key = ?1 || ':' || a.id || ':' || ?2)",
+                )?
+                .query_map(params![job_type, model], |r| r.get(0))?
+                .collect::<Result<_>>()?;
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            c.prepare_cached(
+                "SELECT DISTINCT b.article_id FROM blocks b
+                 WHERE b.article_id IN (SELECT value FROM json_each(?1))
+                   AND b.kind IN (SELECT value FROM json_each(?3))
+                   AND NOT EXISTS (
+                       SELECT 1 FROM embeddings e
+                       WHERE e.block_id = b.id AND e.model = ?2 AND e.source_hash = b.text_hash)",
+            )?
+            .query_map(params![json(&ids), model, &kinds_json], |r| r.get(0))?
+            .collect()
+        })?;
+        if !no_job.is_empty() {
+            total_enqueued += enqueue_candidates(&no_job, false)?;
+        }
+
         Ok(total_enqueued)
     }
 
@@ -2104,43 +2175,44 @@ impl Store {
     /// Display data for search hits, in the order of `block_ids`. Each hit's translation is in its
     /// article's target language (`settings` adapted per article).
     pub fn hit_details(&self, block_ids: &[i64], settings: &Target) -> Result<Vec<HitDetail>> {
-        let c = self.read_conn();
-        let mut st = c.prepare(
-            "SELECT b.id, b.article_id, coalesce(a.title, a.original_url), h.text, b.text, b.text_hash, b.ordinal
-             FROM blocks b JOIN articles a ON a.id = b.article_id LEFT JOIN blocks h ON h.id = b.heading_id
-             WHERE b.id IN (SELECT value FROM json_each(?1))",
-        )?;
-        let rows: Vec<(HitDetail, String)> = st
-            .query_map(params![json(&block_ids)], |r| {
-                let hit = HitDetail {
-                    block_id: r.get(0)?,
-                    article_id: r.get(1)?,
-                    article_title: r.get(2)?,
-                    heading: r.get(3)?,
-                    text: r.get(4)?,
-                    translation: None,
-                    ordinal: r.get(6)?,
+        self.read_tx(|c| {
+            let mut st = c.prepare(
+                "SELECT b.id, b.article_id, coalesce(a.title, a.original_url), h.text, b.text, b.text_hash, b.ordinal
+                 FROM blocks b JOIN articles a ON a.id = b.article_id LEFT JOIN blocks h ON h.id = b.heading_id
+                 WHERE b.id IN (SELECT value FROM json_each(?1))",
+            )?;
+            let rows: Vec<(HitDetail, String)> = st
+                .query_map(params![json(&block_ids)], |r| {
+                    let hit = HitDetail {
+                        block_id: r.get(0)?,
+                        article_id: r.get(1)?,
+                        article_title: r.get(2)?,
+                        heading: r.get(3)?,
+                        text: r.get(4)?,
+                        translation: None,
+                        ordinal: r.get(6)?,
+                    };
+                    Ok((hit, r.get(5)?))
+                })?
+                .collect::<Result<_>>()?;
+            let mut keys: HashMap<i64, String> = HashMap::new();
+            let mut tr = c.prepare("SELECT text FROM segment_translations WHERE source_hash = ?1 AND target_language = ?2 ORDER BY id DESC LIMIT 1")?;
+            let mut out = Vec::with_capacity(rows.len());
+            for (mut hit, hash) in rows {
+                let key = match keys.get(&hit.article_id) {
+                    Some(k) => k.clone(),
+                    None => {
+                        let k = settings.for_source(article_is_japanese(c, hit.article_id)?).key();
+                        keys.insert(hit.article_id, k.clone());
+                        k
+                    }
                 };
-                Ok((hit, r.get(5)?))
-            })?
-            .collect::<Result<_>>()?;
-        let mut keys: HashMap<i64, String> = HashMap::new();
-        let mut tr = c.prepare("SELECT text FROM segment_translations WHERE source_hash = ?1 AND target_language = ?2 ORDER BY id DESC LIMIT 1")?;
-        let mut out = Vec::with_capacity(rows.len());
-        for (mut hit, hash) in rows {
-            let key = match keys.get(&hit.article_id) {
-                Some(k) => k.clone(),
-                None => {
-                    let k = settings.for_source(article_is_japanese(&c, hit.article_id)?).key();
-                    keys.insert(hit.article_id, k.clone());
-                    k
-                }
-            };
-            hit.translation = tr.query_row(params![hash, key], |r| r.get(0)).optional()?;
-            out.push(hit);
-        }
-        out.sort_by_key(|h| block_ids.iter().position(|&id| id == h.block_id));
-        Ok(out)
+                hit.translation = tr.query_row(params![hash, key], |r| r.get(0)).optional()?;
+                out.push(hit);
+            }
+            out.sort_by_key(|h| block_ids.iter().position(|&id| id == h.block_id));
+            Ok(out)
+        })
     }
 
     #[cfg(test)]
@@ -3498,39 +3570,63 @@ mod tests {
     }
 
     #[test]
-    fn enqueue_missing_embeddings_incremental_tracks_watermark_model_and_stop() {
+    fn enqueue_missing_embeddings_incremental_tracks_dirty_cancelled_reuse_and_model_switch() {
         let s = Store::open_in_memory().unwrap();
-        let save = |url: &str, text: &str| {
+        let sync_mode: i64 = s.conn().query_row("PRAGMA synchronous", [], |r| r.get(0)).unwrap();
+        assert_eq!(sync_mode, 2, "writer keeps SQLite FULL durability");
+
+        let save_block = |url: &str, kind: crate::ir::BlockKind, text: &str| {
             let (id, _) = s.upsert_pending(url, url, "a.dev").unwrap();
             let f = Fetched { final_url: url.into(), status: 200, content_type: None, html: "<p>x</p>".into() };
-            let b = Block { kind: crate::ir::BlockKind::Paragraph, text: text.into(), inlines: vec![], attrs: Default::default() };
+            let b = Block { kind, text: text.into(), inlines: vec![], attrs: Default::default() };
             s.save_fetched(id, Some(&f), Ok(ArticleIr { meta: Default::default(), blocks: vec![b] }), None).unwrap();
             id
         };
-        let a1 = save("https://a.dev/1", "first paragraph");
-        let a2 = save("https://a.dev/2", "second paragraph");
+        let a1 = save_block("https://a.dev/1", crate::ir::BlockKind::Paragraph, "first paragraph");
+        let a2 = save_block("https://a.dev/2", crate::ir::BlockKind::Paragraph, "second paragraph");
 
-        // Early stop on first call leaves watermark unset so a resumed call still scans everything.
+        // Early stop on first call leaves initial backfill incomplete so a resumed call scans everything.
         assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || true).unwrap(), 0);
         assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || false).unwrap(), 2);
-        // Watermark now covers all existing blocks, so a repeat scan does nothing.
+        assert_eq!(s.setting("embed.backfilled_block_id").unwrap().as_deref(), Some("done"));
+        // Repeat scan with nothing dirty and all jobs present does nothing.
         assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || false).unwrap(), 0);
 
-        // New article added after watermark is picked up incrementally.
-        let a3 = save("https://a.dev/3", "third paragraph");
+        // Cancelling a pending/failed embed job removes its row; next sweep re-queues it.
+        s.exec_for_test(&format!("DELETE FROM processing_jobs WHERE article_id = {a1} AND type = 'embed'"));
         assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || false).unwrap(), 1);
-        assert!(s.job_exists(3).unwrap());
 
-        // Switching embedding model resets the watermark and queues all articles for the new model.
+        // Deleting the highest block and inserting a new article in the same session reuses blocks.id;
+        // the blocks trigger marks the new article dirty so the sweep still catches it.
+        let prev_max_id: i64 = s.read_conn().query_row("SELECT max(id) FROM blocks", [], |r| r.get(0)).unwrap();
+        s.delete_article(a2).unwrap();
+        let a3 = save_block("https://a.dev/3", crate::ir::BlockKind::Paragraph, "reused rowid paragraph");
+        let new_max_id: i64 = s.read_conn().query_row("SELECT max(id) FROM blocks", [], |r| r.get(0)).unwrap();
+        assert_eq!(new_max_id, prev_max_id, "SQLite reused the freed max block id");
+        assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || false).unwrap(), 1);
+
+        // In-place block kind change (non-prose -> prose with identical text_hash, keeping the same block id)
+        // resets an already-succeeded embed job via embed_dirty.
+        let a4 = save_block("https://a.dev/4", crate::ir::BlockKind::Code, "shared text");
+        let old_block_id: i64 = s.read_conn().query_row("SELECT id FROM blocks WHERE article_id = ?1", [a4], |r| r.get(0)).unwrap();
+        s.enqueue_job("embed", a4, r#"{"model":"m1"}"#, &format!("embed:{a4}:m1")).unwrap();
+        s.exec_for_test(&format!("UPDATE processing_jobs SET status = 'succeeded' WHERE dedup_key = 'embed:{a4}:m1'"));
+        assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || false).unwrap(), 0);
+        let f4 = Fetched { final_url: "https://a.dev/4".into(), status: 200, content_type: None, html: "<p>shared text</p>".into() };
+        let b4 = Block { kind: crate::ir::BlockKind::Paragraph, text: "shared text".into(), inlines: vec![], attrs: Default::default() };
+        s.save_fetched(a4, Some(&f4), Ok(ArticleIr { meta: Default::default(), blocks: vec![b4] }), None).unwrap();
+        let same_block_id: i64 = s.read_conn().query_row("SELECT id FROM blocks WHERE article_id = ?1", [a4], |r| r.get(0)).unwrap();
+        assert_eq!(same_block_id, old_block_id, "replace_blocks kept the block id in place");
+        assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m1", crate::ir::PROSE_KINDS, || false).unwrap(), 1);
+        let status: String =
+            s.read_conn().query_row("SELECT status FROM processing_jobs WHERE dedup_key = ?1", [format!("embed:{a4}:m1")], |r| r.get(0)).unwrap();
+        assert_eq!(status, "pending");
+
+        // Switching embedding model resets the full backfill and queues every article with prose blocks.
         assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m2", crate::ir::PROSE_KINDS, || false).unwrap(), 3);
         assert_eq!(s.setting("embed.backfilled_model").unwrap().as_deref(), Some("m2"));
-
-        // Deleting the latest article clamps the watermark down so a reused max rowid is never skipped.
-        s.delete_article(a3).unwrap();
-        let max_id: i64 = s.read_conn().query_row("SELECT max(id) FROM blocks", [], |r| r.get(0)).unwrap();
-        assert_eq!(s.enqueue_missing_embeddings_incremental("embed", "m2", crate::ir::PROSE_KINDS, || false).unwrap(), 0);
-        assert_eq!(s.setting("embed.backfilled_block_id").unwrap().as_deref(), Some(max_id.to_string().as_str()));
-        let _ = (a1, a2);
+        assert_eq!(s.setting("embed.backfilled_block_id").unwrap().as_deref(), Some("done"));
+        let _ = a3;
     }
 
     #[test]
