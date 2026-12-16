@@ -265,22 +265,28 @@ const listPlaces = placeStore<ListPlace>("lattice.listPlaces", 100, isListPlace)
 
 const itemKey = (it: Item) => (it.kind === "head" ? it.key : String(it.a.id));
 
-/** The place of the list in `scroller`; null at its top. */
-function placeOf(scroller: HTMLElement, items: Item[]): ListPlace | null {
-  if (scroller.scrollTop === 0) {
-    return null;
-  }
+/**
+ * The place of the list in `scroller`; null at its top. Undefined while no line is drawn there: a list coming back stops
+ * "scrolling" at 0 before it goes to its place, and at its place before the lines are there.
+ */
+function placeOf(scroller: HTMLElement, items: Item[]): ListPlace | null | undefined {
   const top = scroller.getBoundingClientRect().top;
   const line = [...scroller.querySelectorAll<HTMLElement>("[data-index]")].find((el) => el.getBoundingClientRect().bottom > top);
   const index = Number(line?.dataset.index);
   const it = items[index];
-  return line && it ? { item: itemKey(it), index, offset: top - line.getBoundingClientRect().top } : null;
+  if (!line || !it) {
+    return undefined;
+  }
+  return scroller.scrollTop === 0 ? null : { item: itemKey(it), index, offset: top - line.getBoundingClientRect().top };
 }
 
 function keepPlace(place: string, scroller: HTMLElement | Window | null, items: Item[]) {
   // Hidden (a zoomed document covers the list): nothing to measure, and the place kept stays right.
   if (scroller instanceof HTMLElement && scroller.clientHeight > 0) {
-    listPlaces.set(place, placeOf(scroller, items));
+    const now = placeOf(scroller, items);
+    if (now !== undefined) {
+      listPlaces.set(place, now);
+    }
   }
 }
 
@@ -317,6 +323,11 @@ function Rows({
     const focused = document.activeElement;
     if (index < 0 || (focused instanceof HTMLElement && focused.matches(".row") && focused.dataset.id === String(cursorId))) {
       return;
+    }
+    // Keys held down move the cursor faster than the list settles. The row they left is unmounted by then, and focus still
+    // on it would be lost to the body.
+    if (body.current instanceof HTMLElement && paneOf(focused)?.dataset.pane === "list") {
+      (body.current.querySelector<HTMLElement>(`.row[data-id="${cursorId}"]`) ?? body.current).focus({ preventScroll: true });
     }
     virtuoso.current?.scrollIntoView({
       index,

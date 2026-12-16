@@ -4,6 +4,11 @@ All notable changes to Lattice are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- Holding **j** or **k** in the article list could take the keyboard focus out of the list. The focus now stays on the cursor's row.
+- A list could open at its top instead of where you left it, when Lattice was closed just after the list was opened.
+
 ## [0.6.0] - 2026-12-15
 
 ### Added
