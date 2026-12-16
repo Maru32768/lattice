@@ -141,9 +141,11 @@ test("a passage stays selected for the agent when its bar closes over it", async
   await expect(bar(app)).toBeHidden();
   expect(await app.evaluate(() => window.getSelection()!.isCollapsed)).toBe(false);
   expect((await sent(app))?.passage?.ref).toBe(`${ref}#b${first}`);
+  // Low enough for the article to scroll.
+  await app.setViewportSize({ width: 1440, height: 500 });
   await app.locator(`#b-${first} p`).click({ clickCount: 3 });
   await expect(bar(app)).toBeVisible();
-  await app.locator(".doc-scroll").dispatchEvent("scroll");
+  expect(await app.locator(".doc-scroll").evaluate((el) => (el.scrollBy(0, 40), el.scrollTop)), "the article scrolls").toBeGreaterThan(0);
   await expect(bar(app)).toBeHidden();
   expect(await app.evaluate(() => window.getSelection()!.isCollapsed)).toBe(false);
   expect((await sent(app))?.passage?.ref).toBe(`${ref}#b${first}`);
