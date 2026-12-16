@@ -327,7 +327,13 @@ function Rows({
     // Keys held down move the cursor faster than the list settles. The row they left is unmounted by then, and focus still
     // on it would be lost to the body.
     if (body.current instanceof HTMLElement && paneOf(focused)?.dataset.pane === "list") {
-      (body.current.querySelector<HTMLElement>(`.row[data-id="${cursorId}"]`) ?? body.current).focus({ preventScroll: true });
+      const row = body.current.querySelector<HTMLElement>(`.row[data-id="${cursorId}"]`);
+      if (row) {
+        row.focus({ preventScroll: true });
+      } else {
+        // Only until the row is drawn: a ring around the whole list would flash.
+        body.current.focus({ preventScroll: true, focusVisible: false });
+      }
     }
     virtuoso.current?.scrollIntoView({
       index,
