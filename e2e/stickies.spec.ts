@@ -2253,7 +2253,8 @@ test("the bar stays as fonts arriving move the text above it, and goes as the ar
   await makeLong(shell, 4);
   await shell.setViewportSize({ width: 520, height: 800 });
   await shell.addInitScript((l) => localStorage.setItem("lattice.window.doc-1", l), JSON.stringify({ root: longPane(1), focused: 1 }));
-  await shell.goto("/?window=doc-1");
+  // The load event waits for the fonts asked for before it.
+  await shell.goto("/?window=doc-1", { waitUntil: "domcontentloaded" });
   await scrollTo(shell, paraBlock(40), "center");
   const line = await boxOf(shell.locator(`${paraBlock(40)} p`));
   await shell.mouse.dblclick(line.x + 10, line.y + 14);
