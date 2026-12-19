@@ -53,6 +53,7 @@ fn render(view: &ArticleView, shown: &[StoredBlock], blocks: bool, translation: 
     }
     let mut json = json!({ "article": a, "summary": view.summary });
     if let Some(notes) = notes {
+        // MCP clients can fetch stickies and block ranges separately, so check each citation's `block_id` against the whole article.
         json["stickies"] = notes.iter().map(|s| sticky_json(s, &view.blocks)).collect();
     }
     if blocks {

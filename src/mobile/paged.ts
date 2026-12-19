@@ -45,6 +45,7 @@ const charRect = (node: Text, offset: number, end: number) => {
   return range.getClientRects()[0];
 };
 
+// Reattach after each language change or sentence flip so settle() restores the reader's page even when the columns reflow without a resize.
 export function attachPagedReading({ main, text, marks, id, blocks, mode, percent, hasFlips, places, anchorRef, seeking, setFolio, setBar }: PagedReading) {
   const els = () => [...main.querySelectorAll<HTMLElement>("[data-block]")];
   // Asked of every block on each layout change: looking each up in the list took a book seconds.

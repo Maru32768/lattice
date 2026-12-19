@@ -636,6 +636,7 @@ export function ArticlePage({
     if (!blocks || !paged || !main || !text || !marks) {
       return;
     }
+    // Depend on `flipped` itself. Flipping another sentence can reflow the columns while `hasFlips` stays true.
     return attachPagedReading({
       main,
       text,
