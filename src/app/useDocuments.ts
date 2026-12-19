@@ -13,6 +13,7 @@ import {
   openBehind,
   pageByKey,
   save as saveLayout,
+  savedArticleOf,
   tabById,
   update,
   webviewKeys,
@@ -49,10 +50,7 @@ export function useDocuments() {
   );
 
   // Reader tabs and saved Page tabs (their summary, H13) subscribe to their per-article queries.
-  const readerIds = useMemo(
-    () => [...new Set(allTabs(layout).flatMap((t) => (t.kind === "reader" ? [t.articleId] : t.kind === "page" && t.saved != null ? [t.saved] : [])))],
-    [layout],
-  );
+  const readerIds = useMemo(() => [...new Set(allTabs(layout).flatMap((t) => savedArticleOf(t) ?? []))], [layout]);
   const combined = useQueries({
     queries: readerIds.map((id) => articleViewQueryOptions(id)),
     combine: (results) => {

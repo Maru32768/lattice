@@ -3,7 +3,7 @@
 // Every entry point (keyboard, context menu, palette, toolbars) calls `execute(id, target?, args?)`,
 // validating that the target still exists and is actionable immediately before running.
 import type { ArticleKind, ArticleRow } from "../api.ts";
-import type { Id, Tab } from "../layout/layout.ts";
+import { savedArticleOf, type Id, type Tab } from "../layout/layout.ts";
 import type { ActionId } from "../lib/keymap.ts";
 
 export interface ArticlesTarget {
@@ -53,7 +53,7 @@ export interface CommandDef {
   tabEligible?: (tab: Tab) => boolean;
 }
 
-const hasSavedArticle = (tab: Tab) => tab.kind === "reader" || (tab.kind === "page" && tab.saved != null);
+const hasSavedArticle = (tab: Tab) => savedArticleOf(tab) != null;
 
 /** Static command catalog (readable without mounting execution handlers). */
 export const COMMAND_DEFS = {

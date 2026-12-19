@@ -18,6 +18,7 @@ import {
   focus,
   focusedPane,
   grow,
+  keyedOpen,
   move,
   navigated,
   open,
@@ -30,6 +31,7 @@ import {
   parseTransfer,
   pickReaderLang,
   resize,
+  savedArticleOf,
   serialize,
   single,
   split,
@@ -51,6 +53,27 @@ const picture = (l: Workspace) =>
   panes(l.root).map((p) =>
     p.tabs.map((t) => `${t.kind === "reader" ? t.articleId : t.kind === "page" ? t.url : t.kind}${t.id === p.active ? "*" : ""}`).join(" "),
   );
+
+test("savedArticleOf resolves Readers and saved Pages only", () => {
+  let l = open(single(), reader(7));
+  l = open(l, { ...page("a"), saved: 8 }, "new");
+  l = open(l, page("b"), "new");
+  l = open(l, { kind: "settings" }, "new");
+  assert.deepEqual(allTabs(l).map(savedArticleOf), [7, 8, null, null]);
+  assert.equal(savedArticleOf(undefined), null);
+});
+
+test("keyedOpen replays with one key, respects insertion slots and preserves transferred webviews", () => {
+  const l = open(single(), reader(1));
+  const step = keyedOpen(page("a"), "new", l.focused, 0);
+  const next = step(l);
+  assert.deepEqual(step(l), next);
+  assert.deepEqual(picture(next), ["a* 1"]);
+  const transferred = keyedOpen({ ...page("b"), key: "from-window" }, "behind")(next);
+  assert.deepEqual(webviewKeys(transferred), [...webviewKeys(next), "from-window"]);
+  assert.deepEqual(picture(transferred), ["a* b 1"]);
+  assert.deepEqual(webviewKeys(keyedOpen(page("c"), "active")(next)), webviewKeys(next));
+});
 
 test("openBehind: links opened from a page line up after it in click order, and the page stays in front", () => {
   let l = open(open(single(), page("https://a.test/")), reader(9), "new");

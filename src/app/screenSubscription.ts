@@ -1,7 +1,7 @@
 // Pure MCP screen subscription driven by Zustand stores (workspaceStore + passageStore).
 import { createStore } from "zustand/vanilla";
 import type { Screen, ScreenPassage } from "../api.ts";
-import { activeTab, allTabs, focusedPane, panes, type Id, type Tab, type Workspace } from "../layout/layout.ts";
+import { activeTab, allTabs, focusedPane, panes, savedArticleOf, type Id, type Workspace } from "../layout/layout.ts";
 import type { WorkspaceStore } from "../layout/workspaceStore.ts";
 
 interface PassageState {
@@ -20,8 +20,6 @@ export function selectPassage(tab: Id, passage: ScreenPassage | null) {
   }
 }
 
-const savedOf = (t: Tab | undefined) => (t?.kind === "reader" ? t.articleId : t?.kind === "page" ? t.saved : null);
-
 export function buildScreen(layout: Workspace, sel: PassageState["selected"]): Screen {
   const focused = activeTab(focusedPane(layout));
   // In a view (a conversation beside an article, the settings), the document in view beside it is the one the user means.
@@ -32,10 +30,10 @@ export function buildScreen(layout: Workspace, sel: PassageState["selected"]): S
           .map(activeTab)
           .find((t) => t?.kind === "reader" || t?.kind === "page") ?? focused);
   return {
-    focused: savedOf(cur),
+    focused: savedArticleOf(cur),
     // Another pane may show the same article: the selection is its tab's.
     passage: sel && sel.tab === cur?.id ? sel.passage : null,
-    open: allTabs(layout).flatMap((t) => savedOf(t) ?? []),
+    open: allTabs(layout).flatMap((t) => savedArticleOf(t) ?? []),
   };
 }
 

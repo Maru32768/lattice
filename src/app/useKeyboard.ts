@@ -7,7 +7,7 @@ import { fireAndForget } from "../lib/fireAndForget";
 import { getBindings, useBindings } from "../lib/keys";
 import { IDLE, actionFor, chordFrom, keyOf, pageKeys, passesOn, scopeOf, stepKeys, type ActionId, type KeyScope, type KeySeq } from "../lib/keymap";
 import { focusPane, isPaneMove, paneAfter, paneOf, type PaneMove } from "../layout/panes";
-import { activeTab, focus as focusLayout, focusedPane, pageByKey, tabById, unzoom, type Id, type Workspace } from "../layout/layout";
+import { activeTab, focus as focusLayout, focusedPane, pageByKey, savedArticleOf, tabById, unzoom, type Id, type Workspace } from "../layout/layout";
 import { openOverlays, pageClickable } from "../ui/Popover";
 import { vimBridge } from "../vim/vim";
 import { IS_MAIN } from "./host";
@@ -289,7 +289,7 @@ export function useShortcuts({
     const scope = scopeOf(focus.keyPane()?.dataset.pane ?? (IS_MAIN && layout.zoomed == null && drawer ? "list" : "doc"));
     const active = activeTab(focusedPane(layout));
     const focusedTabKind = active?.kind ?? null;
-    const hasArticle = active?.kind === "reader" || (active?.kind === "page" && active.saved != null);
+    const hasArticle = savedArticleOf(active) != null;
     const keyCtx = { scope, inField, now: Date.now(), drawerOpen: drawer, searching: !!searching, focusedTabKind, hasArticle };
     const step = stepKeys(getBindings(), seq, key, keyCtx);
     // An open popover, menu or the palette owns the keys (j / k move inside it); the palette's own key still toggles it.

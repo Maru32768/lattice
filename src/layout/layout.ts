@@ -105,6 +105,11 @@ export type ToolTab = ToolDoc & { id: Id; opener?: Id; ask?: number };
 export const SINGLETONS: ReadonlySet<ToolKind> = new Set(["knowledge", "settings", "feeds", "import", "organize", "jobs"]);
 
 export type Tab = ReaderTab | PageTab | ToolTab;
+
+export function savedArticleOf(t: Tab | undefined): number | null {
+  return t?.kind === "reader" ? t.articleId : t?.kind === "page" ? t.saved : null;
+}
+
 /** In the active tab, a new tab brought to the front, or a new tab behind the active one (a middle or Ctrl click). */
 export type Where = "active" | "new" | "behind";
 
@@ -465,6 +470,11 @@ const isTool = (t: Tab | undefined) => t != null && t.kind !== "reader" && t.kin
 const isWorkTab = (t: Tab | undefined) => t != null && (t.kind === "research" || t.kind === "pad");
 /** Singleton management views (settings, feeds, knowledge, …), which a document replaces in place when clean. */
 export const isManageTab = (t: Tab | undefined): t is ToolTab => t != null && SINGLETONS.has(t.kind as ToolKind);
+
+export function keyedOpen(doc: Doc, where: Where, pane?: Id, index?: number): (l: Workspace) => Workspace {
+  const key = doc.kind === "page" && !isWebviewKey(doc.key) ? newKey() : undefined;
+  return (l) => open(l, doc, where, pane, index, key ? () => key : undefined);
+}
 
 /**
  * Opens `doc` in the focused pane: in its active tab (or a new one when `where` is "new" or the
