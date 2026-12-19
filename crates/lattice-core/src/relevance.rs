@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::instructions::{self, PROFILE_HASH_SETTING};
+use crate::jobs::article_batch::{ArticleInputs, ArticleResults, run_article_batch};
 use crate::llm::LlmProvider;
 use crate::msg;
 use crate::store::Store;
@@ -329,58 +330,23 @@ fn parse_item(it: &Value) -> Option<Judgment> {
 }
 
 pub async fn run<P: LlmProvider>(store: &Store, provider: &P, article_id: i64, attempt: i64) -> Result<(), String> {
-    // Claimed jobs must be finished here; a storage error just ends the batch early.
-    let mut extra = Vec::new();
-    while extra.len() + 1 < crate::jobs::batch_size(BATCH, attempt) {
-        match store.claim_next_job(&[JOB_TYPE]) {
-            Ok(Some(j)) => extra.push(j),
-            _ => break,
-        }
-    }
-    let ids: Vec<i64> = std::iter::once(article_id).chain(extra.iter().filter_map(|j| j.article_id)).collect();
-    let outcome = crate::jobs::catch_panic(rate(store, provider, &ids)).await;
-    let result_for = |id: i64| match &outcome {
-        Err(e) => Err(e.clone()),
-        Ok(m) => m.get(&id).cloned().unwrap_or_else(|| Err(msg!("relevance.noResult"))),
-    };
-    for j in &extra {
-        let r = result_for(j.article_id.unwrap_or_default());
-        if let Err(e) = store.finish_job(j.id, r.err().as_deref()) {
-            log::error!("relevance: finishing job {}: {e}", j.id);
-        }
-    }
-    result_for(article_id)
+    run_article_batch(store, JOB_TYPE, article_id, attempt, BATCH, || msg!("relevance.noResult"), async |ids| rate(store, provider, ids).await).await
 }
 
-async fn rate<P: LlmProvider>(store: &Store, provider: &P, ids: &[i64]) -> Result<HashMap<i64, Result<(), String>>, String> {
+async fn rate<P: LlmProvider>(store: &Store, provider: &P, ids: &[i64]) -> Result<ArticleResults, String> {
     // The profile was removed after these were queued: nothing to judge against, nothing to retry.
     let Some((profile, hash)) = current_profile(store)? else {
         return Ok(ids.iter().map(|&id| (id, Ok(()))).collect());
     };
-    let mut out = HashMap::new();
-    let mut items: Vec<(i64, Value)> = Vec::new();
-    for &id in ids {
-        match source(store, id) {
-            Ok(Some(mut v)) => {
-                v["i"] = json!(items.len());
-                items.push((id, v));
-            }
-            Ok(None) => drop(out.insert(id, Err(msg!("article.noContent")))),
-            Err(e) => drop(out.insert(id, Err(e.to_string()))),
-        }
-    }
-    if items.is_empty() {
+    let (articles, mut out) = ArticleInputs::collect(ids, |id| source(store, id));
+    let Some(input) = articles.input() else {
         return Ok(out);
-    }
-    let input = json!({"articles": items.iter().map(|(_, v)| v).collect::<Vec<_>>()});
+    };
     // shortcut: the topics are not part of the stored profile hash, so scores do not go stale when desks change.
     let topics = crate::workbenches::active_topics(store)?;
-    let c = provider.complete_json(&system(&profile, &topics), &input.to_string(), &schema()).await.map_err(err)?;
+    let c = provider.complete_json(&system(&profile, &topics), &input, &schema()).await.map_err(err)?;
     let mut judged: HashMap<i64, Judgment> = HashMap::new();
-    for it in c.value["items"].as_array().into_iter().flatten() {
-        let Some(&(id, _)) = it["i"].as_u64().and_then(|i| items.get(i as usize)) else {
-            continue;
-        };
+    for (id, it) in articles.responses(&c.value) {
         if let Some(j) = parse_item(it) {
             judged.entry(id).or_insert(j);
         }
