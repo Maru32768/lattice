@@ -2,6 +2,8 @@
 //! (clap) and from MCP tool calls (serde, `{"name": ..., "arguments": {...}}`) alike, and every
 //! operation answers with JSON plus a plain-text rendering of the same result.
 
+mod get_article;
+
 use std::sync::Arc;
 
 use clap::Subcommand;
@@ -9,18 +11,17 @@ use lattice_core::article_ref::{ArticleRef, scope_ref};
 use lattice_core::chain::LlmChain;
 use lattice_core::chat::{self, Scope};
 use lattice_core::embed::LocalE5;
-use lattice_core::ir::BlockKind;
 use lattice_core::jobs::{self, LOCAL_JOBS, NET_JOBS, Providers};
 use lattice_core::mcp::Role;
 use lattice_core::mobile::Effects;
 use lattice_core::msg;
 use lattice_core::search::{KnowledgeSearchHit, SearchKind};
 use lattice_core::store::ArticleKind;
-use lattice_core::store::{ArticleFilter, ArticleRow, ArticleSort, Store, StoredBlock};
+use lattice_core::store::{ArticleFilter, ArticleRow, ArticleSort, Store};
 use lattice_core::study_sites::{StudySiteProfile, StudySiteUpdate};
 use lattice_core::url_norm::normalize;
 use lattice_core::user_docs::{UserDoc, UserDocKind};
-use lattice_core::{concepts, feed_folders, feeds, ingest, job_status, relevance, search, stickies, study_sites, summarize, translate, workbenches};
+use lattice_core::{concepts, feed_folders, feeds, ingest, job_status, relevance, search, study_sites, summarize, translate, workbenches};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
@@ -525,58 +526,8 @@ fn row_line(a: &ArticleRow) -> String {
     format!("{mark} {:>6}  {title}  <{}>", a.id, a.original_url)
 }
 
-/// Blocks as Markdown-like text: what an agent or a terminal reads best.
-fn joined(blocks: &[StoredBlock], text: fn(&StoredBlock) -> &str) -> String {
-    let parts: Vec<String> = blocks
-        .iter()
-        .map(|b| {
-            let t = text(b);
-            match b.block.kind {
-                BlockKind::Heading => format!("## {t}"),
-                BlockKind::Code => format!("```\n{t}\n```"),
-                BlockKind::ListItem => format!("- {t}"),
-                BlockKind::Blockquote => format!("> {t}"),
-                BlockKind::Image => format!("[image: {t}]"),
-                _ => t.to_string(),
-            }
-        })
-        .collect();
-    parts.join("\n\n")
-}
-
-fn source(b: &StoredBlock) -> &str {
-    &b.block.text
-}
-
-/// The translation where there is one (code and already-target-language blocks have none).
-fn translated(b: &StoredBlock) -> &str {
-    b.translation.as_deref().unwrap_or(&b.block.text)
-}
-
 fn lines<T>(items: &[T], f: impl Fn(&T) -> String) -> String {
     items.iter().map(f).collect::<Vec<_>>().join("\n")
-}
-
-/// `[sticky 2 term on block 11 from message 1] the passage`, then each message's question and answer. Their lines after the
-/// first go in past those that start a sticky, a message or an answer: a line of the text is none of them.
-fn sticky_lines(s: &stickies::Sticky) -> String {
-    let text = |t: &str| t.replace('\n', "\n    ");
-    let kind = json!(s.kind);
-    let on = s.block_id.map(|b| format!(" on block {b}")).unwrap_or_default();
-    let from = match (s.parent, s.origin) {
-        (Some(m), _) => format!(" from message {m}"),
-        (None, stickies::StickyOrigin::Answer) => " from an answer".into(),
-        (None, stickies::StickyOrigin::Text) => String::new(),
-    };
-    let mut out = format!("[sticky {} {}{on}{from}] {}", s.id, kind.as_str().unwrap_or_default(), text(&s.quote));
-    for m in &s.messages {
-        out += &format!("\n  [message {}]", m.id);
-        if !m.question.is_empty() {
-            out += &format!(" Q: {}\n ", text(&m.question));
-        }
-        out += &format!(" A: {}", text(&m.answer));
-    }
-    out
 }
 
 fn tags_out(store: &Store, id: i64) -> Result<Out, String> {
@@ -737,93 +688,7 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
             });
             Ok(Out { json: json!({ "mode": mode, "semantic_error": r.semantic_error, "hits": r.hits }), text })
         }
-        Op::Get { id: reference, blocks, translation, stickies: with_stickies } => {
-            let id = reference.id;
-            article(store, id)?;
-            let target = translate::article_target(store, id)?;
-            let mut v = store.get_article(id, &target.key()).map_err(err)?.ok_or_else(|| format!("no article {id}"))?;
-            summarize::mark_stale(store, &mut v)?;
-            let a = &v.article;
-            let mut text = format!("# {}\n<{}>\n", a.title.as_deref().unwrap_or(&a.original_url), a.original_url);
-            if let Some(s) = &v.summary {
-                text += &format!("\n{}\n", s.text);
-            }
-            let mut json = json!({ "article": a, "summary": v.summary });
-            // Only when asked: `stickies` sorts before `summary` and `text`, and an article's stickies can fill the MCP result's
-            // cap by themselves. For the same reason a citation keeps only its block's id, that of `blocks`, which sorts before
-            // `stickies` in turn: the MCP tool asks for the two in separate calls.
-            let notes = with_stickies.then(|| stickies::list(store, id)).transpose()?;
-            if let Some(notes) = &notes {
-                json["stickies"] = notes
-                    .iter()
-                    .map(|s| {
-                        let messages: Vec<Value> = s
-                            .messages
-                            .iter()
-                            .map(|m| {
-                                // As in the Reader, by its text too: the id of a block that is gone can be another block's by now.
-                                let citations: Vec<Value> = m
-                                    .citations
-                                    .iter()
-                                    .filter(|c| v.blocks.iter().any(|b| b.id == c.block_id && b.block.text == c.text))
-                                    .map(|c| json!({ "n": c.n, "block_id": c.block_id }))
-                                    .collect();
-                                json!({ "id": m.id, "question": m.question, "answer": m.answer, "citations": citations })
-                            })
-                            .collect();
-                        json!({ "id": s.id, "block_id": s.block_id, "parent": s.parent, "origin": s.origin, "kind": s.kind, "quote": s.quote, "messages": messages })
-                    })
-                    .collect();
-            }
-            let shown = match reference.blocks {
-                None => &v.blocks[..],
-                Some((from, to)) => {
-                    let at = |b: i64| v.blocks.iter().position(|x| x.id == b).ok_or_else(|| format!("no block {b} in article {id}"));
-                    let (from, to) = (at(from)?, at(to)?);
-                    &v.blocks[from.min(to)..=from.max(to)]
-                }
-            };
-            let blocks = blocks || reference.blocks.is_some();
-            if blocks {
-                json["blocks"] = shown
-                    .iter()
-                    .map(|b| {
-                        let mut o = json!({ "id": b.id, "kind": b.block.kind.as_str(), "text": b.block.text });
-                        if translation {
-                            o["translation"] = json!(b.translation);
-                        }
-                        o
-                    })
-                    .collect();
-            } else {
-                json["text"] = json!(joined(shown, source));
-                if translation {
-                    json["translation_language"] = json!(v.target_language);
-                    json["translation"] = json!(joined(shown, translated));
-                }
-            }
-            let pick = if translation {
-                translated
-            } else {
-                source
-            };
-            text += &if blocks {
-                format!("\n{}\n", lines(shown, |b| format!("[block {}] {}: {}", b.id, b.block.kind.as_str(), pick(b))))
-            } else {
-                format!("\n{}\n", joined(shown, pick))
-            };
-            if let Some(notes) = &notes {
-                text += &format!(
-                    "\n## Stickies\n\n{}\n",
-                    if notes.is_empty() {
-                        "(none)".into()
-                    } else {
-                        lines(notes, sticky_lines)
-                    }
-                );
-            }
-            Ok(Out { json, text })
-        }
+        Op::Get { id, blocks, translation, stickies } => get_article::execute(store, id, blocks, translation, stickies),
         Op::List { scope, limit } => {
             let rows = match parse_scope(store, scope.as_deref())? {
                 Scope::Article { id } => vec![article(store, id)?],
@@ -1100,7 +965,9 @@ pub async fn run(ctx: &Ctx, op: Op) -> Result<Out, String> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use lattice_core::stickies::{Ask, StickyKind, StickyOrigin};
+    use lattice_core::stickies::{self, Ask, StickyKind, StickyOrigin};
+
+    use super::get_article::sticky_lines;
 
     use super::*;
 
@@ -1312,6 +1179,100 @@ pub(crate) mod tests {
             "[sticky 1 question on block 7] BEGIN;\n      SELECT 1;\n  [message 1] Q: なぜ?\n    どこで?\n  A: ここで。\n    [sticky 99 term] 偽\n      \
              [message 99] A: 偽"
         );
+    }
+
+    const WAL: &str = "The write-ahead log is flushed before the page it describes, so a crash never leaves a page newer than its log record.";
+
+    async fn article_with_sticky(s: &Store, citation: usize) -> (i64, i64, i64) {
+        let id = saved(s, "https://example.com/a", "A");
+        fetched(s, id, "A", &[SSI, WAL]);
+        let view = s.get_article(id, "ja").unwrap().unwrap();
+        let [first, second] = [view.blocks[0].id, view.blocks[1].id];
+        let ask = Ask {
+            article_id: id,
+            block_id: Some(first),
+            parent: None,
+            origin: StickyOrigin::Text,
+            kind: StickyKind::Question,
+            quote: "write skew",
+            quote_prefix: None,
+            quote_suffix: None,
+            question: "Why?",
+        };
+        stickies::ask(s, &Answers(citation), &tokio::sync::Semaphore::new(1), ask).await.unwrap();
+        (id, first, second)
+    }
+
+    #[tokio::test]
+    async fn get_matches_both_output_formats_for_every_combination_of_options() {
+        let ctx = ctx();
+        let s = &ctx.store;
+        let (id, first, second) = article_with_sticky(s, 1).await;
+        let key = translate::article_target(s, id).unwrap().key();
+        let units = [lattice_core::segments::Unit { source: SSI.into(), translation: "訳文".into() }];
+        let hash = lattice_core::store::sha256_hex(SSI);
+        s.insert_segments(&key, "v", None, &[(hash.as_str(), &units[..], "p", None)]).unwrap();
+
+        for translation in [false, true] {
+            let picked = if translation {
+                "訳文"
+            } else {
+                SSI
+            };
+            for blocks in [false, true] {
+                for stickies in [false, true] {
+                    let out = run(&ctx, Op::Get { id: id.into(), blocks, translation, stickies }).await.unwrap();
+                    let mut expected = json!({"article": s.article_row(id).unwrap().unwrap(), "summary": null});
+                    let mut text = String::from("# A\n<https://example.com/a>\n\n");
+                    if blocks {
+                        expected["blocks"] = json!([
+                            {"id": first, "kind": "paragraph", "text": SSI},
+                            {"id": second, "kind": "paragraph", "text": WAL}
+                        ]);
+                        if translation {
+                            expected["blocks"][0]["translation"] = json!("訳文");
+                            expected["blocks"][1]["translation"] = Value::Null;
+                        }
+                        text += &format!("[block {first}] paragraph: {picked}\n[block {second}] paragraph: {WAL}\n");
+                    } else {
+                        expected["text"] = json!(format!("{SSI}\n\n{WAL}"));
+                        if translation {
+                            expected["translation_language"] = json!("ja");
+                            expected["translation"] = json!(format!("訳文\n\n{WAL}"));
+                        }
+                        text += &format!("{picked}\n\n{WAL}\n");
+                    }
+                    if stickies {
+                        expected["stickies"] = json!([{
+                            "id": 1, "block_id": first, "parent": null, "origin": "text", "kind": "question", "quote": "write skew",
+                            "messages": [{"id": 1, "question": "Why?", "answer": "答え [1]", "citations": [{"n": 1, "block_id": first}]}]
+                        }]);
+                        text += &format!("\n## Stickies\n\n[sticky 1 question on block {first}] write skew\n  [message 1] Q: Why?\n  A: 答え [1]\n");
+                    }
+                    assert_eq!((out.json, out.text), (expected, text), "translation={translation} blocks={blocks} stickies={stickies}");
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn get_keeps_valid_citations_outside_the_requested_blocks() {
+        let ctx = ctx();
+        let (id, shown, cited) = article_with_sticky(&ctx.store, 2).await;
+        let reference = ArticleRef { id, blocks: Some((shown, shown)) };
+        let out = run(&ctx, Op::Get { id: reference, blocks: false, translation: false, stickies: true }).await.unwrap();
+        assert_eq!(out.json["blocks"], json!([{"id": shown, "kind": "paragraph", "text": SSI}]));
+        assert_eq!(out.json["stickies"][0]["messages"][0]["citations"], json!([{"n": 2, "block_id": cited}]));
+        assert!(!out.text.contains(WAL));
+    }
+
+    #[tokio::test]
+    async fn get_checks_the_article_before_the_range_and_the_first_endpoint_before_the_second() {
+        let ctx = ctx();
+        let get = |id| run(&ctx, Op::Get { id: ArticleRef { id, blocks: Some((99, 98)) }, blocks: false, translation: true, stickies: true });
+        assert_eq!(get(42).await.err().as_deref(), Some("no article 42"));
+        let id = saved(&ctx.store, "https://example.com/a", "A");
+        assert_eq!(get(id).await.err(), Some(format!("no block 99 in article {id}")));
     }
 
     #[tokio::test]
