@@ -9,6 +9,7 @@ import {
   facetBase,
   followThreshold,
   goneKeys,
+  goneSince,
   inScope,
   isFacets,
   keep,
@@ -213,6 +214,14 @@ test("stored facets: the shape of facets passes, anything else does not", () => 
   for (const bad of [null, undefined, 3, "facets", [], {}, noState, f({ tags: "rust" as unknown as string[] }), { ...NO_FACETS, tagMode: "some" }]) {
     assert.equal(isFacets(bad), false, JSON.stringify(bad));
   }
+});
+
+test("goneSince reports only deletions within each list, even when ids overlap", () => {
+  const before = { group: new Set([1, 2]), feed: new Set([1, 3]), folder: new Set([2]) };
+  const now = { group: new Set([1, 3]), feed: new Set([2, 3]), folder: new Set([1]) };
+  assert.deepEqual(goneSince(before, now), { group: new Set([2]), feed: new Set([1]), folder: new Set([2]) });
+  assert.equal(goneSince(before, before), null);
+  assert.equal(goneSince(before, { ...before, folder: new Set([2, 3]) }), null);
 });
 
 test("deleted groups and feeds leave the facets; 手動追加 and facets naming none stay as they are", () => {

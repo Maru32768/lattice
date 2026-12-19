@@ -1,5 +1,5 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useStore } from "zustand";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -21,26 +21,13 @@ import {
   type VocabContext,
   type WorkbenchRow,
 } from "../api";
-import { EMPTY_FEEDS, EMPTY_FOLDERS, feedFoldersQueryOptions, feedKeys, feedListQueryOptions } from "../queries/feeds";
-import {
-  EMPTY_ARTICLES,
-  EMPTY_GROUPS,
-  EMPTY_STUDY_SITES,
-  EMPTY_TAGS,
-  EMPTY_WORKBENCHES,
-  articleListQueryOptions,
-  groupListQueryOptions,
-  relevanceStatusQueryOptions,
-  studySiteListQueryOptions,
-  tagListQueryOptions,
-  workbenchListQueryOptions,
-} from "../queries/library";
+import { feedKeys } from "../queries/feeds";
 import { useCommitMutation, useRegisterBannerError } from "../queries/provider";
 import { fireAndForget } from "../lib/fireAndForget";
 import { autoTranslates, translateOnSwitch, type LanguageMode } from "../reader/mixed";
 import { useTypography } from "../reader/typography";
 
-import { openDocs, openKey } from "../chat/chat";
+import { openDocs } from "../chat/chat";
 import { filterGroups, filterKey } from "../library/scopes";
 import {
   NO_FACETS,
@@ -48,6 +35,7 @@ import {
   activeDims,
   followThreshold,
   goneKeys,
+  goneSince,
   keep,
   placeGone,
   placeReady,
@@ -88,14 +76,12 @@ import {
   activeTab,
   allTabs,
   askTab,
-  close,
   closePane,
   closeWhere,
   cycle,
   docFromTransfer,
   dropOn,
   even,
-  focus as focusLayout,
   focusedPane,
   grow,
   isManageTab,
@@ -127,7 +113,6 @@ import { MAIN_REQUEST, ackTransfer, consumeWindowHandoff, createTransferDedup, o
 import { displayLang, isLang, setDisplayLang, useT } from "../i18n";
 import { placeDoc, type Place } from "./history";
 import { DEFAULT_PREFIX, type DocActionId } from "../lib/keymap";
-import { articleRef } from "../lib/articleRef";
 import { getPrefix } from "../lib/keys";
 import { syncPrefs } from "../lib/prefs";
 import { useLatest } from "../lib/useLatest";
@@ -139,6 +124,8 @@ import { PrefixHint } from "./FirstRun";
 import { KeyHelp } from "./KeyHelp";
 import { PaneNumbers } from "./PaneNumbers";
 import { importantMinOf, useLibraryView } from "./useLibraryView";
+import { useCommandHandlers } from "./useCommandHandlers";
+import { useLibraryData, useQueryErrorBanner } from "./useLibraryData";
 import { useActivity, useTranslations, useUnreadBadge } from "./useActivity";
 import { useSearch } from "./useSearch";
 import { useDocuments } from "./useDocuments";
@@ -152,7 +139,6 @@ import { useDocNav } from "./useDocNav";
 import { useWorkbench } from "../workbench/useWorkbench";
 import { attachDrawerPersistence, facetsOfScope, persistScopeFacets, scopeFacets } from "./drawerStore";
 import { drawerStore, workspaceStore } from "./workspace";
-import { companionStore } from "../reader/sidePanel";
 import { commands } from "../shell/commands";
 import { tabHandles } from "../shell/handles";
 import "./App.css";
@@ -195,87 +181,18 @@ export default function App() {
   const { layout, setLayout, layoutRef, views, staleViews, viewError, refreshSaved, forgetPage } = useDocuments();
   useScreen();
 
-  // Pop-outs only fetch library-wide collections when a view or picker in that window actually needs them.
-  const openTabs = allTabs(layout);
-  const hasTool = (kinds: readonly ToolKind[]) => openTabs.some((t) => kinds.includes(t.kind as ToolKind));
-  const needArticles = IS_MAIN || palette != null || hasTool(["research", "feeds"]);
-  const needFeeds = IS_MAIN || palette != null || hasTool(["research", "feeds"]);
-  const needFolders = needFeeds;
-  const needTags = IS_MAIN || tagPick != null || hasTool(["research"]);
-  const needGroups =
-    IS_MAIN || palette != null || groupPick != null || hasTool(["research", "import", "organize"]) || openTabs.some((t) => t.kind === "reader");
-  const needWorkbenches = IS_MAIN || hasTool(["pad"]);
-  const needStudySites = IS_MAIN || openTabs.some((t) => t.kind === "reader" || t.kind === "page");
-  const needRelevance = IS_MAIN;
-
-  const articlesQuery = useQuery({ ...articleListQueryOptions(sort), enabled: needArticles, placeholderData: keepPreviousData });
-  const feedsQuery = useQuery({ ...feedListQueryOptions(), enabled: needFeeds });
-  const foldersQuery = useQuery({ ...feedFoldersQueryOptions(), enabled: needFolders });
-  const tagsQuery = useQuery({ ...tagListQueryOptions(), enabled: needTags });
-  const groupsQuery = useQuery({ ...groupListQueryOptions(), enabled: needGroups });
-  const desksQuery = useQuery({ ...workbenchListQueryOptions(), enabled: needWorkbenches });
-  const sitesQuery = useQuery({ ...studySiteListQueryOptions(), enabled: needStudySites });
-  const relevanceQuery = useQuery({ ...relevanceStatusQueryOptions(), enabled: needRelevance });
-
-  const articles = articlesQuery.data ?? EMPTY_ARTICLES;
-  const feeds = feedsQuery.data ?? EMPTY_FEEDS;
-  const folders = foldersQuery.data ?? EMPTY_FOLDERS;
-  const tags = tagsQuery.data ?? EMPTY_TAGS;
-  const groupRows = groupsQuery.data ?? EMPTY_GROUPS;
-  const desks = desksQuery.data ?? EMPTY_WORKBENCHES;
-  const sites = sitesQuery.data ?? EMPTY_STUDY_SITES;
-  const relevance = relevanceQuery.data ?? null;
-  const loaded = articlesQuery.data !== undefined;
-  const allSettled =
-    (!needArticles || !articlesQuery.isPending) &&
-    (!needFeeds || !feedsQuery.isPending) &&
-    (!needFolders || !foldersQuery.isPending) &&
-    (!needTags || !tagsQuery.isPending) &&
-    (!needGroups || !groupsQuery.isPending) &&
-    (!needWorkbenches || !desksQuery.isPending) &&
-    (!needStudySites || !sitesQuery.isPending) &&
-    (!needRelevance || !relevanceQuery.isPending);
-
-  const [clockNow, setClockNow] = useState(() => Date.now());
-  useEffect(() => {
-    const tick = () => setClockNow(Date.now());
-    const onVis = () => {
-      if (!document.hidden) {
-        tick();
-      }
-    };
-    window.addEventListener("focus", tick);
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      window.removeEventListener("focus", tick);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, []);
-  const now = Math.max(clockNow, articlesQuery.dataUpdatedAt);
-
-  const queryErrors: { id: string; text: string }[] = [];
-  const pushQueryError = (id: string, err: Error | null) => {
-    if (err != null) {
-      queryErrors.push({ id, text: String(err) });
-    }
-  };
-  pushQueryError("articles", articlesQuery.error);
-  pushQueryError("feeds", feedsQuery.error);
-  pushQueryError("folders", foldersQuery.error);
-  pushQueryError("tags", tagsQuery.error);
-  pushQueryError("groups", groupsQuery.error);
-  pushQueryError("desks", desksQuery.error);
-  pushQueryError("sites", sitesQuery.error);
-  pushQueryError("relevance", relevanceQuery.error);
-  pushQueryError("view", viewError);
-
-  const [dismissedQueryErrors, setDismissedQueryErrors] = useState<Record<string, string>>({});
-  const activeErrorMap = new Map(queryErrors.map((e) => [e.id, e.text]));
-  if (Object.entries(dismissedQueryErrors).some(([id, text]) => activeErrorMap.get(id) !== text)) {
-    setDismissedQueryErrors(Object.fromEntries(Object.entries(dismissedQueryErrors).filter(([id, text]) => activeErrorMap.get(id) === text)));
-  }
-  const activeQueryError = queryErrors.find((e) => dismissedQueryErrors[e.id] !== e.text) ?? null;
-  const shownError = error ?? activeQueryError?.text ?? null;
+  const { articles, feeds, folders, tags, groupRows, desks, sites, relevance, loaded, allSettled, now, desksLoaded, ready, errors } = useLibraryData(
+    layout,
+    sort,
+    {
+      isMain: IS_MAIN,
+      palette: palette != null,
+      groupPick: groupPick != null,
+      tagPick: tagPick != null,
+    },
+  );
+  const queryError = useQueryErrorBanner({ ...errors, view: viewError });
+  const shownError = error ?? queryError.text;
 
   const articlesRef = useLatest(articles);
   const { jobFailures, loadJobs } = useActivity(IS_MAIN);
@@ -334,9 +251,8 @@ export default function App() {
     if (!IS_MAIN || !before) {
       return;
     }
-    const minus = (a: ReadonlySet<number>, b: ReadonlySet<number>) => new Set([...a].filter((id) => !b.has(id)));
-    const gone: Gone = { group: minus(before.group, ids.group), feed: minus(before.feed, ids.feed), folder: minus(before.folder, ids.folder) };
-    if (gone.group.size + gone.feed.size + gone.folder.size === 0) {
+    const gone = goneSince(before, ids);
+    if (!gone) {
       return;
     }
     const lists = goneKeys(gone);
@@ -356,14 +272,7 @@ export default function App() {
       return;
     }
     const currentPlace = { scope: scopeState, level, site: typeof siteFocus === "number" ? siteFocus : null };
-    if (
-      !placeReady(currentPlace, {
-        group: groupsQuery.data !== undefined && desksQuery.data !== undefined,
-        feed: feedsQuery.data !== undefined,
-        folder: foldersQuery.data !== undefined,
-        site: sitesQuery.data !== undefined,
-      })
-    ) {
+    if (!placeReady(currentPlace, ready)) {
       return;
     }
     placeCheckedRef.current = true;
@@ -376,21 +285,7 @@ export default function App() {
     if (placeGone(currentPlace, live)) {
       drawerStore.getState().resetPlace();
     }
-  }, [
-    scopeState,
-    level,
-    siteFocus,
-    groupsQuery.data,
-    desksQuery.data,
-    feedsQuery.data,
-    foldersQuery.data,
-    sitesQuery.data,
-    groupRows,
-    desks,
-    feeds,
-    folders,
-    sites,
-  ]);
+  }, [scopeState, level, siteFocus, ready, groupRows, desks, feeds, folders, sites]);
   const overlay = drawerOpen && !pinned;
   const widths = usePaneWidths();
   const setWidth = setPaneWidth;
@@ -1346,9 +1241,6 @@ export default function App() {
   // Register live command target resolver and execution handlers (design-review §44 D5).
   const cmdCtx = useLatest({
     articleOf,
-    current,
-    views,
-    act,
     actOn,
     commitMutation,
     toggleFavorite,
@@ -1366,179 +1258,7 @@ export default function App() {
     setTitleEdit,
     setLastArticle,
   });
-  useLayoutEffect(() => {
-    const unsubResolver = commands.setResolver({
-      resolveArticle: (id) => cmdCtx.current.articleOf(id),
-      focusedArticle: () => {
-        const tab = activeTab(focusedPane(workspaceStore.getState().layout));
-        const id = savedArticleOf(tab);
-        return id != null ? (cmdCtx.current.articleOf(id) ?? null) : null;
-      },
-      resolveTab: (tabId) => {
-        const hit = tabById(workspaceStore.getState().layout, tabId);
-        return hit ? { tab: hit.tab, paneId: hit.pane.id } : null;
-      },
-      focusedTab: () => {
-        const pane = focusedPane(workspaceStore.getState().layout);
-        const tab = activeTab(pane);
-        return tab ? { tab, paneId: pane.id } : null;
-      },
-    });
-    const unsubHandlers = commands.register({
-      "article.favorite": (rows, args) => {
-        const c = cmdCtx.current;
-        if (args?.on !== undefined) {
-          const on = args.on;
-          void c.actOn(
-            rows.map((a) => a.id),
-            (id) => c.commitMutation(api.setFavorite(id, on)),
-          );
-        } else {
-          for (const a of rows) {
-            void c.toggleFavorite(a);
-          }
-        }
-      },
-      "article.read": (rows, args) => {
-        const c = cmdCtx.current;
-        if (args?.read !== undefined) {
-          const read = args.read;
-          void c.actOn(
-            rows.map((a) => a.id),
-            (id) => c.commitMutation(api.setRead(id, read)),
-          );
-        } else {
-          for (const a of rows) {
-            void c.toggleRead(a);
-          }
-        }
-      },
-      "article.copyUrl": (rows) => {
-        const first = rows[0];
-        if (first) {
-          cmdCtx.current.copyUrl(first.original_url);
-        }
-      },
-      "article.copyRef": (rows) => {
-        const first = rows[0];
-        if (first) {
-          cmdCtx.current.copyUrl(articleRef(first.id));
-        }
-      },
-      "article.delete": (rows, args) => {
-        cmdCtx.current.setDeleting({ articles: rows, page: !!args?.page });
-      },
-      "article.translate": (rows) => {
-        const c = cmdCtx.current;
-        void c.actOn(
-          rows.map((a) => a.id),
-          (id) => c.commitMutation(api.translateArticle(id)),
-        );
-      },
-      "article.setKind": (rows, args) => {
-        cmdCtx.current.moveKind(
-          rows.map((a) => a.id),
-          args.kind,
-        );
-      },
-      "article.setRelevance": (rows, args) => {
-        const c = cmdCtx.current;
-        void c.actOn(
-          rows.map((a) => a.id),
-          (id) => c.commitMutation(api.setRelevance(id, args.score)),
-        );
-      },
-      "article.openGroupPicker": (rows, args) => {
-        if (args?.tabId != null) {
-          tabHandles.reader(args.tabId)?.openGroupPicker();
-        } else if (args?.from) {
-          cmdCtx.current.setGroupPick({ el: args.from, ids: rows.map((a) => a.id) });
-        }
-      },
-      "article.openTagPicker": (rows, args) => {
-        cmdCtx.current.setTagPick({ el: args.from, ids: rows.map((a) => a.id) });
-      },
-      "article.rename": (rows, args) => {
-        const first = rows[0];
-        if (first) {
-          cmdCtx.current.setTitleEdit({ el: args.from, article: first });
-        }
-      },
-      "article.openPage": (rows, args) => {
-        const first = rows[0];
-        if (first) {
-          cmdCtx.current.openPage(pageUrl(first), undefined, first, "active", args?.pane);
-        }
-      },
-      "article.openNewTab": (rows) => {
-        const first = rows[0];
-        if (first) {
-          cmdCtx.current.openArticle(first, "new");
-        }
-      },
-      "article.popOut": (rows) => {
-        const first = rows[0];
-        if (IS_MAIN && first) {
-          void cmdCtx.current.win.popOutDoc({ kind: "reader", articleId: first.id });
-        }
-      },
-      "tab.toggleSummary": ({ tab }) => {
-        if (savedArticleOf(tab) != null) {
-          companionStore.getState().toggleTab(tab.id, "summary", "companion" in tab ? tab.companion : undefined);
-        }
-      },
-      "tab.toggleFocusMode": ({ paneId }) => {
-        workspaceStore.getState().setLayout((l) => toggleZoom(focusLayout(l, paneId)));
-      },
-      "tab.close": ({ tab }) => {
-        workspaceStore.getState().setLayout((l) => close(l, tab.id));
-      },
-      "tab.popOut": ({ tab }) => {
-        if (IS_MAIN) {
-          void cmdCtx.current.win.popOutTab(tab.id);
-        } else {
-          cmdCtx.current.win.returnTab(tab.id);
-        }
-      },
-      "tab.saveWord": ({ tab }) => {
-        if (tab.kind === "reader") {
-          tabHandles.reader(tab.id)?.saveWord();
-        }
-      },
-      "tab.toggleView": ({ tab, paneId }) => {
-        const c = cmdCtx.current;
-        if (tab.kind === "reader") {
-          const a = c.views.get(tab.articleId)?.article ?? c.articleOf(tab.articleId);
-          if (a) {
-            c.openPage(pageUrl(a), undefined, a, "active", paneId);
-          }
-        } else if (tab.kind === "page" && tab.saved != null) {
-          c.openReader(tab.saved, undefined, "active", paneId);
-        }
-      },
-      "tab.ask": ({ tab }, args) => {
-        const c = cmdCtx.current;
-        const targetId = savedArticleOf(tab);
-        const row = targetId != null ? c.articleOf(targetId) : undefined;
-        if (!row) {
-          c.openChat("all", args?.quote);
-          return;
-        }
-        const focusedTab = activeTab(focusedPane(workspaceStore.getState().layout));
-        const focusedId = savedArticleOf(focusedTab);
-        if (focusedId === row.id) {
-          c.openChat("article", args?.quote);
-        } else {
-          c.setLastArticle({ id: row.id, title: row.title ?? row.original_url });
-          c.openChat(openKey(row.id), args?.quote);
-        }
-      },
-    });
-    return () => {
-      unsubHandlers();
-      unsubResolver();
-    };
-  }, [cmdCtx]);
+  useCommandHandlers(cmdCtx);
 
   // The drawer closing takes the keyboard from the list it hid to the documents, so the next j or / reaches the article.
   const drawerWas = useRef(drawerOpen);
@@ -1877,8 +1597,8 @@ export default function App() {
         onClick={() => {
           if (error !== null) {
             setError(null);
-          } else if (activeQueryError !== null) {
-            setDismissedQueryErrors((prev) => ({ ...prev, [activeQueryError.id]: activeQueryError.text }));
+          } else {
+            queryError.dismiss();
           }
         }}
         aria-label={t("common.close")}
@@ -1942,7 +1662,7 @@ export default function App() {
               saveGroup={saveGroup}
               groupRows={groupRows}
               desks={desks}
-              desksLoaded={desksQuery.data !== undefined}
+              desksLoaded={desksLoaded}
               cur={cur}
               readerMatchIndex={readerMatchIndex}
               readerMatchCount={readerMatchCount}

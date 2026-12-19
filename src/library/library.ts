@@ -65,6 +65,12 @@ export const scopeKey = (s: Scope) => JSON.stringify(s.kind === "important" ? { 
 /** Ids of groups, feeds and folders that were deleted. */
 export type Gone = Record<"group" | "feed" | "folder", ReadonlySet<number>>;
 
+export function goneSince(before: Gone, now: Gone): Gone | null {
+  const missing = (key: keyof Gone) => new Set([...before[key]].filter((id) => !now[key].has(id)));
+  const gone = { group: missing("group"), feed: missing("feed"), folder: missing("folder") };
+  return gone.group.size + gone.feed.size + gone.folder.size === 0 ? null : gone;
+}
+
 /** The facets without the deleted groups and feeds; the same object when they name none. */
 export function withoutGone(f: Facets, gone: Gone): Facets {
   const groups = f.groups.filter((g) => !gone.group.has(g));
